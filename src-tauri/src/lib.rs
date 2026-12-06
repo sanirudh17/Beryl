@@ -77,10 +77,15 @@ fn apply_material(app: &AppHandle, state: &AppState) {
     for window in app.webview_windows().values() {
         #[cfg(windows)]
         {
+            // Acrylic blurs whatever sits behind the window (D-061), the way Glint does; the
+            // theme decides whether Windows draws it light or dark.
+            let _ = window.set_theme(Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light }));
+            let _ = window_vibrancy::clear_mica(window);
             let result = if glass {
-                window_vibrancy::apply_mica(window, Some(dark))
+                let tint = if dark { (12, 12, 12, 140) } else { (246, 246, 246, 150) };
+                window_vibrancy::apply_acrylic(window, Some(tint))
             } else {
-                window_vibrancy::clear_mica(window)
+                window_vibrancy::clear_acrylic(window)
             };
             if let Err(err) = result {
                 tracing::warn!(?err, "window material could not be changed");

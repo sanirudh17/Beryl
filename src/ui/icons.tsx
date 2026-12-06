@@ -18,7 +18,7 @@ import {
   CircleIcon,
   CommandIcon,
   ComputerIcon,
-  Cursor01Icon,
+  Cursor02Icon,
   CursorRectangleSelection01Icon,
   DashboardSquare02Icon,
   Download04Icon,
@@ -91,7 +91,7 @@ function make(svg: IconSvgElement, name: string): IconType {
 }
 
 export const I = {
-  move: make(Cursor01Icon, 'move'),
+  move: make(Cursor02Icon, 'move'),
   hand: make(HandGrabIcon, 'hand'),
   frame: make(FrameIcon, 'frame'),
   rect: make(SquareIcon, 'rect'),

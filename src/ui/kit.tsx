@@ -74,13 +74,16 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 })
 
 /** Keycaps: "Ctrl K" renders as two caps. */
+const GLYPH: Record<string, string> = { Enter: '↵', Shift: '⇧', Up: '↑', Down: '↓', Left: '←', Right: '→' }
+
+/** Keycaps: soft, filled and quiet; one cap per key, with symbols where Windows users know them. */
 export function Kbd({ children, className }: { children: string; className?: string }) {
   return (
-    <span className={cx('inline-flex items-center gap-0.5', className)}>
+    <span className={cx('kbd-group inline-flex items-center gap-[3px]', className)}>
       {children.split(' ').map((k, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: caps are static and ordered
-        <kbd key={i} className="kbd">
-          {k}
+        <kbd key={i} className={cx('kbd', (GLYPH[k] ?? k).length === 1 && 'kbd-square')}>
+          {GLYPH[k] ?? k}
         </kbd>
       ))}
     </span>
@@ -195,7 +198,7 @@ export function Segmented<T extends string>({
       {thumb && (
         <span
           aria-hidden
-          className="seg-thumb absolute top-0.5 bottom-0.5 transition-[transform,width] duration-200 ease-out"
+          className="seg-thumb absolute top-0.5 bottom-0.5"
           style={{ width: thumb.w, transform: `translateX(${thumb.x - 2}px)`, left: 2 }}
         />
       )}

@@ -257,15 +257,14 @@ export function CommandPalette() {
         >
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <Command label="Command palette" loop>
-            <div className="flex h-12 items-center gap-2.5 border-b border-hairline px-4">
+            <div className="flex h-14 items-center gap-3 border-b border-hairline px-5">
               <I.search size={18} className="text-ink-3" />
               <Command.Input
                 placeholder="Search or run a command"
-                className="t-body h-full flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3"
+                className="h-full flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3"
               />
-              <Kbd>Esc</Kbd>
             </div>
-            <Command.List className="max-h-[min(420px,60vh)] overflow-auto p-1.5">
+            <Command.List className="max-h-[min(440px,60vh)] overflow-auto px-2 pt-1 pb-2">
               <Command.Empty className="t-secondary px-3 py-8 text-center text-ink-3">
                 No command matches that.
               </Command.Empty>
@@ -283,22 +282,29 @@ export function CommandPalette() {
                           // Let the dialog close before an action opens another one.
                           requestAnimationFrame(a.run)
                         }}
-                        className="menu-row"
+                        className="palette-row"
                       >
-                        <a.icon size={16} className="text-ink-2" />
+                        <span className="palette-icon">
+                          <a.icon size={15} />
+                        </span>
                         <span className="flex-1 truncate">{a.label}</span>
-                        {a.keys && <Kbd>{a.keys}</Kbd>}
+                        {a.keys && <Kbd className="palette-keys">{a.keys}</Kbd>}
                       </Command.Item>
                     ))}
                 </Command.Group>
               ))}
             </Command.List>
-            <div className="flex h-9 items-center gap-4 border-t border-hairline bg-surface-2 px-4 text-ink-3">
-              <span className="t-secondary flex items-center gap-1.5">
-                <Kbd>↑ ↓</Kbd> to move
+            <div className="flex h-11 items-center justify-end gap-3 border-t border-hairline px-3 text-[12px] text-ink-2">
+              <span className="flex items-center gap-2">
+                Run <Kbd>Enter</Kbd>
               </span>
-              <span className="t-secondary flex items-center gap-1.5">
-                <Kbd>Enter</Kbd> to run
+              <span className="h-4 w-px bg-hairline" aria-hidden />
+              <span className="flex items-center gap-2">
+                Move <Kbd>Up Down</Kbd>
+              </span>
+              <span className="h-4 w-px bg-hairline" aria-hidden />
+              <span className="flex items-center gap-2">
+                Close <Kbd>Esc</Kbd>
               </span>
             </div>
           </Command>

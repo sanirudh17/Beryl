@@ -41,14 +41,14 @@ export const GREYS: Record<Theme, Record<string, string>> = {
     '--text-3': '#676d74',
   },
   dark: {
-    '--bg-window': '#0b0c0d',
-    '--canvas': '#111213',
-    '--surface': '#18191b',
-    '--surface-2': '#1f2123',
-    '--surface-3': '#26282b',
-    '--text': '#ecedef',
-    '--text-2': '#a4a8ae',
-    '--text-3': '#8a8f96',
+    '--bg-window': '#0a0a0a',
+    '--canvas': '#0e0e0e',
+    '--surface': '#151515',
+    '--surface-2': '#1b1b1b',
+    '--surface-3': '#232323',
+    '--text': '#ededed',
+    '--text-2': '#a3a3a3',
+    '--text-3': '#8c8c8c',
   },
 }
 
@@ -66,7 +66,7 @@ const MANAGED = new Set([
   '--dot',
 ])
 
-const ON_ACCENT: Record<Theme, string> = { light: '#ffffff', dark: '#0b0c0d' }
+const ON_ACCENT: Record<Theme, string> = { light: '#ffffff', dark: '#0a0a0a' }
 const COBALT = ACCENT_PRESETS.cobalt
 
 export function resolveTheme(settings: Settings, env: AppearanceEnv | null): Theme {
@@ -121,7 +121,7 @@ export function chromeVars(settings: Settings, theme: Theme): Record<string, str
     '--accent': pair.accent,
     '--accent-hover': pair.hover,
     '--accent-subtle': pair.subtle,
-    '--on-accent': contrast(pair.accent, '#ffffff') >= contrast(pair.accent, '#0b0c0d') ? '#ffffff' : '#0b0c0d',
+    '--on-accent': contrast(pair.accent, '#ffffff') >= contrast(pair.accent, '#0a0a0a') ? '#ffffff' : '#0a0a0a',
     '--selection': selection,
     '--primary': greys['--text'] ?? '',
     '--canvas-page': canvasBackground(settings, theme, greys['--canvas'] ?? ''),
@@ -132,7 +132,7 @@ export function chromeVars(settings: Settings, theme: Theme): Record<string, str
 const CANVAS_BG: Record<string, string> = {
   lightGrey: '#e6e7e9',
   white: '#ffffff',
-  dark: '#1b1c1e',
+  dark: '#1c1c1c',
   black: '#000000',
 }
 
@@ -148,7 +148,7 @@ export function canvasBackground(settings: Settings, _theme: Theme, themeCanvas:
 export function dotColour(canvasHex: string): string {
   return contrast(canvasHex, '#000000') > contrast(canvasHex, '#ffffff')
     ? 'rgb(17 19 21 / 0.16)'
-    : 'rgb(236 237 239 / 0.14)'
+    : 'rgb(237 237 237 / 0.14)'
 }
 
 export function applyAppearance(root: HTMLElement, settings: Settings, env: AppearanceEnv | null): void {
@@ -158,6 +158,8 @@ export function applyAppearance(root: HTMLElement, settings: Settings, env: Appe
   root.dataset.tone = settings.tone
   const vars = chromeVars(settings, theme)
   vars['--dot'] = dotColour(vars['--canvas-page'] ?? '#f0f1f3')
+  // In Glass the window base must stay see-through so Acrylic shows; glass.css owns it then.
+  if (root.dataset.material === 'glass') delete vars['--bg-window']
   // Clear what the other theme set, so tokens.css supplies anything this theme leaves alone
   // (dark borders are alpha values that tone never touches).
   for (const k of MANAGED) if (!(k in vars)) root.style.removeProperty(k)

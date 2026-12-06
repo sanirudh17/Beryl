@@ -19,7 +19,8 @@ function markMoving() {
   }, 160)
 }
 
-export function Canvas() {
+/** `inset` pulls the canvas in between the side panels (Glass: panels sit on the window's Acrylic). */
+export function Canvas({ inset }: { inset?: { left: number; right: number } }) {
   const ref = useRef<HTMLDivElement>(null)
   const { zoom, panX, panY, tool, setView, showGrid } = useUi()
   const space = useRef(false)
@@ -72,8 +73,12 @@ export function Canvas() {
       ref={ref}
       role="application"
       aria-label="Canvas"
-      className="canvas-ground absolute inset-0 overflow-hidden"
-      style={{ cursor: tool === 'hand' ? 'grab' : 'default', backgroundImage: 'none' }}
+      className="canvas-ground canvas-sheet absolute inset-0 overflow-hidden"
+      style={{
+        cursor: tool === 'hand' ? 'grab' : 'default',
+        backgroundImage: 'none',
+        ...(inset ? { left: inset.left, right: inset.right } : null),
+      }}
       onPointerDown={(e) => {
         if (e.button === 1 || (e.button === 0 && (space.current || tool === 'hand'))) {
           e.currentTarget.setPointerCapture(e.pointerId)

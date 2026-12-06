@@ -38,6 +38,12 @@ for (const { theme, material } of COMBOS) {
       await open(page, `?theme=${theme}&material=${material}`)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       await expect(page.locator('html')).toHaveAttribute('data-material', material)
+      // Glass needs a see-through window base, or Acrylic never shows.
+      const base = await page.evaluate(
+        () => getComputedStyle(document.querySelector('#root > div') as Element).backgroundColor,
+      )
+      if (material === 'glass') expect(base).toBe('rgba(0, 0, 0, 0)')
+      else expect(base).not.toBe('rgba(0, 0, 0, 0)')
       for (const name of ['Pages and layers', 'Inspector']) {
         await expect(page.getByRole('complementary', { name })).toBeVisible()
       }
@@ -182,15 +188,6 @@ test('the project switcher lists projects and makes new ones', async ({ page }) 
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(page.locator('header').getByRole('button', { name: /Untitled project 2/ })).toBeVisible()
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(2)
-})
-
-test('asking from the empty canvas opens the agent with the request', async ({ page }) => {
-  await open(page, '?theme=light')
-  await page.getByRole('textbox', { name: 'Describe what to design' }).fill('A pricing page, dark')
-  await page.getByRole('button', { name: 'Ask an agent' }).click()
-  await expect(page.getByRole('region', { name: 'Agent' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Message the agent' })).toHaveValue('A pricing page, dark')
-  await shot(page, 'agent-docked-light-solid.png')
 })
 
 test('Connect AI opens the agent', async ({ page }) => {

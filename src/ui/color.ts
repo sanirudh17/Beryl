@@ -131,8 +131,8 @@ export interface CustomAccentResult {
   reachable: boolean
 }
 
-const SURF = { light: '#ffffff', dark: '#18191b' }
-const CANVAS = { light: '#f0f1f3', dark: '#111213' }
+const SURF = { light: '#ffffff', dark: '#151515' }
+const CANVAS = { light: '#f0f1f3', dark: '#0e0e0e' }
 
 /**
  * A custom accent from an OKLCH hue: starts from a vivid mid-lightness colour and moves its

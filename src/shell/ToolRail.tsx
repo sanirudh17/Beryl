@@ -31,6 +31,7 @@ export function ToolRail() {
       role="toolbar"
       aria-label="Tools"
       aria-orientation="vertical"
+      data-docked
       className="island flex w-12 flex-col items-center self-start p-1.5"
     >
       {GROUPS.map((group, i) => (

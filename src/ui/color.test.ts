@@ -47,7 +47,7 @@ describe('chrome tokens meet WCAG AA', () => {
     })
     it(`${theme}: primary buttons put on-primary text at AA`, () => {
       const v = chromeVars(base, theme)
-      const onPrimary = theme === 'light' ? '#ffffff' : '#0b0c0d'
+      const onPrimary = theme === 'light' ? '#ffffff' : '#0a0a0a'
       expect(contrast(v['--primary'] ?? '', onPrimary)).toBeGreaterThanOrEqual(4.5)
     })
   }
@@ -60,8 +60,8 @@ describe('custom accent', () => {
       if (!r.reachable) continue
       expect(contrast(r.light, '#ffffff')).toBeGreaterThanOrEqual(4.5)
       expect(contrast(r.light, '#f0f1f3')).toBeGreaterThanOrEqual(3)
-      expect(contrast(r.dark, '#18191b')).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(r.dark, '#111213')).toBeGreaterThanOrEqual(3)
+      expect(contrast(r.dark, '#151515')).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(r.dark, '#0e0e0e')).toBeGreaterThanOrEqual(3)
     }
   })
   it('keeps the hue it was given', () => {

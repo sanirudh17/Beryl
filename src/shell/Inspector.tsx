@@ -59,7 +59,7 @@ export function Inspector() {
   const update = useSettings((s) => s.update)
   const { rightTab, setRightTab, showGrid, toggleGrid } = useUi()
   return (
-    <aside aria-label="Inspector" className="island relative flex flex-col" style={{ width }}>
+    <aside data-docked aria-label="Inspector" className="island relative flex flex-col" style={{ width }}>
       <Tabs.Root
         value={rightTab}
         onValueChange={(v) => setRightTab(v as RightTab)}

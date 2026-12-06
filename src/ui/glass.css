@@ -1,40 +1,68 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /*
- * Glass appearance (BUILD §12): chrome only, never the design.
- * - The window base (title bar, tab strip, behind the islands) shows Mica, drawn by Windows
- *   under a transparent page: --bg-window becomes transparent.
- * - Islands over the canvas are a 90% frosted surface; their blur switches off while the
- *   canvas pans or zooms ([data-canvas-moving]) so scrolling stays at 60 fps.
- * - Menus, popovers and the floating dock use the Acrylic-like glass base.
- * The canvas itself stays solid and colour-accurate.
+ * Glass appearance: chrome only, never the design (BUILD §12, D-061).
+ * - Windows draws Acrylic behind the whole window: it blurs whatever is behind Beryl, the way
+ *   Glint does. The page is transparent, so the title bar and the docked panels (left island,
+ *   tool rail, inspector, right-docked agent) sit straight on it with only a faint tint.
+ * - The canvas becomes a solid sheet between those panels, so designs stay colour-accurate.
+ * - Controls that float over the canvas (action row, zoom, minimap, bottom dock) stay frosted
+ *   at 90%; their blur switches off while the canvas pans or zooms, to hold 60 fps.
  */
 
 :root[data-material="glass"] {
   --bg-window: transparent;
+  --panel-glass: rgb(255 255 255 / 0.38);
+  --panel-glass-ring: rgb(0 0 0 / 0.06);
+}
+:root[data-material="glass"][data-theme="dark"] {
+  --panel-glass: rgb(255 255 255 / 0.035);
+  --panel-glass-ring: rgb(255 255 255 / 0.07);
 }
 
-:root[data-material="glass"] .island {
+:root[data-material="glass"] body {
+  background: transparent;
+}
+
+/* The workspace frame dissolves: panels live on the glass, the canvas is its own sheet. */
+:root[data-material="glass"] .workspace {
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-material="glass"] .canvas-sheet {
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--panel-glass-ring);
+}
+
+:root[data-material="glass"] .island[data-docked] {
+  background: var(--panel-glass);
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px var(--panel-glass-ring);
+}
+:root[data-material="glass"] .island[data-docked] .seg {
+  background: rgb(127 127 127 / 0.1);
+}
+
+/* Floating over the canvas: frosted. */
+:root[data-material="glass"] .island:not([data-docked]) {
   background: var(--island-glass);
   backdrop-filter: var(--glass-blur);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     var(--elev-island);
 }
-
 :root[data-material="glass"][data-canvas-moving] .island {
   backdrop-filter: none;
 }
 
 :root[data-material="glass"] .glass-pop {
   background: var(--glass-base);
-  backdrop-filter: var(--glass-blur);
+  backdrop-filter: blur(28px) saturate(140%);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     0 0 0 1px var(--glass-hairline),
-    0 12px 32px rgb(0 0 0 / 0.12);
+    0 16px 40px rgb(0 0 0 / 0.18);
 }
 
-/* The canvas keeps its own opaque ground so Mica never shows through a design. */
 :root[data-material="glass"] .canvas-ground {
   background-color: var(--canvas);
 }
@@ -48,16 +76,24 @@
 }
 
 /*
- * Browser preview only (Vite, Playwright): no Mica exists outside the Tauri window, so a quiet
- * stand-in shows where it would be, keeping the four-combination screenshots honest (D-057).
+ * Browser preview only (Vite, Playwright): there is no Acrylic outside the Tauri window, so a
+ * blurred, colourful desktop stand-in shows what it would pick up (D-057).
  */
-:root[data-preview][data-material="glass"] {
+:root[data-preview][data-material="glass"] body {
   background:
-    radial-gradient(120% 90% at 12% 0%, oklch(0.93 0.025 240) 0%, transparent 60%),
-    radial-gradient(90% 80% at 100% 100%, oklch(0.94 0.02 60) 0%, transparent 55%), oklch(0.955 0.004 250);
+    radial-gradient(60% 70% at 8% 20%, oklch(0.86 0.09 70 / 0.9), transparent 70%),
+    radial-gradient(55% 60% at 92% 85%, oklch(0.82 0.08 330 / 0.8), transparent 70%),
+    radial-gradient(50% 60% at 60% 0%, oklch(0.86 0.06 230 / 0.8), transparent 70%), oklch(0.93 0.01 80);
+}
+:root[data-preview][data-material="glass"][data-theme="dark"] body {
+  background:
+    radial-gradient(60% 70% at 8% 25%, oklch(0.42 0.1 60 / 0.9), transparent 70%),
+    radial-gradient(55% 60% at 92% 85%, oklch(0.32 0.09 20 / 0.85), transparent 70%),
+    radial-gradient(50% 60% at 60% 0%, oklch(0.3 0.05 250 / 0.7), transparent 70%), oklch(0.17 0.01 60);
+}
+:root[data-preview][data-material="glass"] {
+  --panel-glass: rgb(250 250 250 / 0.55);
 }
 :root[data-preview][data-material="glass"][data-theme="dark"] {
-  background:
-    radial-gradient(120% 90% at 12% 0%, oklch(0.27 0.03 250) 0%, transparent 60%),
-    radial-gradient(90% 80% at 100% 100%, oklch(0.25 0.025 40) 0%, transparent 55%), oklch(0.2 0.005 250);
+  --panel-glass: rgb(10 10 10 / 0.45);
 }

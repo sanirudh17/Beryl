@@ -52,7 +52,7 @@ Why: yrs has no move for XML or array items, so a delete+insert "move" would los
 
 ## Platform and UI
 
-**D-050 — Icons: Hugeicons free set** (MIT, `@hugeicons/core-free-icons` + `@hugeicons/react`), stroke-rounded, 16 px, 1.5 stroke, all through `src/ui/icons.tsx`. *Changed from Lucide at the user's request (step 1 review: "the icons are particularly not good").* Tool glyphs were chosen from a rendered contact sheet, not by name. Phosphor and Tabler remain *asset libraries* for designs only.
+**D-050 — Icons: Hugeicons free set** (MIT, `@hugeicons/core-free-icons` + `@hugeicons/react`), stroke-rounded, 16 px, 1.5 stroke, all through `src/ui/icons.tsx`. *Changed from Lucide at the user's request (step 1 review: "the icons are particularly not good").* Tool glyphs were chosen from a rendered contact sheet, not by name; Move uses `Cursor02Icon`, the arrow the user picked. The active tool is a soft selection-tinted square, not a solid fill. Phosphor and Tabler remain *asset libraries* for designs only.
 
 **D-051 — Fonts from the `geist` npm package** (OFL 1.1), bundled locally; licence text in `NOTICE` and `LICENSES/OFL-1.1.txt`.
 
@@ -73,6 +73,12 @@ Why: yrs has no move for XML or array items, so a delete+insert "move" would los
 **D-059 — Snap layouts on the custom maximize button: deferred.** WebView2's child window receives the hit test, so returning `HTMAXBUTTON` from the frame's `WM_NCHITTEST` never fires. It needs a transparent native overlay over the button (the `tauri-plugin-decorum` approach). Scheduled with the window polish in step 3; Win+Z and edge snapping work today.
 
 **D-049 — Shell interaction model (step 1 redesign).** Real file tabs (Ctrl+T, Ctrl+W, Ctrl+1–9, Ctrl+Tab, middle-click close, drag reorder), each keeping its own zoom and pan; project switcher (Ctrl+P); cmdk command palette (Ctrl+K) carrying every shell command; an empty-canvas welcome that hands the request to the agent dock and gives way once a page has content.
+
+**D-061 — Glass is Acrylic, not Mica** *(overrides BUILD §12 "Window base: Mica", at the user's request: "the Glint app glass effect").* Windows Acrylic blurs whatever is behind the window. The title bar and the docked panels (left island, tool rail, inspector, right-docked agent) sit straight on it with a faint tint; the canvas becomes a solid rounded sheet between them, so designs stay colour-accurate. Controls floating over the canvas stay frosted at 90%. Fixed a bug where the inline theme colours made the window base opaque, which hid Glass entirely.
+
+**D-062 — Dark theme is neutral black** *(overrides the BUILD §12 dark greys, which lean blue, at the user's request: "perfect dark").* Zero-chroma greys: window #0a0a0a, canvas #0e0e0e, surface #151515, surface-2 #1b1b1b, surface-3 #232323, text #ededed / #a3a3a3 / #8c8c8c. Contrast tests still pass in every tone.
+
+**D-063 — Step 1 review, round two.** The empty-canvas welcome is gone: a blank canvas is the start. The agent dock shows only "Connect an agent" until one is connected, and its composer follows Zeron and Synara (one field; attach, agent picker and a send disc inside it; layout options in one menu). Settings is a wide, single-surface dialog with Glint-style rows (label left, control right) grouped into soft cards, and picture tiles for theme and material. Segmented thumbs glide over 280 ms with an ease-in-out curve (160 ms under reduced motion). Keycaps are soft filled caps with symbols (↵ ⇧ ↑ ↓); the palette has 40 px rows with icon tiles and a Run / Move / Close footer.
 
 ## Multiplayer
 

@@ -8,6 +8,7 @@ import * as RTooltip from '@radix-ui/react-tooltip'
 import { useEffect } from 'react'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
+import { effectiveMaterial } from '../ui/theme'
 import { ActionRow } from './ActionRow'
 import { DockedDock, FloatingDock, useDock } from './AgentDock'
 import { Canvas } from './Canvas'
@@ -18,7 +19,6 @@ import { LeftIsland } from './LeftIsland'
 import { SettingsDialog } from './SettingsDialog'
 import { TitleBar } from './TitleBar'
 import { ToolRail } from './ToolRail'
-import { Welcome } from './Welcome'
 
 const GAP = 8
 const RAIL = 48
@@ -84,6 +84,7 @@ function useShortcuts() {
 export function Shell() {
   useShortcuts()
   const panels = useSettings((s) => s.settings.panels)
+  const glass = useSettings((s) => effectiveMaterial(s.settings, s.env) === 'glass')
   const { dock } = useDock()
   const dockedRight = dock.open && dock.mode === 'docked' && dock.side === 'right'
   const dockedBottom = dock.open && dock.mode === 'docked' && dock.side === 'bottom'
@@ -96,8 +97,8 @@ export function Shell() {
     <RTooltip.Provider delayDuration={500} skipDelayDuration={200}>
       <div className="flex h-full flex-col bg-window">
         <TitleBar />
-        <main className="relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]">
-          <Canvas />
+        <main className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]">
+          <Canvas inset={glass ? { left: left - GAP, right: right - GAP } : undefined} />
 
           <ActionRow left={left} right={right} />
 
@@ -112,9 +113,7 @@ export function Shell() {
             </div>
 
             <div className="flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
-              <div className="welcome-room flex min-h-0 flex-1 items-center justify-center overflow-hidden px-4 pb-10">
-                <Welcome />
-              </div>
+              <div className="min-h-0 flex-1" />
               <div className="flex justify-end">
                 <div className="pointer-events-auto">
                   <CanvasExtras />

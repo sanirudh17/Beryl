@@ -34,7 +34,7 @@ export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; l
         {thumb && (
           <span
             aria-hidden
-            className="seg-thumb absolute top-0.5 bottom-0.5 left-0 transition-[transform,width] duration-200 ease-out"
+            className="seg-thumb absolute top-0.5 bottom-0.5 left-0"
             style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
           />
         )}
@@ -101,7 +101,7 @@ export function LeftIsland() {
   const { leftTab, setLeftTab, setTool } = useUi()
 
   return (
-    <aside aria-label="Pages and layers" className="island relative flex flex-col" style={{ width }}>
+    <aside data-docked aria-label="Pages and layers" className="island relative flex flex-col" style={{ width }}>
       <Tabs.Root
         value={leftTab}
         onValueChange={(v) => setLeftTab(v as LeftTab)}
