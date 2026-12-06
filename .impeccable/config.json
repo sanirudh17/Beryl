@@ -1,0 +1,56 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-12-06T12:55:14.621Z",
+        "reason": "BUILD.md §12 (user's spec) mandates Geist for the whole interface"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "createdAt": "2026-12-06T12:55:14.786Z",
+        "reason": "BUILD.md §12 (user's spec) mandates Geist Mono for values and code"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "_refs/taste/doop/index.html"
+        ],
+        "createdAt": "2026-12-06T12:55:14.956Z",
+        "reason": "git-ignored study canvas reproducing the measured source sizes of a reference app; not Beryl UI"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "_refs/taste/doop/index.html"
+        ],
+        "createdAt": "2026-12-06T12:55:15.126Z",
+        "reason": "git-ignored study canvas reproducing the measured source sizes of a reference app; not Beryl UI"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "_refs/taste/zeron/index.html"
+        ],
+        "createdAt": "2026-12-06T12:55:15.307Z",
+        "reason": "git-ignored study canvas reproducing the measured source sizes of a reference app; not Beryl UI"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "_refs/taste/zeron/index.html"
+        ],
+        "createdAt": "2026-12-06T12:55:15.497Z",
+        "reason": "git-ignored study canvas reproducing the measured source sizes of a reference app; not Beryl UI"
+      }
+    ]
+  }
+}
