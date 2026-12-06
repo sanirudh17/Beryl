@@ -633,6 +633,15 @@ impl Project {
         self.flush_project()
     }
 
+    /// A project note (guidelines, decisions): free text the project keeps for its agents.
+    pub fn note(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.store.meta(&format!("note:{key}"))?)
+    }
+
+    pub fn set_note(&self, key: &str, value: &str) -> Result<()> {
+        Ok(self.store.set_meta(&format!("note:{key}"), value)?)
+    }
+
     pub fn claim_of(&self, id: &str) -> Option<Claim> {
         self.pdoc.claim(id, now_ms())
     }

@@ -16,6 +16,7 @@
   <body>
     <script>
       window.__ready = false
+      window.__doc = () => document.querySelector('iframe')?.contentDocument
       window.__render = (html, w, h) => {
         window.__ready = false
         document.body.replaceChildren()

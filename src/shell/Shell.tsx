@@ -6,6 +6,7 @@
 
 import * as RTooltip from '@radix-ui/react-tooltip'
 import { useEffect } from 'react'
+import { AskDialog, useMcpBridge } from '../agents/bridge'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
@@ -88,6 +89,7 @@ export function Shell() {
   useShortcuts()
   useAutoVersions()
   useThumbnails()
+  useMcpBridge()
   useEffect(() => {
     void useWorkspace.getState().init()
   }, [])
@@ -156,6 +158,7 @@ export function Shell() {
           )}
         </main>
         <SettingsDialog />
+        <AskDialog />
         <CommandPalette />
       </div>
     </RTooltip.Provider>

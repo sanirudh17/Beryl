@@ -4,6 +4,7 @@
 
 pub mod appearance;
 pub mod documents;
+pub mod mcp;
 pub mod render;
 pub mod settings;
 
@@ -146,6 +147,11 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::checkpoint_restore,
             documents::checkpoint_revert,
             documents::checkpoint_diff,
+            mcp::mcp_info,
+            mcp::mcp_client_token,
+            mcp::mcp_focus,
+            mcp::mcp_answer,
+            mcp::render_set_assets,
         ])
         .events(tauri_specta::collect_events![SettingsChanged, AppearanceEnvChanged])
 }
@@ -185,6 +191,8 @@ pub fn run() {
             let projects_dir = app.path().document_dir().map(|d| d.join("Beryl")).unwrap_or_else(|_| dir.join("Projects"));
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
             app.manage(Arc::new(workspace));
+            app.manage(Arc::new(mcp::Mcp::new(app.path().app_config_dir().unwrap_or_else(|_| dir.clone()))));
+            mcp::start(app.handle());
             apply_material(app.handle(), &state);
             watch_environment(app.handle().clone(), state);
             Ok(())

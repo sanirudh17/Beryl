@@ -131,6 +131,7 @@ Budgets (§7 of BUILD): ≤20 ops or a 4 KB write in p50 < 30 ms / p95 < 100 ms 
 ## 5. Agents and MCP
 
 - **MCP server**: `rmcp` Streamable HTTP on `127.0.0.1:<random>`; bearer tokens per ACP/Direct session and per external client. Constant-time compare, Host/Origin allow-list (Gui's pattern). Each token maps to `{project, canvas, thread, agent, colour, owner}`. The stdio shim (`beryl mcp --token`) bridges for clients without HTTP.
+- **Built so far (step 5)**: `src-tauri/src/mcp/` — `mod.rs` (server, tokens, focus, ask-first questions), `tools.rs` (registry and handlers), `guide.rs`, `frame.rs` (frame documents and render-window reads), `stream.rs`. The webview side is `src/agents/bridge.tsx` (focus reports, render assets, the ask dialog, status lines). `evals/mcp-client.mjs` is a minimal client for checks and evals.
 - **Tool registry**: one Rust registry shared by ACP, Direct and external MCP. About 25 core tools are listed by default, and the rest are reached through `find_tools` / `call_tool`. Descriptions stay under 400 chars; rules live in `canvas_guide(topic)`.
 - **Harness**: vendored Zeron `crates/harness` trimmed to claude, codex, opencode, pi (+ MCP bridge), acp (grok, antigravity, plus the registry adapters for claude-acp, codex-acp, pi-acp). The ACP mode client uses the `agent-client-protocol` crate (D-011). All events are normalized to Zeron's `AgentEvent`.
 - **Process manager**: concurrency cap (default 4), queue, cancel and restart, crash monitor, Windows Job Objects so agents die with Beryl.

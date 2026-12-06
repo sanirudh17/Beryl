@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Frames as static documents for the render window, and the reads only a browser engine can
+//! answer: computed styles, CSS selector queries, layout problems, screenshots.
+
+use std::sync::Arc;
+
+use serde_json::Value;
+use tauri::{AppHandle, Manager};
+
+use super::Mcp;
+use crate::documents::Workspace;
+use crate::render::{self, Loaded};
+
+const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:";
+
+/// A frame's static document and its size in CSS pixels.
+pub struct FrameDoc {
+    pub html: String,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// Builds the document for `frame` on `page`. Layers keep their `data-b-id`, so reads can map
+/// what the browser sees back to ids.
+pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<FrameDoc, String> {
+    let ws = app.state::<Arc<Workspace>>();
+    let (body, b) = ws.with(project, |p| {
+        let pg = p.page(page)?;
+        let node = pg.node(frame).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no layer {frame}")))?;
+        let b = node.frame.ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{frame} is not a frame")))?;
+        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b))
+    })?;
+    let assets = app.state::<Arc<Mcp>>().assets();
+    let lower = body.to_ascii_lowercase();
+    let mut faces = String::new();
+    for f in &assets.fonts {
+        if f.family == "Inter" || lower.contains(&f.family.to_ascii_lowercase()) {
+            faces.push_str(&format!(
+                "@font-face{{font-family:\"{}\";src:url({}) format(\"woff2\");font-weight:{};font-style:{};font-display:block}}",
+                f.family, f.url, f.weight, f.style
+            ));
+        }
+    }
+    let html = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{faces}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}}</style></head><body>{body}</body></html>",
+        assets.base_css
+    );
+    Ok(FrameDoc { html, w: b.w, h: b.h })
+}
+
+/// Loads a frame into the render window at `scale`.
+pub async fn load(app: &AppHandle, project: &str, page: &str, frame: &str, scale: f64) -> Result<(Loaded, FrameDoc), String> {
+    let doc = document(app, project, page, frame)?;
+    let loaded = render::load(app, &doc.html, doc.w, doc.h, scale).await?;
+    Ok((loaded, doc))
+}
+
+/// Runs `body` as a function of `d` (the design's document) in the render window.
+pub async fn eval(loaded: &Loaded, body: &str, arg: &Value) -> Result<Value, String> {
+    let script = format!("(() => {{ const d = window.__doc(); const arg = {arg}; {body} }})()");
+    loaded.eval(&script).await
+}
+
+/// The element's box in frame coordinates, or none if it is not rendered.
+pub const RECT: &str = r#"
+const el = d.querySelector(`[data-b-id="${CSS.escape(arg)}"]`);
+if (!el) return null;
+const r = el.getBoundingClientRect();
+return { x: r.x, y: r.y, w: r.width, h: r.height };
+"#;
+
+pub const COMPUTED: &str = r#"
+const el = d.querySelector(`[data-b-id="${CSS.escape(arg.id)}"]`);
+if (!el) return null;
+const cs = d.defaultView.getComputedStyle(el);
+const out = {};
+const props = arg.props && arg.props.length ? arg.props : ['display','position','width','height','margin','padding','gap','flex-direction','align-items','justify-content','font-family','font-size','font-weight','line-height','letter-spacing','color','background-color','border','border-radius','box-shadow','opacity'];
+for (const p of props) out[p] = cs.getPropertyValue(p);
+const r = el.getBoundingClientRect();
+out['(box)'] = `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}×${Math.round(r.height)}`;
+return out;
+"#;
+
+pub const QUERY: &str = r#"
+let list;
+try { list = [...d.querySelectorAll(arg.selector)]; } catch (e) { return { error: String(e.message || e) }; }
+const out = [];
+for (const el of list) {
+  const id = el.closest('[data-b-id]')?.getAttribute('data-b-id');
+  if (!id || out.some((o) => o.id === id)) continue;
+  const r = el.getBoundingClientRect();
+  out.push({ id, tag: el.tagName.toLowerCase(), name: el.getAttribute('data-b-name') || undefined, box: `${Math.round(r.width)}×${Math.round(r.height)}`, text: (el.innerText || '').trim().slice(0, 60) || undefined });
+  if (out.length >= arg.limit) break;
+}
+return { count: list.length, nodes: out };
+"#;
+
+/// Problems a person would see: content past the frame, clipped or tiny text, siblings on top of
+/// each other, low contrast. And the design in use: fonts, sizes, colours.
+pub const INSPECT: &str = r#"
+const frame = d.body.firstElementChild;
+if (!frame) return { problems: [], design: {} };
+const fr = frame.getBoundingClientRect();
+const win = d.defaultView;
+const problems = [];
+const fonts = {}, sizes = {}, colors = {}, fills = {}, radii = {};
+const bump = (m, k) => { if (k) m[k] = (m[k] || 0) + 1; };
+const idOf = (el) => el.getAttribute('data-b-id');
+const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
+const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = parse(win.getComputedStyle(e).backgroundColor); if (c && c.a > 0.5) return c; if (win.getComputedStyle(e).backgroundImage !== 'none') return null; } return { r: 255, g: 255, b: 255, a: 1 }; };
+const els = [...frame.querySelectorAll('[data-b-id]')];
+for (const el of els) {
+  const cs = win.getComputedStyle(el);
+  if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+  const r = el.getBoundingClientRect();
+  const id = idOf(el);
+  if (r.width > 0 && r.height > 0 && (r.right > fr.right + 1 || r.bottom > fr.bottom + 1 || r.left < fr.left - 1 || r.top < fr.top - 1)) {
+    problems.push({ kind: 'overflow', id, detail: `extends past the frame (${Math.round(r.x - fr.x)},${Math.round(r.y - fr.y)} ${Math.round(r.width)}×${Math.round(r.height)} in a ${Math.round(fr.width)}×${Math.round(fr.height)} frame)` });
+  }
+  const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+  if (hasText) {
+    bump(fonts, cs.fontFamily.split(',')[0].replace(/["']/g, '').trim());
+    bump(sizes, `${cs.fontSize}/${cs.lineHeight} ${cs.fontWeight}`);
+    bump(colors, cs.color);
+    if ((el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) && cs.overflow !== 'visible') {
+      problems.push({ kind: 'clipped-text', id, detail: `text is cut off (${el.scrollWidth}×${el.scrollHeight} of content in ${el.clientWidth}×${el.clientHeight})` });
+    }
+    if (parseFloat(cs.fontSize) < 11) problems.push({ kind: 'tiny-text', id, detail: `font-size ${cs.fontSize}` });
+    const fg = parse(cs.color), bg = bgOf(el);
+    if (fg && bg) {
+      const a = lum(fg), b = lum(bg);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const large = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.66 && Number(cs.fontWeight) >= 700);
+      if (ratio < (large ? 3 : 4.5)) problems.push({ kind: 'low-contrast', id, detail: `contrast ${ratio.toFixed(2)}:1 (needs ${large ? 3 : 4.5}:1)` });
+    }
+  }
+  const bgc = parse(cs.backgroundColor);
+  if (bgc && bgc.a > 0) bump(fills, cs.backgroundColor);
+  if (cs.borderRadius !== '0px') bump(radii, cs.borderRadius);
+}
+// Siblings in flow that overlap (negative margins, fixed sizes that do not fit).
+for (const el of [frame, ...els]) {
+  const kids = [...el.children].filter((k) => idOf(k) && !['absolute', 'fixed'].includes(win.getComputedStyle(k).position));
+  for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
+    const a = kids[i].getBoundingClientRect(), b = kids[j].getBoundingClientRect();
+    const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    if (w > 2 && h > 2) problems.push({ kind: 'overlap', id: idOf(kids[i]), detail: `overlaps ${idOf(kids[j])} by ${Math.round(w)}×${Math.round(h)}` });
+  }
+}
+const top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ×${v}`);
+return { size: `${Math.round(fr.width)}×${Math.round(fr.height)}`, layers: els.length, problems: problems.slice(0, 60), design: { fonts: top(fonts, 6), textStyles: top(sizes, 10), textColors: top(colors, 8), fills: top(fills, 8), radii: top(radii, 6) } };
+"#;
+
+/// Crops PNG bytes to a box in CSS pixels at `scale`.
+pub fn crop(png: &[u8], x: f64, y: f64, w: f64, h: f64, scale: f64) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    let (iw, ih) = (img.width() as f64, img.height() as f64);
+    let x0 = (x * scale).floor().clamp(0.0, iw - 1.0);
+    let y0 = (y * scale).floor().clamp(0.0, ih - 1.0);
+    let x1 = ((x + w) * scale).ceil().clamp(x0 + 1.0, iw);
+    let y1 = ((y + h) * scale).ceil().clamp(y0 + 1.0, ih);
+    let out = img.crop_imm(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
+    let mut buf = std::io::Cursor::new(Vec::new());
+    out.write_to(&mut buf, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(buf.into_inner())
+}

@@ -35,10 +35,7 @@ export const commands = {
 	docUnsubscribe: (project: string, id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("doc_unsubscribe", { project, id }, options),
 	/**  Drops every view this webview opened before; called when the editor (re)loads. */
 	docViewsReset: (options?: InvokeOptions) => __TAURI_INVOKE<void>("doc_views_reset", undefined, options),
-	/**
-	 *  Renders a static HTML document at `width`×`height` CSS pixels and `scale` device pixels per
-	 *  CSS pixel. Returns PNG bytes.
-	 */
+	/**  Renders a static HTML document to PNG bytes (see [`load`]). */
 	renderHtml: (html: string, width: number | null, height: number | null, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("render_html", { html, width, height, scale }, options),
 	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
 	/**  Removes a project from the recent list. The folder on disk is left alone. */
@@ -61,6 +58,16 @@ export const commands = {
 	checkpointRevert: (project: string, before: string, after: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("checkpoint_revert", { project, before, after }, options),
 	/**  Change review: field-level changes between two checkpoints, grouped. */
 	checkpointDiff: (project: string, before: string, after: string, options?: InvokeOptions) => __TAURI_INVOKE<NodeChange[]>("checkpoint_diff", { project, before, after }, options),
+	/**  The server's address and size, for Connect AI and the dock. */
+	mcpInfo: (options?: InvokeOptions) => __TAURI_INVOKE<McpInfo_Serialize>("mcp_info", undefined, options),
+	/**  The token for a client the user connects (Claude Code, Codex, Cursor…), kept between launches. */
+	mcpClientToken: (client: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("mcp_client_token", { client }, options),
+	/**  The main window reports where the user is looking, so agents default to it. */
+	mcpFocus: (focus: Focus_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("mcp_focus", { focus }, options),
+	/**  The user's answer to an `mcp-ask` question. */
+	mcpAnswer: (id: number, allow: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("mcp_answer", { id, allow }, options),
+	/**  The frame base styles and the library fonts, so Rust can build documents to render. */
+	renderSetAssets: (baseCss: string, fonts: FontRef[], options?: InvokeOptions) => __TAURI_INVOKE<void>("render_set_assets", { baseCss, fonts }, options),
 };
 
 /** Events */
@@ -219,6 +226,35 @@ export type DockMode = "docked" | "floating" | "bubble";
 
 export type DockSide = "right" | "bottom";
 
+/**  Where the user is looking, as the main window reports it. */
+export type Focus = Focus_Serialize | Focus_Deserialize;
+
+/**  Where the user is looking, as the main window reports it. */
+export type Focus_Deserialize = {
+	project?: string | null,
+	page?: string | null,
+	selection: string[],
+	/**  The visible part of the canvas, in canvas coordinates. */
+	visible?: FrameBox | null,
+};
+
+/**  Where the user is looking, as the main window reports it. */
+export type Focus_Serialize = {
+	project: string | null,
+	page: string | null,
+	selection: string[],
+	/**  The visible part of the canvas, in canvas coordinates. */
+	visible: FrameBox | null,
+};
+
+/**  A library font face the render window can load from the app's own origin. */
+export type FontRef = {
+	family: string,
+	url: string,
+	weight: string,
+	style: string,
+};
+
 export type FrameBox = {
 	x: number | null,
 	y: number | null,
@@ -239,6 +275,20 @@ export type Group = "added" | "removed" | "text" | "layout" | "colour" | "other"
 export type Kind = "frame" | "el" | "text" | "svg" | "instance";
 
 export type Material = "solid" | "glass";
+
+export type McpInfo = McpInfo_Serialize | McpInfo_Deserialize;
+
+export type McpInfo_Deserialize = {
+	/**  The server's URL, or none while it starts. */
+	url?: string | null,
+	tools: number,
+};
+
+export type McpInfo_Serialize = {
+	/**  The server's URL, or none while it starts. */
+	url: string | null,
+	tools: number,
+};
 
 export type NodeChange = {
 	id: string,

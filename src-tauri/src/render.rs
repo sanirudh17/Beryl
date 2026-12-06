@@ -31,35 +31,62 @@ fn window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Renders a static HTML document at `width`×`height` CSS pixels and `scale` device pixels per
-/// CSS pixel. Returns PNG bytes.
-#[tauri::command]
-#[specta::specta]
-pub async fn render_html(app: AppHandle, html: String, width: f64, height: f64, scale: f64) -> Result<Vec<u8>, String> {
+/// A document loaded into the render window. Holding it keeps the window for this caller; the
+/// next render waits until it is dropped.
+pub struct Loaded {
+    _guard: tokio::sync::MutexGuard<'static, ()>,
+    w: tauri::WebviewWindow,
+}
+
+impl Loaded {
+    /// The loaded document as a PNG.
+    pub async fn capture(&self) -> Result<Vec<u8>, String> {
+        platform::capture(&self.w).await
+    }
+
+    /// Evaluates a script in the render page (it reaches the design through `window.__doc()`) and
+    /// returns its JSON result.
+    pub async fn eval(&self, expr: &str) -> Result<serde_json::Value, String> {
+        let raw = platform::eval_json(&self.w, expr).await?;
+        serde_json::from_str(&raw).map_err(|e| e.to_string())
+    }
+}
+
+/// Loads a static, self-contained HTML document at `width`×`height` CSS pixels and `scale` device
+/// pixels per CSS pixel, and waits until its fonts and images are in.
+pub async fn load(app: &AppHandle, html: &str, width: f64, height: f64, scale: f64) -> Result<Loaded, String> {
     if !(width >= 1.0 && height >= 1.0) {
         return Err("nothing to render: the frame has no size".into());
     }
-    let scale = scale.clamp(0.25, 4.0).min(MAX_SIDE / width.max(height));
-    let _guard = LOCK.lock().await;
-    let w = window(&app)?;
+    let scale = scale.clamp(0.1, 4.0).min(MAX_SIDE / width.max(height));
+    let guard = LOCK.lock().await;
+    let w = window(app)?;
     wait_until(&w, "document.readyState === 'complete' && typeof window.__render === 'function'", Duration::from_secs(10))
         .await?;
     platform::prepare(&w, width, height, scale)?;
     let call = format!(
         "window.__render({}, {}, {})",
-        serde_json::to_string(&html).map_err(|e| e.to_string())?,
+        serde_json::to_string(html).map_err(|e| e.to_string())?,
         width,
         height
     );
     w.eval(&call).map_err(|e| e.to_string())?;
     wait_until(&w, "window.__ready === true", Duration::from_secs(15)).await?;
-    platform::capture(&w).await
+    Ok(Loaded { _guard: guard, w })
+}
+
+/// Renders a static HTML document to PNG bytes (see [`load`]).
+#[tauri::command]
+#[specta::specta]
+pub async fn render_html(app: AppHandle, html: String, width: f64, height: f64, scale: f64) -> Result<Vec<u8>, String> {
+    load(&app, &html, width, height, scale).await?.capture().await
 }
 
 async fn wait_until(w: &tauri::WebviewWindow, expr: &str, limit: Duration) -> Result<(), String> {
     let start = Instant::now();
+    let check = format!("!!({expr})");
     loop {
-        if platform::eval_bool(w, expr).await? {
+        if platform::eval_json(w, &check).await? == "true" {
             return Ok(());
         }
         if start.elapsed() > limit {
@@ -108,15 +135,16 @@ mod platform {
         rx.recv().map_err(|e| e.to_string())?
     }
 
-    pub async fn eval_bool(w: &tauri::WebviewWindow, expr: &str) -> Result<bool, String> {
-        let (tx, mut rx) = channel::<Result<bool, String>>(1);
-        let script = HSTRING::from(format!("!!({expr})"));
+    /// Runs a script and returns its result as JSON text (WebView2 serialises it).
+    pub async fn eval_json(w: &tauri::WebviewWindow, expr: &str) -> Result<String, String> {
+        let (tx, mut rx) = channel::<Result<String, String>>(1);
+        let script = HSTRING::from(expr);
         w.with_webview(move |pw| {
             let tx2 = tx.clone();
             let r = (|| -> windows062::core::Result<()> {
                 let core = unsafe { pw.controller().CoreWebView2()? };
                 let handler = ExecuteScriptCompletedHandler::create(Box::new(move |res, out: String| {
-                    let _ = tx2.try_send(res.map(|_| out == "true").map_err(|e| e.to_string()));
+                    let _ = tx2.try_send(res.map(|_| out).map_err(|e| e.to_string()));
                     Ok(())
                 }));
                 unsafe { core.ExecuteScript(&script, &handler) }
@@ -171,7 +199,7 @@ mod platform {
     pub fn prepare(_: &tauri::WebviewWindow, _: f64, _: f64, _: f64) -> Result<(), String> {
         Err("rendering is only available on Windows for now".into())
     }
-    pub async fn eval_bool(_: &tauri::WebviewWindow, _: &str) -> Result<bool, String> {
+    pub async fn eval_json(_: &tauri::WebviewWindow, _: &str) -> Result<String, String> {
         Err("rendering is only available on Windows for now".into())
     }
     pub async fn capture(_: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {

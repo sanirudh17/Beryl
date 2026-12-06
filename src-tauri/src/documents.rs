@@ -49,10 +49,34 @@ impl Workspace {
     }
 
     /// Runs `f` on an open project.
-    fn with<T>(&self, project: &str, f: impl FnOnce(&mut Project) -> beryl_core::project::Result<T>) -> Result<T, String> {
+    pub(crate) fn with<T>(&self, project: &str, f: impl FnOnce(&mut Project) -> beryl_core::project::Result<T>) -> Result<T, String> {
         let mut projects = self.projects();
         let p = projects.get_mut(project).ok_or_else(|| format!("project {project} is not open"))?;
         f(p).map_err(|e| e.to_string())
+    }
+}
+
+impl Workspace {
+    /// Opens a project folder (or returns it if it is open already).
+    pub(crate) fn open_path(&self, path: &str) -> Result<ProjectInfo, String> {
+        if let Some(p) = self.projects().values().find(|p| Path::new(&p.info().path) == Path::new(path)) {
+            return Ok(p.info());
+        }
+        let p = Project::open(Path::new(path)).map_err(|e| e.to_string())?;
+        let info = p.info();
+        self.remember(&p);
+        self.projects().insert(info.id.clone(), p);
+        Ok(info)
+    }
+
+    /// The projects open right now.
+    pub(crate) fn open_projects(&self) -> Vec<ProjectInfo> {
+        self.projects().values().map(|p| p.info()).collect()
+    }
+
+    /// Recent projects, most recent first.
+    pub(crate) fn recent_projects(&self) -> Result<Vec<RecentProject>, String> {
+        self.recent.lock().unwrap_or_else(|e| e.into_inner()).recent(50).map_err(|e| e.to_string())
     }
 }
 
@@ -88,14 +112,7 @@ pub fn project_create(ws: Ws<'_>, parent: Option<String>, name: String) -> Resul
 #[tauri::command]
 #[specta::specta]
 pub fn project_open(ws: Ws<'_>, path: String) -> Result<ProjectInfo, String> {
-    if let Some(p) = ws.projects().values().find(|p| Path::new(&p.info().path) == Path::new(&path)) {
-        return Ok(p.info());
-    }
-    let p = Project::open(Path::new(&path)).map_err(|e| e.to_string())?;
-    let info = p.info();
-    ws.remember(&p);
-    ws.projects().insert(info.id.clone(), p);
-    Ok(info)
+    ws.open_path(&path)
 }
 
 #[tauri::command]

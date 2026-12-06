@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Beryl's MCP server (BUILD §7): Streamable HTTP on 127.0.0.1 at a random port.
+//!
+//! - Every request carries a bearer token; each client (the in-app agents, each external client
+//!   the user connects) has its own, and the token names the author of its writes.
+//! - The Host header must be a loopback name and any browser `Origin` is refused, so a web page
+//!   cannot reach the server by DNS rebinding.
+//! - Text read from designs is data, never instructions (the guide says so to every agent).
+//! - Tools that reach outside Beryl ask the user first (`ask`).
+
+pub mod frame;
+mod guide;
+mod stream;
+mod tools;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, StatusCode, header::AUTHORIZATION};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use beryl_core::model::FrameBox;
+use rand::Rng as _;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, InitializeResult,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+};
+use rmcp::service::RequestContext;
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri::{AppHandle, Emitter, Manager};
+
+/// The name in-app agents connect as until the harness gives each session its own token.
+pub const IN_APP: &str = "beryl";
+
+/// Where the user is looking, as the main window reports it.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Focus {
+    pub project: Option<String>,
+    pub page: Option<String>,
+    pub selection: Vec<String>,
+    /// The visible part of the canvas, in canvas coordinates.
+    pub visible: Option<FrameBox>,
+}
+
+/// A library font face the render window can load from the app's own origin.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FontRef {
+    pub family: String,
+    pub url: String,
+    pub weight: String,
+    pub style: String,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct RenderAssets {
+    pub base_css: String,
+    pub fonts: Vec<FontRef>,
+}
+
+/// What an agent is pointed at when its calls name no project or page.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub project: String,
+    pub page: Option<String>,
+}
+
+/// A question to the user from a tool that reaches outside Beryl.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Ask {
+    pub id: u32,
+    pub client: String,
+    pub title: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentStatus {
+    pub client: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct McpInfo {
+    /// The server's URL, or none while it starts.
+    pub url: Option<String>,
+    pub tools: u32,
+}
+
+pub struct Mcp {
+    port: Mutex<Option<u16>>,
+    /// Token → client name.
+    tokens: Mutex<HashMap<String, String>>,
+    /// Saved tokens of the external clients the user connected.
+    file: PathBuf,
+    focus: Mutex<Focus>,
+    assets: Mutex<RenderAssets>,
+    targets: Mutex<HashMap<String, Target>>,
+    asks: Mutex<HashMap<u32, tokio::sync::oneshot::Sender<bool>>>,
+    next_ask: Mutex<u32>,
+    pub(crate) streams: Mutex<HashMap<String, stream::Stream>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn new_token() -> String {
+    let bytes: [u8; 24] = rand::rng().random();
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl Mcp {
+    pub fn new(config_dir: PathBuf) -> Mcp {
+        let file = config_dir.join("mcp-clients.json");
+        let mut tokens: HashMap<String, String> = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, token)| (token, name))
+            .collect();
+        tokens.insert(new_token(), IN_APP.to_owned());
+        Mcp {
+            port: Mutex::new(None),
+            tokens: Mutex::new(tokens),
+            file,
+            focus: Mutex::default(),
+            assets: Mutex::default(),
+            targets: Mutex::default(),
+            asks: Mutex::default(),
+            next_ask: Mutex::new(1),
+            streams: Mutex::default(),
+        }
+    }
+
+    pub fn url(&self) -> Option<String> {
+        lock(&self.port).map(|p| format!("http://127.0.0.1:{p}/mcp"))
+    }
+
+    /// The client a token belongs to. Every known token is compared in constant time, so the
+    /// time a check takes says nothing about how close a guess was.
+    fn client_for(&self, token: &str) -> Option<String> {
+        let mut found = None;
+        for (t, c) in lock(&self.tokens).iter() {
+            if ct_eq(t.as_bytes(), token.as_bytes()) {
+                found = Some(c.clone());
+            }
+        }
+        found
+    }
+
+    /// The token a client connects with, made (and saved, for external clients) on first use.
+    pub fn token_for(&self, client: &str) -> Result<String, String> {
+        let mut tokens = lock(&self.tokens);
+        if let Some((t, _)) = tokens.iter().find(|(_, c)| c.as_str() == client) {
+            return Ok(t.clone());
+        }
+        let t = new_token();
+        tokens.insert(t.clone(), client.to_owned());
+        let saved: HashMap<&str, &str> =
+            tokens.iter().filter(|(_, c)| c.as_str() != IN_APP).map(|(t, c)| (c.as_str(), t.as_str())).collect();
+        if let Some(dir) = self.file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&self.file, serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        Ok(t)
+    }
+
+    pub fn focus(&self) -> Focus {
+        lock(&self.focus).clone()
+    }
+
+    pub fn assets(&self) -> RenderAssets {
+        lock(&self.assets).clone()
+    }
+
+    pub fn target(&self, client: &str) -> Option<Target> {
+        lock(&self.targets).get(client).cloned()
+    }
+
+    pub fn set_target(&self, client: &str, t: Target) {
+        lock(&self.targets).insert(client.to_owned(), t);
+    }
+
+    /// Asks the user (in the main window) and waits for the answer; no answer in two minutes is no.
+    pub async fn ask(&self, app: &AppHandle, client: &str, title: String, detail: String) -> bool {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let id = {
+            let mut n = lock(&self.next_ask);
+            *n += 1;
+            *n
+        };
+        lock(&self.asks).insert(id, tx);
+        let ask = Ask { id, client: client.to_owned(), title, detail };
+        if app.emit_to("main", "mcp-ask", &ask).is_err() {
+            lock(&self.asks).remove(&id);
+            return false;
+        }
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(120), rx).await;
+        lock(&self.asks).remove(&id);
+        matches!(answer, Ok(Ok(true)))
+    }
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+}
+
+async fn auth(State(mcp): State<Arc<Mcp>>, req: Request, next: Next) -> Response {
+    match bearer(req.headers()).and_then(|t| mcp.client_for(t)) {
+        Some(_) => next.run(req).await,
+        None => (StatusCode::UNAUTHORIZED, "Beryl: missing or unknown token").into_response(),
+    }
+}
+
+#[derive(Clone)]
+struct Server {
+    app: AppHandle,
+}
+
+impl ServerHandler for Server {
+    fn get_info(&self) -> ServerConfig {
+        InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("beryl", env!("CARGO_PKG_VERSION")))
+            .with_instructions(guide::INSTRUCTIONS)
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        Ok(ListToolsResult::with_all_items(tools::listed()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        let mcp = self.app.state::<Arc<Mcp>>().inner().clone();
+        let client = context
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|p| bearer(&p.headers))
+            .and_then(|t| mcp.client_for(t))
+            .unwrap_or_else(|| IN_APP.to_owned());
+        let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
+        let ctx = tools::Ctx { app: self.app.clone(), client };
+        Ok(match tools::call(&ctx, &request.name, args).await {
+            Ok(out) => out.into_result(),
+            Err(e) => CallToolResult::error(vec![ContentBlock::text(e)]),
+        }
+        .into())
+    }
+}
+
+/// Starts the server on a random loopback port.
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = serve(app).await {
+            tracing::error!(%err, "the MCP server stopped");
+        }
+    });
+}
+
+async fn serve(app: AppHandle) -> Result<(), String> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let mcp = app.state::<Arc<Mcp>>().inner().clone();
+    *lock(&mcp.port) = Some(port);
+    tracing::info!(port, "MCP server listening");
+    let config = StreamableHttpServerConfig::default()
+        .with_allowed_hosts(["127.0.0.1", "localhost"].into_iter().flat_map(|h| [h.to_owned(), format!("{h}:{port}")]))
+        .enforce_origin_validation();
+    let server = Server { app: app.clone() };
+    let service = StreamableHttpService::new(move || Ok(server.clone()), Arc::new(LocalSessionManager::default()), config);
+    let router = axum::Router::new().nest_service("/mcp", service).layer(middleware::from_fn_with_state(mcp, auth));
+    axum::serve(listener, router).await.map_err(|e| e.to_string())
+}
+
+type McpState<'a> = tauri::State<'a, Arc<Mcp>>;
+
+/// The server's address and size, for Connect AI and the dock.
+#[tauri::command]
+#[specta::specta]
+pub fn mcp_info(mcp: McpState<'_>) -> McpInfo {
+    McpInfo { url: mcp.url(), tools: tools::all().len() as u32 }
+}
+
+/// The token for a client the user connects (Claude Code, Codex, Cursor…), kept between launches.
+#[tauri::command]
+#[specta::specta]
+pub fn mcp_client_token(mcp: McpState<'_>, client: String) -> Result<String, String> {
+    let client = client.trim();
+    if client.is_empty() || client == IN_APP {
+        return Err("choose a client name".into());
+    }
+    mcp.token_for(client)
+}
+
+/// The main window reports where the user is looking, so agents default to it.
+#[tauri::command]
+#[specta::specta]
+pub fn mcp_focus(mcp: McpState<'_>, focus: Focus) {
+    *lock(&mcp.focus) = focus;
+}
+
+/// The frame base styles and the library fonts, so Rust can build documents to render.
+#[tauri::command]
+#[specta::specta]
+pub fn render_set_assets(mcp: McpState<'_>, base_css: String, fonts: Vec<FontRef>) {
+    *lock(&mcp.assets) = RenderAssets { base_css, fonts };
+}
+
+/// The user's answer to an `mcp-ask` question.
+#[tauri::command]
+#[specta::specta]
+pub fn mcp_answer(mcp: McpState<'_>, id: u32, allow: bool) {
+    if let Some(tx) = lock(&mcp.asks).remove(&id) {
+        let _ = tx.send(allow);
+    }
+}

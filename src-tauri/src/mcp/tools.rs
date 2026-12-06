@@ -1,0 +1,847 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The tool registry (BUILD §7), shared by in-app agents and external MCP clients.
+//!
+//! Every tool has a group, a short description (under 400 characters) and a JSON schema. The core
+//! set is listed by default; the rest are reachable through `find_tools` and `call_tool`, so
+//! agents are not flooded. Writes are authored `agent:<client>`.
+
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use base64::Engine as _;
+use beryl_core::model::{FrameBox, Kind, runs_text};
+use beryl_core::ops::{Op, OpsRequest, OpsResult, Position};
+use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotations};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Emitter, Manager};
+
+use super::{AgentStatus, Mcp, Target, frame, guide, stream};
+use crate::documents::Workspace;
+
+pub struct Ctx {
+    pub app: AppHandle,
+    pub client: String,
+}
+
+pub enum Out {
+    Json(Value),
+    Text(String),
+    Image { png: Vec<u8>, note: String },
+}
+
+impl Out {
+    pub fn into_result(self) -> CallToolResult {
+        match self {
+            Out::Json(v) => CallToolResult::success(vec![ContentBlock::text(v.to_string())]),
+            Out::Text(t) => CallToolResult::success(vec![ContentBlock::text(t)]),
+            Out::Image { png, note } => CallToolResult::success(vec![
+                ContentBlock::image(base64::engine::general_purpose::STANDARD.encode(png), "image/png"),
+                ContentBlock::text(note),
+            ]),
+        }
+    }
+}
+
+pub struct Def {
+    pub name: &'static str,
+    pub group: &'static str,
+    pub core: bool,
+    pub read_only: bool,
+    pub desc: &'static str,
+    pub schema: Value,
+}
+
+fn target_props(mut props: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+    props.insert(
+        "project".into(),
+        json!({"type": "string", "description": "Project id, name or folder path. Default: the one you opened, else the user's frontmost tab."}),
+    );
+    props.insert("page".into(), json!({"type": "string", "description": "Page id or name. Default: the current page."}));
+    props
+}
+
+fn schema(props: Value, required: &[&str], targeted: bool) -> Value {
+    let mut p = props.as_object().cloned().unwrap_or_default();
+    if targeted {
+        p = target_props(p);
+    }
+    json!({"type": "object", "properties": p, "required": required})
+}
+
+const STR: &str = "string";
+
+fn s(t: &str) -> Value {
+    json!({ "type": STR, "description": t })
+}
+fn n(t: &str) -> Value {
+    json!({ "type": "number", "description": t })
+}
+fn ids(t: &str) -> Value {
+    json!({ "type": "array", "items": { "type": STR }, "description": t })
+}
+
+#[rustfmt::skip]
+fn defs() -> Vec<Def> {
+    let pos = json!({"description": "\"first\", \"last\" (default), {\"before\": id}, {\"after\": id} or {\"index\": n}"});
+    let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
+    vec![
+        d("canvas_guide", "orientation", true, true,
+          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets.",
+          schema(json!({"topic": s("A topic name")}), &[], false)),
+        d("list_projects", "orientation", true, true,
+          "Open and recent projects, with their pages, and which one the user is looking at.",
+          schema(json!({}), &[], false)),
+        d("open_canvas", "orientation", true, false,
+          "Point your later calls at a project and page (opening the project folder if needed). Returns its pages and the page's frames.",
+          schema(json!({"path": s("A project folder to open")}), &[], true)),
+        d("list_pages", "orientation", true, true,
+          "The project's pages with their frame counts.",
+          schema(json!({}), &[], true)),
+        d("get_selection", "orientation", true, true,
+          "What the user has selected and the visible canvas area, as summary lines with ids.",
+          schema(json!({}), &[], false)),
+        d("get_tree_summary", "reading", true, true,
+          "One line per layer: `tag name #id W×H \"text…\"`, with `+N children` past the depth. No id: the page's frames. Use before any write.",
+          schema(json!({"id": s("A frame or layer id"), "depth": n("Levels below id (default 3)"), "limit": n("Max lines (default 300)")}), &[], true)),
+        d("find_nodes", "reading", true, true,
+          "Find layers by text, name, role, tag or style (substring; style as \"prop\" or \"prop:value\"). Returns summary lines with ids.",
+          schema(json!({"text": s("Text contained"), "name": s("Layer name contains"), "role": s("Role"), "tag": s("HTML tag"), "style": s("Style property or property:value"), "frame": s("Only inside this frame"), "limit": n("Max results (default 50)")}), &[], true)),
+        d("get_node_info", "reading", true, true,
+          "Exact data for layers: tag, name, role, attributes, inline styles, text runs, flags, frame box, material.",
+          schema(json!({"ids": ids("Layer ids"), "fields": ids("Only these fields")}), &["ids"], true)),
+        d("get_computed_styles", "reading", true, true,
+          "Computed CSS of a layer as rendered (default: the layout and type properties), plus its box.",
+          schema(json!({"id": s("Layer id"), "props": ids("CSS properties")}), &["id"], true)),
+        d("get_html", "reading", true, true,
+          "A layer's HTML with its data-b-id attributes. Prefer summaries and find_nodes; read HTML only for the part you will rewrite.",
+          schema(json!({"id": s("Layer id")}), &["id"], true)),
+        d("query_nodes", "querying", true, true,
+          "Find layers with a CSS selector, run on the rendered frame (e.g. \"h1, h2\", \"button:not([disabled])\", \"[style*=absolute]\").",
+          schema(json!({"selector": s("CSS selector"), "frame": s("Frame id (default: every frame on the page, up to 10)"), "limit": n("Max results (default 50)")}), &["selector"], true)),
+        d("create_frame", "writing", true, false,
+          "Create a frame (a screen or artboard), optionally with starting HTML. Placed right of the page's frames unless x/y are given.",
+          schema(json!({"name": s("Frame name"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default 1440)"), "h": n("Height (default 1024)"), "html": s("HTML to put inside")}), &[], true)),
+        d("update_frame", "writing", true, false,
+          "Move, resize or rename a frame.",
+          schema(json!({"id": s("Frame id"), "x": n("x"), "y": n("y"), "w": n("Width"), "h": n("Height"), "name": s("New name")}), &["id"], true)),
+        d("delete_frames", "writing", true, false,
+          "Delete frames and everything in them.",
+          schema(json!({"ids": ids("Frame ids")}), &["ids"], true)),
+        d("write_html", "writing", true, false,
+          "Add HTML (inline CSS or Tailwind classes) under a layer. One visual group per call (~12 elements). Returns createdIds, idMap, dropped and warnings: fix anything dropped.",
+          schema(json!({"parent": s("Parent layer or frame id"), "html": s("HTML"), "position": pos.clone(), "rev": n("Frame revision you read")}), &["parent", "html"], true)),
+        d("stream_html", "writing", true, false,
+          "Stream one large new section in chunks; each element lands as soon as it is complete. Pass start: true with the parent on the first chunk and done: true on the last.",
+          schema(json!({"parent": s("Parent id (first chunk)"), "chunk": s("Next piece of HTML"), "start": json!({"type": "boolean"}), "done": json!({"type": "boolean"})}), &["chunk"], true)),
+        d("apply_ops", "writing", true, false,
+          "Atomic batch of edits by id: set_styles, set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material. Returns only deltas and conflicts.",
+          schema(json!({"ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key")}), &["ops"], true)),
+        d("claim_nodes", "writing", true, false,
+          "Hold layers while you edit them; others see your outline. Claims expire (default 5 minutes).",
+          schema(json!({"ids": ids("Layer ids"), "ttlMs": n("Milliseconds")}), &["ids"], true)),
+        d("release_nodes", "writing", true, false,
+          "Release layers you claimed.",
+          schema(json!({"ids": ids("Layer ids")}), &["ids"], true)),
+        d("get_screenshot", "seeing", true, true,
+          "A PNG of a frame or a single layer, at most 1280 px on the long edge by default. After every screenshot write one line: \"Verdict: …\".",
+          schema(json!({"id": s("Frame or layer id"), "scale": n("Device pixels per CSS pixel")}), &["id"], true)),
+        d("inspect_frame", "quality", true, true,
+          "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast) with ids, plus the design in use: fonts, text styles, colours, fills, radii.",
+          schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
+        d("get_guidelines", "memory", true, true,
+          "The project's guidelines for agents and the decisions recorded so far. Follow them.",
+          schema(json!({}), &[], true)),
+        d("set_guidelines", "memory", false, false,
+          "Replace the project's guidelines (only when the user asks).",
+          schema(json!({"text": s("Guidelines, markdown")}), &["text"], true)),
+        d("save_decision", "memory", true, false,
+          "Record a design decision the user made, so later threads follow it.",
+          schema(json!({"what": s("The decision"), "why": s("The reason")}), &["what"], true)),
+        d("set_status", "presence", true, false,
+          "One short line the user sees beside your work, e.g. \"Building the pricing cards\". Empty clears it.",
+          schema(json!({"line": s("Status line")}), &["line"], false)),
+        d("export", "seeing", false, true,
+          "Export a frame as PNG (scale default 2) or as a static HTML document.",
+          schema(json!({"id": s("Frame id"), "format": s("png or html"), "scale": n("Scale for png")}), &["id"], true)),
+    ]
+}
+
+static ALL: OnceLock<Vec<Def>> = OnceLock::new();
+
+pub fn all() -> &'static [Def] {
+    ALL.get_or_init(defs)
+}
+
+fn tool_of(d: &Def) -> Tool {
+    let schema: JsonObject = d.schema.as_object().cloned().unwrap_or_default();
+    let mut ann = ToolAnnotations::new();
+    ann.read_only_hint = Some(d.read_only);
+    Tool::new(d.name, d.desc, schema).annotate(ann)
+}
+
+/// The tools listed by default: the core set plus `find_tools` and `call_tool`.
+pub fn listed() -> Vec<Tool> {
+    let mut out: Vec<Tool> = all().iter().filter(|d| d.core).map(tool_of).collect();
+    out.push(Tool::new(
+        "find_tools",
+        "Search Beryl's other tools by keyword or group (design system, assets, quality, prototype, review…). Returns names, descriptions and schemas to use with call_tool.",
+        schema(json!({"query": s("Keywords or a group")}), &[], false).as_object().cloned().unwrap_or_default(),
+    ));
+    out.push(Tool::new(
+        "call_tool",
+        "Call a tool found with find_tools.",
+        schema(json!({"name": s("Tool name"), "arguments": json!({"type": "object"})}), &["name"], false)
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    ));
+    out
+}
+
+// ---------- arguments ----------
+
+fn opt(a: &Value, k: &str) -> Option<String> {
+    a.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned)
+}
+fn req(a: &Value, k: &str) -> Result<String, String> {
+    opt(a, k).ok_or_else(|| format!("missing {k}"))
+}
+fn num(a: &Value, k: &str) -> Option<f64> {
+    a.get(k).and_then(|v| v.as_f64()).filter(|v| v.is_finite())
+}
+fn list(a: &Value, k: &str) -> Vec<String> {
+    match a.get(k) {
+        Some(Value::Array(v)) => v.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
+        Some(Value::String(s)) => vec![s.clone()],
+        _ => vec![],
+    }
+}
+
+impl Ctx {
+    fn ws(&self) -> Arc<Workspace> {
+        self.app.state::<Arc<Workspace>>().inner().clone()
+    }
+    fn mcp(&self) -> Arc<Mcp> {
+        self.app.state::<Arc<Mcp>>().inner().clone()
+    }
+    fn origin(&self) -> String {
+        format!("agent:{}", self.client)
+    }
+
+    /// The project and page a call works on (see `target_props`).
+    fn target(&self, a: &Value) -> Result<(String, String), String> {
+        let ws = self.ws();
+        let mcp = self.mcp();
+        let open = ws.open_projects();
+        let mine = mcp.target(&self.client);
+        let focus = mcp.focus();
+        let project = if let Some(p) = opt(a, "project") {
+            if let Some(i) = open.iter().find(|i| i.id == p || i.path == p || i.name.eq_ignore_ascii_case(&p)) {
+                i.id.clone()
+            } else if Path::new(&p).join("project.json").is_file() {
+                ws.open_path(&p)?.id
+            } else {
+                return Err(format!("no open project {p}: list_projects shows them, open_canvas opens one"));
+            }
+        } else if let Some(t) = mine.as_ref().filter(|t| open.iter().any(|i| i.id == t.project)) {
+            t.project.clone()
+        } else if let Some(p) = focus.project.clone().filter(|p| open.iter().any(|i| &i.id == p)) {
+            p
+        } else if open.len() == 1 {
+            open[0].id.clone()
+        } else {
+            return Err("no project is open: call list_projects, then open_canvas".into());
+        };
+        let pages = ws.with(&project, |p| Ok(p.pages()))?;
+        let has = |id: &str| pages.iter().any(|x| x.id == id);
+        let page = if let Some(pg) = opt(a, "page") {
+            pages
+                .iter()
+                .find(|x| x.id == pg || x.name.eq_ignore_ascii_case(&pg))
+                .map(|x| x.id.clone())
+                .ok_or_else(|| format!("no page {pg}; list_pages shows them"))?
+        } else if let Some(pg) = mine.filter(|t| t.project == project).and_then(|t| t.page).filter(|p| has(p)) {
+            pg
+        } else if let Some(pg) = focus.page.filter(|p| focus.project.as_deref() == Some(&project) && has(p)) {
+            pg
+        } else {
+            pages.first().map(|p| p.id.clone()).ok_or("the project has no pages")?
+        };
+        Ok((project, page))
+    }
+
+    /// The frame a layer belongs to.
+    fn frame_of(&self, project: &str, page: &str, id: &str) -> Result<String, String> {
+        self.ws()
+            .with(project, |p| Ok(p.page(page)?.frame_of(id)))?
+            .ok_or_else(|| format!("no layer {id} on this page"))
+    }
+}
+
+fn indent(lines: &[beryl_core::page::TreeLine]) -> String {
+    lines.iter().map(|l| format!("{}{}", "  ".repeat(l.depth as usize), l.line)).collect::<Vec<_>>().join("\n")
+}
+
+fn ops_out(r: &OpsResult) -> Value {
+    let mut v = json!({
+        "applied": r.applied,
+        "rev": r.rev,
+        "createdIds": r.created,
+        "changed": r.changed.len(),
+    });
+    let o = v.as_object_mut().expect("object");
+    if !r.deleted.is_empty() {
+        o.insert("deleted".into(), json!(r.deleted));
+    }
+    if !r.id_map.is_empty() {
+        o.insert("idMap".into(), json!(r.id_map.iter().cloned().collect::<std::collections::BTreeMap<_, _>>()));
+    }
+    if !r.dropped.is_empty() {
+        o.insert("dropped".into(), json!(r.dropped));
+    }
+    if !r.warnings.is_empty() {
+        o.insert("warnings".into(), json!(r.warnings));
+    }
+    if !r.conflicts.is_empty() {
+        o.insert("conflicts".into(), json!(r.conflicts));
+        o.insert("fresh".into(), json!(indent(&r.fresh)));
+    }
+    if r.replayed {
+        o.insert("replayed".into(), json!(true));
+    }
+    v
+}
+
+/// Calls a tool by name.
+pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
+    let start = Instant::now();
+    let out = dispatch(ctx, name, a).await;
+    tracing::debug!(tool = name, client = %ctx.client, ms = start.elapsed().as_secs_f64() * 1000.0, ok = out.is_ok(), "tool call");
+    out
+}
+
+async fn dispatch(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
+    match name {
+        "find_tools" => Ok(find_tools(&a)),
+        "call_tool" => {
+            let inner = req(&a, "name")?;
+            if inner == "call_tool" || inner == "find_tools" {
+                return Err("call that tool directly".into());
+            }
+            Box::pin(dispatch(ctx, &inner, a.get("arguments").cloned().unwrap_or(json!({})))).await
+        }
+        _ if all().iter().any(|d| d.name == name) => run(ctx, name, &a).await,
+        _ => Err(format!("no tool {name}; find_tools lists them")),
+    }
+}
+
+fn find_tools(a: &Value) -> Out {
+    let q = opt(a, "query").unwrap_or_default().to_ascii_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let hits: Vec<Value> = all()
+        .iter()
+        .filter(|d| {
+            let hay = format!("{} {} {}", d.name, d.group, d.desc).to_ascii_lowercase();
+            words.is_empty() || words.iter().any(|w| hay.contains(w))
+        })
+        .map(|d| json!({"name": d.name, "group": d.group, "description": d.desc, "inputSchema": d.schema}))
+        .collect();
+    Out::Json(json!({ "tools": hits }))
+}
+
+async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
+    let ws = ctx.ws();
+    let mcp = ctx.mcp();
+    let origin = ctx.origin();
+    match name {
+        "canvas_guide" => Ok(Out::Text(guide::topic(opt(a, "topic").as_deref())?.to_owned())),
+
+        "list_projects" => {
+            let focus = mcp.focus();
+            let open: Vec<Value> = ws
+                .open_projects()
+                .into_iter()
+                .map(|i| {
+                    let pages = ws.with(&i.id, |p| Ok(p.pages())).unwrap_or_default();
+                    json!({"id": i.id, "name": i.name, "path": i.path, "frontmost": focus.project.as_deref() == Some(&i.id),
+                           "pages": pages.iter().map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>()})
+                })
+                .collect();
+            let recent: Vec<Value> = ws
+                .recent_projects()?
+                .into_iter()
+                .filter(|r| Path::new(&r.path).exists())
+                .take(20)
+                .map(|r| json!({"name": r.name, "path": r.path, "pinned": r.pinned}))
+                .collect();
+            Ok(Out::Json(json!({"open": open, "recent": recent})))
+        }
+
+        "open_canvas" => {
+            let mut a = a.clone();
+            if let Some(path) = opt(&a, "path") {
+                let info = ws.open_path(&path)?;
+                a["project"] = json!(info.id);
+            }
+            let (project, page) = ctx.target(&a)?;
+            mcp.set_target(&ctx.client, Target { project: project.clone(), page: Some(page.clone()) });
+            let (pages, frames) = ws.with(&project, |p| {
+                let pages = p.pages();
+                let pg = p.page(&page)?;
+                let frames: Vec<String> = pg
+                    .frames()
+                    .iter()
+                    .flat_map(|f| pg.tree_summary(f, 0, 1))
+                    .map(|l| l.line)
+                    .collect();
+                Ok((pages, frames))
+            })?;
+            Ok(Out::Json(json!({
+                "project": project, "page": page,
+                "pages": pages.iter().map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>(),
+                "frames": frames,
+            })))
+        }
+
+        "list_pages" => {
+            let (project, _) = ctx.target(a)?;
+            let pages = ws.with(&project, |p| {
+                let infos = p.pages();
+                let mut out = Vec::new();
+                for i in infos {
+                    let count = p.page(&i.id)?.frames().len();
+                    out.push(json!({"id": i.id, "name": i.name, "frames": count}));
+                }
+                Ok(out)
+            })?;
+            Ok(Out::Json(json!({ "project": project, "pages": pages })))
+        }
+
+        "get_selection" => {
+            let f = mcp.focus();
+            let (Some(project), Some(page)) = (f.project.clone(), f.page.clone()) else {
+                return Ok(Out::Json(json!({"selection": [], "note": "the user has no page open"})));
+            };
+            let lines = ws.with(&project, |p| {
+                let pg = p.page(&page)?;
+                Ok(f.selection.iter().flat_map(|id| pg.tree_summary(id, 0, 1)).map(|l| l.line).collect::<Vec<_>>())
+            })?;
+            Ok(Out::Json(json!({"project": project, "page": page, "selection": lines, "visible": f.visible})))
+        }
+
+        "get_tree_summary" => {
+            let (project, page) = ctx.target(a)?;
+            let depth = num(a, "depth").unwrap_or(3.0).clamp(0.0, 30.0) as u32;
+            let limit = num(a, "limit").unwrap_or(300.0).clamp(1.0, 5000.0) as usize;
+            let text = ws.with(&project, |p| {
+                let pg = p.page(&page)?;
+                Ok(match opt(a, "id") {
+                    Some(id) => {
+                        if !pg.exists(&id) {
+                            return Err(beryl_core::project::ProjectError::Invalid(format!("no layer {id}")));
+                        }
+                        let frame = pg.frame_of(&id).unwrap_or_default();
+                        format!("rev {}\n{}", pg.rev(&frame), indent(&pg.tree_summary(&id, depth, limit)))
+                    }
+                    None => {
+                        let frames = pg.frames();
+                        if frames.is_empty() {
+                            "The page has no frames yet: create_frame makes one.".to_owned()
+                        } else {
+                            frames
+                                .iter()
+                                .map(|f| {
+                                    let n = pg.node(f);
+                                    let b = n.as_ref().and_then(|n| n.frame).unwrap_or_default();
+                                    let mut line = pg.tree_summary(f, 0, 1).first().map(|l| l.line.clone()).unwrap_or_default();
+                                    line.push_str(&format!(" at {},{} rev {}", b.x, b.y, pg.rev(f)));
+                                    line
+                                })
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        }
+                    }
+                })
+            })?;
+            Ok(Out::Text(text))
+        }
+
+        "find_nodes" => {
+            let (project, page) = ctx.target(a)?;
+            let limit = num(a, "limit").unwrap_or(50.0).clamp(1.0, 500.0) as usize;
+            let (text, nm, role, tag, style) = (
+                opt(a, "text").map(|s| s.to_lowercase()),
+                opt(a, "name").map(|s| s.to_lowercase()),
+                opt(a, "role").map(|s| s.to_lowercase()),
+                opt(a, "tag").map(|s| s.to_lowercase()),
+                opt(a, "style").map(|s| s.to_lowercase()),
+            );
+            let within = opt(a, "frame");
+            let lines = ws.with(&project, |p| {
+                let pg = p.page(&page)?;
+                let mut hits: Vec<(String, String)> = pg
+                    .snapshot()
+                    .into_values()
+                    .filter(|n| within.as_ref().is_none_or(|f| n.root.as_ref() == Some(f) || &n.id == f))
+                    .filter(|n| text.as_ref().is_none_or(|t| runs_text(&n.text).to_lowercase().contains(t)))
+                    .filter(|n| nm.as_ref().is_none_or(|t| n.name.as_deref().unwrap_or("").to_lowercase().contains(t)))
+                    .filter(|n| role.as_ref().is_none_or(|t| n.role.as_deref().unwrap_or("").to_lowercase() == *t))
+                    .filter(|n| tag.as_ref().is_none_or(|t| n.tag.to_lowercase() == *t || (t == "frame" && n.kind == Kind::Frame)))
+                    .filter(|n| {
+                        style.as_ref().is_none_or(|t| {
+                            let (k, v) = t.split_once(':').map(|(k, v)| (k.trim(), Some(v.trim()))).unwrap_or((t.trim(), None));
+                            n.style.iter().any(|(sk, sv)| sk.to_lowercase() == k && v.is_none_or(|v| sv.to_lowercase().contains(v)))
+                        })
+                    })
+                    .map(|n| (n.root.clone().unwrap_or_default(), n.id))
+                    .collect();
+                hits.sort();
+                let total = hits.len();
+                let lines: Vec<String> = hits
+                    .iter()
+                    .take(limit)
+                    .flat_map(|(_, id)| pg.tree_summary(id, 0, 1))
+                    .map(|l| l.line)
+                    .collect();
+                Ok(json!({"count": total, "nodes": lines}))
+            })?;
+            Ok(Out::Json(lines))
+        }
+
+        "get_node_info" => {
+            let (project, page) = ctx.target(a)?;
+            let want = list(a, "fields");
+            let out = ws.with(&project, |p| {
+                let pg = p.page(&page)?;
+                let mut out = serde_json::Map::new();
+                for id in list(a, "ids") {
+                    let Some(n) = pg.node(&id) else {
+                        out.insert(id, Value::Null);
+                        continue;
+                    };
+                    let mut v = serde_json::to_value(&n).unwrap_or(Value::Null);
+                    if let Some(o) = v.as_object_mut() {
+                        o.insert("text".into(), json!(runs_text(&n.text)));
+                        o.insert("frameRev".into(), json!(pg.rev(n.root.as_deref().unwrap_or(&id))));
+                        if !want.is_empty() {
+                            o.retain(|k, _| k == "id" || want.iter().any(|w| w == k));
+                        }
+                        o.retain(|_, v| !(v.is_null() || v.as_array().is_some_and(|a| a.is_empty()) || v == &json!(false)));
+                    }
+                    out.insert(id, v);
+                }
+                Ok(Value::Object(out))
+            })?;
+            Ok(Out::Json(out))
+        }
+
+        "get_html" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let html = ws.with(&project, |p| p.html(&page, &id, true))?;
+            const CAP: usize = 60_000;
+            Ok(Out::Text(if html.len() > CAP {
+                let mut end = CAP;
+                while !html.is_char_boundary(end) {
+                    end -= 1;
+                }
+                format!("{}\n<!-- cut at {CAP} of {} bytes: read smaller layers -->", &html[..end], html.len())
+            } else {
+                html
+            }))
+        }
+
+        "get_computed_styles" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let f = ctx.frame_of(&project, &page, &id)?;
+            let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 1.0).await?;
+            let v = frame::eval(&loaded, frame::COMPUTED, &json!({"id": id, "props": list(a, "props")})).await?;
+            if v.is_null() {
+                return Err(format!("{id} is not rendered (hidden or empty)"));
+            }
+            Ok(Out::Json(v))
+        }
+
+        "query_nodes" => {
+            let (project, page) = ctx.target(a)?;
+            let selector = req(a, "selector")?;
+            let limit = num(a, "limit").unwrap_or(50.0).clamp(1.0, 500.0) as usize;
+            let frames = match opt(a, "frame") {
+                Some(f) => vec![ctx.frame_of(&project, &page, &f)?],
+                None => ws.with(&project, |p| Ok(p.page(&page)?.frames()))?.into_iter().take(10).collect(),
+            };
+            let mut results = Vec::new();
+            for f in frames {
+                let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
+                let v = frame::eval(&loaded, frame::QUERY, &json!({"selector": selector, "limit": limit})).await?;
+                if let Some(e) = v.get("error") {
+                    return Err(format!("bad selector: {e}"));
+                }
+                results.push(json!({"frame": f, "count": v["count"], "nodes": v["nodes"]}));
+            }
+            Ok(Out::Json(json!({ "results": results })))
+        }
+
+        "create_frame" => {
+            let (project, page) = ctx.target(a)?;
+            let w = num(a, "w").unwrap_or(1440.0).clamp(1.0, 20_000.0);
+            let h = num(a, "h").unwrap_or(1024.0).clamp(1.0, 50_000.0);
+            let (x, y) = match (num(a, "x"), num(a, "y")) {
+                (Some(x), Some(y)) => (x, y),
+                (px, py) => {
+                    let boxes: Vec<FrameBox> = ws.with(&project, |p| {
+                        let pg = p.page(&page)?;
+                        Ok(pg.frames().iter().filter_map(|f| pg.node(f).and_then(|n| n.frame)).collect())
+                    })?;
+                    let right = boxes.iter().map(|b| b.x + b.w).fold(f64::NEG_INFINITY, f64::max);
+                    let top = boxes.iter().map(|b| b.y).fold(f64::INFINITY, f64::min);
+                    (
+                        px.unwrap_or(if right.is_finite() { right + 120.0 } else { 0.0 }),
+                        py.unwrap_or(if top.is_finite() { top } else { 0.0 }),
+                    )
+                }
+            };
+            let name = opt(a, "name");
+            let id = ws.with(&project, |p| p.create_frame(&page, &origin, name.as_deref(), FrameBox { x, y, w, h }))?;
+            let mut out = json!({"id": id, "x": x, "y": y, "w": w, "h": h});
+            if let Some(html) = opt(a, "html") {
+                let r = apply(ctx, &project, &page, &id, None, vec![Op::InsertHtml { parent: id.clone(), html, position: Position::Last }], None)?;
+                merge(&mut out, ops_out(&r));
+            }
+            Ok(Out::Json(out))
+        }
+
+        "update_frame" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let name = opt(a, "name");
+            ws.with(&project, |p| {
+                let pg = p.page(&page)?;
+                let b = pg
+                    .node(&id)
+                    .and_then(|n| n.frame)
+                    .ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{id} is not a frame")))?;
+                let nb = FrameBox {
+                    x: num(a, "x").unwrap_or(b.x),
+                    y: num(a, "y").unwrap_or(b.y),
+                    w: num(a, "w").unwrap_or(b.w).max(1.0),
+                    h: num(a, "h").unwrap_or(b.h).max(1.0),
+                };
+                p.update_frame(&page, &origin, &id, nb, name.as_deref().map(Some))
+            })?;
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "delete_frames" => {
+            let (project, page) = ctx.target(a)?;
+            let ids = list(a, "ids");
+            ws.with(&project, |p| p.delete_frames(&page, &origin, &ids))?;
+            Ok(Out::Json(json!({"deleted": ids})))
+        }
+
+        "write_html" => {
+            let (project, page) = ctx.target(a)?;
+            let parent = req(a, "parent")?;
+            let html = a.get("html").and_then(|v| v.as_str()).ok_or("missing html")?.to_owned();
+            let position: Position = match a.get("position") {
+                None | Some(Value::Null) => Position::Last,
+                Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("position: {e}"))?,
+            };
+            let f = ctx.frame_of(&project, &page, &parent)?;
+            let rev = num(a, "rev").map(|r| r as u64);
+            let r = apply(ctx, &project, &page, &f, rev, vec![Op::InsertHtml { parent, html, position }], None)?;
+            Ok(Out::Json(ops_out(&r)))
+        }
+
+        "stream_html" => {
+            let (project, page) = ctx.target(a)?;
+            let key = format!("{}/{project}/{page}", ctx.client);
+            let chunk = a.get("chunk").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+            let done = a.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+            let mut st = {
+                let mut streams = mcp.streams.lock().unwrap_or_else(|e| e.into_inner());
+                if a.get("start").and_then(|v| v.as_bool()).unwrap_or(false) || !streams.contains_key(&key) {
+                    let parent = opt(a, "parent").ok_or("the first chunk needs parent (and start: true)")?;
+                    streams.insert(key.clone(), stream::Stream { parent, ..Default::default() });
+                }
+                streams.remove(&key).unwrap_or_default()
+            };
+            st.buf.push_str(&chunk);
+            let cut = if done { st.buf.len() } else { stream::complete_prefix(&st.buf) };
+            let mut landed = json!({"createdIds": []});
+            if cut > 0 && !st.buf[..cut].trim().is_empty() {
+                let html: String = st.buf.drain(..cut).collect();
+                let f = ctx.frame_of(&project, &page, &st.parent)?;
+                let r = apply(ctx, &project, &page, &f, None, vec![Op::InsertHtml { parent: st.parent.clone(), html, position: Position::Last }], None)?;
+                st.created.extend(r.created.iter().cloned());
+                landed = ops_out(&r);
+            } else if cut > 0 {
+                st.buf.drain(..cut);
+            }
+            let waiting = st.buf.len();
+            let total = st.created.len();
+            if !done {
+                mcp.streams.lock().unwrap_or_else(|e| e.into_inner()).insert(key, st);
+            }
+            merge(&mut landed, json!({"waiting": waiting, "createdSoFar": total, "done": done}));
+            Ok(Out::Json(landed))
+        }
+
+        "apply_ops" => {
+            let (project, page) = ctx.target(a)?;
+            let ops: Vec<Op> = serde_json::from_value(a.get("ops").cloned().unwrap_or(json!([])))
+                .map_err(|e| format!("ops: {e}. Each op is an object like {{\"op\":\"set_text\",\"id\":\"…\",\"text\":\"…\"}}"))?;
+            if ops.is_empty() {
+                return Err("no ops".into());
+            }
+            let f = match opt(a, "frame") {
+                Some(f) => f,
+                None => {
+                    let first = serde_json::to_value(&ops[0]).unwrap_or(Value::Null);
+                    let id = ["id", "parent"]
+                        .iter()
+                        .find_map(|k| first.get(*k).and_then(|v| v.as_str()).map(str::to_owned))
+                        .or_else(|| first.get("ids").and_then(|v| v.get(0)).and_then(|v| v.as_str()).map(str::to_owned))
+                        .ok_or("pass frame")?;
+                    ctx.frame_of(&project, &page, &id)?
+                }
+            };
+            let rev = num(a, "rev").map(|r| r as u64);
+            let r = apply(ctx, &project, &page, &f, rev, ops, opt(a, "mutationId"))?;
+            Ok(Out::Json(ops_out(&r)))
+        }
+
+        "claim_nodes" => {
+            let (project, _) = ctx.target(a)?;
+            let ttl = num(a, "ttlMs").unwrap_or(300_000.0) as i64;
+            let c = ws.with(&project, |p| p.claim(&list(a, "ids"), &origin, ttl))?;
+            Ok(Out::Json(json!({ "claimed": c })))
+        }
+
+        "release_nodes" => {
+            let (project, _) = ctx.target(a)?;
+            ws.with(&project, |p| p.release(&list(a, "ids"), &origin))?;
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "get_screenshot" | "export" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let f = ctx.frame_of(&project, &page, &id)?;
+            if name == "export" && opt(a, "format").as_deref() == Some("html") {
+                return Ok(Out::Text(frame::document(&ctx.app, &project, &page, &f)?.html));
+            }
+            screenshot(ctx, &project, &page, &f, &id, num(a, "scale"), name == "export").await
+        }
+
+        "inspect_frame" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let f = ctx.frame_of(&project, &page, &id)?;
+            let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
+            let mut v = frame::eval(&loaded, frame::INSPECT, &Value::Null).await?;
+            v["frame"] = json!(f);
+            Ok(Out::Json(v))
+        }
+
+        "get_guidelines" => {
+            let (project, _) = ctx.target(a)?;
+            let (g, d) = ws.with(&project, |p| Ok((p.note("guidelines")?, p.note("decisions")?)))?;
+            let decisions: Vec<Value> =
+                d.unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+            Ok(Out::Json(json!({
+                "guidelines": g.unwrap_or_else(|| "None yet. Follow the canvas_guide and the existing design.".into()),
+                "decisions": decisions,
+            })))
+        }
+
+        "set_guidelines" => {
+            let (project, _) = ctx.target(a)?;
+            let text = req(a, "text")?;
+            ws.with(&project, |p| p.set_note("guidelines", &text))?;
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "save_decision" => {
+            let (project, _) = ctx.target(a)?;
+            let line = json!({"what": req(a, "what")?, "why": opt(a, "why"), "by": ctx.client, "at": beryl_core::store::now_ms()});
+            ws.with(&project, |p| {
+                let mut d = p.note("decisions")?.unwrap_or_default();
+                d.push_str(&line.to_string());
+                d.push('\n');
+                p.set_note("decisions", &d)
+            })?;
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "set_status" => {
+            let line: String = opt(a, "line").unwrap_or_default().chars().take(120).collect();
+            let _ = ctx.app.emit_to("main", "agent-status", AgentStatus { client: ctx.client.clone(), line });
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        _ => Err(format!("{name} is not available yet")),
+    }
+}
+
+fn merge(into: &mut Value, from: Value) {
+    if let (Some(o), Value::Object(f)) = (into.as_object_mut(), from) {
+        o.extend(f);
+    }
+}
+
+fn apply(
+    ctx: &Ctx,
+    project: &str,
+    page: &str,
+    frame: &str,
+    rev: Option<u64>,
+    ops: Vec<Op>,
+    mutation_id: Option<String>,
+) -> Result<OpsResult, String> {
+    let req = OpsRequest { frame: frame.to_owned(), rev, ops, mutation_id };
+    ctx.ws().with(project, |p| p.apply_ops(page, &req, &ctx.origin()))
+}
+
+/// The long edge of a default screenshot, in pixels (BUILD §7 rule 7).
+const SHOT_EDGE: f64 = 1280.0;
+
+async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, scale: Option<f64>, export: bool) -> Result<Out, String> {
+    let doc = frame::document(&ctx.app, project, page, f)?;
+    let long = doc.w.max(doc.h);
+    if id == f {
+        let scale = scale.unwrap_or(if export { 2.0 } else { (SHOT_EDGE / long).min(2.0) });
+        let loaded = crate::render::load(&ctx.app, &doc.html, doc.w, doc.h, scale).await?;
+        let png = loaded.capture().await?;
+        return Ok(Out::Image {
+            png,
+            note: format!(
+                "Frame {f}, {}×{} at {:.2}×.{}",
+                doc.w,
+                doc.h,
+                scale,
+                if export { "" } else { " Now write one line: \"Verdict: …\"" }
+            ),
+        });
+    }
+    // A layer: find its box, then render at a scale that makes it about SHOT_EDGE on its long side.
+    let loaded = crate::render::load(&ctx.app, &doc.html, doc.w, doc.h, 1.0).await?;
+    let r = frame::eval(&loaded, frame::RECT, &json!(id)).await?;
+    drop(loaded);
+    let (x, y, w, h) = (r["x"].as_f64(), r["y"].as_f64(), r["w"].as_f64(), r["h"].as_f64());
+    let (Some(x), Some(y), Some(w), Some(h)) = (x, y, w, h) else {
+        return Err(format!("{id} is not rendered (hidden or empty)"));
+    };
+    if w < 1.0 || h < 1.0 {
+        return Err(format!("{id} has no size ({w}×{h})"));
+    }
+    let scale = scale.unwrap_or((SHOT_EDGE / w.max(h)).min(2.0)).min(8192.0 / long);
+    let loaded = crate::render::load(&ctx.app, &doc.html, doc.w, doc.h, scale).await?;
+    let png = frame::crop(&loaded.capture().await?, x, y, w, h, scale)?;
+    Ok(Out::Image {
+        png,
+        note: format!("Layer {id}, {}×{} at {:.2}×. Now write one line: \"Verdict: …\"", w.round(), h.round(), scale),
+    })
+}

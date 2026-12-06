@@ -51,7 +51,9 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 5 — MCP server and tool registry
 
-- [ ] rmcp Streamable HTTP, per-session/per-client tokens, Host/Origin checks, stdio shim (`beryl mcp`)
+- [x] rmcp Streamable HTTP, per-client tokens, Host/Origin checks (D-095–D-096)
+- [ ] stdio shim (`beryl mcp`); per-session tokens arrive with the harness (step 6)
+- [x] Core tools: orientation, reading, writing (incl. `stream_html`), screenshots, `inspect_frame`, `query_nodes`, memory, presence, `find_tools`/`call_tool`, `canvas_guide` topics, the Verdict rule (D-097–D-101)
 - [ ] Every §7 tool (80+), `canvas_guide` topics (workflow, layout, type, color, components, mobile, review, materials), core-25 default + `find_tools`/`call_tool`, descriptions < 400 chars, the Verdict rule
 - [ ] Keyless assets: bundled Lucide/Tabler/Phosphor/Material Symbols + Simple Icons; online Iconify, svgl, Openverse, Wikimedia (switchable, labelled); Beryl's own backgrounds library; `vectorize_image` via `vtracer`
 - [ ] Bring-your-own assets through the agent (user request, 2026-12-07): `upload_font` / `import_asset(url)` let an agent that found a new open-source font or an image on the web add it to the project. The fetch asks first; fonts are accepted only with an embeddable licence (OFL, Apache, MIT…), stored in `assets/` with their licence, listed in the font picker under "Project", and sent to frames as bytes (D-084). Unlicensed or unknown fonts get the closest open swap instead. Images keep source and licence for attribution in exports. Agents design on the canvas with these assets like any other.
