@@ -1,0 +1,516 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./glass.css";
+
+/* Tailwind utilities that read Beryl's tokens, so a runtime accent or tone change restyles everything. */
+@theme inline {
+  --color-window: var(--bg-window);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-hairline: var(--hairline);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-on-accent: var(--on-accent);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --radius-tag: var(--r-tag);
+  --radius-row: var(--r-row);
+  --radius-control: var(--r-control);
+  --radius-card: var(--r-card);
+  --radius-island: var(--r-island);
+  --radius-dialog: var(--r-dialog);
+
+  --ease-out: var(--ease);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  body {
+    background: var(--bg-window);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 400;
+    font-feature-settings: "ss01" 0;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    user-select: none;
+    cursor: default;
+  }
+
+  /* Browser surfaces carry the palette too. */
+  ::selection {
+    background: var(--accent-subtle);
+    color: var(--text);
+  }
+  input,
+  textarea {
+    caret-color: var(--accent);
+    user-select: text;
+  }
+  :focus-visible {
+    outline: 2px solid var(--selection);
+    outline-offset: 1px;
+    border-radius: var(--r-control);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--text) 18%, transparent);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklab, var(--text) 30%, transparent);
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  button {
+    cursor: default;
+  }
+}
+
+/* Type roles (BUILD §12). */
+@utility t-body {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+@utility t-secondary {
+  font-size: 12px;
+  line-height: 16px;
+}
+@utility t-label {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+}
+@utility t-panel-title {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+@utility t-dialog-title {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+}
+@utility t-display {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+}
+@utility t-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Interaction tints, derived from ink so they work on any surface and tone. */
+:root {
+  --hover: color-mix(in oklab, var(--text) 6%, transparent);
+  --press: color-mix(in oklab, var(--text) 10%, transparent);
+  --highlight: rgb(255 255 255 / 0.75);
+}
+:root[data-theme="dark"] {
+  --hover: color-mix(in oklab, var(--text) 8%, transparent);
+  --press: color-mix(in oklab, var(--text) 12%, transparent);
+  --highlight: rgb(255 255 255 / 0.05);
+}
+
+/* An island: a floating surface over the canvas, with a 1px top highlight. Glass restyles it. */
+.island {
+  background: var(--surface);
+  border-radius: var(--r-island);
+  box-shadow:
+    inset 0 1px 0 var(--highlight),
+    var(--elev-island);
+}
+
+/* Menus, popovers and dialogs. Glass restyles .glass-pop. */
+.pop {
+  background: var(--surface);
+  border-radius: var(--r-card);
+  box-shadow:
+    inset 0 1px 0 var(--highlight),
+    var(--elev-pop);
+  transform-origin: var(--radix-popper-transform-origin, var(--radix-dropdown-menu-content-transform-origin, center));
+}
+.pop[data-state="open"],
+.pop[data-state="delayed-open"] {
+  animation: pop-in var(--dur) var(--ease);
+}
+.pop[data-state="closed"] {
+  animation: pop-out var(--dur-fast) var(--ease);
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.dialog[data-state="open"] {
+  animation: dialog-in var(--dur-slow) var(--ease);
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.scrim[data-state="open"] {
+  animation: fade-in var(--dur-slow) var(--ease);
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Keycaps. */
+.kbd {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow:
+    0 0 0 1px var(--border),
+    inset 0 -1px 0 var(--border);
+}
+
+/* Tooltips are always ink-on-paper inverted, small and crisp. */
+.tip {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-radius: 7px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  animation: fade-in var(--dur-fast) var(--ease);
+}
+.tip-kbd .kbd {
+  background: color-mix(in oklab, var(--on-primary) 14%, transparent);
+  color: color-mix(in oklab, var(--on-primary) 80%, transparent);
+  box-shadow: none;
+}
+
+/* Buttons. */
+.btn-secondary {
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px rgb(0 0 0 / 0.04);
+}
+.btn-secondary:hover {
+  background: var(--surface-2);
+}
+.btn-ink {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    0 1px 2px rgb(0 0 0 / 0.16),
+    0 0 0 1px color-mix(in oklab, var(--primary) 90%, black);
+}
+.btn-ink:hover {
+  background: var(--primary-hover);
+}
+:root[data-theme="dark"] .btn-ink {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+/* The selected tool: a solid accent tile (canvas selection colour, so Graphite stays visible). */
+.tool-on {
+  background: var(--selection);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    0 1px 2px color-mix(in oklab, var(--selection) 40%, transparent);
+}
+:root[data-theme="dark"] .tool-on {
+  color: #0b0c0d;
+}
+
+/* Segmented control track and sliding thumb. */
+.seg {
+  background: var(--surface-3);
+  border-radius: var(--r-control);
+}
+.seg-thumb {
+  background: var(--surface);
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px rgb(0 0 0 / 0.08);
+}
+:root[data-theme="dark"] .seg {
+  background: rgb(0 0 0 / 0.28);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .seg-thumb {
+  background: var(--surface-3);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+/* Soft icon tile for empty states. */
+.icon-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  color: var(--text-2);
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px rgb(0 0 0 / 0.05),
+    inset 0 1px 0 var(--highlight);
+}
+
+/* Menu rows shared by dropdowns, the palette and the switcher. */
+.menu-row {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+  border-radius: var(--r-row);
+  font-size: 13px;
+  color: var(--text);
+  outline: none;
+  cursor: default;
+}
+.menu-row[data-highlighted],
+.menu-row[data-selected="true"] {
+  background: var(--hover);
+}
+.menu-row[data-disabled] {
+  color: var(--text-3);
+}
+.menu-label {
+  padding: 8px 8px 4px;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--text-3);
+}
+
+/* The canvas: a dot grid that fades in with zoom (--dot-alpha is set from the zoom level). */
+.canvas-ground {
+  background-color: var(--canvas-page, var(--canvas));
+  background-image: radial-gradient(circle at center, var(--dot) 1px, transparent 1.2px);
+  background-size: var(--grid, 20px) var(--grid, 20px);
+  background-position: var(--grid-x, 0) var(--grid-y, 0);
+}
+
+.motion {
+  transition-duration: var(--dur);
+  transition-timing-function: var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every component's own timing */
+    transition-duration: 0ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every component's own timing */
+    animation-duration: 0ms !important;
+  }
+}
+
+/* Title bar: the active tab is a raised chip on the window base; the search field is recessed. */
+.tab-on {
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 1px 2px rgb(0 0 0 / 0.06),
+    inset 0 1px 0 var(--highlight);
+}
+:root[data-theme="dark"] .tab-on {
+  background: var(--surface-3);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 1px 2px rgb(0 0 0 / 0.5);
+}
+.search-field {
+  background: color-mix(in oklab, var(--text) 4%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.search-field:hover {
+  background: color-mix(in oklab, var(--text) 7%, transparent);
+  color: var(--text-2);
+}
+
+/* Command palette group headings. */
+.palette-group [cmdk-group-heading] {
+  padding: 10px 8px 4px;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--text-3);
+}
+.palette [cmdk-item][data-selected="true"] {
+  background: var(--hover);
+}
+.palette [cmdk-item][data-selected="true"] svg {
+  color: var(--text);
+}
+.palette.pop[data-state="open"] {
+  animation: palette-in var(--dur-slow) var(--ease);
+}
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+.saved-pill {
+  color: var(--success);
+  background: color-mix(in oklab, var(--success) 10%, transparent);
+}
+
+.agent-chip {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.composer {
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 2px 6px rgb(0 0 0 / 0.04);
+  transition: box-shadow var(--dur) var(--ease);
+}
+.composer:focus-within {
+  box-shadow:
+    0 0 0 1px var(--selection),
+    0 0 0 4px color-mix(in oklab, var(--selection) 14%, transparent);
+}
+:root[data-theme="dark"] .composer {
+  background: var(--surface-2);
+}
+.minimap-grid {
+  background-image: radial-gradient(circle, var(--dot) 0.8px, transparent 1px);
+  background-size: 8px 8px;
+  opacity: 0.8;
+}
+
+/* The empty-canvas welcome. It sheds its parts as the room shrinks, so it never crowds the islands. */
+.welcome-room {
+  container: welcome / size;
+}
+.welcome-title {
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+  text-wrap: balance;
+}
+.welcome-card {
+  background: var(--surface);
+  border-radius: var(--r-card);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px rgb(0 0 0 / 0.04);
+  transition:
+    box-shadow var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+.welcome-card:hover {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--selection) 55%, var(--border)),
+    0 6px 18px rgb(0 0 0 / 0.08);
+  transform: translateY(-1px);
+}
+:root[data-theme="dark"] .welcome-card {
+  background: var(--surface-2);
+}
+:root[data-theme="dark"] .welcome-card:hover {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--selection) 55%, var(--border)),
+    0 6px 18px rgb(0 0 0 / 0.4);
+}
+.welcome-in {
+  animation: welcome-in 420ms var(--ease) both;
+}
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@container welcome (max-width: 520px) {
+  .welcome-title {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .welcome-starts {
+    display: none;
+  }
+}
+@container welcome (max-height: 400px) {
+  .welcome-sub,
+  .welcome-starts {
+    display: none;
+  }
+}
+@container welcome (max-height: 220px) {
+  .welcome-title {
+    display: none;
+  }
+}
+.composer textarea:placeholder-shown {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

@@ -6,3 +6,7 @@ src-tauri/target/
 .impeccable/config.local.json
 *.log
 .DS_Store
+test-results/
+playwright-report/
+*.tsbuildinfo
+src-tauri/gen/

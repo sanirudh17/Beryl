@@ -52,11 +52,27 @@ Why: yrs has no move for XML or array items, so a delete+insert "move" would los
 
 ## Platform and UI
 
-**D-050 — Icons: Lucide** (ISC), 16 px, 1.5 stroke. Phosphor and Tabler are bundled only as *asset libraries* for designs, not for chrome.
+**D-050 — Icons: Hugeicons free set** (MIT, `@hugeicons/core-free-icons` + `@hugeicons/react`), stroke-rounded, 16 px, 1.5 stroke, all through `src/ui/icons.tsx`. *Changed from Lucide at the user's request (step 1 review: "the icons are particularly not good").* Tool glyphs were chosen from a rendered contact sheet, not by name. Phosphor and Tabler remain *asset libraries* for designs only.
 
 **D-051 — Fonts from the `geist` npm package** (OFL 1.1), bundled locally; licence text in `NOTICE` and `LICENSES/OFL-1.1.txt`.
 
 **D-052 — Glass fallback probes.** Solid is forced on Windows 10 (build < 22000), when `EnableTransparency` = 0 (HKCU Personalize), in battery saver (`GetSystemPowerStatus` SystemStatusFlag), and in high contrast (`SPI_GETHIGHCONTRAST`). Settings shows the reason in one line (Synara's "only on proof" rule).
+
+**D-053 — Layout sizes are integers in Rust** (`u32` widths, `i32` positions, `u16` hue). specta emits `f64` as `number | null`; integers give exact TypeScript types.
+
+**D-054 — Placeholder actions say so.** Import, Export, Share and Play exist in the action row from step 1 so the layout is final, but their items are disabled with "Not yet" until their steps (Figma import step 9, export step 6, rooms step 8). Nothing pretends to work.
+
+**D-055 — AA fixes to §12 tokens.** Measured with the contrast test: light `--text-3` #676d74, `--success` #157c48, `--warning` #956200, `--danger` #c73636; dark `--text-3` #8a8f96. All reach 4.5:1 on their surfaces.
+
+**D-056 — Chrome tone** tints only the greys of panels and title bar (OKLCH hue 250 cool / 70 warm, chroma ≤ 0.008); text keeps AA in every tone (tested).
+
+**D-057 — Browser preview mode.** Without `__TAURI_INTERNALS__`, settings live in localStorage, `?theme=`, `?material=` and `?system=dark` set the start state, and `data-preview` paints a Mica stand-in so Glass screenshots are meaningful. Used by Playwright only.
+
+**D-058 — Dev server on port 5180.** 1420 sits inside Windows' reserved TCP range (1363–1462 on this machine) and fails with EACCES.
+
+**D-059 — Snap layouts on the custom maximize button: deferred.** WebView2's child window receives the hit test, so returning `HTMAXBUTTON` from the frame's `WM_NCHITTEST` never fires. It needs a transparent native overlay over the button (the `tauri-plugin-decorum` approach). Scheduled with the window polish in step 3; Win+Z and edge snapping work today.
+
+**D-049 — Shell interaction model (step 1 redesign).** Real file tabs (Ctrl+T, Ctrl+W, Ctrl+1–9, Ctrl+Tab, middle-click close, drag reorder), each keeping its own zoom and pan; project switcher (Ctrl+P); cmdk command palette (Ctrl+K) carrying every shell command; an empty-canvas welcome that hands the request to the agent dock and gives way once a page has content.
 
 ## Multiplayer
 

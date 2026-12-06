@@ -1,0 +1,54 @@
+Beryl
+Copyright (C) 2026 the Beryl authors
+
+Beryl is free software: you can redistribute it and/or modify it under the terms of
+the GNU Affero General Public License as published by the Free Software Foundation,
+version 3 only (AGPL-3.0-only). See LICENSE.
+
+This file records every third-party work that Beryl ports, vendors or bundles, with
+its licence and the Beryl files it lives in. Ported files keep their original
+copyright headers. It is updated in the same commit as each port.
+
+-------------------------------------------------------------------------------
+Bundled assets
+-------------------------------------------------------------------------------
+
+Geist and Geist Mono (variable fonts)
+  Copyright (c) 2023 Vercel, in collaboration with basement.studio
+  Licence: SIL Open Font License 1.1 (LICENSES/OFL-1.1-Geist.txt)
+  Files: src/ui/fonts/Geist-Variable.woff2, src/ui/fonts/GeistMono-Variable.woff2
+  Source: npm package `geist` 1.9.x
+
+Hugeicons free icon set (used through @hugeicons/core-free-icons and
+@hugeicons/react, not copied)
+  Copyright (c) 2025 Hugeicons
+  Licence: MIT
+
+-------------------------------------------------------------------------------
+Ported and vendored code
+-------------------------------------------------------------------------------
+
+Each entry below lists: upstream project, licence, upstream path @ commit,
+and the Beryl path. Entries are added as the build steps land (see docs/PLAN.md).
+
+Doop — https://github.com/doop-design/doop — AGPL-3.0
+  Step 1: no code copied. The floating-island layout, the radius scale and the
+  custom title bar follow Doop's structure (src/styles.css, src/windowFrame.ts,
+  src/DesktopTabs.tsx), rebuilt in src/shell/ with Beryl's own tokens.
+
+Synara — AGPL-3.0
+  Step 1: no code copied. The glass fallback rule (use glass only on proof the
+  compositor supports it) follows windowMaterial.ts; reimplemented in
+  src-tauri/src/appearance.rs.
+
+Straye — AGPL-3.0 (never ee/)
+  Nothing ported yet (step 2: Yjs node model, reimplemented on yrs).
+
+Zeron — https://github.com/zeronsh/zeron — MIT
+  Nothing vendored yet (step 4: crates/harness and crates/proto).
+
+OpenPencil — https://github.com/open-pencil/open-pencil — MIT
+  Nothing vendored yet (step 13: open-pencil-fig crate; packages/fig encoder port).
+
+ibelick/skills — https://github.com/ibelick/skills — MIT
+  Nothing ported yet (step 8: extract-taste method, measure.mjs, canvas/).

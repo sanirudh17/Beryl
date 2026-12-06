@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/*
+ * Glass appearance (BUILD §12): chrome only, never the design.
+ * - The window base (title bar, tab strip, behind the islands) shows Mica, drawn by Windows
+ *   under a transparent page: --bg-window becomes transparent.
+ * - Islands over the canvas are a 90% frosted surface; their blur switches off while the
+ *   canvas pans or zooms ([data-canvas-moving]) so scrolling stays at 60 fps.
+ * - Menus, popovers and the floating dock use the Acrylic-like glass base.
+ * The canvas itself stays solid and colour-accurate.
+ */
+
+:root[data-material="glass"] {
+  --bg-window: transparent;
+}
+
+:root[data-material="glass"] .island {
+  background: var(--island-glass);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--elev-island);
+}
+
+:root[data-material="glass"][data-canvas-moving] .island {
+  backdrop-filter: none;
+}
+
+:root[data-material="glass"] .glass-pop {
+  background: var(--glass-base);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 0 0 1px var(--glass-hairline),
+    0 12px 32px rgb(0 0 0 / 0.12);
+}
+
+/* The canvas keeps its own opaque ground so Mica never shows through a design. */
+:root[data-material="glass"] .canvas-ground {
+  background-color: var(--canvas);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-material="glass"] .island,
+  :root[data-material="glass"] .glass-pop {
+    backdrop-filter: none;
+    background: var(--surface);
+  }
+}
+
+/*
+ * Browser preview only (Vite, Playwright): no Mica exists outside the Tauri window, so a quiet
+ * stand-in shows where it would be, keeping the four-combination screenshots honest (D-057).
+ */
+:root[data-preview][data-material="glass"] {
+  background:
+    radial-gradient(120% 90% at 12% 0%, oklch(0.93 0.025 240) 0%, transparent 60%),
+    radial-gradient(90% 80% at 100% 100%, oklch(0.94 0.02 60) 0%, transparent 55%), oklch(0.955 0.004 250);
+}
+:root[data-preview][data-material="glass"][data-theme="dark"] {
+  background:
+    radial-gradient(120% 90% at 12% 0%, oklch(0.27 0.03 250) 0%, transparent 60%),
+    radial-gradient(90% 80% at 100% 100%, oklch(0.25 0.025 40) 0%, transparent 55%), oklch(0.2 0.005 250);
+}

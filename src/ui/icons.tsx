@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Beryl's icon set: Hugeicons free (MIT), stroke-rounded, drawn at 1.5 px (D-050).
+ * Every icon in the UI comes from here, so one place decides the set, stroke and size.
+ */
+
+import {
+  Activity01Icon,
+  Add01Icon,
+  AiChat02Icon,
+  ArrowDown01Icon,
+  ArrowRight01Icon,
+  ArrowShrink02Icon,
+  ArrowUp02Icon,
+  BubbleChatIcon,
+  Cancel01Icon,
+  CheckListIcon,
+  CircleIcon,
+  CommandIcon,
+  ComputerIcon,
+  Cursor01Icon,
+  CursorRectangleSelection01Icon,
+  DashboardSquare02Icon,
+  Download04Icon,
+  Figma,
+  File02Icon,
+  FileImportIcon,
+  Folder01Icon,
+  FolderAddIcon,
+  FrameIcon,
+  GlobeIcon,
+  HandGrabIcon,
+  HardDrive,
+  Image02Icon,
+  InformationCircleIcon,
+  KeyboardIcon,
+  Layers01Icon,
+  LayoutBottomIcon,
+  LayoutRightIcon,
+  MapsIcon,
+  MinusSignIcon,
+  Moon02Icon,
+  MoreHorizontalIcon,
+  PaintBoardIcon,
+  PenTool03Icon,
+  PictureInPictureOnIcon,
+  PlayIcon,
+  Plug01Icon,
+  Search01Icon,
+  Settings02Icon,
+  Share08Icon,
+  SidebarLeftIcon,
+  SourceCodeIcon,
+  SparklesIcon,
+  SquareIcon,
+  Sun03Icon,
+  TextIcon,
+  Tick02Icon,
+  UserMultipleIcon,
+  WorkflowIcon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
+import type { CSSProperties } from 'react'
+
+export interface IconProps {
+  size?: number
+  strokeWidth?: number
+  className?: string
+  style?: CSSProperties
+  'aria-hidden'?: boolean
+}
+
+export type IconType = (props: IconProps) => React.JSX.Element
+
+/** Built once per icon at module load, never during render. */
+function make(svg: IconSvgElement, name: string): IconType {
+  // biome-ignore lint/correctness/noComponentHookFactories: called only at module scope to build the fixed icon map
+  const C = ({ size = 16, strokeWidth = 1.5, className, style }: IconProps) => (
+    <HugeiconsIcon
+      icon={svg}
+      size={size}
+      strokeWidth={strokeWidth}
+      className={className ? `shrink-0 ${className}` : 'shrink-0'}
+      style={style}
+      aria-hidden
+      focusable={false}
+    />
+  )
+  C.displayName = `Icon(${name})`
+  return C
+}
+
+export const I = {
+  move: make(Cursor01Icon, 'move'),
+  hand: make(HandGrabIcon, 'hand'),
+  frame: make(FrameIcon, 'frame'),
+  rect: make(SquareIcon, 'rect'),
+  ellipse: make(CircleIcon, 'ellipse'),
+  pen: make(PenTool03Icon, 'pen'),
+  text: make(TextIcon, 'text'),
+  comment: make(BubbleChatIcon, 'comment'),
+  design: make(CursorRectangleSelection01Icon, 'design'),
+
+  plus: make(Add01Icon, 'plus'),
+  minus: make(MinusSignIcon, 'minus'),
+  close: make(Cancel01Icon, 'close'),
+  chevronDown: make(ArrowDown01Icon, 'chevronDown'),
+  chevronRight: make(ArrowRight01Icon, 'chevronRight'),
+  check: make(Tick02Icon, 'check'),
+  more: make(MoreHorizontalIcon, 'more'),
+  search: make(Search01Icon, 'search'),
+  command: make(CommandIcon, 'command'),
+
+  import: make(FileImportIcon, 'import'),
+  export: make(Download04Icon, 'export'),
+  share: make(Share08Icon, 'share'),
+  play: make(PlayIcon, 'play'),
+  plug: make(Plug01Icon, 'plug'),
+  sparkles: make(SparklesIcon, 'sparkles'),
+  agent: make(AiChat02Icon, 'agent'),
+  send: make(ArrowUp02Icon, 'send'),
+  people: make(UserMultipleIcon, 'people'),
+
+  sun: make(Sun03Icon, 'sun'),
+  moon: make(Moon02Icon, 'moon'),
+  system: make(ComputerIcon, 'system'),
+  settings: make(Settings02Icon, 'settings'),
+  paint: make(PaintBoardIcon, 'paint'),
+  keyboard: make(KeyboardIcon, 'keyboard'),
+  info: make(InformationCircleIcon, 'info'),
+
+  page: make(File02Icon, 'page'),
+  layers: make(Layers01Icon, 'layers'),
+  assets: make(DashboardSquare02Icon, 'assets'),
+  code: make(SourceCodeIcon, 'code'),
+  folder: make(Folder01Icon, 'folder'),
+  folderAdd: make(FolderAddIcon, 'folderAdd'),
+  saved: make(HardDrive, 'saved'),
+  figma: make(Figma, 'figma'),
+  image: make(Image02Icon, 'image'),
+  web: make(GlobeIcon, 'web'),
+  prototype: make(WorkflowIcon, 'prototype'),
+
+  tasks: make(CheckListIcon, 'tasks'),
+  activity: make(Activity01Icon, 'activity'),
+  minimap: make(MapsIcon, 'minimap'),
+  panels: make(SidebarLeftIcon, 'panels'),
+  dockRight: make(LayoutRightIcon, 'dockRight'),
+  dockBottom: make(LayoutBottomIcon, 'dockBottom'),
+  float: make(PictureInPictureOnIcon, 'float'),
+  collapse: make(ArrowShrink02Icon, 'collapse'),
+}

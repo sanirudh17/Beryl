@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Persisted app settings: appearance, accent, tone and panel layout.
+//!
+//! Settings are machine-local (never synced) and live in `app.db` in the app
+//! data directory, as one JSON document. Every field has a default so an older
+//! file always loads; first launch is Solid and follows the system theme.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Material {
+    #[default]
+    Solid,
+    Glass,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AccentPreset {
+    #[default]
+    Cobalt,
+    Beryl,
+    Iris,
+    Jade,
+    Graphite,
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Cool,
+    Warm,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum CanvasBgPreset {
+    #[default]
+    Default,
+    LightGrey,
+    White,
+    Dark,
+    Black,
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Accent {
+    pub preset: AccentPreset,
+    /// OKLCH hue in whole degrees (0–359), used when `preset` is `Custom`.
+    pub custom_hue: u16,
+}
+
+impl Default for Accent {
+    fn default() -> Self {
+        Self { preset: AccentPreset::Cobalt, custom_hue: 255 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CanvasBg {
+    pub preset: CanvasBgPreset,
+    /// `#rrggbb`, used when `preset` is `Custom`.
+    pub custom: String,
+}
+
+impl Default for CanvasBg {
+    fn default() -> Self {
+        Self { preset: CanvasBgPreset::Default, custom: "#F0F1F3".into() }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum DockMode {
+    #[default]
+    Docked,
+    Floating,
+    Bubble,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum DockSide {
+    #[default]
+    Right,
+    Bottom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DockLayout {
+    pub mode: DockMode,
+    pub side: DockSide,
+    pub open: bool,
+    pub width: u32,
+    pub height: u32,
+    /// Floating window or bubble position, in CSS px from the canvas area's top-left.
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Default for DockLayout {
+    fn default() -> Self {
+        Self { mode: DockMode::Docked, side: DockSide::Right, open: false, width: 360, height: 300, x: 120, y: 120 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PanelLayout {
+    pub left_width: u32,
+    pub right_width: u32,
+    pub left_open: bool,
+    pub right_open: bool,
+    pub minimap: bool,
+    pub dock: DockLayout,
+}
+
+impl Default for PanelLayout {
+    fn default() -> Self {
+        Self { left_width: 248, right_width: 264, left_open: true, right_open: true, minimap: true, dock: DockLayout::default() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub theme: ThemePref,
+    pub material: Material,
+    pub accent: Accent,
+    pub tone: Tone,
+    pub canvas_bg: CanvasBg,
+    pub panels: PanelLayout,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("settings database: {0}")]
+    Db(#[from] rusqlite::Error),
+    #[error("settings json: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// The settings document in `app.db`.
+pub struct SettingsStore {
+    conn: Mutex<Connection>,
+}
+
+const KEY: &str = "settings";
+
+impl SettingsStore {
+    pub fn open(path: &Path) -> Result<Self, StoreError> {
+        let conn = Connection::open(path)?;
+        Self::init(conn)
+    }
+
+    pub fn in_memory() -> Result<Self, StoreError> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self, StoreError> {
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")?;
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    pub fn load(&self) -> Result<Settings, StoreError> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let raw: Option<String> =
+            conn.query_row("SELECT value FROM kv WHERE key = ?1", params![KEY], |r| r.get(0)).optional()?;
+        Ok(match raw {
+            // A document that no longer parses falls back to defaults rather than blocking launch.
+            Some(json) => serde_json::from_str(&json).unwrap_or_default(),
+            None => Settings::default(),
+        })
+    }
+
+    pub fn save(&self, settings: &Settings) -> Result<(), StoreError> {
+        let json = serde_json::to_string(settings)?;
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        conn.execute(
+            "INSERT INTO kv (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![KEY, json],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_launch_is_solid_and_follows_the_system() {
+        let s = SettingsStore::in_memory().unwrap().load().unwrap();
+        assert_eq!(s.material, Material::Solid);
+        assert_eq!(s.theme, ThemePref::System);
+        assert_eq!(s.accent.preset, AccentPreset::Cobalt);
+        assert_eq!(s.tone, Tone::Neutral);
+    }
+
+    #[test]
+    fn settings_round_trip_through_the_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.db");
+        let mut s = Settings {
+            material: Material::Glass,
+            theme: ThemePref::Dark,
+            accent: Accent { preset: AccentPreset::Custom, custom_hue: 140 },
+            ..Default::default()
+        };
+        s.panels.left_width = 300;
+        SettingsStore::open(&path).unwrap().save(&s).unwrap();
+        assert_eq!(SettingsStore::open(&path).unwrap().load().unwrap(), s);
+    }
+
+    #[test]
+    fn older_or_partial_documents_fill_in_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"material":"glass"}"#).unwrap();
+        assert_eq!(s.material, Material::Glass);
+        assert_eq!(s.panels, PanelLayout::default());
+    }
+
+    #[test]
+    fn a_corrupt_document_loads_defaults() {
+        let store = SettingsStore::in_memory().unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute("INSERT INTO kv (key, value) VALUES ('settings', '{not json')", [])
+            .unwrap();
+        assert_eq!(store.load().unwrap(), Settings::default());
+    }
+}

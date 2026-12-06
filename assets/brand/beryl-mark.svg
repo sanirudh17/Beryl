@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Beryl</title>
+  <!-- SPDX-License-Identifier: AGPL-3.0-only -->
+  <!-- Beryl mark: a hexagonal beryl prism with a pyramidal cap, three visible faces. -->
+  <polygon points="512,96 808,268 808,756 512,928 216,756 216,268" fill="#0E6E7D"/>
+  <polygon points="512,96 808,268 512,440 216,268" fill="#7AD3DA"/>
+  <polygon points="216,268 512,440 512,928 216,756" fill="#2FA4B4"/>
+  <polygon points="512,440 808,268 808,756 512,928" fill="#137F8F"/>
+  <polygon points="512,440 512,928 432,882 432,486" fill="#ffffff" fill-opacity="0.12"/>
+  <polyline points="216,268 512,440 808,268" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="10" stroke-linejoin="round"/>
+</svg>

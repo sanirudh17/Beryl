@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Beryl's chrome primitives. One vocabulary for every screen. */
+
+import * as RTooltip from '@radix-ui/react-tooltip'
+import {
+  type ButtonHTMLAttributes,
+  forwardRef,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import type { IconType } from './icons'
+
+export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
+
+/**
+ * Arrow-key movement for a radiogroup of buttons: arrows move focus and select, Home/End jump.
+ * Only the checked radio is in the tab order (roving tabindex), as WAI-ARIA describes.
+ */
+export function radioKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']
+  if (!keys.includes(e.key)) return
+  const radios = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+  const i = radios.indexOf(document.activeElement as HTMLButtonElement)
+  if (i < 0) return
+  e.preventDefault()
+  const n = radios.length
+  const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown'
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : forward ? (i + 1) % n : (i - 1 + n) % n
+  radios[next]?.focus()
+  radios[next]?.click()
+}
+
+type Variant = 'ghost' | 'secondary' | 'ink' | 'accent'
+
+const VARIANT: Record<Variant, string> = {
+  ghost: 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--press)]',
+  secondary: 'btn-secondary text-ink',
+  ink: 'btn-ink',
+  accent: 'bg-accent text-on-accent hover:bg-accent-hover',
+}
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: Variant
+  icon?: IconType
+  size?: 'sm' | 'md'
+}
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'secondary', icon: Icon, size = 'md', className, children, type = 'button', ...rest },
+  ref,
+) {
+  const iconOnly = Icon && !children
+  return (
+    <button
+      ref={ref}
+      type={type}
+      className={cx(
+        'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[background-color,color,box-shadow] motion',
+        'disabled:pointer-events-none disabled:opacity-45',
+        size === 'md' ? 'h-8 text-[13px]' : 'h-7 text-[12px]',
+        iconOnly ? (size === 'md' ? 'w-8' : 'w-7') : size === 'md' ? 'px-3' : 'px-2.5',
+        VARIANT[variant],
+        className,
+      )}
+      {...rest}
+    >
+      {Icon && <Icon size={16} />}
+      {children}
+    </button>
+  )
+})
+
+/** Keycaps: "Ctrl K" renders as two caps. */
+export function Kbd({ children, className }: { children: string; className?: string }) {
+  return (
+    <span className={cx('inline-flex items-center gap-0.5', className)}>
+      {children.split(' ').map((k, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: caps are static and ordered
+        <kbd key={i} className="kbd">
+          {k}
+        </kbd>
+      ))}
+    </span>
+  )
+}
+
+export function Tip({
+  label,
+  keys,
+  children,
+  side = 'bottom',
+}: {
+  label: string
+  keys?: string
+  children: ReactNode
+  side?: 'top' | 'bottom' | 'left' | 'right'
+}) {
+  return (
+    <RTooltip.Root>
+      <RTooltip.Trigger asChild>{children}</RTooltip.Trigger>
+      <RTooltip.Portal>
+        <RTooltip.Content
+          side={side}
+          sideOffset={6}
+          className="tip z-50 flex items-center gap-2 py-1 pr-1 pl-2 text-[12px] leading-4"
+        >
+          {label}
+          {keys ? <Kbd className="tip-kbd">{keys}</Kbd> : <span className="w-1" />}
+        </RTooltip.Content>
+      </RTooltip.Portal>
+    </RTooltip.Root>
+  )
+}
+
+export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  icon: IconType
+  label: string
+  keys?: string
+  active?: boolean
+  /** "fill": active state is a solid accent tile (tool rail); "soft": a tinted one. */
+  tone?: 'soft' | 'fill'
+  tipSide?: 'top' | 'bottom' | 'left' | 'right'
+  iconSize?: number
+}
+
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { icon: Icon, label, keys, active, tone = 'soft', tipSide, iconSize = 16, className, ...rest },
+  ref,
+) {
+  return (
+    <Tip label={label} keys={keys} side={tipSide}>
+      <button
+        ref={ref}
+        type="button"
+        aria-label={label}
+        aria-pressed={active}
+        className={cx(
+          'inline-flex size-8 shrink-0 items-center justify-center rounded-control transition-[background-color,color,box-shadow] motion',
+          active
+            ? tone === 'fill'
+              ? 'tool-on'
+              : 'bg-accent-subtle text-accent'
+            : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink active:bg-[var(--press)]',
+          'disabled:pointer-events-none disabled:opacity-45',
+          className,
+        )}
+        {...rest}
+      >
+        <Icon size={iconSize} />
+      </button>
+    </Tip>
+  )
+})
+
+/** A segmented choice with a thumb that slides to the selected option. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  size = 'md',
+  stretch,
+}: {
+  value: T
+  options: { value: T; label: string; icon?: IconType }[]
+  onChange: (v: T) => void
+  label: string
+  size?: 'sm' | 'md'
+  stretch?: boolean
+}) {
+  const wrap = useRef<HTMLDivElement>(null)
+  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = wrap.current?.querySelector<HTMLElement>('[aria-checked="true"]')
+    if (!el) return
+    const x = el.offsetLeft
+    const w = el.offsetWidth
+    setThumb((t) => (t && t.x === x && t.w === w ? t : { x, w }))
+  })
+  return (
+    <div
+      ref={wrap}
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={radioKeys}
+      className={cx(
+        'seg relative gap-0.5 p-0.5',
+        stretch ? 'flex w-full' : 'inline-flex',
+        size === 'md' ? 'h-8' : 'h-7',
+      )}
+    >
+      {thumb && (
+        <span
+          aria-hidden
+          className="seg-thumb absolute top-0.5 bottom-0.5 transition-[transform,width] duration-200 ease-out"
+          style={{ width: thumb.w, transform: `translateX(${thumb.x - 2}px)`, left: 2 }}
+        />
+      )}
+      {options.map((o) => {
+        const on = o.value === value
+        return (
+          // biome-ignore lint/a11y/useSemanticElements: a styled radio button; radioKeys gives it arrow-key movement
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={on ? 0 : -1}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              'relative z-[1] flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 font-medium transition-colors motion',
+              size === 'md' ? 'min-w-16 text-[12px]' : 'text-[12px]',
+              stretch && 'flex-1',
+              on ? 'text-ink' : 'text-ink-2 hover:text-ink',
+            )}
+          >
+            {o.icon && <o.icon size={14} />}
+            {o.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** A vertical drag handle on an island's edge that resizes it; double-click restores the default. */
+export function ResizeHandle({
+  side,
+  width,
+  min,
+  max,
+  fallback,
+  onResize,
+  label,
+}: {
+  side: 'left' | 'right'
+  width: number
+  min: number
+  max: number
+  fallback: number
+  onResize: (w: number) => void
+  label: string
+}) {
+  const start = useRef<{ x: number; w: number } | null>(null)
+  const clamp = useCallback((w: number) => Math.round(Math.min(max, Math.max(min, w))), [min, max])
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a draggable splitter has no native element
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={width}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      tabIndex={0}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        start.current = { x: e.clientX, w: width }
+      }}
+      onPointerMove={(e) => {
+        if (!start.current) return
+        const dx = e.clientX - start.current.x
+        onResize(clamp(start.current.w + (side === 'right' ? dx : -dx)))
+      }}
+      onPointerUp={() => {
+        start.current = null
+      }}
+      onDoubleClick={() => onResize(fallback)}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 32 : 8
+        const grow = side === 'right' ? 'ArrowRight' : 'ArrowLeft'
+        const shrink = side === 'right' ? 'ArrowLeft' : 'ArrowRight'
+        if (e.key === grow) onResize(clamp(width + step))
+        if (e.key === shrink) onResize(clamp(width - step))
+      }}
+      className={cx(
+        'group absolute top-4 bottom-4 z-10 w-2 cursor-col-resize focus-visible:outline-none',
+        side === 'right' ? '-right-1' : '-left-1',
+      )}
+    >
+      <div className="mx-auto h-full w-0.5 rounded-full bg-transparent transition-colors motion group-hover:bg-accent group-focus-visible:bg-accent" />
+    </div>
+  )
+}
+
+/** A quiet empty state: what this place is for and the first thing to do. */
+export function Empty({ art, title, children }: { art?: ReactNode; title: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
+      {art}
+      <div>
+        <p className="t-body font-medium text-ink">{title}</p>
+        {children && <div className="t-secondary mx-auto mt-1 max-w-[30ch] text-ink-2">{children}</div>}
+      </div>
+    </div>
+  )
+}
+
+/** A soft icon tile for empty states and menus. */
+export function IconTile({ icon: Icon, size = 36 }: { icon: IconType; size?: number }) {
+  return (
+    <span className="icon-tile" style={{ width: size, height: size }}>
+      <Icon size={Math.round(size * 0.5)} />
+    </span>
+  )
+}

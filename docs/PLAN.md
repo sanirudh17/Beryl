@@ -13,13 +13,14 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 1 — Foundation
 
-- [ ] Tauri 2 + React 19 + Vite + Tailwind v4 + `tauri-specta` (generated `src/bindings.ts`); pnpm, Biome, Vitest, Playwright; `cargo clippy -D warnings`, `cargo deny`
-- [ ] `LICENSE` (AGPL-3.0 text), `NOTICE`, `LICENSES/`, SPDX header on every file + a check script; no-API-key CI check (`API_KEY|apiKey|api_key` in `src/`, `src-tauri/`); GitHub Actions CI on windows-latest
-- [ ] Bundled Geist + Geist Mono; `src/ui/tokens.css` (every BUILD §12 token, light and dark, AA-validated via UI UX Pro Max and a contrast test), `glass.css`
-- [ ] Custom Windows title bar (Doop `windowFrame.ts` pattern; snap layouts on maximize button); Solid/Glass + light/dark/system switching; **Solid on first launch**; Mica/Acrylic via `window-vibrancy`; fallback probes (D-052)
-- [ ] Accent presets (Cobalt, Beryl, Iris, Jade, Graphite), custom OKLCH accent with auto-lightness to 4.5:1/3:1 and the "can't reach" message; chrome tone Neutral/Cool/Warm; settings persisted (SQLite app db)
-- [ ] Empty shell with all islands: title bar + tabs, top action row, left island (Pages/Layers/Assets/Code), tool rail, right inspector (Design/Prototype/Code), agent dock (docked/floating/bubble), zoom, minimap, Ctrl+\ collapse, resizable panels that remember width
-- Notes: screenshots at 100/125/150% scaling start here, to catch blurry text early.
+- [x] Tauri 2 + React 19 + Vite + Tailwind v4 + `tauri-specta` (generated `src/bindings.ts`); pnpm, Biome, Vitest, Playwright; `cargo clippy -D warnings`, `cargo deny`
+- [x] `LICENSE` (AGPL-3.0 text), `NOTICE`, `LICENSES/`, SPDX header on every file + a check script; no-API-key CI check (`API_KEY|apiKey|api_key` in `src/`, `src-tauri/`); GitHub Actions CI on windows-latest
+- [x] Bundled Geist + Geist Mono; `src/ui/tokens.css` (every BUILD §12 token, light and dark, AA-validated via UI UX Pro Max and a contrast test), `glass.css`
+- [x] Custom Windows title bar (Doop `windowFrame.ts` pattern; ~~snap layouts on maximize button~~ → deferred to step 3, D-059); Solid/Glass + light/dark/system switching; **Solid on first launch**; Mica/Acrylic via `window-vibrancy`; fallback probes (D-052)
+- [x] Accent presets (Cobalt, Beryl, Iris, Jade, Graphite), custom OKLCH accent with auto-lightness to 4.5:1/3:1 and the "can't reach" message; chrome tone Neutral/Cool/Warm; settings persisted (SQLite app db)
+- [x] Empty shell with all islands: title bar + tabs, top action row, left island (Pages/Layers/Assets/Code), tool rail, right inspector (Design/Prototype/Code), agent dock (docked/floating/bubble), zoom, minimap, Ctrl+\ collapse, resizable panels that remember width
+- [x] Redesign after review (D-050, D-049): Hugeicons, real tabs, command palette, project switcher, welcome, responsive action row
+- Notes: screenshots at 100/125/150% scaling start here, to catch blurry text early. Gates: tsc, Biome, Vitest 23, cargo test 9, clippy -D warnings, cargo deny, SPDX, no-keys, Playwright 17 (axe in all four combos). Screens in `docs/screens/01-foundation/`.
 
 ## Step 2 — Core document engine in Rust
 

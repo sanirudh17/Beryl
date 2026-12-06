@@ -1,0 +1,137 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/*
+ * Beryl chrome tokens (BUILD §12). These style Beryl's own UI only, never a design's frames.
+ * Values are BUILD's, except five text colours nudged to pass WCAG AA on every surface
+ * they sit on (DECISIONS D-055). Accent and tone are recomputed at runtime by src/ui/theme.ts;
+ * the values here are the Cobalt / Neutral defaults, so the UI is correct before any script runs.
+ */
+
+@font-face {
+  font-family: "Geist";
+  src: url("./fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("./fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-window: #f5f6f7;
+  --canvas: #f0f1f3;
+  --surface: #ffffff;
+  --surface-2: #f6f7f8;
+  --surface-3: #edeff1;
+  --border: #e1e4e8;
+  --hairline: #eceef1;
+
+  /* Ink */
+  --text: #111315;
+  --text-2: #5b6168;
+  --text-3: #676d74;
+
+  /* Accent (Cobalt) */
+  --accent: #2068cb;
+  --accent-hover: #0e57b7;
+  --accent-subtle: rgb(32 104 203 / 0.1);
+  --on-accent: #ffffff;
+  /* Canvas selection and focus stay visible with the Graphite preset. */
+  --selection: var(--accent);
+
+  --primary: #111315;
+  --primary-hover: #2a2d31;
+  --on-primary: #ffffff;
+
+  --success: #157c48;
+  --warning: #956200;
+  --danger: #c73636;
+
+  /* Glass (Carbon recipe) */
+  --glass-base: rgb(255 255 255 / 0.62);
+  --glass-hairline: rgb(0 0 0 / 0.08);
+  --glass-blur: blur(20px) saturate(110%);
+  --glass-highlight: rgb(255 255 255 / 0.7);
+  --island-glass: rgb(255 255 255 / 0.9);
+
+  /* Shape */
+  --r-tag: 4px;
+  --r-row: 7px;
+  --r-control: 8px;
+  --r-card: 12px;
+  --r-island: 14px;
+  --r-dialog: 16px;
+
+  /* Elevation: a 1px ring plus a soft drop in light; borders only in dark. */
+  --ring: 0 0 0 1px var(--hairline);
+  --elev-island: 0 0 0 1px var(--hairline), 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
+  --elev-pop: 0 0 0 1px var(--border), 0 2px 4px rgb(0 0 0 / 0.05), 0 12px 32px rgb(0 0 0 / 0.1);
+
+  /* Spacing and sizes (4px grid) */
+  --gap-island: 8px;
+  --row: 32px;
+  --row-dense: 28px;
+  --field: 28px;
+  --titlebar: 40px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur: 160ms;
+  --dur-slow: 200ms;
+
+  /* Type */
+  --font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Cascadia Mono", ui-monospace, monospace;
+
+  /* Canvas dot grid */
+  --dot: rgb(17 19 21 / 0.14);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-window: #0b0c0d;
+  --canvas: #111213;
+  --surface: #18191b;
+  --surface-2: #1f2123;
+  --surface-3: #26282b;
+  --border: rgb(255 255 255 / 0.1);
+  --hairline: rgb(255 255 255 / 0.06);
+
+  --text: #ecedef;
+  --text-2: #a4a8ae;
+  --text-3: #8a8f96;
+
+  --accent: #58a2f2;
+  --accent-hover: #74b3f7;
+  --accent-subtle: rgb(88 162 242 / 0.16);
+  --on-accent: #0b0c0d;
+
+  --primary: #ecedef;
+  --primary-hover: #d5d7db;
+  --on-primary: #0b0c0d;
+
+  --success: #3fb27f;
+  --warning: #e0b341;
+  --danger: #f07171;
+
+  --glass-base: rgb(16 17 18 / 0.68);
+  --glass-hairline: rgb(255 255 255 / 0.07);
+  --glass-highlight: rgb(255 255 255 / 0.06);
+  --island-glass: rgb(24 25 27 / 0.9);
+
+  --ring: 0 0 0 1px var(--border);
+  --elev-island: 0 0 0 1px var(--border);
+  --elev-pop: 0 0 0 1px var(--border), 0 12px 32px rgb(0 0 0 / 0.4);
+
+  --dot: rgb(236 237 239 / 0.12);
+}

@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Custom Windows title bar: project switcher, tab strip, command palette, caption buttons.
+ * Empty space is a drag region; double-click maximises (data-tauri-drag-region).
+ */
+
+import * as Popover from '@radix-ui/react-popover'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useEffect, useRef, useState } from 'react'
+import { inTauri } from '../state/settings'
+import { useUi } from '../state/ui'
+import { I } from '../ui/icons'
+import { cx, IconButton, Kbd, Tip } from '../ui/kit'
+
+export function BerylMark({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden>
+      <polygon points="512,96 808,268 808,756 512,928 216,756 216,268" fill="#0E6E7D" />
+      <polygon points="512,96 808,268 512,440 216,268" fill="#7AD3DA" />
+      <polygon points="216,268 512,440 512,928 216,756" fill="#2FA4B4" />
+      <polygon points="512,440 808,268 808,756 512,928" fill="#137F8F" />
+    </svg>
+  )
+}
+
+/** A project's monogram tile, coloured from its name so projects are told apart at a glance. */
+export function ProjectTile({ name, size = 22 }: { name: string; size?: number }) {
+  let h = 0
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360
+  const hue = (h + 190) % 360
+  return (
+    <span
+      aria-hidden
+      className="inline-flex shrink-0 items-center justify-center rounded-[7px] font-semibold text-white"
+      style={{
+        width: size,
+        height: size,
+        fontSize: size * 0.48,
+        background: `linear-gradient(160deg, oklch(0.62 0.12 ${hue}), oklch(0.48 0.12 ${hue + 20}))`,
+        boxShadow: 'inset 0 1px 0 rgb(255 255 255 / 0.25), 0 0 0 1px rgb(0 0 0 / 0.08)',
+      }}
+    >
+      {name
+        .replace(/^Untitled project ?/, 'U')
+        .slice(0, 1)
+        .toUpperCase()}
+    </span>
+  )
+}
+
+function ProjectSwitcher() {
+  const { project, projects, files, switchProject, newProject } = useUi()
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const list = projects.filter((p) => p.toLowerCase().includes(q.trim().toLowerCase()))
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        setOpen((o) => !o)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        setQ('')
+      }}
+    >
+      <Tip label="Switch project" keys="Ctrl P">
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            className="flex h-8 items-center gap-2 rounded-control pr-1.5 pl-1.5 text-ink transition-colors motion hover:bg-[var(--hover)] data-[state=open]:bg-[var(--press)]"
+          >
+            <ProjectTile name={project} />
+            <span className="t-body max-w-[180px] truncate font-semibold tracking-[-0.1px]">{project}</span>
+            <I.chevronDown size={14} className="text-ink-3" />
+          </button>
+        </Popover.Trigger>
+      </Tip>
+      <Popover.Portal>
+        <Popover.Content align="start" sideOffset={6} className="pop glass-pop z-50 w-[300px] p-1.5 outline-none">
+          <label className="mb-1 flex h-9 items-center gap-2 rounded-control bg-surface-2 px-2.5 text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)]">
+            <I.search size={15} />
+            <input
+              // biome-ignore lint/a11y/noAutofocus: the switcher opens to search, like Ctrl+P elsewhere
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search projects"
+              aria-label="Search projects"
+              className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
+            />
+          </label>
+          <div className="menu-label">Recent</div>
+          {list.length === 0 && <p className="t-secondary px-2 py-3 text-ink-3">No project matches “{q}”.</p>}
+          {list.map((p) => {
+            const count = files.filter((f) => f.project === p).length
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => {
+                  switchProject(p)
+                  setOpen(false)
+                }}
+                className="menu-row w-full text-left hover:bg-[var(--hover)]"
+              >
+                <ProjectTile name={p} size={20} />
+                <span className="flex-1 truncate">{p}</span>
+                <span className="t-secondary text-ink-3 tabular-nums">
+                  {count} {count === 1 ? 'tab' : 'tabs'}
+                </span>
+                {p === project && <I.check size={14} className="text-accent" />}
+              </button>
+            )
+          })}
+          <div className="mx-1 my-1.5 h-px bg-hairline" />
+          <button
+            type="button"
+            onClick={() => {
+              newProject()
+              setOpen(false)
+            }}
+            className="menu-row w-full text-left hover:bg-[var(--hover)]"
+          >
+            <I.folderAdd size={16} className="text-ink-2" />
+            <span className="flex-1">New project</span>
+          </button>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+function Tabs() {
+  const { files, activeId, selectFile, closeFile, newFile, moveFile } = useUi()
+  const drag = useRef<number | null>(null)
+  return (
+    <div className="flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>
+      <div role="tablist" aria-label="Open files" className="flex min-w-0 items-center gap-1">
+        {files.map((f, i) => {
+          const on = f.id === activeId
+          return (
+            <div
+              key={f.id}
+              role="tab"
+              aria-selected={on}
+              aria-keyshortcuts="Control+W"
+              tabIndex={on ? 0 : -1}
+              draggable
+              title={`${f.project} / ${f.name}`}
+              onDragStart={() => {
+                drag.current = i
+              }}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => {
+                if (drag.current !== null && drag.current !== i) moveFile(drag.current, i)
+                drag.current = null
+              }}
+              onMouseDown={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault()
+                  closeFile(f.id)
+                }
+              }}
+              onClick={() => selectFile(f.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') selectFile(f.id)
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                  const n = files[(i + (e.key === 'ArrowRight' ? 1 : files.length - 1)) % files.length]
+                  if (n) {
+                    selectFile(n.id)
+                    requestAnimationFrame(() =>
+                      document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+                    )
+                  }
+                }
+              }}
+              className={cx(
+                'group relative flex h-8 min-w-0 max-w-[200px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
+                on ? 'tab-on text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
+              )}
+            >
+              <I.page size={14} className={on ? 'text-accent' : 'text-ink-3'} />
+              <span className="t-secondary min-w-0 flex-1 truncate font-medium">{f.name}</span>
+              {/* Like browser tabs: the close mark is a mouse affordance; the keyboard closes with Ctrl+W. */}
+              <span
+                aria-hidden
+                title="Close"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  closeFile(f.id)
+                }}
+                className={cx(
+                  'flex size-5 items-center justify-center rounded-[5px] text-ink-3 transition-opacity motion hover:bg-[var(--press)] hover:text-ink',
+                  on ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                )}
+              >
+                <I.close size={12} />
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <IconButton icon={I.plus} label="New file" keys="Ctrl T" className="size-7" onClick={newFile} />
+    </div>
+  )
+}
+
+function Caption({
+  kind,
+  onClick,
+  label,
+}: {
+  kind: 'min' | 'max' | 'restore' | 'close'
+  onClick: () => void
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className={cx(
+        'flex h-11 w-[46px] items-center justify-center text-ink transition-colors motion focus-visible:outline-offset-[-2px]',
+        kind === 'close' ? 'hover:bg-[#c42b1c] hover:text-white active:bg-[#c42b1c]/90' : 'hover:bg-[var(--hover)]',
+      )}
+    >
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden>
+        {kind === 'min' && <path d="M0 5.5h10" />}
+        {kind === 'max' && <rect x="0.5" y="0.5" width="9" height="9" rx="1" />}
+        {kind === 'restore' && (
+          <>
+            <rect x="0.5" y="2.5" width="7" height="7" rx="1" />
+            <path d="M2.5 2.5V1.5a1 1 0 011-1h5a1 1 0 011 1v5a1 1 0 01-1 1h-1" />
+          </>
+        )}
+        {kind === 'close' && <path d="M.5.5l9 9M9.5.5l-9 9" />}
+      </svg>
+    </button>
+  )
+}
+
+export function TitleBar() {
+  const [maximized, setMaximized] = useState(false)
+  const setPaletteOpen = useUi((s) => s.setPaletteOpen)
+
+  useEffect(() => {
+    if (!inTauri) return
+    const win = getCurrentWindow()
+    win.isMaximized().then(setMaximized)
+    const off = win.onResized(() => {
+      win.isMaximized().then(setMaximized)
+    })
+    return () => {
+      off.then((f) => f())
+    }
+  }, [])
+
+  const win = inTauri ? getCurrentWindow() : null
+
+  return (
+    <header data-tauri-drag-region className="flex h-11 shrink-0 items-center gap-1 bg-window pl-2">
+      <ProjectSwitcher />
+      <div className="mx-1.5 h-4 w-px bg-border" />
+      <Tabs />
+
+      <div className="h-full min-w-6 flex-1" data-tauri-drag-region />
+
+      <button
+        type="button"
+        onClick={() => setPaletteOpen(true)}
+        aria-label="Search and run commands"
+        aria-keyshortcuts="Control+K"
+        className="search-field flex h-8 w-[260px] shrink items-center gap-2 rounded-control pr-1.5 pl-2.5 text-ink-2 transition-colors motion"
+      >
+        <I.search size={15} />
+        <span className="t-secondary flex-1 truncate text-left">Search or run a command</span>
+        <Kbd>Ctrl K</Kbd>
+      </button>
+
+      <div className="h-full w-3" data-tauri-drag-region />
+
+      <div className="flex h-full items-start">
+        <Caption kind="min" label="Minimise" onClick={() => win?.minimize()} />
+        <Caption
+          kind={maximized ? 'restore' : 'max'}
+          label={maximized ? 'Restore' : 'Maximise'}
+          onClick={() => win?.toggleMaximize()}
+        />
+        <Caption kind="close" label="Close" onClick={() => win?.close()} />
+      </div>
+    </header>
+  )
+}

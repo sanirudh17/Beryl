@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * The editor shell (BUILD §12 Layout): title bar on the window base; below it the canvas area,
+ * inset by thin window-edge rails, with islands floating over it at 8 px gaps.
+ */
+
+import * as RTooltip from '@radix-ui/react-tooltip'
+import { useEffect } from 'react'
+import { useSettings } from '../state/settings'
+import { TOOLS, useUi } from '../state/ui'
+import { ActionRow } from './ActionRow'
+import { DockedDock, FloatingDock, useDock } from './AgentDock'
+import { Canvas } from './Canvas'
+import { CanvasExtras } from './CanvasExtras'
+import { CommandPalette } from './CommandPalette'
+import { Inspector } from './Inspector'
+import { LeftIsland } from './LeftIsland'
+import { SettingsDialog } from './SettingsDialog'
+import { TitleBar } from './TitleBar'
+import { ToolRail } from './ToolRail'
+import { Welcome } from './Welcome'
+
+const GAP = 8
+const RAIL = 48
+
+function isTyping(e: KeyboardEvent) {
+  const t = e.target as HTMLElement | null
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
+}
+
+function useShortcuts() {
+  const update = useSettings((s) => s.update)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const ui = useUi.getState()
+      if (e.ctrlKey && !e.altKey) {
+        if (e.key === '\\') {
+          e.preventDefault()
+          update((s) => {
+            const open = !(s.panels.leftOpen || s.panels.rightOpen)
+            return { ...s, panels: { ...s.panels, leftOpen: open, rightOpen: open } }
+          })
+        } else if (e.key.toLowerCase() === 'j') {
+          e.preventDefault()
+          update((s) => ({ ...s, panels: { ...s.panels, dock: { ...s.panels.dock, open: !s.panels.dock.open } } }))
+        } else if (e.key === ',') {
+          e.preventDefault()
+          ui.openSettings()
+        } else if (e.key.toLowerCase() === 't' && !e.shiftKey) {
+          e.preventDefault()
+          ui.newFile()
+        } else if (e.key.toLowerCase() === 'w' && !e.shiftKey) {
+          e.preventDefault()
+          ui.closeFile(ui.activeId)
+        } else if (/^[1-9]$/.test(e.key)) {
+          e.preventDefault()
+          ui.selectIndex(Number(e.key) - 1)
+        } else if (e.key === 'Tab') {
+          e.preventDefault()
+          const i = ui.files.findIndex((f) => f.id === ui.activeId)
+          const n = ui.files[(i + (e.shiftKey ? ui.files.length - 1 : 1)) % ui.files.length]
+          if (n) ui.selectFile(n.id)
+        } else if (e.key === '0') {
+          e.preventDefault()
+          ui.setView({ zoom: 1 })
+        } else if (e.key === '=' || e.key === '+') {
+          e.preventDefault()
+          ui.setView({ zoom: ui.zoom * 1.25 })
+        } else if (e.key === '-') {
+          e.preventDefault()
+          ui.setView({ zoom: ui.zoom / 1.25 })
+        }
+        return
+      }
+      if (e.altKey || e.metaKey || isTyping(e) || ui.settingsOpen || ui.paletteOpen) return
+      const tool = TOOLS.find((t) => t.key === e.key.toUpperCase())
+      if (tool) ui.setTool(tool.id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [update])
+}
+
+export function Shell() {
+  useShortcuts()
+  const panels = useSettings((s) => s.settings.panels)
+  const { dock } = useDock()
+  const dockedRight = dock.open && dock.mode === 'docked' && dock.side === 'right'
+  const dockedBottom = dock.open && dock.mode === 'docked' && dock.side === 'bottom'
+  const floating = dock.mode === 'bubble' || (dock.open && dock.mode === 'floating')
+
+  const left = GAP + (panels.leftOpen ? panels.leftWidth + GAP : 0) + RAIL + GAP
+  const right = GAP + (panels.rightOpen ? panels.rightWidth + GAP : 0) + (dockedRight ? dock.width + GAP : 0)
+
+  return (
+    <RTooltip.Provider delayDuration={500} skipDelayDuration={200}>
+      <div className="flex h-full flex-col bg-window">
+        <TitleBar />
+        <main className="relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]">
+          <Canvas />
+
+          <ActionRow left={left} right={right} />
+
+          <div className="pointer-events-none absolute inset-0 flex gap-2 p-2">
+            {panels.leftOpen && (
+              <div className="pointer-events-auto flex">
+                <LeftIsland />
+              </div>
+            )}
+            <div className="pointer-events-auto flex">
+              <ToolRail />
+            </div>
+
+            <div className="flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
+              <div className="welcome-room flex min-h-0 flex-1 items-center justify-center overflow-hidden px-4 pb-10">
+                <Welcome />
+              </div>
+              <div className="flex justify-end">
+                <div className="pointer-events-auto">
+                  <CanvasExtras />
+                </div>
+              </div>
+              {dockedBottom && (
+                <div className="pointer-events-auto">
+                  <DockedDock />
+                </div>
+              )}
+            </div>
+
+            {dockedRight && (
+              <div className="pointer-events-auto flex">
+                <DockedDock />
+              </div>
+            )}
+            {panels.rightOpen && (
+              <div className="pointer-events-auto flex">
+                <Inspector />
+              </div>
+            )}
+          </div>
+
+          {floating && <FloatingDock />}
+        </main>
+        <SettingsDialog />
+        <CommandPalette />
+      </div>
+    </RTooltip.Provider>
+  )
+}
