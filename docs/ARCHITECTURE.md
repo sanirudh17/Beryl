@@ -1,0 +1,209 @@
+# Beryl architecture
+
+Status: design, before step 1. Kept current at the end of every step. Decisions referenced as D-nnn live in `DECISIONS.md`.
+
+## 1. Shape of the system
+
+```
+┌──────────────────────────── Tauri 2 process (Rust) ─────────────────────────────┐
+│  core/doc      yrs Doc per page  ← the only document state anywhere             │
+│  core/ops      apply_ops: html5ever parse → validate (lightningcss) → yrs txn    │
+│  core/sanitize allow-list → `dropped[]`                                          │
+│  core/history  update log + per-author UndoManagers + turn/comment checkpoints   │
+│  core/store    SQLite (WAL) per project: updates, snapshots, meta, threads…     │
+│  agents/       vendored Zeron harness (6 agents) + ACP client + manager          │
+│  mcp/          rmcp Streamable HTTP 127.0.0.1:<rand> + stdio shim                │
+│  render/       render requests → webview; CapturePreview; PrintToPdf             │
+│  sync/         y-sync over mDNS LAN / WebRTC (str0m) + beryl-relay signalling    │
+│  window/       title bar, Mica/Acrylic, appearance probes                        │
+└───────────────┬─────────────────────────────────────────────────────────────────┘
+                │ tauri-specta commands (typed)  +  Channel<DocPatch> per open view
+┌───────────────▼──────────── WebView2 (React 19) ─────────────────────────────────┐
+│  shell / panels / dock (React)        canvas: pan/zoom world, overlays           │
+│  frames: sandboxed <iframe srcdoc> (allow-scripts only) + frame-runtime script   │
+│  → applies DocPatch to the live DOM, measures, hit-tests, edits text inline      │
+└──────────────────────────────────────────────────────────────────────────────────┘
+  + one hidden render window (same code) for background tabs, taste measuring, export
+```
+
+**One writer.** The webview never mutates the document. A user gesture becomes an op (`set_styles`, `move`…), is sent to Rust, applied as a yrs transaction with an origin, logged, and the resulting **DocPatch** (node-level: insert/remove/move/set-attr/set-style/set-text) is broadcast to every view over a Tauri Channel. While a drag is in progress the view shows a *local preview* (transient inline style in the iframe) and commits once on release; previews never enter the document.
+
+## 2. Document model (yrs) — designed now so multiplayer needs no rewrite
+
+### 2.1 Granularity
+
+- **One `yrs::Doc` per page** (Straye's model). A page holds its frames, and frames are top-level nodes. Doc-per-page keeps sync and load units small, and lets agents in different pages never contend.
+- **One `project` Doc** for project-wide shared state: tokens (with modes), components, tastes, guidelines and decisions, comments and annotations, tasks, page list, prototype links. These must sync in multiplayer too.
+- Agent threads, settings, recent projects, the history index and caches are **not** CRDT. They are local SQLite only, because they are per-machine.
+
+### 2.2 Page doc layout
+
+```
+root "nodes": YMap<NodeId, YMap>          flat, keyed by the 8-char data-b-id
+  node YMap {
+    kind:   "frame" | "el" | "text" | "svg" | "instance"
+    tag:    "div" | "section" | … (frames: "frame")
+    parent: NodeId | null                 (null only for frames)
+    order:  String                        fractional index (base-62, jittered by client id)
+    name:   String?                       semantic layer name
+    role:   String?                       topbar | nav | list | card …
+    attrs:  YMap<String, String>          sanitized attributes (no style, no data-b-id)
+    style:  YMap<String, String>          one entry per CSS longhand-or-shorthand as written, kebab-case
+    text:   YText                         only kind=text: inline rich text (see 2.4)
+    svg:    String                        only kind=svg: sanitized SVG subtree, atomic
+    flags:  YMap { hidden, locked }
+    frame:  YMap { x, y, w, h, bg, clip } only kind=frame
+    inst:   YMap { component, variant, overrides: YMap } only kind=instance
+    mat:    YMap                          material (glass etc.), see §6
+  }
+root "meta": YMap { pageName, background, guides… }
+```
+
+Why a flat map with `parent` + `order` rather than `XmlFragment`:
+- **Moves keep identity.** yrs has no move for XML or array elements; move = delete + insert loses concurrent edits to the moved subtree. Here a move or reparent is two LWW field writes, and concurrent style edits survive.
+- **Ids are the keys.** `data-b-id` = map key, so every tool addresses nodes in O(1) and the id survives everything.
+- **Cheap diffs.** Turn review, per-comment revert and the change-review grouping compare node maps field by field.
+
+**Cycle repair.** Concurrent reparents can create a cycle (A under B, B under A). After every remote transaction, the reconciler walks the touched nodes. If a cycle exists, the reparent with the *later* (clock, client) loses: deterministically, so every peer converges. That node goes back under its frame root, and the repair is written as a system-origin transaction. Orphans (parent deleted concurrently) are re-parented to their frame root and surfaced in the activity feed.
+
+**Order.** Fractional indices (`a0`, `a0V`, …) with a client-id jitter suffix, so concurrent inserts at the same spot never tie. Siblings are sorted by `(order, id)`.
+
+### 2.3 HTML is a projection
+
+- `write_html` / `insert_html` / `stream_html`: html5ever parses the fragment, the sanitizer cleans it (`dropped[]`), Tailwind classes compile to inline styles, `<style>` rules inline into elements, and lightningcss validates each declaration. Nodes are created with fresh ids and an incoming `data-b-id` is kept if it is unknown. The result is one yrs transaction.
+- **Serialization is deterministic** (attribute order fixed, style order = insertion order within the YMap's stable iteration we maintain via an `order` list in the style map, numbers normalized). Unchanged nodes therefore serialize to identical bytes, which meets Doop's "never rewrite unchanged markup" by construction (D-004).
+- The webview receives patches, not HTML. `get_html` and exports serialize on demand.
+
+### 2.4 Text
+
+- Inline content of a text-bearing element is one `YText` with formatting attributes: `b`, `i`, `u`, `s`, `code`, `href`, `span` (a style-ref id into a per-node `runs: YMap<runId, YMap style>`), and embeds for `<br>` and inline icons. This gives character-level merging for concurrent typing.
+- Block structure (`p`, `h1`, `li`) stays as nodes. Only the inline runs live in YText.
+
+### 2.5 Revisions and concurrency for agents
+
+- Each frame has a **revision**: a local u64, bumped by any transaction touching its subtree (tracked by the observer). It is not stored in the CRDT; peers compute their own. Agents get `{rev}` with every read and send it with writes. A stale write returns `conflict` plus the fresh subtree summary, except where the op is commutative (style set on a node nobody else touched since `rev`), which applies (Synara's "lands on latest, keeps what it doesn't touch").
+- `claim_nodes(ids, ttl)` writes claims into an awareness-like **claims** map in the project doc (`{nodeId: {owner, agent, until}}`). Writes into a subtree claimed by someone else are refused. User edits ignore claims and win, and the agent is told on its next call.
+
+### 2.6 Persistence (`beryl.db`)
+
+```
+doc_updates(page_id, seq, update BLOB, origin TEXT, author TEXT, turn_id, comment_id, ts)
+doc_snapshots(page_id, upto_seq, state BLOB, ts)         compacted every N=500 updates / on close
+ops_log(seq, page_id, author, turn_id, kind, summary JSON, ts)   human-readable index for the activity feed
+checkpoints(id, kind: turn|comment|manual|version, page_id, state_vector BLOB, upto_seq, ts, label)
+```
+
+Load = latest snapshot + replay of the updates after it. Write path = append the update in the same SQLite transaction as `ops_log`; WAL, `synchronous=NORMAL`, batched commits every 16 ms while streaming.
+
+### 2.7 History, undo, checkpoints
+
+- **Origins.** Every transaction carries an origin string: `user:<peer>`, `agent:<session>`, `agent:<session>/turn:<t>`, `agent:<session>/turn:<t>/comment:<c>`, `system:<reason>`, or `remote:<peer>`.
+- **Undo per author.** One `yrs::undo::UndoManager` per local author, tracking only that author's origins (prefix match). Ctrl+Z undoes *your* last change, not an agent's. Capture timeout is 0 for agents (each op batch is a step) and 500 ms for typing.
+- **Undo turn.** A turn's ops are a contiguous set of origins `…/turn:<t>`. Undo turn = a scoped UndoManager over that origin, which reverts exactly the turn's changes and keeps later edits by others (selective undo is native to Yjs/yrs).
+- **Restore to here / version restore.** Load the snapshot at the checkpoint, diff node maps against now, and apply the inverse as a **new forward transaction** (`system:restore`). History is never rewritten, so collaborators converge and the restore itself is undoable.
+- Snapshots before and after each agent turn are stored as `checkpoints` rows (state vector + `upto_seq`). GC stays on: snapshots are reconstructed from update replay rather than yrs's `Snapshot` (which needs GC off and grows forever).
+
+### 2.8 Multiplayer readiness (built in step 9, needs nothing new in the doc)
+
+- The sync transport sends yrs v1 updates using the y-sync protocol (`yrs::sync`: SyncStep1/2, Update, Awareness), the same wire format as OpenPencil's `y-protocols`.
+- Awareness carries cursors, selections, viewport (for follow mode) and agent status. Claims live in the doc (they must persist and be respected by everyone's agents).
+- Each peer's agents write with origins tagged with the owner peer id, so owner labels ("Claude · Anirudh") fall out of the origin.
+- Permissions: view / comment / edit are enforced by the **host** dropping updates from comment-only peers that touch `nodes` (comments live in the project doc's `comments` map). Guests' clients refuse locally as well.
+
+## 3. Ops engine (`core/ops`)
+
+`apply_ops(frameId, rev?, ops[], mutationId)` runs as one transaction, all or nothing, and the error names `ops[i]`. Ops: `set_styles`, `set_text`, `set_attributes`, `insert_html`, `replace_html`, `move`, `reparent`, `duplicate` (returns `idMap` incl. text layers), `delete`, `rename`, `apply_token`, `set_material`. It returns deltas only: `{rev, changed[], created[], idMap, dropped[], warnings[], conflicts[]}`. `mutationId` is remembered for 10 minutes so a retried request is idempotent.
+
+Budgets (§7 of BUILD): ≤20 ops or a 4 KB write in p50 < 30 ms / p95 < 100 ms including sanitize and commit. Achieved by: no full-frame reserialization, html5ever only on the inserted fragment, lightningcss per declaration with a parse cache, SQLite append in WAL batched to the next 16 ms tick (the call returns after the in-memory commit; durability barrier on turn end).
+
+## 4. Rendering, measurement, screenshots
+
+- Frames are `<iframe sandbox="allow-scripts" srcdoc>`, with a unique origin. The **frame runtime** (injected script) receives DocPatches over `postMessage` and applies them to its DOM (keyed by `data-b-id`). It also reports measurements, hit tests, text-edit results and picks back.
+- **Measurement cache**: Rust asks a view (or the hidden render window) for boxes of ids at a revision and caches `(frameId, rev) → boxes`. `get_tree_summary` reads sizes from it and never blocks on layout if a fresh entry exists.
+- **Screenshots**: WebView2 `CapturePreview` of the render window positioned at the frame or node (WebP via the `image` crate, ≤1280 px long edge). A node shot crops the frame shot with the cached box.
+- **PDF**: `PrintToPdf` per frame at the frame's page size, joined into one combined PDF (`lopdf`). Glass fallback is in §6.
+
+## 5. Agents and MCP
+
+- **MCP server**: `rmcp` Streamable HTTP on `127.0.0.1:<random>`; bearer tokens per ACP/Direct session and per external client. Constant-time compare, Host/Origin allow-list (Gui's pattern). Each token maps to `{project, canvas, thread, agent, colour, owner}`. The stdio shim (`beryl mcp --token`) bridges for clients without HTTP.
+- **Tool registry**: one Rust registry shared by ACP, Direct and external MCP. About 25 core tools are listed by default, and the rest are reached through `find_tools` / `call_tool`. Descriptions stay under 400 chars; rules live in `canvas_guide(topic)`.
+- **Harness**: vendored Zeron `crates/harness` trimmed to claude, codex, opencode, pi (+ MCP bridge), acp (grok, antigravity, plus the registry adapters for claude-acp, codex-acp, pi-acp). The ACP mode client uses the `agent-client-protocol` crate (D-011). All events are normalized to Zeron's `AgentEvent`.
+- **Process manager**: concurrency cap (default 4), queue, cancel and restart, crash monitor, Windows Job Objects so agents die with Beryl.
+
+## 6. Materials and liquid glass
+
+**Pipeline (per glass layer, inside the frame document):**
+
+1. **Displacement map.** Generated from the layer's shape: a signed distance field for a rounded rect, superellipse, pill or circle, or an arbitrary path rasterized to SDF. It applies a refraction profile: the surface height `h(d)` across the bezel is a convex squircle `h = (1-(1-d/b)^4)^(1/4)·t`. Its derivative gives the normal, and Snell's law (n≈1.5) gives the lateral displacement magnitude. Direction is along the SDF gradient, so the centre stays clear (d > bezel ⇒ 0). The result is encoded into R (x) and G (y) around 128 as a PNG data URL, generated in a Worker with `OffscreenCanvas`.
+2. **SVG filter** `#bg-<id>` in the frame's own `<svg><defs>`: `feImage(map)` → `feDisplacementMap(in=SourceGraphic, scale=strength)`. For dispersion, three displacement passes at scale·(1±δ) are separated by `feColorMatrix` and recombined with `feBlend screen`. Then `feGaussianBlur` (frost), `feImage(rimMap)` + `feComposite` for the specular rim (a lighting map from the angle and intensity controls), and `feFlood` + `feComposite` for the tint. Inner glow and shadow are ordinary `box-shadow` on the element.
+3. **Applied** as `backdrop-filter: url(#bg-<id>) blur(f) saturate(s)` (Chromium/WebView2 supports SVG filter references in `backdrop-filter`; verified in the step-3 spike, D-041).
+
+**Caching and the 60 fps budget (≤ 8 visible glass layers):**
+- Maps are cached by `(shape, w, h, radius, bezel, thickness, profile)` quantized to 2 device px, in an LRU (64 entries) per frame runtime and shared across identical layers.
+- Filters are regenerated only when size or settings change. A pan or zoom of the canvas does not change the frame document, so nothing regenerates.
+- **Interaction mode** while the user drags or resizes a glass layer (or a layer under one): (a) reuse the last map stretched via `feImage preserveAspectRatio="none"`; (b) drop dispersion from 3 passes to 1; (c) cap blur at 8 px. Full quality comes back after 150 ms idle.
+- Glass layers outside the viewport get `backdrop-filter: none` (IntersectionObserver), so only visible layers cost GPU.
+- **Budget test** (Playwright + WebView2 tracing): drag a glass layer over a busy design with 8 visible glass layers; p95 frame time ≤ 16.7 ms on the reference laptop profile. A CI fail blocks step 11.
+
+**Presets as tokens.** `glass.clear|regular|frosted|tinted|dark` are project tokens (a material token type), so projects stay consistent.
+
+**Legibility.** Optional auto-contrast layer: the frame runtime samples the backdrop luminance behind the text box (from the latest capture, cached per rev), then adds a scrim of computed alpha or flips ink so the text keeps ≥ 4.5:1.
+
+**Export.** PNG/JPG/WebP/AVIF are captured as shown. PDF: if the PrintToPdf probe (step 3 spike) shows the filter is not printed, glass regions are rasterized at 2× via CapturePreview and placed as images over the vector page; everything else stays vector. Code: emit the SVG filter + CSS, with `@supports not (backdrop-filter: url(#x))` falling back to `backdrop-filter: blur() saturate()`, and the export dialog says so.
+
+## 7. Review layer
+
+**Data (project doc, so it syncs):**
+
+```
+comments: YMap<CommentId, YMap {
+  anchor: { kind: node|point|region|annotation, pageId, frameId, nodeId?, x?, y?, w?, h?, annotationId? },
+  context: { path, cropAsset, styleSummary, text, frameRev },   captured at creation
+  status: open|queued|working|needs_review|resolved|reopened,
+  author, assignee? (agent session), thread: YArray<Reply>, handoff: bool,
+  change: { turnId, origin, before: checkpointId, after: checkpointId } }
+}
+annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageId, points/geometry (page coords), anchorNodes[], text? }>
+```
+
+- **Anchors survive edits** because they hold `data-b-id`s. A deleted node leaves the comment marked "element removed", with the crop saved at creation. Point anchors are frame-relative.
+- **Annotation layer** is an overlay above frames, outside the frame documents, so it never exports unless asked. The elements an annotation covers are computed from the measurement cache when it is drawn.
+- **Scoped turns.** `@agent` or Ctrl+Enter starts a turn whose context is the anchor, crop, styles, the covered nodes and the thread. The turn's transactions use origin `agent:<s>/turn:<t>/comment:<c>` and the agent claims the anchor subtree.
+- **Per-comment before/after.** A checkpoint is taken when the comment's turn starts and when it ends. The before/after images are rendered by the hidden window when the turn ends, so opening the thread is just two cached images plus a slider (budget < 100 ms).
+- **Accept** marks the comment resolved and drops the claim. **Revert** runs a scoped UndoManager over `…/comment:<c>`, which reverts exactly that comment's changes even if other comments' turns ran later.
+- **Batch send.** One agent sequentially, or N agents in parallel, each claiming its anchor's subtree.
+- **Change review per turn.** Diff the before/after checkpoints into changes grouped as text / layout / colour / added / removed (by which style keys changed). Rejecting one change writes the inverse of that node-field delta as a new `system:reject` transaction.
+
+## 8. Figma import / export
+
+- **Decoder** = vendored `open-pencil-fig` (Rust, MIT), in `src-tauri/crates/fig`. Clipboard: parse the `(figmeta)` and `(figma)` comment payloads from `text/html` (port of OpenPencil `packages/core/src/clipboard/fig-import.ts`), base64 → the same archive reader.
+- **Mapper** `import/figma/map/*`: Figma nodes → Beryl node tree, following the BUILD §11 table. Every node gets a result `exact | approximated(reason) | rasterized(reason) | failed(reason)`. Failures are per node and never fail the paste. Version detection reads the embedded Kiwi schema hash and file version, logged in the report.
+- **Encoder** = Rust port of OpenPencil's TS encoder (`packages/kiwi` schema runtime writer, `packages/fig/src/node-change/export/*`, `serialize.ts`) in `crates/fig-write`, for Copy for Figma and `.fig` export.
+- **Fidelity CI**: `evals/figma/<case>/{file.fig, figma-export.png, expected.json}`. Beryl renders each in the hidden window and pixel-diffs with `image-compare` (fail at > 1% differing pixels after anti-alias tolerance), and the report counts exact mappings (target ≥ 95%).
+
+## 9. Front end
+
+- React 19 + TS strict + Vite; Tailwind v4 with `@theme` mapped to `src/ui/tokens.css`; Radix primitives restyled; zustand stores are *views* of Rust state (selection, camera and UI layout are local).
+- Canvas: one world layer with a CSS transform for pan and zoom. Frames are iframes positioned in world space, and overlays (selection, guides, cursors, comments, annotations) sit in a screen-space layer. Virtualized: frames outside the viewport + margin are unmounted to a cached bitmap thumbnail.
+- `tauri-specta` generates `src/bindings.ts`. There are no hand-written IPC types.
+
+## 10. Security
+
+CSP: `default-src 'self'; frame-src 'self' about: blob:; img-src 'self' data: blob: asset: https:` (https images only for online asset search previews, behind the Settings switch). Capabilities are scoped per window (the render window has no fs). Frames are sandboxed `allow-scripts` with a unique origin. Text read from designs is wrapped as data in tool results. Outward tools (fetch URL, repo write) are ask-first. CI greps for `API_KEY|apiKey|api_key` in `src/` and `src-tauri/`.
+
+## 11. Repository layout
+
+```
+src-tauri/            the app crate (Tauri 2)
+  crates/core         doc, ops, sanitize, history, store, projects
+  crates/harness      vendored + trimmed Zeron harness (MIT notice kept)
+  crates/proto        trimmed Zeron proto (AgentEvent, AccessMode…)
+  crates/mcp          rmcp server, tools registry, stdio shim
+  crates/fig          vendored open-pencil-fig (MIT)
+  crates/fig-write    Rust port of OpenPencil's encoder
+  crates/sync         y-sync transport, mDNS, WebRTC (str0m)
+  crates/relay        `beryl-relay` signalling binary
+src/                  React app (shell, canvas, frame-runtime, panels, agents, ui)
+evals/                design-task evals, perf suite, figma/ fidelity corpus
+docs/                 BUILD, TASTE, RESEARCH, ARCHITECTURE, DECISIONS, PLAN, screens/
+```

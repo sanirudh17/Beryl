@@ -1,0 +1,67 @@
+# Decisions
+
+Each entry gives the decision, its reason, and what it rules out. Conflicts and ambiguities in `docs/BUILD.md` are recorded here, with the reading taken.
+
+## Foundations
+
+**D-001 — The spec arrives as `docs/BUILD.md`.** The user's prompt referenced `docs/BUILD.md` "attached"; the file was `Downloads/Beryl-build-prompt.md`. It was copied verbatim into `docs/BUILD.md` and is the single source of truth.
+
+**D-002 — Tauri 2 stable, not Tauri 3 alpha.** crates.io's newest Tauri is `3.0.0-alpha.6`; BUILD names Tauri 2, and an alpha runtime is the wrong base for a release-quality app. Re-evaluate at step 15 only.
+
+**D-003 — CRDT model: flat node map per page (Straye's shape) in yrs, not `XmlFragment`.** Details in ARCHITECTURE §2.
+- One yrs Doc per page and one project Doc for tokens, components, comments, annotations, tasks, claims, tastes and guidelines.
+- A node is a YMap keyed by its `data-b-id`, holding `parent` + fractional `order`. Styles are a YMap of declarations, attributes a YMap, and inline rich text a YText with formatting attributes. Inline SVG is an atomic string.
+
+Why: yrs has no move for XML or array items, so a delete+insert "move" would lose concurrent edits. Map keys give O(1) addressing by id, and field-level diffs make turn review and per-comment revert cheap. Cost: cycles and orphans from concurrent reparenting need a deterministic repair pass (later clock loses), which is specified and tested in step 2.
+
+**D-004 — HTML is a projection; serialization is deterministic.** Doop stamps ids into stored source by byte offset so unchanged markup never churns. With a canonical node tree, Beryl reaches the same goal by deterministic serialization (fixed attribute order, preserved declaration order, normalized numbers). html5ever and lightningcss sit on the *input* path (write_html/insert_html/stream_html) and in exporters.
+
+**D-005 — Revisions are local per-frame counters, not CRDT state.** Agents use them for optimistic concurrency. Commutative writes to untouched nodes land on the latest revision (Synara); real conflicts return the fresh subtree.
+
+**D-006 — Undo is per author via yrs UndoManagers scoped by origin.** Origins are `user:*`, `agent:<s>/turn:<t>[/comment:<c>]`, `system:*`, `remote:*`. "Undo turn" and per-comment "Revert" are scoped UndoManagers (selective undo). "Restore to here" applies an inverse diff as a *new* transaction; history is never rewritten.
+
+**D-007 — Checkpoints via update replay, GC on.** yrs `Snapshot`s require GC off and grow without bound. Checkpoints store the state vector + `upto_seq`; reconstructing state replays from the nearest compacted snapshot.
+
+**D-008 — Webview receives node patches, never whole HTML.** Needed for 60 fps with 5,000 layers while agents stream; the frame runtime keys DOM nodes by `data-b-id`.
+
+## Sanitizer and frames
+
+**D-010 — Static frames; no agent scripts.** BUILD §4 says strip scripts, iframes and handlers. Doop allows `<script>` in frames; Beryl does not (Synara's rule). "Working controls" (§11) get their behaviour from Beryl's component runtime inside the frame runtime, never from agent-written script, and exports emit that behaviour as code.
+
+## Agents
+
+**D-011 — ACP via the `agent-client-protocol` crate; agent quirks from Zeron.** Zeron's `acp/` is hand-rolled JSON-RPC. Beryl's ACP client uses the official crate (v5) for the protocol, and keeps Zeron's per-agent knowledge: Grok `cached_token` auth, Antigravity paths and eligibility, the registry resolver, normalization and permission mapping. Direct mode uses Zeron's native drivers as vendored.
+
+**D-012 — Zeron trim.** Keep `claude/`, `codex/` (no `realtime*`), `opencode/` (no credential reading), `pi/` (+ `mcp.rs`/`mcp.mjs`), `acp/` (no devin/hermes), `acp_registry.rs`, `adapter_install.rs`, `executable.rs`, `shell_env.rs`, `windows_process.rs`, `approval.rs`, `jsonrpc.rs`, `process/`. Drop cursor, muse, devin, hermes, voice and every API-key path. The no-API-key CI grep must pass on the vendored code.
+
+**D-013 — Pi's MCP bridge needs Node.** `mcp.mjs` runs under Node. Pi itself is a Node CLI, so Node is present wherever Pi is installed; Beryl uses the Node next to Pi's executable (Zeron's `preferred_node_dir`). It is not a new dependency for other agents.
+
+## Figma
+
+**D-020 — Decoder: vendor `open-pencil-fig` (MIT, already Rust) instead of re-porting TS.** BUILD says "port OpenPencil's decoder to Rust": OpenPencil has already done that, as a published crate (0.3.0) with fixtures. Beryl vendors it into `src-tauri/crates/fig` (pinned, MIT notice kept), so fixes can be made locally. The **encoder exists only in TypeScript** and is ported to Rust as `crates/fig-write`.
+
+**D-021 — Figma corpus sourcing (needs the user later, not now).** `evals/figma/` needs ≥ 20 varied `.fig` files *plus Figma's own PNG exports*. Sources: (a) OpenPencil's 7 fixtures, licence-checked per file; (b) Figma Community files under permissive licences, saved locally; (c) files the user provides. Reference renders need Figma itself: exported by the user, or fetched at dev time through the user's Figma MCP connector. That is a developer tool outside the shipped app, so it does not breach the no-key rule. Flagged for step 13; it does not block earlier steps.
+
+## Rendering and materials
+
+**D-030 — Shaders: Beryl's own WebGL2, not `@paper-design/shaders`.** The licence is Apache-2.0, which is compatible, so this is a choice, not a constraint. One renderer is needed that also produces the static fallbacks for PDF and code export, and a 0.0.x dependency would churn.
+
+**D-031 — Glass runs inside the frame document.** SVG filters referenced by `backdrop-filter: url(#…)` must live in the same document as the element, so the filter defs are injected by the frame runtime and exported with the frame.
+
+**D-041 — De-risk glass and PrintToPdf early.** A spike in step 3 (frames + frame runtime exist then) proves `backdrop-filter: url()` in WebView2 and measures PrintToPdf's handling of it. The result is recorded here before step 11 is designed in detail.
+
+## Platform and UI
+
+**D-050 — Icons: Lucide** (ISC), 16 px, 1.5 stroke. Phosphor and Tabler are bundled only as *asset libraries* for designs, not for chrome.
+
+**D-051 — Fonts from the `geist` npm package** (OFL 1.1), bundled locally; licence text in `NOTICE` and `LICENSES/OFL-1.1.txt`.
+
+**D-052 — Glass fallback probes.** Solid is forced on Windows 10 (build < 22000), when `EnableTransparency` = 0 (HKCU Personalize), in battery saver (`GetSystemPowerStatus` SystemStatusFlag), and in high contrast (`SPI_GETHIGHCONTRAST`). Settings shows the reason in one line (Synara's "only on proof" rule).
+
+## Multiplayer
+
+**D-060 — WebRTC in Rust with `str0m`** (sans-IO, MIT/Apache), data channels only. y-sync protocol from `yrs::sync`. LAN discovery via `mdns-sd`. End-to-end encryption: XChaCha20-Poly1305 over every message, keyed (HKDF) from a 256-bit room key that lives only in the invite link's fragment. The relay sees ciphertext and SDP only.
+
+## Process
+
+**D-070 — Skill conflicts.** Per BUILD §0, this document wins on product decisions and the skills win on craft details. Impeccable's `init` interview was replaced by deriving `PRODUCT.md` from BUILD.md, because the user asked to be consulted only when truly blocked.

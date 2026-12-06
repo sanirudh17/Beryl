@@ -1,0 +1,119 @@
+# Beryl build plan
+
+Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. Design detail: `ARCHITECTURE.md`; reasons: `DECISIONS.md` (D-nnn).
+
+**Every step ends with the §15 definition of done:** the §13 gates pass, this file is ticked with notes, DECISIONS and ARCHITECTURE are updated, screenshots exist in `docs/screens/<step>/` for light-solid, light-glass, dark-solid and dark-glass (reviewed with Impeccable critique/audit and Taste pre-flight), no TODOs remain, and a commit is made. BUILD.md is re-read at the start of each step.
+
+## Step 0 — Before code ✅ (awaiting go-ahead)
+
+- [x] Design skills installed and updated: Impeccable 4.13.1 (4.13.2 now out, update offered), Taste 2.5.1, UI UX Pro Max (latest via `uipro update`), ibelick/skills (extract-taste, baseline-ui, fixing-accessibility, fixing-motion-performance, create-design-md …)
+- [x] Taste extracted: paper.design (live measure), Doop editor and Zeron desktop (README screenshots + Doop's own tokens) → `_refs/taste/`; `docs/TASTE.md`
+- [x] Seven reference repos cloned into `_refs/` and studied → `docs/RESEARCH.md`
+- [x] `PRODUCT.md` (Impeccable context, derived from BUILD.md), `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`, this plan
+
+## Step 1 — Foundation
+
+- [ ] Tauri 2 + React 19 + Vite + Tailwind v4 + `tauri-specta` (generated `src/bindings.ts`); pnpm, Biome, Vitest, Playwright; `cargo clippy -D warnings`, `cargo deny`
+- [ ] `LICENSE` (AGPL-3.0 text), `NOTICE`, `LICENSES/`, SPDX header on every file + a check script; no-API-key CI check (`API_KEY|apiKey|api_key` in `src/`, `src-tauri/`); GitHub Actions CI on windows-latest
+- [ ] Bundled Geist + Geist Mono; `src/ui/tokens.css` (every BUILD §12 token, light and dark, AA-validated via UI UX Pro Max and a contrast test), `glass.css`
+- [ ] Custom Windows title bar (Doop `windowFrame.ts` pattern; snap layouts on maximize button); Solid/Glass + light/dark/system switching; **Solid on first launch**; Mica/Acrylic via `window-vibrancy`; fallback probes (D-052)
+- [ ] Accent presets (Cobalt, Beryl, Iris, Jade, Graphite), custom OKLCH accent with auto-lightness to 4.5:1/3:1 and the "can't reach" message; chrome tone Neutral/Cool/Warm; settings persisted (SQLite app db)
+- [ ] Empty shell with all islands: title bar + tabs, top action row, left island (Pages/Layers/Assets/Code), tool rail, right inspector (Design/Prototype/Code), agent dock (docked/floating/bubble), zoom, minimap, Ctrl+\ collapse, resizable panels that remember width
+- Notes: screenshots at 100/125/150% scaling start here, to catch blurry text early.
+
+## Step 2 — Core document engine in Rust
+
+- [ ] SQLite schema (app db + per-project `beryl.db`), `<Name>.beryl/` folders
+- [ ] **yrs document model per D-003** (ARCHITECTURE §2): page docs + project doc, flat node map, fractional order, YText inline runs, cycle/orphan repair, origins
+- [ ] Stable 8-char ids, `idMap` on duplicate; deterministic serializer (D-004)
+- [ ] `apply_ops` engine (all ops in BUILD §7.4, all-or-nothing, `mutationId` idempotency, deltas only); html5ever fragment parse; lightningcss validation; Tailwind-class → inline compile; `<style>` inlining
+- [ ] Sanitizer with `dropped[]` (Synara's allow-list, D-010)
+- [ ] History: update log, compacted snapshots, `ops_log`, per-author UndoManagers, turn and comment checkpoints, restore-as-forward-transaction (D-006, D-007)
+- [ ] Change broadcast: DocPatch over a Tauri Channel per open view
+- [ ] Tests: unit + `proptest` property tests (random op sequences → serialize/parse round trip stable; undo∘do = id; **two replicas applying concurrent random ops converge, with no cycles and no orphans**); criterion benches for the §7 budgets
+- Why now: retrofitting a CRDT later means rewriting history, undo and sync. Multiplayer in step 9 adds only transport and awareness.
+
+## Step 3 — Canvas and editing
+
+- [ ] Frames as sandboxed iframes + frame runtime (patch apply, hit-test, measure, inline text edit, picks); pan/zoom 2%–6400%; per-page canvas background with adaptive dot grid
+- [ ] Select, move, resize, marquee, nested selection (Enter / Shift+Enter), inline text editing, snapping, smart guides, rulers, Alt measurement
+- [ ] Layers panel (virtualized), inspector Design tab (scrubbable fields, token chips), pages panel
+- [ ] Render requests, hidden render window, measurement cache per (frame, rev); CapturePreview screenshots
+- [ ] **Spike (D-041):** `backdrop-filter: url(#svg)` in WebView2 with a generated displacement map; frame time for 8 layers; PrintToPdf of the same → record in DECISIONS
+- [ ] Perf: 60 fps pan/zoom with 5,000 layers; agent-stream simulation at 60 fps
+
+## Step 4 — Projects and tabs
+
+- [ ] Home screen (recent cards with thumbnails), project switcher (Ctrl+P, pinned, search, running-agents count), tabs across projects (Ctrl+1–9, middle-click, drag reorder, activity dot), autosave state, version history with restore
+
+## Step 5 — MCP server and tool registry
+
+- [ ] rmcp Streamable HTTP, per-session/per-client tokens, Host/Origin checks, stdio shim (`beryl mcp`)
+- [ ] Every §7 tool (80+), `canvas_guide` topics (workflow, layout, type, color, components, mobile, review, materials), core-25 default + `find_tools`/`call_tool`, descriptions < 400 chars, the Verdict rule
+- [ ] Keyless assets: bundled Lucide/Tabler/Phosphor/Material Symbols + Simple Icons; online Iconify, svgl, Openverse, Wikimedia (switchable, labelled); Beryl's own backgrounds library; `vectorize_image` via `vtracer`
+- [ ] `inspect_frame`, `lint` (OpenPencil's 18 rules + presets), `analyze`, `query_nodes`
+- [ ] Perf suite at the MCP boundary + ≥ 30 evals (fake agent replaying recorded calls) incl. review and material tasks — in CI
+- [ ] End-to-end check from Claude Code in a terminal
+
+## Step 6 — Agent harness (Direct mode)
+
+- [ ] Vendor + trim Zeron harness (D-012), MIT notice; detection, version and compatibility states, sign-in launchers, process manager (cap 4, queue, cancel, restart, crash monitor, Job Objects)
+- [ ] Direct: Claude Code, Codex, OpenCode, Pi (+ MCP bridge, D-013), headless Grok Build and Antigravity
+
+## Step 7 — ACP mode
+
+- [ ] `agent-client-protocol` client (D-011), ACP Registry resolution, `mcpServers` injection (HTTP only if `mcpCapabilities.http`, else the stdio shim), cached-login auth only (Grok `cached_token`), permission cards, access modes; ACP for all six
+
+## Step 8 — Agent dock and context
+
+- [ ] Threads, composer (`@layer`, images, files, URLs, `/` commands, queued follow-ups), agent/mode/access/model/effort pickers, `set_status` lines, streamed messages, collapsible thoughts, tool-call rows that select touched layers, plans, turn cards (Undo turn, Restore to here), `<beryl_context>` injection, design mode (D, numbered picks with crops)
+
+## Step 9 — Parallel work
+
+- [ ] Several agents per canvas with colours, cursors, claim outlines; ghost frames; activity feed; task board; background-tab agents; variants (N directions); roles (Designer, Critic, Systems, Copy, Layout)
+- [ ] Multiplayer on the step-2 model: y-sync transport, mDNS LAN rooms, WebRTC (str0m) + `beryl-relay`, E2E encryption (D-060), invite links with view/comment/edit, revocation, presence + follow mode, owner-labelled agents, shared task board and comments
+
+## Step 10 — Design system and taste
+
+- [ ] Tokens with modes, OKLCH picker with add-as-token, typography tokens, theme copy between projects
+- [ ] Components: variants, properties, slots, states, working controls, assets panel, cross-project libraries with update diffs, code-backed components
+- [ ] Design memory: pinned references, decisions, style guides, rule distiller
+- [ ] Taste boards: in-app measuring (port of `measure.mjs` to the render window + Rust image palette), board pieces, values → token set, rules → context, `apply_taste`, `DESIGN.md` export
+- [ ] Evals: extract three tastes, build a screen in each, check rule adherence
+
+## Step 11 — Advanced editing
+
+- [ ] Flex/grid controls with on-canvas gap/padding handles, constraints, pen tool + SVG path editing, booleans, rich text, gradients/filters/blend modes, breakpoints, prototyping + simple animation, frame approval
+- [ ] **Materials** (ARCHITECTURE §6): Frosted, Liquid glass (SDF displacement maps in a Worker, SVG filter chain, dispersion, rim, frost, tint), Tinted, Grain; presets as tokens; auto-contrast layer; shader layers in Beryl's WebGL2 (D-030) with static fallbacks; **glass perf test: 8 visible glass layers, p95 ≤ 16.7 ms while dragging**
+- [ ] **Review layer** (ARCHITECTURE §7): node/point/region/annotation anchors that survive edits; drawn annotations (pen, arrow, box, marker, callout); captured context; @agent and Ctrl+Enter scoped turns; per-comment checkpoints, before/after slider (< 100 ms open), Accept / Revert via scoped undo; batch send (sequential or fan-out with claims); status flow; review panel (J/K, Enter); `ask_user`; hand-off notes; per-turn change-review diff (side by side, slider, onion skin; grouped; per-change reject)
+
+## Step 12 — Linked repo
+
+- [ ] Link a repo; read components and tokens; live app preview with device sizes and rulers; pull a section; push to code via agent turn (shadow-git checkpoints, never touches `.git` unasked); copy as JSX + Tailwind / HTML
+
+## Step 13 — Import and export
+
+- [ ] **Figma**: vendored decoder (D-020); clipboard `(figmeta)`/`(figma)` parsing; mapper per BUILD §11 table with per-node `exact/approximated/rasterized/failed`; honest import report (click → select); missing-font dialog; `.pen` and `.sketch` readers; Rust encoder port for Copy for Figma and `.fig` export
+- [ ] **Fidelity corpus** `evals/figma/` ≥ 20 files with Figma reference exports (D-021: needs the user's files or exports); pixel diff < 1%, ≥ 95% exact nodes; paste of a 1,000-node frame < 1.5 s — in CI
+- [ ] HTML paste, website import (ask first), PPTX, Storybook stories, PNG/JPG/WebP/AVIF 1–3× and custom, vector + combined PDF (glass regions rasterized if needed), SVG, JSX + Tailwind, semantic HTML (with glass `@supports` fallback)
+
+## Step 14 — Connect AI and onboarding
+
+- [ ] Connect AI panel (Claude Code, Codex, OpenCode, Pi, Grok Build, Antigravity, Cursor, VS Code, Zed) with per-client tokens and status dots; full onboarding (detect agents, sign-in states, one-click connect, choose appearance)
+- [ ] `beryl` CLI (`tree|find|query|lint|export`, offline and against the app, `--json`), published agent skill, `llms.txt`, MCP Registry listing
+
+## Step 15 — Final polish and release
+
+- [ ] Full design pass with all skills in all four appearance combinations; performance tuning; checks at 100/125/150/200% scaling
+- [ ] NSIS/MSI installer, Tauri updater, README in the family style, final `NOTICE`
+
+## Risks watched
+
+| Risk | Where handled |
+|---|---|
+| CRDT retrofit cost | D-003, step 2 convergence property tests |
+| `backdrop-filter: url()` or PrintToPdf behaving differently in WebView2 | D-041 spike in step 3 |
+| Figma format drift | Per-node fallback, schema-version detection, fixture CI |
+| Agent CLIs changing flags | Startup `--version`/`--help` checks, Zeron compatibility states |
+| 5,000-layer / streaming perf | Node patches (D-008), virtualized panels, perf suite from step 3 |
+| Figma corpus availability | D-021: user input at step 13 |

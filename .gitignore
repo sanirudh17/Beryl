@@ -1,0 +1,8 @@
+_refs/
+node_modules/
+dist/
+target/
+src-tauri/target/
+.impeccable/config.local.json
+*.log
+.DS_Store
