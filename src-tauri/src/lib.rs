@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Beryl's Rust core. Step 1: settings, appearance probing and window material.
+//! Beryl's app shell: settings, appearance probing, window material, and the typed commands
+//! over the document engine (crate beryl-core).
 
 pub mod appearance;
+pub mod documents;
 pub mod settings;
 
 use std::sync::{Arc, Mutex};
@@ -98,7 +100,35 @@ fn apply_material(app: &AppHandle, state: &AppState) {
 
 fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
-        .commands(tauri_specta::collect_commands![get_settings, update_settings, get_appearance_env, ui_ready])
+        .commands(tauri_specta::collect_commands![
+            get_settings,
+            update_settings,
+            get_appearance_env,
+            ui_ready,
+            documents::project_default_dir,
+            documents::project_create,
+            documents::project_open,
+            documents::project_close,
+            documents::project_recent,
+            documents::project_pages,
+            documents::page_create,
+            documents::page_rename,
+            documents::frame_create,
+            documents::frame_update,
+            documents::frames_delete,
+            documents::doc_apply_ops,
+            documents::doc_html,
+            documents::doc_tree,
+            documents::doc_subscribe,
+            documents::doc_unsubscribe,
+            documents::doc_undo,
+            documents::doc_redo,
+            documents::checkpoint_create,
+            documents::checkpoint_list,
+            documents::checkpoint_restore,
+            documents::checkpoint_revert,
+            documents::checkpoint_diff,
+        ])
         .events(tauri_specta::collect_events![SettingsChanged, AppearanceEnvChanged])
 }
 
@@ -133,6 +163,9 @@ pub fn run() {
             let settings = store.load()?;
             let state = Arc::new(AppState { store, settings: Mutex::new(settings), env: Mutex::new(appearance::probe()) });
             app.manage(state.clone());
+            let projects_dir = app.path().document_dir().map(|d| d.join("Beryl")).unwrap_or_else(|_| dir.join("Projects"));
+            let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
+            app.manage(Arc::new(workspace));
             apply_material(app.handle(), &state);
             watch_environment(app.handle().clone(), state);
             Ok(())

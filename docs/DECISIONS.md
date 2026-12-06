@@ -87,3 +87,23 @@ Why: yrs has no move for XML or array items, so a delete+insert "move" would los
 ## Process
 
 **D-070 — Skill conflicts.** Per BUILD §0, this document wins on product decisions and the skills win on craft details. Impeccable's `init` interview was replaced by deriving `PRODUCT.md` from BUILD.md, because the user asked to be consulted only when truly blocked.
+
+## Document engine (step 2)
+
+**D-071 — The engine is its own crate, `src-tauri/crates/core` (`beryl-core`).** It holds the document model, ops, sanitizer, history, store and projects with no Tauri dependency, so the MCP server (step 5) and the sync transport (step 9) reuse it, and its tests and benches run without a window. The app crate only adds typed commands (`src-tauri/src/documents.rs`). This matches ARCHITECTURE §11 rather than BUILD §4's `src-tauri/core/*` folders; same modules, separate crate.
+
+**D-072 — Atomic batches by simulate-then-write.** yrs cannot roll back a transaction. `apply_ops` runs every op against a structural simulation of the page (existence, parent, order, kind, tag), parsing fragments and validating CSS and attributes on the way. Only when all ops pass does it write the planned actions in one transaction, and those can no longer fail. A refusal names `ops[i]` and writes nothing.
+
+**D-073 — Turn undo and comment revert diff checkpoints, field by field.** ARCHITECTURE §2.7 had a scoped UndoManager per turn. UndoManagers live in memory and must exist before the turn starts. Instead, revert diffs the turn's before and after checkpoints, and puts back only the fields that still hold what the turn wrote. Later edits by anyone survive, and it works after a restart. Ctrl+Z stays a per-author UndoManager (500 ms typing groups for users; one step per op batch for agents).
+
+**D-074 — Cycle repair cuts the node with the greatest id.** ARCHITECTURE §2.2 said "the later reparent loses". yrs does not expose the clock of a map field, so repair instead cuts the greatest id in the cycle and puts it back under its frame. Every node stores a `root` (its frame) for this. Repaired nodes keep their order key, so peers repairing independently write equal values. The property test (concurrent random ops on two replicas, then exchange and repair) converges with no cycles or orphans.
+
+**D-075 — DocPatch carries whole nodes.** A patch lists the created or changed nodes in full (`NodeData`), plus removed ids and the new frame revisions. ARCHITECTURE §1 named per-field patches. Whole nodes are small, cannot drift from the document, and let the frame runtime replace a node's attributes, styles and runs in one step.
+
+**D-076 — Inline text runs carry `span` styles directly.** A `span` mark's value is its style string, instead of a reference into a per-node `runs` map (ARCHITECTURE §2.4). This is simpler and still merges per character. Inline tags with other attributes lose those attributes, and `dropped` says so. An inline tag carrying a `data-b-id` is a layer, not a mark, so serialize → parse is a fixed point (found by the round-trip property test).
+
+**D-077 — Kept values are as written; lightningcss only judges them.** Declarations are validated with lightningcss and stored as the author wrote them, with whitespace collapsed and decimal zeros trimmed, so values are not rewritten (`#FF0000` stays). Unknown properties, invalid values and `url()` pointing outside `data:image`, `beryl-asset:` or `#id` are refused into `dropped`. Rules inlined from `<style>` blocks are printed by lightningcss, so a `blue` written there is stored as `#00f`.
+
+**D-078 — Tailwind compiles from v4's default theme, vendored.** Classes compile to concrete values (`p-4` becomes `padding: 1rem`), so frames never depend on a stylesheet. Variants (`hover:`, `md:`) and unknown classes are reported. Classes used only by a `<style>` rule are not reported as unknown.
+
+**D-079 — yrs `sync` feature on.** Pages live behind a Mutex and move between IPC threads, so the engine must be `Send`. That requires yrs's `sync` feature (observers are `Send + Sync`). The engine's observers already use `Arc<Mutex<…>>`.

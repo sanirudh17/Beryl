@@ -27,6 +27,8 @@ jobs:
       - run: pnpm test
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: Engine speed budgets (BUILD §7)
+        run: cargo test --release -p beryl-core --test budgets
       # The bindings test regenerates src/bindings.ts; it must already be committed.
       - run: git diff --exit-code -- src/bindings.ts
       - uses: EmbarkStudios/cargo-deny-action@v2

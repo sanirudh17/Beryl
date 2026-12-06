@@ -1,0 +1,648 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! A project on disk (BUILD §5): `<Name>.beryl/` holding `project.json`, `beryl.db`, `assets/`
+//! and `exports/`, so a project can live inside a git repo.
+//!
+//! The project owns the store, the project doc (page list, claims and the other shared maps of
+//! ARCHITECTURE §2.1) and the pages, loaded on first use. Every write goes through here so it is
+//! persisted (update log + ops log), compacted, and broadcast as a `DocPatch` to subscribers.
+
+use crate::history::{self, NodeChange, Snapshot};
+use crate::html::SerializeOpts;
+use crate::model::{FrameBox, NodeData};
+use crate::ops::{self, Claims, OpsError, OpsRequest, OpsResult};
+use crate::page::{Changes, Page, TreeLine, author_of, is_beryl_origin};
+use crate::store::{Checkpoint, LogEntry, Store, StoreError, now_ms};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use yrs::updates::decoder::Decode;
+use yrs::{Any, Doc, Map, MapPrelim, MapRef, Out, ReadTxn, StateVector, Transact, Update};
+
+pub const FORMAT: u32 = 1;
+pub const PROJECT_PAGE: &str = "project";
+/// Compact a page's log into a snapshot every N updates (ARCHITECTURE §2.6).
+pub const SNAPSHOT_EVERY: u32 = 500;
+/// How long a mutation id is remembered (ARCHITECTURE §3).
+pub const MUTATION_TTL_MS: i64 = 10 * 60 * 1000;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProjectError {
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Store(#[from] StoreError),
+    #[error("project.json: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("{0} already exists")]
+    Exists(String),
+    #[error("{0} is not a Beryl project (no project.json)")]
+    NotAProject(String),
+    #[error("no page {0}")]
+    NoPage(String),
+    #[error("no frame {0}")]
+    NoFrame(String),
+    #[error("no checkpoint {0}")]
+    NoCheckpoint(String),
+    #[error("{0}")]
+    Ops(#[from] OpsError),
+    #[error("stored history is damaged: {0}")]
+    Doc(String),
+    #[error("{0}")]
+    Invalid(String),
+}
+
+pub type Result<T> = std::result::Result<T, ProjectError>;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFile {
+    pub format: u32,
+    pub id: String,
+    pub name: String,
+    pub created: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInfo {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PageInfo {
+    pub id: String,
+    pub name: String,
+    pub order: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameRev {
+    pub frame: String,
+    pub rev: u32,
+}
+
+/// Node-level changes for every open view (D-008): whole nodes that were created or changed,
+/// and ids that were removed. Views key their DOM by `data-b-id` and never receive HTML.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DocPatch {
+    pub page: String,
+    pub frames: Vec<FrameRev>,
+    pub put: Vec<NodeData>,
+    pub del: Vec<String>,
+}
+
+pub type Subscriber = Box<dyn Fn(&DocPatch) + Send>;
+
+/// A claim on a subtree (ARCHITECTURE §2.5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Claim {
+    pub node: String,
+    pub owner: String,
+    #[specta(type = f64)]
+    pub until: i64,
+}
+
+/// File-system-safe folder name for a project.
+pub fn folder_name(name: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '-' } else { c })
+        .collect();
+    let cleaned = cleaned.trim_matches(['.', ' ']).to_owned();
+    let base = if cleaned.is_empty() { "Untitled".to_owned() } else { cleaned };
+    format!("{base}.beryl")
+}
+
+/// The project-wide CRDT doc: pages, claims, and the shared maps later steps fill in.
+pub struct ProjectDoc {
+    doc: Doc,
+    pages: MapRef,
+    claims: MapRef,
+    pending: PendingUpdates,
+}
+
+type PendingUpdates = Arc<Mutex<Vec<(Option<String>, Vec<u8>)>>>;
+
+pub const PROJECT_MAPS: &[&str] = &[
+    "pages", "claims", "tokens", "components", "tastes", "guidelines", "decisions", "comments", "annotations", "tasks", "links",
+];
+
+impl ProjectDoc {
+    fn new() -> ProjectDoc {
+        let doc = Doc::with_options(yrs::Options { offset_kind: yrs::OffsetKind::Utf16, ..yrs::Options::default() });
+        for m in PROJECT_MAPS {
+            doc.get_or_insert_map(*m);
+        }
+        let pages = doc.get_or_insert_map("pages");
+        let claims = doc.get_or_insert_map("claims");
+        let pending: PendingUpdates = Arc::default();
+        let p = pending.clone();
+        doc.observe_update_v1("beryl-store", move |txn, e| {
+            let o = txn.origin().and_then(|o| std::str::from_utf8(o.as_ref()).ok().map(str::to_owned));
+            p.lock().expect("pending").push((o, e.update.clone()));
+        })
+        .expect("no transaction open");
+        ProjectDoc { doc, pages, claims, pending }
+    }
+
+    fn take_pending(&self) -> Vec<(Option<String>, Vec<u8>)> {
+        std::mem::take(&mut *self.pending.lock().expect("pending"))
+    }
+
+    pub fn doc(&self) -> &Doc {
+        &self.doc
+    }
+
+    fn pages(&self) -> Vec<PageInfo> {
+        let txn = self.doc.transact();
+        let mut v: Vec<PageInfo> = self
+            .pages
+            .iter(&txn)
+            .filter_map(|(id, v)| match v {
+                Out::YMap(m) => Some(PageInfo {
+                    id: id.to_owned(),
+                    name: crate::model::str_of(m.get(&txn, "name")).unwrap_or_default(),
+                    order: crate::model::str_of(m.get(&txn, "order")).unwrap_or_default(),
+                }),
+                _ => None,
+            })
+            .collect();
+        v.sort_by(|a, b| (&a.order, &a.id).cmp(&(&b.order, &b.id)));
+        v
+    }
+
+    fn claim(&self, node: &str, now: i64) -> Option<Claim> {
+        let txn = self.doc.transact();
+        match self.claims.get(&txn, node) {
+            Some(Out::Any(Any::Map(m))) => {
+                let owner = match m.get("owner") {
+                    Some(Any::String(s)) => s.to_string(),
+                    _ => return None,
+                };
+                let until = match m.get("until") {
+                    Some(Any::Number(n)) => n.as_f64().unwrap_or(0.0) as i64,
+                    _ => 0,
+                };
+                (until > now).then(|| Claim { node: node.to_owned(), owner, until })
+            }
+            _ => None,
+        }
+    }
+}
+
+struct ClaimView<'a>(&'a ProjectDoc, i64);
+
+impl Claims for ClaimView<'_> {
+    fn owner(&self, id: &str) -> Option<String> {
+        self.0.claim(id, self.1).map(|c| c.owner)
+    }
+}
+
+pub struct Project {
+    pub dir: PathBuf,
+    file: ProjectFile,
+    store: Store,
+    pdoc: ProjectDoc,
+    pages: HashMap<String, Page>,
+    mutations: HashMap<String, (i64, OpsResult)>,
+    subs: HashMap<String, Vec<(u64, Subscriber)>>,
+    next_sub: u64,
+    since_snapshot: HashMap<String, u32>,
+}
+
+fn load_into(store: &Store, page: &str, upto: Option<i64>, apply: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    let (after, snap) = match store.snapshot(page, upto)? {
+        Some((seq, state)) => (seq, Some(state)),
+        None => (0, None),
+    };
+    if let Some(s) = snap {
+        apply(&s)?;
+    }
+    for (_, u) in store.updates(page, after, upto)? {
+        apply(&u)?;
+    }
+    Ok(())
+}
+
+impl Project {
+    /// Creates `<parent>/<Name>.beryl/` with one empty page.
+    pub fn create(parent: &Path, name: &str) -> Result<Project> {
+        let dir = parent.join(folder_name(name));
+        if dir.exists() {
+            return Err(ProjectError::Exists(dir.display().to_string()));
+        }
+        std::fs::create_dir_all(dir.join("assets"))?;
+        std::fs::create_dir_all(dir.join("exports"))?;
+        let file = ProjectFile { format: FORMAT, id: crate::id::token(12), name: name.trim().to_owned(), created: now_ms() };
+        std::fs::write(dir.join("project.json"), serde_json::to_string_pretty(&file)? + "\n")?;
+        let store = Store::open(&dir.join("beryl.db"))?;
+        store.set_meta("project_id", &file.id)?;
+        let mut p = Project::assemble(dir, file, store, ProjectDoc::new());
+        p.create_page("Page 1")?;
+        Ok(p)
+    }
+
+    /// Opens an existing project folder.
+    pub fn open(dir: &Path) -> Result<Project> {
+        let pj = dir.join("project.json");
+        if !pj.is_file() {
+            return Err(ProjectError::NotAProject(dir.display().to_string()));
+        }
+        let file: ProjectFile = serde_json::from_str(&std::fs::read_to_string(&pj)?)?;
+        if file.format > FORMAT {
+            return Err(ProjectError::Invalid(format!("{} was saved by a newer Beryl", dir.display())));
+        }
+        let store = Store::open(&dir.join("beryl.db"))?;
+        let pdoc = ProjectDoc::new();
+        load_into(&store, PROJECT_PAGE, None, &mut |u| {
+            let up = Update::decode_v1(u).map_err(|e| ProjectError::Doc(e.to_string()))?;
+            pdoc.doc.transact_mut_with("system:load").apply_update(up).map_err(|e| ProjectError::Doc(e.to_string()))
+        })?;
+        pdoc.take_pending();
+        Ok(Project::assemble(dir.to_owned(), file, store, pdoc))
+    }
+
+    fn assemble(dir: PathBuf, file: ProjectFile, store: Store, pdoc: ProjectDoc) -> Project {
+        Project {
+            dir,
+            file,
+            store,
+            pdoc,
+            pages: HashMap::new(),
+            mutations: HashMap::new(),
+            subs: HashMap::new(),
+            next_sub: 1,
+            since_snapshot: HashMap::new(),
+        }
+    }
+
+    pub fn info(&self) -> ProjectInfo {
+        ProjectInfo { id: self.file.id.clone(), name: self.file.name.clone(), path: self.dir.display().to_string() }
+    }
+
+    pub fn project_doc(&self) -> &ProjectDoc {
+        &self.pdoc
+    }
+
+    fn flush_project(&mut self) -> Result<()> {
+        let pending = self.pdoc.take_pending();
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let rows: Vec<(String, Vec<u8>)> =
+            pending.into_iter().map(|(o, u)| (o.filter(|o| is_beryl_origin(o)).unwrap_or_else(|| "system:project".into()), u)).collect();
+        self.store.append_updates(PROJECT_PAGE, &rows)?;
+        Ok(())
+    }
+
+    // ---------- pages ----------
+
+    pub fn pages(&self) -> Vec<PageInfo> {
+        self.pdoc.pages()
+    }
+
+    pub fn create_page(&mut self, name: &str) -> Result<PageInfo> {
+        let id = crate::id::token(10);
+        let last = self.pages().last().map(|p| p.order.clone());
+        let order = crate::order::between_jittered(last.as_deref(), None);
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with("user:local");
+            self.pdoc.pages.insert(
+                &mut txn,
+                id.as_str(),
+                MapPrelim::from([("name", yrs::In::from(name.trim())), ("order", yrs::In::from(order.as_str()))]),
+            );
+        }
+        self.flush_project()?;
+        self.pages.insert(id.clone(), Page::new(id.clone()));
+        Ok(PageInfo { id, name: name.trim().to_owned(), order })
+    }
+
+    pub fn rename_page(&mut self, id: &str, name: &str) -> Result<()> {
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with("user:local");
+            let Some(Out::YMap(m)) = self.pdoc.pages.get(&txn, id) else {
+                return Err(ProjectError::NoPage(id.into()));
+            };
+            m.insert(&mut txn, "name", name.trim());
+        }
+        self.flush_project()
+    }
+
+    fn known_page(&self, id: &str) -> bool {
+        self.pages.contains_key(id) || self.pdoc.pages.get(&self.pdoc.doc.transact(), id).is_some()
+    }
+
+    /// The page, loaded from the store on first use.
+    pub fn page(&mut self, id: &str) -> Result<&mut Page> {
+        if !self.pages.contains_key(id) {
+            if !self.known_page(id) {
+                return Err(ProjectError::NoPage(id.into()));
+            }
+            let page = self.load_page(id, None)?;
+            self.pages.insert(id.to_owned(), page);
+        }
+        Ok(self.pages.get_mut(id).expect("just inserted"))
+    }
+
+    fn load_page(&self, id: &str, upto: Option<i64>) -> Result<Page> {
+        let mut page = Page::new(id);
+        load_into(&self.store, id, upto, &mut |u| page.apply_update(u, "system:load").map(|_| ()).map_err(ProjectError::Doc))?;
+        page.take_pending();
+        page.refresh();
+        Ok(page)
+    }
+
+    // ---------- writing ----------
+
+    /// Persists what `page` wrote and tells subscribers. `fallback` labels transactions that
+    /// carry no Beryl origin (an UndoManager's own).
+    fn after_write(&mut self, page_id: &str, ch: &Changes, fallback: &str) -> Result<()> {
+        let page = self.pages.get(page_id).ok_or_else(|| ProjectError::NoPage(page_id.into()))?;
+        let pending = page.take_pending();
+        if !pending.is_empty() {
+            let rows: Vec<(String, Vec<u8>)> = pending
+                .into_iter()
+                .map(|p| (p.origin.filter(|o| is_beryl_origin(o)).unwrap_or_else(|| fallback.to_owned()), p.update))
+                .collect();
+            let n = rows.len() as u32;
+            let seq = self.store.append_updates(page_id, &rows)?;
+            let count = self.since_snapshot.entry(page_id.to_owned()).or_insert(0);
+            *count += n;
+            if *count >= SNAPSHOT_EVERY {
+                *count = 0;
+                let state = self.pages[page_id].encode_state();
+                self.store.put_snapshot(page_id, seq, &state)?;
+            }
+        }
+        if !ch.is_empty() {
+            self.broadcast(page_id, ch);
+        }
+        Ok(())
+    }
+
+    fn broadcast(&self, page_id: &str, ch: &Changes) {
+        let Some(subs) = self.subs.get(page_id).filter(|s| !s.is_empty()) else { return };
+        let page = &self.pages[page_id];
+        let txn = page.read();
+        let patch = DocPatch {
+            page: page_id.to_owned(),
+            frames: ch.frames.iter().map(|(f, r)| FrameRev { frame: f.clone(), rev: *r as u32 }).collect(),
+            put: ch.put.iter().filter_map(|id| crate::model::read_node(&txn, page.nodes(), id)).collect(),
+            del: ch.del.clone(),
+        };
+        drop(txn);
+        for (_, f) in subs {
+            f(&patch);
+        }
+    }
+
+    /// Registers a view; returns its id and every node on the page (the initial state).
+    pub fn subscribe(&mut self, page_id: &str, f: Subscriber) -> Result<(u64, Vec<NodeData>)> {
+        let page = self.page(page_id)?;
+        let txn = page.read();
+        let nodes: Vec<NodeData> = page.all_ids().iter().filter_map(|id| crate::model::read_node(&txn, page.nodes(), id)).collect();
+        drop(txn);
+        let id = self.next_sub;
+        self.next_sub += 1;
+        self.subs.entry(page_id.to_owned()).or_default().push((id, f));
+        Ok((id, nodes))
+    }
+
+    pub fn unsubscribe(&mut self, sub: u64) {
+        for list in self.subs.values_mut() {
+            list.retain(|(id, _)| *id != sub);
+        }
+    }
+
+    /// `apply_ops` with idempotent retries, claims, persistence and broadcast.
+    pub fn apply_ops(&mut self, page_id: &str, req: &OpsRequest, origin: &str) -> Result<OpsResult> {
+        let now = now_ms();
+        self.mutations.retain(|_, (t, _)| now - *t < MUTATION_TTL_MS);
+        if let Some(m) = &req.mutation_id
+            && let Some((_, r)) = self.mutations.get(m)
+        {
+            return Ok(OpsResult { replayed: true, ..r.clone() });
+        }
+        self.page(page_id)?;
+        let owner = author_of(origin).to_owned();
+        let result = {
+            let claims = ClaimView(&self.pdoc, now);
+            let page = self.pages.get_mut(page_id).expect("loaded above");
+            ops::apply_ops(page, req, origin, &owner, &claims)?
+        };
+        if result.applied {
+            let summary = serde_json::json!({
+                "frame": req.frame,
+                "ops": req.ops.iter().map(op_name).collect::<Vec<_>>(),
+                "created": result.created.len(),
+                "changed": result.changed.len(),
+                "deleted": result.deleted.len(),
+            });
+            self.store.log(page_id, origin, "apply_ops", &summary.to_string())?;
+            let ch = Changes {
+                put: result.created.iter().chain(&result.changed).cloned().collect(),
+                del: result.deleted.clone(),
+                frames: vec![(req.frame.clone(), result.rev)],
+            };
+            self.after_write(page_id, &ch, origin)?;
+        }
+        if let Some(m) = &req.mutation_id {
+            self.mutations.insert(m.clone(), (now, result.clone()));
+        }
+        Ok(result)
+    }
+
+    pub fn create_frame(&mut self, page_id: &str, origin: &str, name: Option<&str>, b: FrameBox) -> Result<String> {
+        let (id, ch) = self.page(page_id)?.create_frame(origin, name, b);
+        self.store.log(page_id, origin, "create_frame", &serde_json::json!({ "frame": id }).to_string())?;
+        self.after_write(page_id, &ch, origin)?;
+        Ok(id)
+    }
+
+    pub fn update_frame(&mut self, page_id: &str, origin: &str, id: &str, b: FrameBox, name: Option<Option<&str>>) -> Result<()> {
+        let ch = self.page(page_id)?.update_frame(origin, id, b, name).ok_or_else(|| ProjectError::NoFrame(id.into()))?;
+        self.after_write(page_id, &ch, origin)
+    }
+
+    pub fn delete_frames(&mut self, page_id: &str, origin: &str, ids: &[String]) -> Result<()> {
+        let ch = self.page(page_id)?.delete_frames(origin, ids);
+        self.store.log(page_id, origin, "delete_frames", &serde_json::json!({ "frames": ids }).to_string())?;
+        self.after_write(page_id, &ch, origin)
+    }
+
+    /// Undoes `author`'s last change on the page. Returns false when there was nothing to undo.
+    pub fn undo(&mut self, page_id: &str, author: &str) -> Result<bool> {
+        let ch = self.page(page_id)?.undo(author);
+        let Some(ch) = ch else { return Ok(false) };
+        self.store.log(page_id, author, "undo", "{}")?;
+        self.after_write(page_id, &ch, &format!("{author}/undo"))?;
+        Ok(true)
+    }
+
+    pub fn redo(&mut self, page_id: &str, author: &str) -> Result<bool> {
+        let ch = self.page(page_id)?.redo(author);
+        let Some(ch) = ch else { return Ok(false) };
+        self.store.log(page_id, author, "redo", "{}")?;
+        self.after_write(page_id, &ch, &format!("{author}/redo"))?;
+        Ok(true)
+    }
+
+    /// Applies an update from a peer, repairs cycles and orphans, persists and broadcasts.
+    pub fn apply_remote(&mut self, page_id: &str, update: &[u8], peer: &str) -> Result<()> {
+        let origin = format!("remote:{peer}");
+        let page = self.page(page_id)?;
+        let mut ch = page.apply_update(update, &origin).map_err(ProjectError::Doc)?;
+        let fix = history::repair(page, "system:repair");
+        ch.put.extend(fix.put);
+        ch.del.extend(fix.del);
+        ch.frames.extend(fix.frames);
+        self.after_write(page_id, &ch, &origin)
+    }
+
+    // ---------- reading ----------
+
+    pub fn html(&mut self, page_id: &str, id: &str, meta: bool) -> Result<String> {
+        let page = self.page(page_id)?;
+        if !page.exists(id) {
+            return Err(ProjectError::Invalid(format!("no layer {id}")));
+        }
+        Ok(page.html(id, SerializeOpts { meta }))
+    }
+
+    pub fn tree(&mut self, page_id: &str, id: &str, depth: u32) -> Result<Vec<TreeLine>> {
+        Ok(self.page(page_id)?.tree_summary(id, depth, 400))
+    }
+
+    pub fn log(&self, page_id: &str, limit: u32) -> Result<Vec<LogEntry>> {
+        Ok(self.store.log_entries(page_id, limit)?)
+    }
+
+    // ---------- checkpoints ----------
+
+    /// Records the page's current state (turn start/end, comment start/end, manual, version).
+    pub fn checkpoint(&mut self, page_id: &str, kind: &str, label: Option<&str>, origin: Option<&str>) -> Result<Checkpoint> {
+        let sv = {
+            use yrs::updates::encoder::Encode;
+            self.page(page_id)?.state_vector().encode_v1()
+        };
+        let parts = origin.map(crate::store::parse_origin).unwrap_or_default();
+        let cp = Checkpoint {
+            id: crate::id::token(12),
+            kind: kind.to_owned(),
+            page_id: page_id.to_owned(),
+            upto_seq: self.store.max_seq(page_id)?,
+            ts: now_ms(),
+            label: label.map(str::to_owned),
+            turn_id: parts.turn,
+            comment_id: parts.comment,
+        };
+        self.store.put_checkpoint(&cp, &sv)?;
+        Ok(cp)
+    }
+
+    pub fn checkpoints(&self, page_id: &str) -> Result<Vec<Checkpoint>> {
+        Ok(self.store.checkpoints(page_id)?)
+    }
+
+    /// The page's nodes as they were at a checkpoint (snapshot + replay, D-007).
+    pub fn snapshot_at(&self, cp_id: &str) -> Result<(String, Snapshot)> {
+        let cp = self.store.checkpoint(cp_id)?.ok_or_else(|| ProjectError::NoCheckpoint(cp_id.into()))?;
+        let page = self.load_page(&cp.page_id, Some(cp.upto_seq))?;
+        Ok((cp.page_id, page.snapshot()))
+    }
+
+    /// Makes the page look as it did at the checkpoint, as a new transaction.
+    pub fn restore(&mut self, cp_id: &str) -> Result<()> {
+        let (page_id, snap) = self.snapshot_at(cp_id)?;
+        let origin = "system:restore";
+        let ch = history::restore(self.page(&page_id)?, &snap, origin);
+        self.store.log(&page_id, origin, "restore", &serde_json::json!({ "checkpoint": cp_id }).to_string())?;
+        self.after_write(&page_id, &ch, origin)
+    }
+
+    /// Reverts what happened between two checkpoints, keeping later edits (undo turn, comment revert).
+    pub fn revert(&mut self, before: &str, after: &str) -> Result<()> {
+        let (page_id, b) = self.snapshot_at(before)?;
+        let (page_after, a) = self.snapshot_at(after)?;
+        if page_id != page_after {
+            return Err(ProjectError::Invalid("checkpoints are on different pages".into()));
+        }
+        let origin = "system:revert";
+        let ch = history::revert(self.page(&page_id)?, &b, &a, origin);
+        self.store.log(&page_id, origin, "revert", &serde_json::json!({ "before": before, "after": after }).to_string())?;
+        self.after_write(&page_id, &ch, origin)
+    }
+
+    pub fn diff(&self, before: &str, after: &str) -> Result<Vec<NodeChange>> {
+        let (_, b) = self.snapshot_at(before)?;
+        let (_, a) = self.snapshot_at(after)?;
+        Ok(history::diff(&b, &a))
+    }
+
+    // ---------- claims ----------
+
+    pub fn claim(&mut self, ids: &[String], owner: &str, ttl_ms: i64) -> Result<Vec<Claim>> {
+        let now = now_ms();
+        let mut taken = Vec::new();
+        for id in ids {
+            if let Some(c) = self.pdoc.claim(id, now)
+                && c.owner != owner
+            {
+                return Err(ProjectError::Invalid(format!("{id} is claimed by {}", c.owner)));
+            }
+        }
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with(format!("{owner}/claim").as_str());
+            for id in ids {
+                let until = now + ttl_ms.clamp(1_000, 3_600_000);
+                let v = Any::from(HashMap::from([
+                    ("owner".to_owned(), Any::from(owner)),
+                    ("until".to_owned(), Any::from(until as f64)),
+                ]));
+                self.pdoc.claims.insert(&mut txn, id.as_str(), v);
+                taken.push(Claim { node: id.clone(), owner: owner.to_owned(), until });
+            }
+        }
+        self.flush_project()?;
+        Ok(taken)
+    }
+
+    pub fn release(&mut self, ids: &[String], owner: &str) -> Result<()> {
+        let now = now_ms();
+        // Read before opening the write transaction: yrs transactions do not nest.
+        let mine: Vec<&String> = ids.iter().filter(|id| self.pdoc.claim(id, now).is_none_or(|c| c.owner == owner)).collect();
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with(format!("{owner}/claim").as_str());
+            for id in mine {
+                self.pdoc.claims.remove(&mut txn, id);
+            }
+        }
+        self.flush_project()
+    }
+
+    pub fn claim_of(&self, id: &str) -> Option<Claim> {
+        self.pdoc.claim(id, now_ms())
+    }
+
+    /// The project doc's state vector and a diff for a peer (sync, step 9).
+    pub fn project_diff(&self, sv: &StateVector) -> Vec<u8> {
+        self.pdoc.doc.transact().encode_state_as_update_v1(sv)
+    }
+}
+
+fn op_name(o: &ops::Op) -> String {
+    serde_json::to_value(o)
+        .ok()
+        .and_then(|v| v.get("op").and_then(|s| s.as_str().map(str::to_owned)))
+        .unwrap_or_default()
+}

@@ -36,13 +36,27 @@ Doop — https://github.com/doop-design/doop — AGPL-3.0
   custom title bar follow Doop's structure (src/styles.css, src/windowFrame.ts,
   src/DesktopTabs.tsx), rebuilt in src/shell/ with Beryl's own tokens.
 
-Synara — AGPL-3.0
+Synara — MIT (Copyright (c) 2026 T3 Tools Inc., Copyright (c) 2026 Emanuele Di Pietro)
+  Step 2: the sanitizer's tag, attribute, source and SVG rules and its grouped
+  `dropped` report are ported from apps/server/src/designCanvasLayers.ts and
+  packages/shared/src/designCanvasLayers.ts / designCanvasSvg.ts into
+  src-tauri/crates/core/src/sanitize.rs (Rust rewrite; MIT notice kept in the file
+  header). The ops vocabulary (set_text, set_styles, insert_html, duplicate with
+  idMap, mutationId, all-or-nothing batches naming ops[i]) follows
+  apps/server/src/agentGateway/canvasLibraryTools.ts.
   Step 1: no code copied. The glass fallback rule (use glass only on proof the
   compositor supports it) follows windowMaterial.ts; reimplemented in
   src-tauri/src/appearance.rs.
 
 Straye — AGPL-3.0 (never ee/)
-  Nothing ported yet (step 2: Yjs node model, reimplemented on yrs).
+  Step 2: no code copied. The flat node map per page (parent + fractional order)
+  follows Straye's Yjs document shape, reimplemented on yrs in
+  src-tauri/crates/core/src/model.rs and page.rs.
+
+Tailwind CSS — https://github.com/tailwindlabs/tailwindcss — MIT
+  Copyright (c) Tailwind Labs, Inc. Default theme values (tailwindcss@4.3.5
+  theme.css) copied to src-tauri/crates/core/assets/tailwind-theme.css, licence
+  in assets/TAILWIND-LICENSE; used to compile classes to inline styles.
 
 Zeron — https://github.com/zeronsh/zeron — MIT
   Nothing vendored yet (step 4: crates/harness and crates/proto).

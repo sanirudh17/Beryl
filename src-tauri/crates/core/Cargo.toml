@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[package]
+name = "beryl-core"
+description = "Beryl's document engine: the yrs document model, the ops engine, the sanitizer, history and storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+yrs = { version = "0.28", features = ["sync"] }
+html5ever = "0.40"
+markup5ever_rcdom = "0.40.1"
+lightningcss = { version = "1.0.0-alpha.72", default-features = false }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+thiserror = "2"
+tracing = "0.1"
+getrandom = "0.3"
+
+[dev-dependencies]
+proptest = "1"
+tempfile = "3"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "budgets"
+harness = false
+
+[lints]
+workspace = true

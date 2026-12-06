@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Typed commands over the document engine (beryl-core). The webview never mutates a document:
+//! it sends ops here and receives `DocPatch`es over a Channel per open view (ARCHITECTURE §1).
+
+use beryl_core::appdb::{AppDb, RecentProject};
+use beryl_core::history::NodeChange;
+use beryl_core::model::{FrameBox, NodeData};
+use beryl_core::ops::{OpsRequest, OpsResult};
+use beryl_core::page::TreeLine;
+use beryl_core::project::{DocPatch, PageInfo, Project, ProjectInfo};
+use beryl_core::store::Checkpoint;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use tauri::ipc::Channel;
+
+/// The person at this machine. Agents write with their own `agent:<session>` origins.
+pub const LOCAL_USER: &str = "user:local";
+
+pub struct Workspace {
+    projects: Mutex<HashMap<String, Project>>,
+    recent: Mutex<AppDb>,
+    default_dir: PathBuf,
+}
+
+impl Workspace {
+    pub fn new(app_db: &Path, default_dir: PathBuf) -> Result<Workspace, String> {
+        Ok(Workspace {
+            projects: Mutex::new(HashMap::new()),
+            recent: Mutex::new(AppDb::open(app_db).map_err(|e| e.to_string())?),
+            default_dir,
+        })
+    }
+
+    fn projects(&self) -> MutexGuard<'_, HashMap<String, Project>> {
+        self.projects.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn remember(&self, p: &Project) {
+        let info = p.info();
+        if let Err(err) = self.recent.lock().unwrap_or_else(|e| e.into_inner()).touch(&info.path, &info.name) {
+            tracing::warn!(?err, "could not record the recent project");
+        }
+    }
+
+    /// Runs `f` on an open project.
+    fn with<T>(&self, project: &str, f: impl FnOnce(&mut Project) -> beryl_core::project::Result<T>) -> Result<T, String> {
+        let mut projects = self.projects();
+        let p = projects.get_mut(project).ok_or_else(|| format!("project {project} is not open"))?;
+        f(p).map_err(|e| e.to_string())
+    }
+}
+
+type Ws<'a> = tauri::State<'a, Arc<Workspace>>;
+
+/// Where new projects go unless the user picks a folder: Documents\Beryl.
+#[tauri::command]
+#[specta::specta]
+pub fn project_default_dir(ws: Ws<'_>) -> String {
+    ws.default_dir.display().to_string()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn project_create(ws: Ws<'_>, parent: Option<String>, name: String) -> Result<ProjectInfo, String> {
+    let parent = parent.map(PathBuf::from).unwrap_or_else(|| ws.default_dir.clone());
+    std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    let p = Project::create(&parent, &name).map_err(|e| e.to_string())?;
+    let info = p.info();
+    ws.remember(&p);
+    ws.projects().insert(info.id.clone(), p);
+    Ok(info)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn project_open(ws: Ws<'_>, path: String) -> Result<ProjectInfo, String> {
+    if let Some(p) = ws.projects().values().find(|p| Path::new(&p.info().path) == Path::new(&path)) {
+        return Ok(p.info());
+    }
+    let p = Project::open(Path::new(&path)).map_err(|e| e.to_string())?;
+    let info = p.info();
+    ws.remember(&p);
+    ws.projects().insert(info.id.clone(), p);
+    Ok(info)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn project_close(ws: Ws<'_>, project: String) {
+    ws.projects().remove(&project);
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn project_recent(ws: Ws<'_>) -> Result<Vec<RecentProject>, String> {
+    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).recent(30).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn project_pages(ws: Ws<'_>, project: String) -> Result<Vec<PageInfo>, String> {
+    ws.with(&project, |p| Ok(p.pages()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn page_create(ws: Ws<'_>, project: String, name: String) -> Result<PageInfo, String> {
+    ws.with(&project, |p| p.create_page(&name))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn page_rename(ws: Ws<'_>, project: String, page: String, name: String) -> Result<(), String> {
+    ws.with(&project, |p| p.rename_page(&page, &name))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn frame_create(ws: Ws<'_>, project: String, page: String, name: Option<String>, frame: FrameBox) -> Result<String, String> {
+    ws.with(&project, |p| p.create_frame(&page, LOCAL_USER, name.as_deref(), frame))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn frame_update(ws: Ws<'_>, project: String, page: String, id: String, frame: FrameBox, name: Option<String>) -> Result<(), String> {
+    ws.with(&project, |p| p.update_frame(&page, LOCAL_USER, &id, frame, name.as_ref().map(|n| Some(n.as_str()))))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn frames_delete(ws: Ws<'_>, project: String, page: String, ids: Vec<String>) -> Result<(), String> {
+    ws.with(&project, |p| p.delete_frames(&page, LOCAL_USER, &ids))
+}
+
+/// The user's edits, as ops (a drag commits once on release; previews never reach here).
+#[tauri::command]
+#[specta::specta]
+pub fn doc_apply_ops(ws: Ws<'_>, project: String, page: String, request: OpsRequest) -> Result<OpsResult, String> {
+    ws.with(&project, |p| p.apply_ops(&page, &request, LOCAL_USER))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn doc_html(ws: Ws<'_>, project: String, page: String, id: String, meta: bool) -> Result<String, String> {
+    ws.with(&project, |p| p.html(&page, &id, meta))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn doc_tree(ws: Ws<'_>, project: String, page: String, id: String, depth: u32) -> Result<Vec<TreeLine>, String> {
+    ws.with(&project, |p| p.tree(&page, &id, depth))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Subscription {
+    pub id: u32,
+    /// Every node on the page when the view subscribed; patches follow on the channel.
+    pub nodes: Vec<NodeData>,
+}
+
+/// Opens a view on a page: its nodes now, and every change after on `on_patch`.
+#[tauri::command]
+#[specta::specta]
+pub fn doc_subscribe(ws: Ws<'_>, project: String, page: String, on_patch: Channel<DocPatch>) -> Result<Subscription, String> {
+    ws.with(&project, |p| {
+        let (id, nodes) = p.subscribe(
+            &page,
+            Box::new(move |patch| {
+                if let Err(err) = on_patch.send(patch.clone()) {
+                    tracing::warn!(?err, "a view stopped listening");
+                }
+            }),
+        )?;
+        Ok(Subscription { id: id as u32, nodes })
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn doc_unsubscribe(ws: Ws<'_>, project: String, id: u32) -> Result<(), String> {
+    ws.with(&project, |p| {
+        p.unsubscribe(u64::from(id));
+        Ok(())
+    })
+}
+
+/// Ctrl+Z: undoes the local user's last change, never an agent's.
+#[tauri::command]
+#[specta::specta]
+pub fn doc_undo(ws: Ws<'_>, project: String, page: String) -> Result<bool, String> {
+    ws.with(&project, |p| p.undo(&page, LOCAL_USER))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn doc_redo(ws: Ws<'_>, project: String, page: String) -> Result<bool, String> {
+    ws.with(&project, |p| p.redo(&page, LOCAL_USER))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn checkpoint_create(ws: Ws<'_>, project: String, page: String, label: Option<String>) -> Result<Checkpoint, String> {
+    ws.with(&project, |p| p.checkpoint(&page, "manual", label.as_deref(), Some(LOCAL_USER)))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn checkpoint_list(ws: Ws<'_>, project: String, page: String) -> Result<Vec<Checkpoint>, String> {
+    ws.with(&project, |p| p.checkpoints(&page))
+}
+
+/// "Restore to here": a new forward transaction, itself undoable by restoring again.
+#[tauri::command]
+#[specta::specta]
+pub fn checkpoint_restore(ws: Ws<'_>, project: String, id: String) -> Result<(), String> {
+    ws.with(&project, |p| p.restore(&id))
+}
+
+/// Undo a turn or revert a comment: reverts what changed between two checkpoints.
+#[tauri::command]
+#[specta::specta]
+pub fn checkpoint_revert(ws: Ws<'_>, project: String, before: String, after: String) -> Result<(), String> {
+    ws.with(&project, |p| p.revert(&before, &after))
+}
+
+/// Change review: field-level changes between two checkpoints, grouped.
+#[tauri::command]
+#[specta::specta]
+pub fn checkpoint_diff(ws: Ws<'_>, project: String, before: String, after: String) -> Result<Vec<NodeChange>, String> {
+    ws.with(&project, |p| p.diff(&before, &after))
+}

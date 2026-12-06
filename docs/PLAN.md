@@ -24,15 +24,16 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 2 — Core document engine in Rust
 
-- [ ] SQLite schema (app db + per-project `beryl.db`), `<Name>.beryl/` folders
-- [ ] **yrs document model per D-003** (ARCHITECTURE §2): page docs + project doc, flat node map, fractional order, YText inline runs, cycle/orphan repair, origins
-- [ ] Stable 8-char ids, `idMap` on duplicate; deterministic serializer (D-004)
-- [ ] `apply_ops` engine (all ops in BUILD §7.4, all-or-nothing, `mutationId` idempotency, deltas only); html5ever fragment parse; lightningcss validation; Tailwind-class → inline compile; `<style>` inlining
-- [ ] Sanitizer with `dropped[]` (Synara's allow-list, D-010)
-- [ ] History: update log, compacted snapshots, `ops_log`, per-author UndoManagers, turn and comment checkpoints, restore-as-forward-transaction (D-006, D-007)
-- [ ] Change broadcast: DocPatch over a Tauri Channel per open view
-- [ ] Tests: unit + `proptest` property tests (random op sequences → serialize/parse round trip stable; undo∘do = id; **two replicas applying concurrent random ops converge, with no cycles and no orphans**); criterion benches for the §7 budgets
+- [x] SQLite schema (app db + per-project `beryl.db`), `<Name>.beryl/` folders
+- [x] **yrs document model per D-003** (ARCHITECTURE §2): page docs + project doc, flat node map, fractional order, YText inline runs, cycle/orphan repair, origins
+- [x] Stable 8-char ids, `idMap` on duplicate; deterministic serializer (D-004)
+- [x] `apply_ops` engine (all ops in BUILD §7.4, all-or-nothing, `mutationId` idempotency, deltas only); html5ever fragment parse; lightningcss validation; Tailwind-class → inline compile; `<style>` inlining
+- [x] Sanitizer with `dropped[]` (Synara's allow-list, D-010)
+- [x] History: update log, compacted snapshots, `ops_log`, per-author UndoManagers, turn and comment checkpoints, restore-as-forward-transaction (D-006, D-007)
+- [x] Change broadcast: DocPatch over a Tauri Channel per open view
+- [x] Tests: unit + `proptest` property tests (random op sequences → serialize/parse round trip stable; undo∘do = id; **two replicas applying concurrent random ops converge, with no cycles and no orphans**); criterion benches for the §7 budgets
 - Why now: retrofitting a CRDT later means rewriting history, undo and sync. Multiplayer in step 9 adds only transport and awareness.
+- Notes: engine in `src-tauri/crates/core` (D-071). Atomic batches by simulate-then-write (D-072); turn and comment revert by checkpoint diff (D-073); cycle repair cuts the greatest id (D-074); whole-node DocPatch (D-075). 49 unit and integration tests plus 3 property tests (256 cases each in CI; 2,000 run locally). Budgets on a 5,000-layer page in release, enforced in CI: `apply_ops` ×20 p50 0.2 ms / p95 0.6 ms; `insert_html` 4 KB p50 1.9 ms / p95 3.4 ms; tree summary p50 1.1 ms; `get_html` of a section p50 1.1 ms. No UI change in this step, so no new screenshots; the step-1 screens still stand.
 
 ## Step 3 — Canvas and editing
 

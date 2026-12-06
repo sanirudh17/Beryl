@@ -1,6 +1,6 @@
 # Beryl architecture
 
-Status: design, before step 1. Kept current at the end of every step. Decisions referenced as D-nnn live in `DECISIONS.md`.
+Status: steps 1–2 built (shell; document engine in `src-tauri/crates/core`). Kept current at the end of every step. Decisions referenced as D-nnn live in `DECISIONS.md`.
 
 ## 1. Shape of the system
 
@@ -25,6 +25,8 @@ Status: design, before step 1. Kept current at the end of every step. Decisions 
 └──────────────────────────────────────────────────────────────────────────────────┘
   + one hidden render window (same code) for background tabs, taste measuring, export
 ```
+
+**Engine.** `beryl-core` (D-071): `model` (node fields in yrs), `page` (Doc, index, revisions, undo), `sanitize` + `tailwind` + `css` (input path), `html` (projection), `ops` (simulate-then-write batches, D-072), `history` (diff, restore, revert, repair), `store` (`beryl.db`), `project` (folders, project doc, claims, checkpoints, DocPatch), `appdb` (recent projects). The app crate exposes them as typed commands in `src-tauri/src/documents.rs`.
 
 **One writer.** The webview never mutates the document. A user gesture becomes an op (`set_styles`, `move`…), is sent to Rust, applied as a yrs transaction with an origin, logged, and the resulting **DocPatch** (node-level: insert/remove/move/set-attr/set-style/set-text) is broadcast to every view over a Tauri Channel. While a drag is in progress the view shows a *local preview* (transient inline style in the iframe) and commits once on release; previews never enter the document.
 
@@ -64,7 +66,7 @@ Why a flat map with `parent` + `order` rather than `XmlFragment`:
 - **Ids are the keys.** `data-b-id` = map key, so every tool addresses nodes in O(1) and the id survives everything.
 - **Cheap diffs.** Turn review, per-comment revert and the change-review grouping compare node maps field by field.
 
-**Cycle repair.** Concurrent reparents can create a cycle (A under B, B under A). After every remote transaction, the reconciler walks the touched nodes. If a cycle exists, the reparent with the *later* (clock, client) loses: deterministically, so every peer converges. That node goes back under its frame root, and the repair is written as a system-origin transaction. Orphans (parent deleted concurrently) are re-parented to their frame root and surfaced in the activity feed.
+**Cycle repair.** Concurrent reparents can create a cycle (A under B, B under A). After every remote transaction, `history::repair` walks the page. In a cycle, the node with the greatest id is cut out and put back under its frame: yrs does not expose a field's clock, so this is the deterministic rule (D-074). Each node stores its frame as `root` for this, and keeps its order key. The repair is a `system:repair` transaction. Orphans (parent deleted concurrently) are re-parented to their frame root and surfaced in the activity feed.
 
 **Order.** Fractional indices (`a0`, `a0V`, …) with a client-id jitter suffix, so concurrent inserts at the same spot never tie. Siblings are sorted by `(order, id)`.
 
@@ -76,7 +78,7 @@ Why a flat map with `parent` + `order` rather than `XmlFragment`:
 
 ### 2.4 Text
 
-- Inline content of a text-bearing element is one `YText` with formatting attributes: `b`, `i`, `u`, `s`, `code`, `href`, `span` (a style-ref id into a per-node `runs: YMap<runId, YMap style>`), and embeds for `<br>` and inline icons. This gives character-level merging for concurrent typing.
+- Inline content of a text-bearing element is one `YText` with formatting attributes: `b`, `i`, `u`, `s`, `code`, `href`, `span` (its value is the run's style string, D-076), and embeds for `<br>` and inline icons. This gives character-level merging for concurrent typing.
 - Block structure (`p`, `h1`, `li`) stays as nodes. Only the inline runs live in YText.
 
 ### 2.5 Revisions and concurrency for agents
@@ -99,7 +101,7 @@ Load = latest snapshot + replay of the updates after it. Write path = append the
 
 - **Origins.** Every transaction carries an origin string: `user:<peer>`, `agent:<session>`, `agent:<session>/turn:<t>`, `agent:<session>/turn:<t>/comment:<c>`, `system:<reason>`, or `remote:<peer>`.
 - **Undo per author.** One `yrs::undo::UndoManager` per local author, tracking only that author's origins (prefix match). Ctrl+Z undoes *your* last change, not an agent's. Capture timeout is 0 for agents (each op batch is a step) and 500 ms for typing.
-- **Undo turn.** A turn's ops are a contiguous set of origins `…/turn:<t>`. Undo turn = a scoped UndoManager over that origin, which reverts exactly the turn's changes and keeps later edits by others (selective undo is native to Yjs/yrs).
+- **Undo turn / revert comment.** Diff the turn's before and after checkpoints field by field, and put back only the fields that still hold what the turn wrote. Later edits by anyone are kept, and this works across restarts (D-073).
 - **Restore to here / version restore.** Load the snapshot at the checkpoint, diff node maps against now, and apply the inverse as a **new forward transaction** (`system:restore`). History is never rewritten, so collaborators converge and the restore itself is undoable.
 - Snapshots before and after each agent turn are stored as `checkpoints` rows (state vector + `upto_seq`). GC stays on: snapshots are reconstructed from update replay rather than yrs's `Snapshot` (which needs GC off and grows forever).
 
