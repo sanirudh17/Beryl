@@ -12,9 +12,11 @@ import { rootOf, useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { inTauri, useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
+import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
 import { Kbd } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS } from '../ui/theme'
+import { openVersions } from './Versions'
 
 interface Action {
   id: string
@@ -56,6 +58,7 @@ async function copyFramePng() {
 
 function useActions(): Action[] {
   const ui = useUi()
+  const ws = useWorkspace()
   const { settings, update } = useSettings()
   const panels = settings.panels
   const setPanels = (patch: Partial<typeof panels>) => update((s) => ({ ...s, panels: { ...s.panels, ...patch } }))
@@ -63,16 +66,67 @@ function useActions(): Action[] {
     update((s) => ({ ...s, panels: { ...s.panels, dock: { ...s.panels.dock, ...patch } } }))
 
   return [
-    { id: 'new-file', group: 'File', label: 'New file', icon: I.plus, keys: 'Ctrl T', run: ui.newFile },
+    {
+      id: 'new-file',
+      group: 'File',
+      label: 'New page in a new tab',
+      keywords: ['file', 'tab', 'page'],
+      icon: I.plus,
+      keys: 'Ctrl T',
+      run: () => void ws.newTab(),
+    },
     {
       id: 'close-file',
       group: 'File',
-      label: 'Close file',
+      label: 'Close tab',
       icon: I.close,
       keys: 'Ctrl W',
-      run: () => ui.closeFile(ui.activeId),
+      run: () => void ws.closeTab(ws.activeId),
     },
-    { id: 'new-project', group: 'File', label: 'New project', icon: I.folderAdd, run: ui.newProject },
+    { id: 'new-project', group: 'File', label: 'New project', icon: I.folderAdd, run: () => void ws.newProject() },
+    ...(inTauri
+      ? [
+          {
+            id: 'open-project',
+            group: 'File',
+            label: 'Open a project folder…',
+            icon: I.folderOpen,
+            run: () => void ws.openFolder(),
+          } satisfies Action,
+        ]
+      : []),
+    {
+      id: 'home',
+      group: 'File',
+      label: 'All projects',
+      keywords: ['home', 'recent'],
+      icon: I.home,
+      run: () => void ws.goHome(),
+    },
+    ...(ws.activeId
+      ? [
+          {
+            id: 'versions',
+            group: 'File',
+            label: 'Version history',
+            keywords: ['history', 'restore', 'save version', 'checkpoint'],
+            icon: I.clock,
+            run: () => openVersions(),
+          } satisfies Action,
+        ]
+      : []),
+    ...ws.recent
+      .filter((p) => p.exists && !ws.tabs.some((t) => t.project.path === p.path))
+      .slice(0, 8)
+      .map(
+        (p): Action => ({
+          id: `open-${p.path}`,
+          group: 'Projects',
+          label: `Open ${p.name}`,
+          icon: I.folder,
+          run: () => void ws.openProject(p.path),
+        }),
+      ),
     ...(inTauri
       ? [
           {
@@ -85,16 +139,16 @@ function useActions(): Action[] {
           } satisfies Action,
         ]
       : []),
-    ...ui.files
-      .filter((f) => f.id !== ui.activeId)
+    ...ws.tabs
+      .filter((t) => t.id !== ws.activeId)
       .map(
-        (f): Action => ({
-          id: `go-${f.id}`,
-          group: 'Open files',
-          label: `Go to ${f.name}`,
-          keywords: [f.project],
+        (t): Action => ({
+          id: `go-${t.id}`,
+          group: 'Open tabs',
+          label: `Go to ${t.title}`,
+          keywords: [t.project.name],
           icon: I.page,
-          run: () => ui.selectFile(f.id),
+          run: () => void ws.selectTab(t.id),
         }),
       ),
 

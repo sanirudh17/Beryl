@@ -127,3 +127,17 @@ Why: yrs has no move for XML or array items, so a delete+insert "move" would los
 **D-087 — Glass transparency is a setting.** `glassTransparency` (0–100, default 50) drives `--glass-t`; panel, island and popover tints and the blur radius derive from it so that 50 equals the designed values. Acrylic is redrawn only when the material or theme actually changes, and turning Glass on waits for Rust to apply Acrylic before the page goes clear, so it never flashes transparent.
 
 **D-088 — Performance shape of the editor.** Pointer moves are batched per animation frame; frames move with `translate3d`; the tree index is updated only for parents whose children changed; layer rows are memoized per node; UI-store reads use shallow selectors. Measured on `?stress=5000` (5,000 layers): pan/zoom p50 16.7 ms, p95 16.7–33 ms; agent-stream simulation p50 16.7 ms, p95 16.8 ms.
+
+## Projects and tabs (step 4)
+
+**D-089 — A tab is a page of a project.** Tabs sit side by side across projects; with tabs from more than one project each tab names its project ("Harbor / Page 2"). Ctrl+T adds a page to the current project in a new tab (a new project from home). A project the engine has open is closed when its last tab closes. The home screen is what shows with no tab active; a Home button starts the tab strip.
+
+**D-090 — The session remembers where tabs point, nothing else.** `localStorage` keeps each tab's project path, page id and camera, and which tab was active. Document content is never stored there (the engine owns it). A tab whose folder moved is skipped on launch and its project shows as "Moved or deleted" at home. A page fits to its frames only on a tab's first visit; afterwards the tab keeps its own camera.
+
+**D-091 — Autosave is the engine's; versions are checkpoints.** Every op is already written to the project's SQLite as it happens, so "Saved" is the truth; the pill shows "Saving…" only for a write that takes over 400 ms, and "Not saved" when one fails. Versions are engine checkpoints: `auto` every 5 minutes of editing and when a page or tab is left (only if something changed), `manual` when named. Restoring first saves the current page as a version ("Before restoring …"), so every restore can be undone by restoring that one.
+
+**D-092 — Thumbnails are rendered, stored in the project folder.** The first frame of the page being worked on is rendered off screen (D-085) at most 640 px wide, 6 s after edits settle (at most once a minute) and when a tab is left, and written to `<project>/thumbnail.png` (PNG signature and 2 MB cap checked in Rust). The recent list returns it as a data URL. The browser preview has no renderer and shows the folder mark.
+
+**D-093 — Folder picking happens in Rust.** `tauri-plugin-dialog` is registered but no capability grants the webview its commands; `project_pick_folder` opens the system picker from Rust and refuses folders without `project.json`.
+
+**D-094 — Running-agent counts and the tab activity dot wait for agents.** Both need agent sessions (steps 6–9). The switcher and tabs have the places for them; they stay empty until then rather than showing invented numbers.

@@ -189,6 +189,8 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 ## 9. Front end
 
 - React 19 + TS strict + Vite; Tailwind v4 with `@theme` mapped to `src/ui/tokens.css`; Radix primitives restyled; zustand stores are *views* of Rust state (selection, camera and UI layout are local).
+- Workspace (`state/workspace.ts`, D-089/D-090): tabs = (project, page, camera); session in localStorage; the home screen when no tab is active. `useDoc.show(project, page)` / `hide()` switch what the canvas mirrors; `leaving` hooks run before a tab is left (auto version, thumbnail).
+- Versions (`shell/Versions.tsx`, D-091): the save pill reads `useDoc.pending/saveError`; history lists engine checkpoints and restores through `checkpoint_restore`.
 - Canvas: one world layer with a CSS transform for pan and zoom. Frames are iframes positioned in world space, and overlays (selection, guides, cursors, comments, annotations) sit in a screen-space layer. Virtualized: frames outside the viewport + margin are unmounted to a cached bitmap thumbnail.
 - `tauri-specta` generates `src/bindings.ts`. There are no hand-written IPC types.
 

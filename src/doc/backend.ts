@@ -18,9 +18,40 @@ export interface OpenProject {
   path: string
 }
 
+export interface RecentItem {
+  path: string
+  name: string
+  openedAt: number
+  pinned: boolean
+  /** False when the folder was moved or deleted. */
+  exists: boolean
+  /** A data: URL of the project's last thumbnail. */
+  thumb: string | null
+}
+
+export interface Version {
+  id: string
+  /** `auto` while working, `manual` when named, `restore` just before a restore. */
+  kind: string
+  ts: number
+  label: string | null
+}
+
 export interface DocBackend {
-  /** The project the editor opens on launch: the most recent one, or a new one. */
-  openStartup(): Promise<OpenProject>
+  /** Drops views left over from before a reload. */
+  reset(): Promise<unknown>
+  recent(): Promise<RecentItem[]>
+  openProject(path: string): Promise<OpenProject>
+  createProject(name: string): Promise<OpenProject>
+  closeProject(id: string): Promise<unknown>
+  pinProject(path: string, pinned: boolean): Promise<unknown>
+  forgetProject(path: string): Promise<unknown>
+  setThumbnail(project: string, png: Uint8Array): Promise<unknown>
+  /** The system folder picker; null when cancelled. */
+  pickFolder(): Promise<string | null>
+  versions(project: string, page: string): Promise<Version[]>
+  saveVersion(project: string, page: string, label: string | null, auto: boolean): Promise<Version>
+  restoreVersion(project: string, id: string): Promise<unknown>
   pages(project: string): Promise<PageInfo[]>
   createPage(project: string, name: string): Promise<PageInfo>
   renamePage(project: string, page: string, name: string): Promise<unknown>
@@ -37,19 +68,35 @@ export interface DocBackend {
 }
 
 const tauriBackend: DocBackend = {
-  async openStartup() {
-    // Views from before a reload are dead; drop them before opening new ones.
-    await commands.docViewsReset()
-    const recent = await commands.projectRecent()
-    for (const r of recent) {
-      try {
-        return await commands.projectOpen(r.path)
-      } catch {
-        // Moved or deleted since: try the next one.
-      }
-    }
-    return commands.projectCreate(null, 'Untitled project')
+  reset: () => commands.docViewsReset(),
+  recent: async () =>
+    (await commands.projectRecent()).map((r) => ({
+      path: r.path,
+      name: r.name,
+      openedAt: r.openedAt ?? 0,
+      pinned: r.pinned,
+      exists: r.exists,
+      thumb: r.thumb ?? null,
+    })),
+  openProject: (path) => commands.projectOpen(path),
+  createProject: (name) => commands.projectCreate(null, name),
+  closeProject: (id) => commands.projectClose(id),
+  pinProject: (path, pinned) => commands.projectPin(path, pinned),
+  forgetProject: (path) => commands.projectForget(path),
+  setThumbnail: (project, png) => commands.projectSetThumbnail(project, [...png]),
+  pickFolder: () => commands.projectPickFolder(),
+  versions: async (project, page) =>
+    (await commands.checkpointList(project, page)).map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      ts: c.ts ?? 0,
+      label: c.label ?? null,
+    })),
+  saveVersion: async (project, page, label, auto) => {
+    const c = await commands.checkpointCreate(project, page, label, auto)
+    return { id: c.id, kind: c.kind, ts: c.ts ?? 0, label: c.label ?? null }
   },
+  restoreVersion: (project, id) => commands.checkpointRestore(project, id),
   pages: (project) => commands.projectPages(project),
   createPage: (project, name) => commands.pageCreate(project, name),
   renamePage: (project, page, name) => commands.pageRename(project, page, name),

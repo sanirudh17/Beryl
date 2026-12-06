@@ -135,6 +135,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::doc_unsubscribe,
             documents::doc_views_reset,
             render::render_html,
+            documents::project_pin,
+            documents::project_forget,
+            documents::project_set_thumbnail,
+            documents::project_pick_folder,
             documents::doc_undo,
             documents::doc_redo,
             documents::checkpoint_create,
@@ -168,6 +172,7 @@ pub fn run() {
     export_bindings("../src/bindings.ts");
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);

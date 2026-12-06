@@ -3,11 +3,13 @@
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import type { ReactNode } from 'react'
+import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
-import { activeFile, useUi } from '../state/ui'
+import { useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
 import { Button, Kbd, Tip } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
+import { SavePill } from './Versions'
 
 function Item({
   icon: Icon,
@@ -121,7 +123,8 @@ function Presence() {
 }
 
 export function ActionRow({ left, right }: { left: number; right: number }) {
-  const file = useUi(activeFile)
+  const projectName = useDoc((s) => s.project?.name ?? '')
+  const pageName = useDoc((s) => s.pages.find((p) => p.id === s.pageId)?.name ?? '')
   const update = useSettings((s) => s.update)
   const openAgent = () =>
     update((s) => ({ ...s, panels: { ...s.panels, dock: { ...s.panels.dock, open: true, mode: 'docked' } } }))
@@ -133,16 +136,11 @@ export function ActionRow({ left, right }: { left: number; right: number }) {
     >
       <div className="island pointer-events-auto flex h-11 min-w-[112px] shrink items-center @max-[420px]:hidden gap-1.5 pr-3 pl-3.5">
         <span className="contents @max-[600px]:hidden">
-          <span className="t-body truncate text-ink-2">Page 1</span>
-          <I.chevronRight size={12} className="text-ink-3" />
+          <span className="t-body max-w-[160px] truncate text-ink-2">{projectName}</span>
+          <I.chevronRight size={12} className="shrink-0 text-ink-3" />
         </span>
-        <span className="t-body min-w-[4ch] truncate font-semibold tracking-[-0.1px] text-ink">{file?.name}</span>
-        <Tip label="Every change is saved on this computer as you work">
-          <span className="saved-pill ml-1.5 flex items-center gap-1 rounded-full py-0.5 pr-2 pl-1.5">
-            <I.check size={12} strokeWidth={2} />
-            <span className="text-[11px] font-medium leading-[14px] @max-[680px]:sr-only">Saved</span>
-          </span>
-        </Tip>
+        <span className="t-body min-w-[4ch] truncate font-semibold tracking-[-0.1px] text-ink">{pageName}</span>
+        <SavePill />
       </div>
 
       <div className="flex-1" />

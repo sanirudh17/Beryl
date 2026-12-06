@@ -449,6 +449,17 @@
 .saved-pill {
   color: var(--success);
   background: color-mix(in oklab, var(--success) 10%, transparent);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.saved-pill:hover,
+.saved-pill[data-state="open"] {
+  background: color-mix(in oklab, var(--success) 18%, transparent);
+}
+.saved-pill.saved-pill-failed {
+  color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 12%, transparent);
 }
 
 .agent-chip {
@@ -812,4 +823,35 @@
 }
 .slider-range {
   background: var(--accent);
+}
+
+/* Home screen (step 4) */
+.home {
+  background: var(--surface);
+}
+.home-thumb {
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+.home-card:disabled .home-thumb {
+  opacity: 0.6;
+}
+.home-card:not(:disabled):hover .home-thumb {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.home-card:focus-visible {
+  outline: none;
+}
+.home-card:not(:disabled):focus-visible .home-thumb {
+  box-shadow: 0 0 0 2px var(--selection);
+}
+.home-chip {
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 1px 2px rgb(0 0 0 / 0.08);
+}
+.home-chip[aria-pressed="true"] {
+  color: var(--accent);
 }

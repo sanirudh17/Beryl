@@ -6,20 +6,23 @@
 
 import * as RTooltip from '@radix-ui/react-tooltip'
 import { useEffect } from 'react'
-import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
+import { useWorkspace } from '../state/workspace'
 import { effectiveMaterial } from '../ui/theme'
 import { ActionRow } from './ActionRow'
 import { DockedDock, FloatingDock, useDock } from './AgentDock'
 import { Canvas } from './Canvas'
 import { CanvasExtras } from './CanvasExtras'
 import { CommandPalette } from './CommandPalette'
+import { Home } from './Home'
 import { Inspector } from './Inspector'
 import { LeftIsland } from './LeftIsland'
 import { SettingsDialog } from './SettingsDialog'
 import { TitleBar } from './TitleBar'
 import { ToolRail } from './ToolRail'
+import { useThumbnails } from './thumbnails'
+import { useAutoVersions } from './Versions'
 
 const GAP = 8
 const RAIL = 48
@@ -34,6 +37,7 @@ function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const ui = useUi.getState()
+      const ws = useWorkspace.getState()
       if (e.ctrlKey && !e.altKey) {
         if (e.key === '\\') {
           e.preventDefault()
@@ -49,18 +53,16 @@ function useShortcuts() {
           ui.openSettings()
         } else if (e.key.toLowerCase() === 't' && !e.shiftKey) {
           e.preventDefault()
-          ui.newFile()
+          void ws.newTab()
         } else if (e.key.toLowerCase() === 'w' && !e.shiftKey) {
           e.preventDefault()
-          ui.closeFile(ui.activeId)
+          void ws.closeTab(ws.activeId)
         } else if (/^[1-9]$/.test(e.key)) {
           e.preventDefault()
-          ui.selectIndex(Number(e.key) - 1)
+          ws.selectIndex(Number(e.key) - 1)
         } else if (e.key === 'Tab') {
           e.preventDefault()
-          const i = ui.files.findIndex((f) => f.id === ui.activeId)
-          const n = ui.files[(i + (e.shiftKey ? ui.files.length - 1 : 1)) % ui.files.length]
-          if (n) ui.selectFile(n.id)
+          ws.cycle(e.shiftKey ? -1 : 1)
         } else if (e.key === '0') {
           e.preventDefault()
           ui.setView({ zoom: 1 })
@@ -84,9 +86,12 @@ function useShortcuts() {
 
 export function Shell() {
   useShortcuts()
+  useAutoVersions()
+  useThumbnails()
   useEffect(() => {
-    void useDoc.getState().open()
+    void useWorkspace.getState().init()
   }, [])
+  const home = useWorkspace((s) => s.ready && s.activeId === null)
   const panels = useSettings((s) => s.settings.panels)
   const glass = useSettings((s) => effectiveMaterial(s.settings, s.env) === 'glass')
   const { dock } = useDock()
@@ -102,47 +107,53 @@ export function Shell() {
       <div className="flex h-full flex-col bg-window">
         <TitleBar />
         <main className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]">
-          <Canvas inset={glass ? { left: left - GAP, right: right - GAP } : undefined} free={{ left, right }} />
+          {home ? (
+            <Home />
+          ) : (
+            <>
+              <Canvas inset={glass ? { left: left - GAP, right: right - GAP } : undefined} free={{ left, right }} />
 
-          <ActionRow left={left} right={right} />
+              <ActionRow left={left} right={right} />
 
-          <div className="pointer-events-none absolute inset-0 flex gap-2 p-2">
-            {panels.leftOpen && (
-              <div className="pointer-events-auto flex">
-                <LeftIsland />
-              </div>
-            )}
-            <div className="pointer-events-auto flex">
-              <ToolRail />
-            </div>
-
-            <div className="flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
-              <div className="min-h-0 flex-1" />
-              <div className="flex justify-end">
-                <div className="pointer-events-auto">
-                  <CanvasExtras />
+              <div className="pointer-events-none absolute inset-0 flex gap-2 p-2">
+                {panels.leftOpen && (
+                  <div className="pointer-events-auto flex">
+                    <LeftIsland />
+                  </div>
+                )}
+                <div className="pointer-events-auto flex">
+                  <ToolRail />
                 </div>
-              </div>
-              {dockedBottom && (
-                <div className="pointer-events-auto">
-                  <DockedDock />
+
+                <div className="flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
+                  <div className="min-h-0 flex-1" />
+                  <div className="flex justify-end">
+                    <div className="pointer-events-auto">
+                      <CanvasExtras />
+                    </div>
+                  </div>
+                  {dockedBottom && (
+                    <div className="pointer-events-auto">
+                      <DockedDock />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
 
-            {dockedRight && (
-              <div className="pointer-events-auto flex">
-                <DockedDock />
+                {dockedRight && (
+                  <div className="pointer-events-auto flex">
+                    <DockedDock />
+                  </div>
+                )}
+                {panels.rightOpen && (
+                  <div className="pointer-events-auto flex">
+                    <Inspector />
+                  </div>
+                )}
               </div>
-            )}
-            {panels.rightOpen && (
-              <div className="pointer-events-auto flex">
-                <Inspector />
-              </div>
-            )}
-          </div>
 
-          {floating && <FloatingDock />}
+              {floating && <FloatingDock />}
+            </>
+          )}
         </main>
         <SettingsDialog />
         <CommandPalette />

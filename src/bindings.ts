@@ -19,7 +19,7 @@ export const commands = {
 	projectCreate: (parent: string | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo>("project_create", { parent, name }, options),
 	projectOpen: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo>("project_open", { path }, options),
 	projectClose: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("project_close", { project }, options),
-	projectRecent: (options?: InvokeOptions) => __TAURI_INVOKE<RecentProject[]>("project_recent", undefined, options),
+	projectRecent: (options?: InvokeOptions) => __TAURI_INVOKE<RecentEntry_Serialize[]>("project_recent", undefined, options),
 	projectPages: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<PageInfo[]>("project_pages", { project }, options),
 	pageCreate: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<PageInfo>("page_create", { project, name }, options),
 	pageRename: (project: string, page: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_rename", { project, page, name }, options),
@@ -40,10 +40,20 @@ export const commands = {
 	 *  CSS pixel. Returns PNG bytes.
 	 */
 	renderHtml: (html: string, width: number | null, height: number | null, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("render_html", { html, width, height, scale }, options),
+	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
+	/**  Removes a project from the recent list. The folder on disk is left alone. */
+	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
+	/**  Saves the project's thumbnail (a PNG the canvas rendered) into its folder. */
+	projectSetThumbnail: (project: string, png: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("project_set_thumbnail", { project, png }, options),
+	/**
+	 *  Asks for a project folder with the system picker. The webview has no dialog permission; only
+	 *  this command opens one.
+	 */
+	projectPickFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("project_pick_folder", undefined, options),
 	/**  Ctrl+Z: undoes the local user's last change, never an agent's. */
 	docUndo: (project: string, page: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("doc_undo", { project, page }, options),
 	docRedo: (project: string, page: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("doc_redo", { project, page }, options),
-	checkpointCreate: (project: string, page: string, label: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Checkpoint_Serialize>("checkpoint_create", { project, page, label }, options),
+	checkpointCreate: (project: string, page: string, label: string | null, auto: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Checkpoint_Serialize>("checkpoint_create", { project, page, label, auto }, options),
 	checkpointList: (project: string, page: string, options?: InvokeOptions) => __TAURI_INVOKE<Checkpoint_Serialize[]>("checkpoint_list", { project, page }, options),
 	/**  "Restore to here": a new forward transaction, itself undoable by restoring again. */
 	checkpointRestore: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("checkpoint_restore", { project, id }, options),
@@ -384,6 +394,25 @@ export type ProjectInfo = {
 	name: string,
 	path: string,
 };
+
+/**  A recent project as the home screen and switcher show it. */
+export type RecentEntry = RecentEntry_Serialize | RecentEntry_Deserialize;
+
+/**  A recent project as the home screen and switcher show it. */
+export type RecentEntry_Deserialize = {
+	/**  False when the folder was moved or deleted since. */
+	exists: boolean,
+	/**  The project's thumbnail as a `data:image/png` URL, when one was saved. */
+	thumb?: string | null,
+} & RecentProject;
+
+/**  A recent project as the home screen and switcher show it. */
+export type RecentEntry_Serialize = {
+	/**  False when the folder was moved or deleted since. */
+	exists: boolean,
+	/**  The project's thumbnail as a `data:image/png` URL, when one was saved. */
+	thumb: string | null,
+} & RecentProject;
 
 export type RecentProject = {
 	path: string,

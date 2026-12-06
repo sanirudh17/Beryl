@@ -9,7 +9,30 @@ import type { DocBackend } from './backend'
 import { seedPage } from './seed'
 import type { DocPatch, NodeData, Op, OpsResult, Run } from './types'
 
-const PROJECT = { id: 'preview', name: 'Untitled project', path: '' }
+interface PreviewProject {
+  id: string
+  name: string
+  path: string
+  pinned: boolean
+  openedAt: number
+}
+/** Projects of this browser session; the first holds the sample page. */
+const projects = new Map<string, PreviewProject>([
+  [
+    'preview',
+    {
+      id: 'preview',
+      name: 'Untitled project',
+      path: 'preview://Untitled project',
+      pinned: false,
+      openedAt: Date.now(),
+    },
+  ],
+])
+const versions = new Map<
+  string,
+  { id: string; kind: string; ts: number; label: string | null; page: string; nodes: Map<string, NodeData> }
+>()
 
 let seq = 0
 const newId = () => {
@@ -55,7 +78,7 @@ class Draft extends Map<string, NodeData> {
   }
 }
 
-const pages = new Map<string, { name: string; order: string; state: PageState }>()
+const pages = new Map<string, { project: string; name: string; order: string; state: PageState }>()
 const listeners = new Map<number, { page: string; fn: (p: DocPatch) => void }>()
 
 function page(id: string): PageState {
@@ -66,8 +89,15 @@ function page(id: string): PageState {
 
 function ensureFirstPage() {
   if (pages.size) return
-  pages.set('page1', { name: 'Page 1', order: 'V', state: { nodes: seedPage(newId), undo: [], redo: [] } })
+  pages.set('page1', {
+    project: 'preview',
+    name: 'Page 1',
+    order: 'V',
+    state: { nodes: seedPage(newId), undo: [], redo: [] },
+  })
 }
+
+const info = (p: PreviewProject) => ({ id: p.id, name: p.name, path: p.path })
 
 const kids = (s: PageState, parent: string | null) =>
   [...s.nodes.values()].filter((n) => (n.parent ?? null) === parent).sort((a, b) => (a.order < b.order ? -1 : 1))
@@ -362,18 +392,86 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
 }
 
 export const previewBackend: DocBackend = {
-  async openStartup() {
+  async reset() {
     ensureFirstPage()
-    return PROJECT
   },
-  async pages() {
+  async recent() {
+    return [...projects.values()]
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.openedAt - a.openedAt)
+      .map((p) => ({ path: p.path, name: p.name, openedAt: p.openedAt, pinned: p.pinned, exists: true, thumb: null }))
+  },
+  async openProject(path) {
+    const p = [...projects.values()].find((x) => x.path === path)
+    if (!p) throw new Error(`${path} is not a Beryl project`)
+    p.openedAt = Date.now()
     ensureFirstPage()
-    return [...pages].map(([id, p]) => ({ id, name: p.name, order: p.order }))
+    return info(p)
   },
-  async createPage(_project, name) {
-    const id = `page${pages.size + 1}`
+  async createProject(name) {
+    let n = name.trim() || 'Untitled project'
+    const taken = new Set([...projects.values()].map((p) => p.name))
+    for (let i = 2; taken.has(n); i++) n = `${name.trim()} ${i}`
+    const p: PreviewProject = {
+      id: `proj${++seq}`,
+      name: n,
+      path: `preview://${n}`,
+      pinned: false,
+      openedAt: Date.now(),
+    }
+    projects.set(p.id, p)
+    pages.set(`page${++seq}`, {
+      project: p.id,
+      name: 'Page 1',
+      order: 'V',
+      state: { nodes: new Map(), undo: [], redo: [] },
+    })
+    return info(p)
+  },
+  async closeProject() {},
+  async pinProject(path, pinned) {
+    for (const p of projects.values()) if (p.path === path) p.pinned = pinned
+  },
+  async forgetProject(path) {
+    for (const [id, p] of projects) if (p.path === path && id !== 'preview') projects.delete(id)
+  },
+  async setThumbnail() {},
+  async pickFolder() {
+    return null
+  },
+  async versions(_project, pageId) {
+    return [...versions.values()]
+      .filter((v) => v.page === pageId)
+      .sort((a, b) => b.ts - a.ts)
+      .map(({ id, kind, ts, label }) => ({ id, kind, ts, label }))
+  },
+  async saveVersion(_project, pageId, label, auto) {
+    const v = {
+      id: `v${++seq}`,
+      kind: auto ? 'auto' : 'manual',
+      ts: Date.now() + seq / 1000,
+      label,
+      page: pageId,
+      nodes: page(pageId).nodes,
+    }
+    versions.set(v.id, v)
+    return { id: v.id, kind: v.kind, ts: v.ts, label }
+  },
+  async restoreVersion(_project, id) {
+    const v = versions.get(id)
+    if (!v) throw new Error('That version no longer exists')
+    change(v.page, (nodes) => {
+      for (const k of [...nodes.keys()]) if (!v.nodes.has(k)) nodes.delete(k)
+      for (const [k, n] of v.nodes) nodes.set(k, structuredClone(n))
+    })
+  },
+  async pages(project) {
+    ensureFirstPage()
+    return [...pages].filter(([, p]) => p.project === project).map(([id, p]) => ({ id, name: p.name, order: p.order }))
+  },
+  async createPage(project, name) {
+    const id = `page${++seq}`
     const order = `W${pages.size}`
-    pages.set(id, { name, order, state: { nodes: new Map(), undo: [], redo: [] } })
+    pages.set(id, { project, name, order, state: { nodes: new Map(), undo: [], redo: [] } })
     return { id, name, order }
   },
   async renamePage(_project, id, name) {

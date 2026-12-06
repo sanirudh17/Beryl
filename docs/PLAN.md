@@ -46,7 +46,8 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 4 — Projects and tabs
 
-- [ ] Home screen (recent cards with thumbnails), project switcher (Ctrl+P, pinned, search, running-agents count), tabs across projects (Ctrl+1–9, middle-click, drag reorder, activity dot), autosave state, version history with restore
+- [x] Home screen (recent cards with thumbnails), project switcher (Ctrl+P, pinned, search), tabs across projects (Ctrl+1–9, middle-click, drag reorder), autosave state, version history with restore (D-089–D-093)
+- [ ] Running-agents count in the switcher and the tab activity dot → with agent sessions (D-094, steps 6–9)
 
 ## Step 5 — MCP server and tool registry
 

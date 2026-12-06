@@ -70,6 +70,14 @@ pub fn project_default_dir(ws: Ws<'_>) -> String {
 pub fn project_create(ws: Ws<'_>, parent: Option<String>, name: String) -> Result<ProjectInfo, String> {
     let parent = parent.map(PathBuf::from).unwrap_or_else(|| ws.default_dir.clone());
     std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    // "Untitled project" again becomes "Untitled project 2", never an error.
+    let base = name.trim().to_owned();
+    let mut name = base.clone();
+    let mut n = 2;
+    while parent.join(beryl_core::project::folder_name(&name)).exists() {
+        name = format!("{base} {n}");
+        n += 1;
+    }
     let p = Project::create(&parent, &name).map_err(|e| e.to_string())?;
     let info = p.info();
     ws.remember(&p);
@@ -96,10 +104,86 @@ pub fn project_close(ws: Ws<'_>, project: String) {
     ws.projects().remove(&project);
 }
 
+/// A recent project as the home screen and switcher show it.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentEntry {
+    #[serde(flatten)]
+    pub project: RecentProject,
+    /// False when the folder was moved or deleted since.
+    pub exists: bool,
+    /// The project's thumbnail as a `data:image/png` URL, when one was saved.
+    pub thumb: Option<String>,
+}
+
+const THUMB: &str = "thumbnail.png";
+/// Thumbnails stay small: the home screen shows them at card size.
+const THUMB_MAX_BYTES: usize = 2 * 1024 * 1024;
+
 #[tauri::command]
 #[specta::specta]
-pub fn project_recent(ws: Ws<'_>) -> Result<Vec<RecentProject>, String> {
-    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).recent(30).map_err(|e| e.to_string())
+pub fn project_recent(ws: Ws<'_>) -> Result<Vec<RecentEntry>, String> {
+    use base64::Engine;
+    let list = ws.recent.lock().unwrap_or_else(|e| e.into_inner()).recent(30).map_err(|e| e.to_string())?;
+    Ok(list
+        .into_iter()
+        .map(|project| {
+            let dir = Path::new(&project.path);
+            let exists = dir.join("project.json").is_file();
+            let thumb = std::fs::read(dir.join(THUMB))
+                .ok()
+                .filter(|b| b.len() <= THUMB_MAX_BYTES)
+                .map(|b| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)));
+            RecentEntry { project, exists, thumb }
+        })
+        .collect())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn project_pin(ws: Ws<'_>, path: String, pinned: bool) -> Result<(), String> {
+    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).pin(&path, pinned).map_err(|e| e.to_string())
+}
+
+/// Removes a project from the recent list. The folder on disk is left alone.
+#[tauri::command]
+#[specta::specta]
+pub fn project_forget(ws: Ws<'_>, path: String) -> Result<(), String> {
+    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).forget(&path).map_err(|e| e.to_string())
+}
+
+/// Saves the project's thumbnail (a PNG the canvas rendered) into its folder.
+#[tauri::command]
+#[specta::specta]
+pub fn project_set_thumbnail(ws: Ws<'_>, project: String, png: Vec<u8>) -> Result<(), String> {
+    if png.len() > THUMB_MAX_BYTES || !png.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return Err("not a thumbnail".into());
+    }
+    let path = {
+        let projects = ws.projects();
+        let p = projects.get(&project).ok_or_else(|| format!("project {project} is not open"))?;
+        PathBuf::from(p.info().path)
+    };
+    std::fs::write(path.join(THUMB), png).map_err(|e| e.to_string())
+}
+
+/// Asks for a project folder with the system picker. The webview has no dialog permission; only
+/// this command opens one.
+#[tauri::command]
+#[specta::specta]
+pub async fn project_pick_folder(app: tauri::AppHandle, ws: Ws<'_>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let start = ws.default_dir.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title("Open a Beryl project").set_directory(start).blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    if !path.join("project.json").is_file() {
+        return Err(format!("{} is not a Beryl project (it has no project.json)", path.display()));
+    }
+    Ok(Some(path.display().to_string()))
 }
 
 #[tauri::command]
@@ -218,8 +302,10 @@ pub fn doc_redo(ws: Ws<'_>, project: String, page: String) -> Result<bool, Strin
 
 #[tauri::command]
 #[specta::specta]
-pub fn checkpoint_create(ws: Ws<'_>, project: String, page: String, label: Option<String>) -> Result<Checkpoint, String> {
-    ws.with(&project, |p| p.checkpoint(&page, "manual", label.as_deref(), Some(LOCAL_USER)))
+pub fn checkpoint_create(ws: Ws<'_>, project: String, page: String, label: Option<String>, auto: bool) -> Result<Checkpoint, String> {
+    // "manual" versions are named by the user; "auto" ones are taken while they work.
+    let kind = if auto { "auto" } else { "manual" };
+    ws.with(&project, |p| p.checkpoint(&page, kind, label.as_deref(), Some(LOCAL_USER)))
 }
 
 #[tauri::command]

@@ -36,6 +36,7 @@ import { Rulers } from '../canvas/Rulers'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
+import { firstVisit } from '../state/workspace'
 
 const NONE: string[] = []
 const GRID = 20
@@ -160,12 +161,12 @@ export function Canvas({
     return () => ro.disconnect()
   }, [])
 
-  // Fit the page when it opens.
+  // Fit a page the first time a tab shows it; afterwards the tab keeps its own camera.
   const fitted = useRef<string | null>(null)
   useEffect(() => {
     if (!pageId || fitted.current === pageId || !size.w) return
     fitted.current = pageId
-    if (frames.length) zoomToFit()
+    if (firstVisit() && frames.length) zoomToFit()
   }, [pageId, size.w, frames.length])
 
   useEffect(() => {

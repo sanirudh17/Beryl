@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
+import { useWorkspace } from '../state/workspace'
 import { I } from '../ui/icons'
 import { cx, IconButton, Kbd, Tip } from '../ui/kit'
 
@@ -25,7 +26,7 @@ export function BerylMark({ size = 16 }: { size?: number }) {
 }
 
 /** A project's mark: a folder, as on disk (a project is a `.beryl` folder). */
-export function ProjectTile({ size = 22 }: { name?: string; size?: number }) {
+export function ProjectTile({ size = 22 }: { size?: number }) {
   return (
     <span aria-hidden className="grid shrink-0 place-items-center text-ink-2" style={{ width: size, height: size }}>
       {/* The folder's tab puts its weight low: a size near the cap height, lifted 1px, centres its
@@ -36,22 +37,18 @@ export function ProjectTile({ size = 22 }: { name?: string; size?: number }) {
 }
 
 function ProjectSwitcher() {
-  const { project, projects, files, switchProject, newProject } = useUi(
-    useShallow((s) => ({
-      project: s.project,
-      projects: s.projects,
-      files: s.files,
-      switchProject: s.switchProject,
-      newProject: s.newProject,
-    })),
+  const { tabs, activeId, recent } = useWorkspace(
+    useShallow((s) => ({ tabs: s.tabs, activeId: s.activeId, recent: s.recent })),
   )
+  const ws = useWorkspace.getState()
+  const current = tabs.find((t) => t.id === activeId)?.project ?? null
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
-  const list = projects.filter((p) => p.toLowerCase().includes(q.trim().toLowerCase()))
+  const list = recent.filter((p) => p.exists && p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 12)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
         e.preventDefault()
         setOpen((o) => !o)
       }
@@ -59,6 +56,14 @@ function ProjectSwitcher() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  useEffect(() => {
+    if (open) void useWorkspace.getState().refreshRecent()
+  }, [open])
+
+  const go = (f: () => Promise<void>) => {
+    setOpen(false)
+    void f()
+  }
 
   return (
     <Popover.Root
@@ -74,14 +79,16 @@ function ProjectSwitcher() {
             type="button"
             className="flex h-8 items-center gap-2 rounded-control pr-1.5 pl-1.5 text-ink transition-colors motion hover:bg-[var(--hover)] data-[state=open]:bg-[var(--press)]"
           >
-            <ProjectTile name={project} />
-            <span className="t-body max-w-[180px] truncate font-semibold tracking-[-0.1px]">{project}</span>
+            <ProjectTile />
+            <span className="t-body max-w-[180px] truncate font-semibold tracking-[-0.1px]">
+              {current?.name ?? 'Projects'}
+            </span>
             <I.chevronDown size={14} className="text-ink-3" />
           </button>
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} className="pop glass-pop z-50 w-[300px] p-1.5 outline-none">
+        <Popover.Content align="start" sideOffset={6} className="pop glass-pop z-50 w-[320px] p-1.5 outline-none">
           <label className="mb-1 flex h-9 items-center gap-2 rounded-control bg-surface-2 px-2.5 text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)]">
             <I.search size={15} />
             <input
@@ -89,45 +96,71 @@ function ProjectSwitcher() {
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                const first = list[0]
+                if (e.key === 'Enter' && first) go(() => ws.openProject(first.path))
+              }}
               placeholder="Search projects"
               aria-label="Search projects"
               className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
             />
           </label>
-          <div className="menu-label">Recent</div>
-          {list.length === 0 && <p className="t-secondary px-2 py-3 text-ink-3">No project matches “{q}”.</p>}
-          {list.map((p) => {
-            const count = files.filter((f) => f.project === p).length
-            return (
-              <button
-                key={p}
-                type="button"
-                onClick={() => {
-                  switchProject(p)
-                  setOpen(false)
-                }}
-                className="menu-row w-full text-left hover:bg-[var(--hover)]"
-              >
-                <ProjectTile name={p} size={20} />
-                <span className="flex-1 truncate">{p}</span>
-                <span className="t-secondary text-ink-3 tabular-nums">
-                  {count} {count === 1 ? 'tab' : 'tabs'}
-                </span>
-                {p === project && <I.check size={14} className="text-accent" />}
-              </button>
-            )
-          })}
+          <div className="menu-label">{list.some((p) => p.pinned) ? 'Pinned and recent' : 'Recent'}</div>
+          {list.length === 0 && (
+            <p className="t-secondary px-2 py-3 text-ink-3">
+              {q.trim() ? `No project matches “${q.trim()}”.` : 'No recent projects yet.'}
+            </p>
+          )}
+          <div className="max-h-[320px] overflow-auto">
+            {list.map((p) => {
+              const count = tabs.filter((t) => t.project.path === p.path).length
+              const on = current?.path === p.path
+              return (
+                <button
+                  key={p.path}
+                  type="button"
+                  onClick={() => go(() => ws.openProject(p.path))}
+                  className="menu-row w-full text-left hover:bg-[var(--hover)]"
+                >
+                  <ProjectTile size={20} />
+                  <span className="flex-1 truncate">{p.name}</span>
+                  {p.pinned && <I.pin size={13} className="text-ink-3" aria-label="Pinned" />}
+                  {count > 0 && (
+                    <span className="t-secondary text-ink-3 tabular-nums">
+                      {count} {count === 1 ? 'tab' : 'tabs'}
+                    </span>
+                  )}
+                  {on && <I.check size={14} className="text-accent" />}
+                </button>
+              )
+            })}
+          </div>
           <div className="mx-1 my-1.5 h-px bg-hairline" />
           <button
             type="button"
-            onClick={() => {
-              newProject()
-              setOpen(false)
-            }}
+            onClick={() => go(ws.newProject)}
             className="menu-row w-full text-left hover:bg-[var(--hover)]"
           >
             <I.folderAdd size={16} className="text-ink-2" />
             <span className="flex-1">New project</span>
+          </button>
+          {inTauri && (
+            <button
+              type="button"
+              onClick={() => go(ws.openFolder)}
+              className="menu-row w-full text-left hover:bg-[var(--hover)]"
+            >
+              <I.folderOpen size={16} className="text-ink-2" />
+              <span className="flex-1">Open a folder…</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => go(ws.goHome)}
+            className="menu-row w-full text-left hover:bg-[var(--hover)]"
+          >
+            <I.home size={16} className="text-ink-2" />
+            <span className="flex-1">All projects</span>
           </button>
         </Popover.Content>
       </Popover.Portal>
@@ -136,19 +169,31 @@ function ProjectSwitcher() {
 }
 
 function Tabs() {
-  const { files, activeId, selectFile, closeFile, newFile, moveFile } = useUi(
-    useShallow((s) => ({
-      files: s.files,
-      activeId: s.activeId,
-      selectFile: s.selectFile,
-      closeFile: s.closeFile,
-      newFile: s.newFile,
-      moveFile: s.moveFile,
-    })),
-  )
+  const { files, activeId } = useWorkspace(useShallow((s) => ({ files: s.tabs, activeId: s.activeId })))
+  const ws = useWorkspace.getState()
+  const selectFile = (id: string) => void ws.selectTab(id)
+  const closeFile = (id: string) => void ws.closeTab(id)
+  const newFile = () => void ws.newTab()
+  const moveFile = ws.moveTab
+  // With tabs from more than one project, each tab names its project too.
+  const multi = new Set(files.map((f) => f.project.id)).size > 1
   const drag = useRef<number | null>(null)
   return (
     <div className="flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>
+      <Tip label="All projects">
+        <button
+          type="button"
+          aria-label="All projects"
+          aria-pressed={activeId === null}
+          onClick={() => void ws.goHome()}
+          className={cx(
+            'flex size-8 shrink-0 items-center justify-center rounded-control transition-colors motion',
+            activeId === null ? 'tab-on text-ink' : 'text-ink-3 hover:bg-[var(--hover)] hover:text-ink',
+          )}
+        >
+          <I.home size={15} />
+        </button>
+      </Tip>
       <div role="tablist" aria-label="Open files" className="flex min-w-0 items-center gap-1">
         {files.map((f, i) => {
           const on = f.id === activeId
@@ -160,7 +205,7 @@ function Tabs() {
               aria-keyshortcuts="Control+W"
               tabIndex={on ? 0 : -1}
               draggable
-              title={`${f.project} / ${f.name}`}
+              title={`${f.project.name} / ${f.title}`}
               onDragStart={() => {
                 drag.current = i
               }}
@@ -189,12 +234,15 @@ function Tabs() {
                 }
               }}
               className={cx(
-                'group relative flex h-8 min-w-0 max-w-[200px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
+                'group relative flex h-8 min-w-0 max-w-[240px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
                 on ? 'tab-on text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
               )}
             >
               <I.page size={14} className={on ? 'text-accent' : 'text-ink-3'} />
-              <span className="t-secondary min-w-0 flex-1 truncate font-medium">{f.name}</span>
+              <span className="t-secondary min-w-0 flex-1 truncate font-medium">
+                {multi && <span className="font-normal text-ink-3">{f.project.name} / </span>}
+                {f.title}
+              </span>
               {/* Like browser tabs: the close mark is a mouse affordance; the keyboard closes with Ctrl+W. */}
               <span
                 aria-hidden

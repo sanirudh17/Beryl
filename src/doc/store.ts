@@ -22,8 +22,17 @@ interface DocState {
   version: number
   sub: number | null
   toast: Toast | null
+  /** Writes sent to the engine and not yet answered (the action row's save state). */
+  pending: number
+  /** The last write failed; cleared by the next one that succeeds. */
+  saveError: boolean
+  /** Bumped by every write that succeeds, for autosave versions and thumbnails. */
+  edits: number
 
-  open: () => Promise<void>
+  /** Shows a project's page (its first page when none is given), leaving the previous one. */
+  show: (project: OpenProject, pageId?: string | null) => Promise<void>
+  /** Leaves the open page: the home screen shows nothing. */
+  hide: () => Promise<void>
   switchPage: (id: string) => Promise<void>
   addPage: () => Promise<void>
   renamePage: (id: string, name: string) => Promise<void>
@@ -76,20 +85,38 @@ export const useDoc = create<DocState>((set, get) => {
     return { project: project.id, page: pageId }
   }
   const guard = async <T>(f: () => Promise<T>): Promise<T | null> => {
+    set((s) => ({ pending: s.pending + 1 }))
     try {
-      return await f()
+      const out = await f()
+      set((s) => ({ pending: s.pending - 1, saveError: false, edits: s.edits + 1 }))
+      return out
     } catch (e) {
+      set((s) => ({ pending: s.pending - 1, saveError: true }))
       get().say(String((e as Error)?.message ?? e), 'error')
       return null
     }
   }
-  const load = async (pageId: string) => {
+  /** Only the latest show/load wins when tabs switch quickly. */
+  let loadSeq = 0
+  const leave = async () => {
     const { project, sub } = get()
+    if (project && sub != null) {
+      set({ sub: null })
+      await backend.unsubscribe(project.id, sub).catch(() => {})
+    }
+  }
+  const load = async (pageId: string) => {
+    const seqNow = ++loadSeq
+    await leave()
+    const { project } = get()
     if (!project) return
-    if (sub != null) await backend.unsubscribe(project.id, sub)
     const s = await backend.subscribe(project.id, pageId, (p) => {
       if (p.page === get().pageId) get().applyPatch(p)
     })
+    if (seqNow !== loadSeq || get().project?.id !== project.id) {
+      await backend.unsubscribe(project.id, s.id).catch(() => {})
+      return
+    }
     const nodes = new Map(s.nodes.map((n) => [n.id, n]))
     set((st) => ({ pageId, sub: s.id, nodes, children: index(nodes), revs: new Map(), version: st.version + 1 }))
   }
@@ -105,12 +132,29 @@ export const useDoc = create<DocState>((set, get) => {
     sub: null,
     toast: null,
 
-    async open() {
-      const project = await backend.openStartup()
+    pending: 0,
+    saveError: false,
+    edits: 0,
+
+    async show(project, pageId) {
+      if (get().project?.id === project.id && pageId && get().pageId === pageId) return
+      await leave()
       const pages = await backend.pages(project.id)
-      set({ project, pages })
-      const first = pages[0]
-      if (first) await load(first.id)
+      set({ project, pages, pageId: null, nodes: new Map(), children: new Map() })
+      const target = pages.find((p) => p.id === pageId) ?? pages[0]
+      if (target) await load(target.id)
+    },
+    async hide() {
+      ++loadSeq
+      await leave()
+      set((st) => ({
+        project: null,
+        pages: [],
+        pageId: null,
+        nodes: new Map(),
+        children: new Map(),
+        version: st.version + 1,
+      }))
     },
     async switchPage(id) {
       if (id !== get().pageId) await load(id)
