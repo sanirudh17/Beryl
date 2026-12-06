@@ -59,6 +59,7 @@ interface UiState {
   settingsSection: SettingsSection
   paletteOpen: boolean
   showGrid: boolean
+  showRulers: boolean
   /** A request typed on the empty canvas, carried into the agent dock. */
   draft: string
 
@@ -79,6 +80,7 @@ interface UiState {
   setSettingsSection: (s: SettingsSection) => void
   setPaletteOpen: (open: boolean) => void
   toggleGrid: () => void
+  toggleRulers: () => void
   setDraft: (d: string) => void
   setView: (v: Partial<View>) => void
 
@@ -113,6 +115,7 @@ export const useUi = create<UiState>((set, get) => {
     settingsSection: 'appearance',
     paletteOpen: false,
     showGrid: true,
+    showRulers: false,
     draft: '',
 
     project: first.project,
@@ -131,6 +134,7 @@ export const useUi = create<UiState>((set, get) => {
     setSettingsSection: (settingsSection) => set({ settingsSection }),
     setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
+    toggleRulers: () => set((s) => ({ showRulers: !s.showRulers })),
     setDraft: (draft) => set({ draft }),
     setView: (v) =>
       set((s) => ({

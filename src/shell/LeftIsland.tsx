@@ -3,10 +3,14 @@
 
 import * as Tabs from '@radix-ui/react-tabs'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { useDoc } from '../doc/store'
+import { Layers } from '../panels/Layers'
+import { Pages } from '../panels/Pages'
 import { useSettings } from '../state/settings'
 import { type LeftTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Empty, IconButton, IconTile, Kbd, ResizeHandle } from '../ui/kit'
+import { Empty, IconTile, Kbd, ResizeHandle } from '../ui/kit'
 
 const TABS: { id: LeftTab; label: string }[] = [
   { id: 'pages', label: 'Pages' },
@@ -98,7 +102,11 @@ function FramesArt() {
 export function LeftIsland() {
   const width = useSettings((s) => s.settings.panels.leftWidth)
   const update = useSettings((s) => s.update)
-  const { leftTab, setLeftTab, setTool } = useUi()
+  const { leftTab, setLeftTab, setTool } = useUi(
+    useShallow((s) => ({ leftTab: s.leftTab, setLeftTab: s.setLeftTab, setTool: s.setTool })),
+  )
+  const hasLayers = useDoc((s) => (s.children.get('')?.length ?? 0) > 0)
+  const [query, setQuery] = useState('')
 
   return (
     <aside data-docked aria-label="Pages and layers" className="island relative flex flex-col" style={{ width }}>
@@ -109,43 +117,38 @@ export function LeftIsland() {
       >
         <IslandTabs tabs={TABS} value={leftTab} />
 
-        <Tabs.Content value="pages" className="min-h-0 flex-1 overflow-auto px-1.5 pb-1.5 outline-none">
-          <div className="flex h-8 items-center justify-between pr-0.5 pl-2">
-            <span className="t-label text-ink-3">1 page</span>
-            <IconButton icon={I.plus} label="Add page" className="size-7" />
-          </div>
-          <button
-            type="button"
-            aria-current="page"
-            className="flex h-8 w-full items-center gap-2.5 rounded-row bg-accent-subtle px-2 text-left text-[13px] font-medium text-ink"
-          >
-            <I.page size={15} className="text-accent" />
-            <span className="flex-1">Page 1</span>
-          </button>
+        <Tabs.Content value="pages" className="min-h-0 flex-1 overflow-auto outline-none">
+          <Pages />
         </Tabs.Content>
 
         <Tabs.Content value="layers" className="flex min-h-0 flex-1 flex-col outline-none">
-          <div className="min-h-0 flex-1 overflow-auto">
-            <Empty art={<FramesArt />} title="No layers yet">
-              Draw a frame with <Kbd>F</Kbd> or let an agent start one. Its layers appear here.
-            </Empty>
-            <div className="-mt-4 flex justify-center">
-              <button
-                type="button"
-                onClick={() => setTool('frame')}
-                className="btn-secondary flex h-7 items-center gap-1.5 rounded-control px-2.5 text-[12px] font-medium text-ink"
-              >
-                <I.frame size={14} />
-                Pick the frame tool
-              </button>
+          {hasLayers ? (
+            <Layers query={query} />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-auto">
+              <Empty art={<FramesArt />} title="No layers yet">
+                Draw a frame with <Kbd>F</Kbd> or let an agent start one. Its layers appear here.
+              </Empty>
+              <div className="-mt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setTool('frame')}
+                  className="btn-secondary flex h-7 items-center gap-1.5 rounded-control px-2.5 text-[12px] font-medium text-ink"
+                >
+                  <I.frame size={14} />
+                  Pick the frame tool
+                </button>
+              </div>
             </div>
-          </div>
+          )}
           <div className="p-2">
             <label className="flex h-8 items-center gap-2 rounded-control bg-surface-2 px-2.5 text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
               <I.search size={14} />
               <input
                 placeholder="Search layers"
                 aria-label="Search layers"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
                 className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
               />
             </label>

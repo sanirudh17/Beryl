@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Render requests: a frame to pixels, off screen.
+//!
+//! One hidden window (`render`) loads `render.html`, which holds the design in a sandboxed iframe
+//! with no scripts. No capability names that window, so it cannot call Beryl's commands. The
+//! caller hands over a self-contained static document (fonts and images inline); WebView2's
+//! `CapturePreview` returns a PNG. Requests are serialised: one render at a time.
+
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+const LABEL: &str = "render";
+/// The largest side we render, in device pixels (WebView2 surfaces stop well above this).
+const MAX_SIDE: f64 = 8192.0;
+
+static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        return Ok(w);
+    }
+    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("render.html".into()))
+        .title("Beryl render")
+        .visible(false)
+        .skip_taskbar(true)
+        .decorations(false)
+        .focused(false)
+        .inner_size(400.0, 300.0)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// Renders a static HTML document at `width`×`height` CSS pixels and `scale` device pixels per
+/// CSS pixel. Returns PNG bytes.
+#[tauri::command]
+#[specta::specta]
+pub async fn render_html(app: AppHandle, html: String, width: f64, height: f64, scale: f64) -> Result<Vec<u8>, String> {
+    if !(width >= 1.0 && height >= 1.0) {
+        return Err("nothing to render: the frame has no size".into());
+    }
+    let scale = scale.clamp(0.25, 4.0).min(MAX_SIDE / width.max(height));
+    let _guard = LOCK.lock().await;
+    let w = window(&app)?;
+    wait_until(&w, "document.readyState === 'complete' && typeof window.__render === 'function'", Duration::from_secs(10))
+        .await?;
+    platform::prepare(&w, width, height, scale)?;
+    let call = format!(
+        "window.__render({}, {}, {})",
+        serde_json::to_string(&html).map_err(|e| e.to_string())?,
+        width,
+        height
+    );
+    w.eval(&call).map_err(|e| e.to_string())?;
+    wait_until(&w, "window.__ready === true", Duration::from_secs(15)).await?;
+    platform::capture(&w).await
+}
+
+async fn wait_until(w: &tauri::WebviewWindow, expr: &str, limit: Duration) -> Result<(), String> {
+    let start = Instant::now();
+    loop {
+        if platform::eval_bool(w, expr).await? {
+            return Ok(());
+        }
+        if start.elapsed() > limit {
+            return Err("the render window did not finish in time".into());
+        }
+        tokio::time::sleep(Duration::from_millis(16)).await;
+    }
+}
+
+#[cfg(windows)]
+mod platform {
+    use tauri::async_runtime::channel;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Controller3, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+    };
+    use webview2_com::{CapturePreviewCompletedHandler, ExecuteScriptCompletedHandler};
+    use windows062::core::{Interface, HSTRING};
+    use windows062::Win32::Foundation::RECT;
+    use windows062::Win32::System::Com::{IStream, STATFLAG_NONAME, STREAM_SEEK_SET};
+    use windows062::Win32::UI::Shell::SHCreateMemStream;
+
+    /// Sizes the hidden surface: CSS size × scale in device pixels, at a fixed rasterization
+    /// scale, so the result never depends on the monitor.
+    pub fn prepare(w: &tauri::WebviewWindow, width: f64, height: f64, scale: f64) -> Result<(), String> {
+        let pw = (width * scale).round() as i32;
+        let ph = (height * scale).round() as i32;
+        w.set_size(tauri::PhysicalSize::new(pw as u32, ph as u32)).map_err(|e| e.to_string())?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        w.with_webview(move |pw_| {
+            let r = (|| -> windows062::core::Result<()> {
+                let c = pw_.controller();
+                unsafe {
+                    if let Ok(c3) = c.cast::<ICoreWebView2Controller3>() {
+                        c3.SetShouldDetectMonitorScaleChanges(false)?;
+                        c3.SetRasterizationScale(scale)?;
+                    }
+                    c.SetBounds(RECT { left: 0, top: 0, right: pw, bottom: ph })?;
+                    // A hidden window still paints when its controller says it is visible.
+                    c.SetIsVisible(true)?;
+                }
+                Ok(())
+            })();
+            let _ = tx.send(r.map_err(|e| e.to_string()));
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv().map_err(|e| e.to_string())?
+    }
+
+    pub async fn eval_bool(w: &tauri::WebviewWindow, expr: &str) -> Result<bool, String> {
+        let (tx, mut rx) = channel::<Result<bool, String>>(1);
+        let script = HSTRING::from(format!("!!({expr})"));
+        w.with_webview(move |pw| {
+            let tx2 = tx.clone();
+            let r = (|| -> windows062::core::Result<()> {
+                let core = unsafe { pw.controller().CoreWebView2()? };
+                let handler = ExecuteScriptCompletedHandler::create(Box::new(move |res, out: String| {
+                    let _ = tx2.try_send(res.map(|_| out == "true").map_err(|e| e.to_string()));
+                    Ok(())
+                }));
+                unsafe { core.ExecuteScript(&script, &handler) }
+            })();
+            if let Err(e) = r {
+                let _ = tx.try_send(Err(e.to_string()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv().await.unwrap_or_else(|| Err("render window closed".into()))
+    }
+
+    pub async fn capture(w: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
+        let (tx, mut rx) = channel::<Result<Vec<u8>, String>>(1);
+        w.with_webview(move |pw| {
+            let tx2 = tx.clone();
+            let r = (|| -> windows062::core::Result<()> {
+                let core = unsafe { pw.controller().CoreWebView2()? };
+                let stream: IStream = unsafe { SHCreateMemStream(None) }.ok_or_else(windows062::core::Error::empty)?;
+                let s2 = stream.clone();
+                let handler = CapturePreviewCompletedHandler::create(Box::new(move |res| {
+                    let out = res.map_err(|e| e.to_string()).and_then(|_| read_all(&s2));
+                    let _ = tx2.try_send(out);
+                    Ok(())
+                }));
+                unsafe { core.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &stream, &handler) }
+            })();
+            if let Err(e) = r {
+                let _ = tx.try_send(Err(e.to_string()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv().await.unwrap_or_else(|| Err("render window closed".into()))
+    }
+
+    fn read_all(s: &IStream) -> Result<Vec<u8>, String> {
+        unsafe {
+            let mut stat = Default::default();
+            s.Stat(&mut stat, STATFLAG_NONAME).map_err(|e| e.to_string())?;
+            s.Seek(0, STREAM_SEEK_SET, None).map_err(|e| e.to_string())?;
+            let mut buf = vec![0u8; stat.cbSize as usize];
+            let mut read = 0u32;
+            s.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut read)).ok().map_err(|e| e.to_string())?;
+            buf.truncate(read as usize);
+            Ok(buf)
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    pub fn prepare(_: &tauri::WebviewWindow, _: f64, _: f64, _: f64) -> Result<(), String> {
+        Err("rendering is only available on Windows for now".into())
+    }
+    pub async fn eval_bool(_: &tauri::WebviewWindow, _: &str) -> Result<bool, String> {
+        Err("rendering is only available on Windows for now".into())
+    }
+    pub async fn capture(_: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
+        Err("rendering is only available on Windows for now".into())
+    }
+}

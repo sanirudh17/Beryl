@@ -2,6 +2,9 @@
 /** Right island: the inspector. With nothing selected it shows the page's own settings. */
 
 import * as Tabs from '@radix-ui/react-tabs'
+import { useShallow } from 'zustand/react/shallow'
+import { useSel } from '../canvas/selection'
+import { Design } from '../panels/Design'
 import { useSettings } from '../state/settings'
 import { type RightTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
@@ -57,7 +60,15 @@ function PageBackground() {
 export function Inspector() {
   const width = useSettings((s) => s.settings.panels.rightWidth)
   const update = useSettings((s) => s.update)
-  const { rightTab, setRightTab, showGrid, toggleGrid } = useUi()
+  const { rightTab, setRightTab, showGrid, toggleGrid } = useUi(
+    useShallow((s) => ({
+      rightTab: s.rightTab,
+      setRightTab: s.setRightTab,
+      showGrid: s.showGrid,
+      toggleGrid: s.toggleGrid,
+    })),
+  )
+  const hasSelection = useSel((s) => s.ids.length > 0)
   return (
     <aside data-docked aria-label="Inspector" className="island relative flex flex-col" style={{ width }}>
       <Tabs.Root
@@ -87,11 +98,15 @@ export function Inspector() {
               </Field>
             </div>
           </Section>
-          <div className="border-t border-hairline">
-            <Empty art={<IconTile icon={I.move} />} title="Nothing selected">
-              Select a layer to edit its layout, fill and type.
-            </Empty>
-          </div>
+          {hasSelection ? (
+            <Design />
+          ) : (
+            <div className="border-t border-hairline">
+              <Empty art={<IconTile icon={I.move} />} title="Nothing selected">
+                Select a layer to edit its layout, fill and type.
+              </Empty>
+            </div>
+          )}
         </Tabs.Content>
         <Tabs.Content value="prototype" className="min-h-0 flex-1 overflow-auto outline-none">
           <Empty art={<IconTile icon={I.prototype} />} title="No interactions">

@@ -107,3 +107,23 @@ Why: yrs has no move for XML or array items, so a delete+insert "move" would los
 **D-078 — Tailwind compiles from v4's default theme, vendored.** Classes compile to concrete values (`p-4` becomes `padding: 1rem`), so frames never depend on a stylesheet. Variants (`hover:`, `md:`) and unknown classes are reported. Classes used only by a `<style>` rule are not reported as unknown.
 
 **D-079 — yrs `sync` feature on.** Pages live behind a Mutex and move between IPC threads, so the engine must be `Send`. That requires yrs's `sync` feature (observers are `Send + Sync`). The engine's observers already use `Arc<Mutex<…>>`.
+
+## Canvas and editing (step 3)
+
+**D-080 — Frame bodies are inert outside text editing.** The frame document's body carries `inert` except while a text is being edited, so a frame never takes focus or keyboard input from the editor. All pointer work happens in the parent against the measurement cache. On `editEnd` the parent blurs the iframe and refocuses its window.
+
+**D-081 — Frames receive whole nodes and skip what they already hold.** The canvas filters each DocPatch per frame (`known` ids) and posts whole nodes (D-075). Live gestures preview through the live store (frame boxes) or runtime preview styles, and commit once on release. A dragged frame keeps its live box until the patch puts it there (1 s fallback), so nothing snaps back.
+
+**D-082 — The browser preview runs an in-memory engine.** `DocBackend` has a Tauri implementation (commands and a Channel) and a preview one used by `vite` and Playwright, seeded with a sample page (`?stress=N` builds a stress page). The preview engine is copy-on-write: an edit copies only the nodes it touches, and undo keeps earlier maps rather than JSON snapshots.
+
+**D-083 — Stale views are dropped.** A Rust subscriber returns whether its send succeeded, and failed ones are removed. `doc_views_reset` clears a webview's old views when the editor reloads, so a dev reload never leaves dead Channels.
+
+**D-084 — Bundled font library, sent to frames as bytes.** Fourteen OFL faces (Inter, Geist, Manrope, DM Sans, Plus Jakarta Sans, Instrument Sans, Onest, Space Grotesk, Bricolage Grotesque, Fraunces, Newsreader, Instrument Serif, Geist Mono, JetBrains Mono) ship with the app. Frames cannot load files (CSP, sandbox), so the canvas reads each face once and posts its bytes; the runtime adds it with `FontFace`. Inter is the frame default. The same path carries project fonts later (step 5, `upload_font` / `import_asset`).
+
+**D-085 — Render requests use one hidden, capability-less window.** `render_html` loads a static, self-contained document (engine HTML, base styles, fonts as data: URLs; no scripts, CSP `default-src 'none'`) into a sandboxed iframe in the `render` window, waits for fonts and images, sets a fixed rasterization scale, and returns WebView2 `CapturePreview` PNG bytes. No capability names that window and it never gets the window material. Renders are serialised. Measured: a 300×250 frame at 2× in 0.54 s, first call included. The front end builds the document today (`canvas/render.ts`); MCP render requests in step 5 go through the same command.
+
+**D-086 — Spike: SVG backdrop filters and PDF in WebView2 (D-041).** On WebView2 (Edge 158), `backdrop-filter: url(#svg) blur() saturate()` parses, computes and paints with a generated `feTurbulence`/`feDisplacementMap` filter. Eight such layers over a moving background ran at p50 7 ms, p95 13.8 ms per frame. Chromium's print path (`PrintToPdf`) produced a one-page PDF with the glass regions rasterized as images, which is the expected fallback (§6). Liquid glass can use real displacement in the editor; PDF export keeps the raster fallback.
+
+**D-087 — Glass transparency is a setting.** `glassTransparency` (0–100, default 50) drives `--glass-t`; panel, island and popover tints and the blur radius derive from it so that 50 equals the designed values. Acrylic is redrawn only when the material or theme actually changes, and turning Glass on waits for Rust to apply Acrylic before the page goes clear, so it never flashes transparent.
+
+**D-088 — Performance shape of the editor.** Pointer moves are batched per animation frame; frames move with `translate3d`; the tree index is updated only for parents whose children changed; layer rows are memoized per node; UI-store reads use shallow selectors. Measured on `?stress=5000` (5,000 layers): pan/zoom p50 16.7 ms, p95 16.7–33 ms; agent-stream simulation p50 16.7 ms, p95 16.8 ms.

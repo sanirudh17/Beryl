@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!--
+  Beryl's hidden render window. It holds one design at a time in a sandboxed iframe with no
+  scripts, then reports ready once the design's fonts and images have loaded. It has no access to
+  Beryl's commands (no capability names this window).
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { margin: 0; overflow: hidden; background: transparent; }
+      iframe { border: 0; display: block; }
+    </style>
+  </head>
+  <body>
+    <script>
+      window.__ready = false
+      window.__render = (html, w, h) => {
+        window.__ready = false
+        document.body.replaceChildren()
+        const f = document.createElement('iframe')
+        f.setAttribute('sandbox', 'allow-same-origin')
+        f.style.width = w + 'px'
+        f.style.height = h + 'px'
+        f.onload = async () => {
+          try {
+            const d = f.contentDocument
+            await d.fonts.ready
+            await Promise.all([...d.images].map((i) => (i.complete ? 0 : new Promise((r) => (i.onload = i.onerror = r)))))
+          } catch {}
+          requestAnimationFrame(() => requestAnimationFrame(() => (window.__ready = true)))
+        }
+        f.srcdoc = html
+        document.body.append(f)
+      }
+    </script>
+  </body>
+</html>

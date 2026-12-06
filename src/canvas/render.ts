@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Render requests: a frame to a PNG, off screen (BUILD §14 step 3). The document sent to the
+ * render window is static and self-contained: the frame's HTML from the engine, the frame base
+ * styles, and the library fonts it names as data: URLs. No scripts, no network.
+ */
+
+import { commands } from '../bindings'
+import { backend } from '../doc/backend'
+import { frameBox, useDoc } from '../doc/store'
+import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily } from './fonts'
+import { BASE_CSS } from './runtime'
+
+const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:"
+
+function dataUrl(buf: ArrayBuffer, type: string): string {
+  const bytes = new Uint8Array(buf)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:${type};base64,${btoa(bin)}`
+}
+
+/** The @font-face rules for the library families an HTML string names (plus the default). */
+async function fontFaces(html: string): Promise<string> {
+  const want = new Set<string>([DEFAULT_FONT])
+  for (const m of html.matchAll(/font(?:-family)?:\s*([^;"]+)/g)) for (const f of familiesIn(m[1] ?? '')) want.add(f)
+  const rules: string[] = []
+  for (const family of want) {
+    const font = fontByFamily(family)
+    if (!font) continue
+    for (const face of font.faces) {
+      const src = dataUrl(await faceBytes(face.url), 'font/woff2')
+      rules.push(
+        `@font-face{font-family:"${font.family}";src:url(${src}) format("woff2");font-weight:${face.weight};font-style:${face.style};font-display:block}`,
+      )
+    }
+  }
+  return rules.join('')
+}
+
+/** A frame as one static document, ready for the render window or an export. */
+export async function frameDocument(frameId: string): Promise<{ html: string; w: number; h: number }> {
+  const { project, pageId, nodes } = useDoc.getState()
+  if (!project || !pageId) throw new Error('no document open')
+  const box = frameBox(nodes.get(frameId))
+  const body = await backend.html(project.id, pageId, frameId, false)
+  const fonts = await fontFaces(body)
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${BASE_CSS}body>*:first-child{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}</style></head><body>${body}</body></html>`
+  return { html, w: box.w, h: box.h }
+}
+
+/** Renders a frame to PNG bytes in the hidden render window. Desktop only. */
+export async function renderFrame(frameId: string, scale = 2): Promise<Blob> {
+  const { html, w, h } = await frameDocument(frameId)
+  const png = await commands.renderHtml(html, w, h, scale)
+  return new Blob([new Uint8Array(png)], { type: 'image/png' })
+}

@@ -66,3 +66,8 @@ OpenPencil — https://github.com/open-pencil/open-pencil — MIT
 
 ibelick/skills — https://github.com/ibelick/skills — MIT
   Nothing ported yet (step 8: extract-taste method, measure.mjs, canvas/).
+
+Bundled typefaces (SIL Open Font License 1.1), used in designs and the font picker:
+  Inter, Manrope, DM Sans, Plus Jakarta Sans, Instrument Sans, Instrument Serif, Onest,
+  Space Grotesk, Bricolage Grotesque, Fraunces, Newsreader, JetBrains Mono (via Fontsource),
+  and Geist and Geist Mono (Vercel). Each remains under its own OFL-1.1 licence.

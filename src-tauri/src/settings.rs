@@ -143,7 +143,7 @@ impl Default for PanelLayout {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub theme: ThemePref,
@@ -152,6 +152,22 @@ pub struct Settings {
     pub tone: Tone,
     pub canvas_bg: CanvasBg,
     pub panels: PanelLayout,
+    /// How see-through Glass is, 0 (frosted, nearly solid) to 100 (clearest). Default 50.
+    pub glass_transparency: u8,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: ThemePref::default(),
+            material: Material::default(),
+            accent: Accent::default(),
+            tone: Tone::default(),
+            canvas_bg: CanvasBg::default(),
+            panels: PanelLayout::default(),
+            glass_transparency: 50,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

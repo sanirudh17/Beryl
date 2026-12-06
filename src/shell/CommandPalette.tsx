@@ -7,7 +7,10 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { Command } from 'cmdk'
 import { useEffect } from 'react'
-import { useSettings } from '../state/settings'
+import { useShallow } from 'zustand/react/shallow'
+import { rootOf, useSel } from '../canvas/selection'
+import { useDoc } from '../doc/store'
+import { inTauri, useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
 import { Kbd } from '../ui/kit'
@@ -35,6 +38,22 @@ const TOOL_ICONS: Record<string, IconType> = {
   design: I.design,
 }
 
+/** Renders the selected frame off screen and puts the PNG on the clipboard. */
+async function copyFramePng() {
+  const doc = useDoc.getState()
+  const first = useSel.getState().ids[0] ?? doc.children.get('')?.[0]
+  const frame = first ? rootOf(doc.nodes, first) : null
+  if (!frame) return doc.say('Select a frame to copy', 'error')
+  try {
+    const { renderFrame } = await import('../canvas/render')
+    const png = await renderFrame(frame, 2)
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    doc.say('Copied as PNG')
+  } catch (e) {
+    doc.say(`Could not render: ${(e as Error).message ?? e}`, 'error')
+  }
+}
+
 function useActions(): Action[] {
   const ui = useUi()
   const { settings, update } = useSettings()
@@ -54,6 +73,18 @@ function useActions(): Action[] {
       run: () => ui.closeFile(ui.activeId),
     },
     { id: 'new-project', group: 'File', label: 'New project', icon: I.folderAdd, run: ui.newProject },
+    ...(inTauri
+      ? [
+          {
+            id: 'copy-png',
+            group: 'File',
+            label: 'Copy frame as PNG',
+            keywords: ['render', 'image', 'screenshot', 'export'],
+            icon: I.image,
+            run: () => void copyFramePng(),
+          } satisfies Action,
+        ]
+      : []),
     ...ui.files
       .filter((f) => f.id !== ui.activeId)
       .map(
@@ -232,7 +263,9 @@ function useActions(): Action[] {
 }
 
 export function CommandPalette() {
-  const { paletteOpen, setPaletteOpen } = useUi()
+  const { paletteOpen, setPaletteOpen } = useUi(
+    useShallow((s) => ({ paletteOpen: s.paletteOpen, setPaletteOpen: s.setPaletteOpen })),
+  )
   const actions = useActions()
   const groups = [...new Set(actions.map((a) => a.group))]
 

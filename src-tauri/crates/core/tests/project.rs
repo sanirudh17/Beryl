@@ -79,7 +79,10 @@ fn views_receive_node_patches_and_retries_are_idempotent() {
     let frame = p.create_frame(&page, USER, None, FrameBox::default()).unwrap();
     let got: Arc<Mutex<Vec<DocPatch>>> = Arc::default();
     let g = got.clone();
-    let (sub, initial) = p.subscribe(&page, Box::new(move |d| g.lock().unwrap().push(d.clone()))).unwrap();
+    let (sub, initial) = p.subscribe(&page, Box::new(move |d| {
+        g.lock().unwrap().push(d.clone());
+        true
+    })).unwrap();
     assert_eq!(initial.len(), 1);
     let mut r = req(&frame, vec![Op::InsertHtml { parent: frame.clone(), html: "<p>hi</p>".into(), position: Position::Last }]);
     r.mutation_id = Some("m-1".into());

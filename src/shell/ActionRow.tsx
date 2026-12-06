@@ -110,10 +110,11 @@ function Presence() {
   return (
     <Tip label="Only you are here. Agents you connect appear beside you.">
       <div className="flex h-7 items-center gap-2 rounded-full pr-2.5 pl-1 text-ink-2">
-        <span className="flex size-[22px] items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-on-accent">
-          Y
+        <span className="presence-you relative grid size-[22px] shrink-0 place-items-center rounded-full">
+          <I.user size={13} />
+          <span className="presence-dot absolute -right-px -bottom-px size-[7px] rounded-full" />
         </span>
-        <span className="t-secondary whitespace-nowrap @max-[800px]:hidden">Just you</span>
+        <span className="t-secondary whitespace-nowrap leading-none @max-[800px]:hidden">Just you</span>
       </div>
     </Tip>
   )

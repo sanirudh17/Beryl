@@ -164,4 +164,5 @@ export function applyAppearance(root: HTMLElement, settings: Settings, env: Appe
   // (dark borders are alpha values that tone never touches).
   for (const k of MANAGED) if (!(k in vars)) root.style.removeProperty(k)
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
+  root.style.setProperty('--glass-t', String(Math.min(100, Math.max(0, settings.glassTransparency ?? 50)) / 100))
 }

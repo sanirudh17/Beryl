@@ -98,7 +98,8 @@ pub struct DocPatch {
     pub del: Vec<String>,
 }
 
-pub type Subscriber = Box<dyn Fn(&DocPatch) + Send>;
+/// A view's patch sink; it returns false once the view is gone, and is then dropped.
+pub type Subscriber = Box<dyn Fn(&DocPatch) -> bool + Send>;
 
 /// A claim on a subtree (ARCHITECTURE §2.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -390,8 +391,10 @@ impl Project {
         Ok(())
     }
 
-    fn broadcast(&self, page_id: &str, ch: &Changes) {
-        let Some(subs) = self.subs.get(page_id).filter(|s| !s.is_empty()) else { return };
+    fn broadcast(&mut self, page_id: &str, ch: &Changes) {
+        if self.subs.get(page_id).is_none_or(|s| s.is_empty()) {
+            return;
+        }
         let page = &self.pages[page_id];
         let txn = page.read();
         let patch = DocPatch {
@@ -401,8 +404,8 @@ impl Project {
             del: ch.del.clone(),
         };
         drop(txn);
-        for (_, f) in subs {
-            f(&patch);
+        if let Some(subs) = self.subs.get_mut(page_id) {
+            subs.retain(|(_, f)| f(&patch));
         }
     }
 

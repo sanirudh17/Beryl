@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** The slim vertical tool rail beside the left island. The selected tool is a solid accent tile. */
 
+import { useShallow } from 'zustand/react/shallow'
 import { TOOLS, type Tool, useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
 import { IconButton } from '../ui/kit'
@@ -25,7 +26,7 @@ const GROUPS: Tool[][] = [
 ]
 
 export function ToolRail() {
-  const { tool, setTool } = useUi()
+  const { tool, setTool } = useUi(useShallow((s) => ({ tool: s.tool, setTool: s.setTool })))
   return (
     <div
       role="toolbar"

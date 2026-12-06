@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Canvas commands shared by shortcuts, menus and the palette. */
+
+import { backend } from '../doc/backend'
+import { frameBox, useDoc } from '../doc/store'
+import type { Op } from '../doc/types'
+import { styleOf } from '../doc/types'
+import { useUi } from '../state/ui'
+import { type Rect, union } from './geometry'
+import { rootOf, useSel, worldRect } from './selection'
+
+/** The canvas area not covered by islands, in canvas px; set by the canvas. */
+export const viewport = { left: 0, right: 0, top: 52, bottom: 64, width: 0, height: 0 }
+
+export function zoomToRect(r: Rect | null, max = 1) {
+  if (!r || r.w <= 0 || r.h <= 0) return
+  const w = viewport.width - viewport.left - viewport.right - 64
+  const h = viewport.height - viewport.top - viewport.bottom - 64
+  if (w <= 0 || h <= 0) return
+  const zoom = Math.min(max, w / r.w, h / r.h)
+  useUi.getState().setView({
+    zoom,
+    panX: viewport.left + 32 + (w - r.w * zoom) / 2 - r.x * zoom,
+    panY: viewport.top + 32 + (h - r.h * zoom) / 2 - r.y * zoom,
+  })
+}
+
+export function zoomToFit() {
+  const { nodes, children } = useDoc.getState()
+  zoomToRect(union((children.get('') ?? []).map((id) => frameBox(nodes.get(id)))))
+}
+
+export function zoomToSelection() {
+  zoomToRect(
+    union(
+      useSel
+        .getState()
+        .ids.map((id) => worldRect(id))
+        .filter((r): r is Rect => !!r),
+    ),
+    8,
+  )
+}
+
+/** Groups element ops by the frame they belong to; frames themselves go through frame commands. */
+function byFrame(ids: string[]) {
+  const { nodes } = useDoc.getState()
+  const frames: string[] = []
+  const els = new Map<string, string[]>()
+  for (const id of ids) {
+    const n = nodes.get(id)
+    if (!n || n.locked) continue
+    if (n.kind === 'frame' && !n.parent) {
+      frames.push(id)
+      continue
+    }
+    const f = rootOf(nodes, id)
+    if (!f) continue
+    els.set(f, [...(els.get(f) ?? []), id])
+  }
+  return { frames, els }
+}
+
+export async function deleteSelection() {
+  const doc = useDoc.getState()
+  const sel = useSel.getState()
+  const { frames, els } = byFrame(sel.ids)
+  // A layer inside a frame that is also being deleted goes with it.
+  for (const [f, ids] of els) if (!frames.includes(f)) await doc.ops(f, [{ op: 'delete', ids }])
+  if (frames.length) await doc.deleteFrames(frames)
+  sel.set([])
+}
+
+export async function duplicateSelection() {
+  const doc = useDoc.getState()
+  const sel = useSel.getState()
+  const { frames, els } = byFrame(sel.ids)
+  const made: string[] = []
+  for (const [f, ids] of els) {
+    const r = await doc.ops(
+      f,
+      ids.map((id) => ({ op: 'duplicate', id }) as Op),
+    )
+    for (const id of ids) {
+      const copy = r?.idMap.find(([a]) => a === id)?.[1]
+      if (copy) made.push(copy)
+    }
+  }
+  for (const f of frames) {
+    // A frame copy lands to the right of the original.
+    const n = doc.nodes.get(f)
+    if (!n) continue
+    const b = frameBox(n)
+    const id = await doc.createFrame({ ...b, x: b.x + b.w + 80 }, `${n.name ?? 'Frame'} copy`)
+    if (!id) continue
+    made.push(id)
+    const html = await copyChildrenHtml(f)
+    if (html) await doc.ops(id, [{ op: 'insert_html', parent: id, html, position: 'last' }])
+    const style = n.style.filter(([k]) => k !== 'background')
+    const styles = Object.fromEntries([...style, ['background', styleOf(n).background ?? '#ffffff']])
+    await doc.ops(id, [{ op: 'set_styles', id, styles }])
+  }
+  if (made.length) sel.set(made)
+}
+
+async function copyChildrenHtml(frame: string): Promise<string> {
+  const { project, pageId, children } = useDoc.getState()
+  if (!project || !pageId) return ''
+  const parts = await Promise.all((children.get(frame) ?? []).map((c) => backend.html(project.id, pageId, c, true)))
+  return parts.join('')
+}
+
+/** Arrow keys: 1 px, or 10 px with Shift. Frames move their box; absolute layers their offsets. */
+export async function nudge(dx: number, dy: number) {
+  const doc = useDoc.getState()
+  const { frames, els } = byFrame(useSel.getState().ids)
+  for (const f of frames) {
+    const b = frameBox(doc.nodes.get(f))
+    await doc.updateFrame(f, { ...b, x: b.x + dx, y: b.y + dy })
+  }
+  for (const [f, ids] of els) {
+    const ops: Op[] = []
+    for (const id of ids) {
+      const st = styleOf(doc.nodes.get(id))
+      if (st.position !== 'absolute') continue
+      const l = Number.parseFloat(st.left ?? '0') || 0
+      const t = Number.parseFloat(st.top ?? '0') || 0
+      ops.push({ op: 'set_styles', id, styles: { left: `${l + dx}px`, top: `${t + dy}px` } })
+    }
+    if (ops.length) await doc.ops(f, ops)
+  }
+}
+
+export function selectChildren() {
+  const { children, nodes } = useDoc.getState()
+  const sel = useSel.getState()
+  const first = sel.ids[0]
+  if (sel.ids.length === 1 && first && nodes.get(first)?.kind === 'text') {
+    sel.setEditing(first)
+    return
+  }
+  const kids = sel.ids.flatMap((id) => children.get(id) ?? []).filter((id) => !nodes.get(id)?.locked)
+  if (kids.length) sel.set(kids)
+}
+
+export function selectParents() {
+  const { nodes } = useDoc.getState()
+  const sel = useSel.getState()
+  const parents = sel.ids.map((id) => nodes.get(id)?.parent).filter((p): p is string => !!p)
+  sel.set(parents)
+}
+
+export function selectAll() {
+  const { nodes, children } = useDoc.getState()
+  const sel = useSel.getState()
+  const parent = sel.ids.length ? (nodes.get(sel.ids[0] as string)?.parent ?? '') : ''
+  sel.set((children.get(parent) ?? []).filter((id) => !nodes.get(id)?.locked && !nodes.get(id)?.hidden))
+}

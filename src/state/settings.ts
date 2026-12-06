@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: { preset: 'cobalt', customHue: 255 },
   tone: 'neutral',
   canvasBg: { preset: 'default', custom: '#F0F1F3' },
+  glassTransparency: 50,
   panels: {
     leftWidth: 248,
     rightWidth: 264,
@@ -79,6 +80,9 @@ interface SettingsState {
   init: () => Promise<void>
 }
 
+/** The last write to Rust; Glass waits on it so the page never goes clear before Acrylic is up. */
+export let lastSave: Promise<unknown> = Promise.resolve()
+
 export const useSettings = create<SettingsState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   env: null,
@@ -87,7 +91,7 @@ export const useSettings = create<SettingsState>((set, get) => ({
     const next = fn(structuredClone(get().settings))
     set({ settings: next })
     if (inTauri) {
-      commands.updateSettings(next).catch(async (err: unknown) => {
+      lastSave = commands.updateSettings(next).catch(async (err: unknown) => {
         console.error('settings were not saved', err)
         set({ settings: mergeDefaults(await commands.getSettings()) })
       })

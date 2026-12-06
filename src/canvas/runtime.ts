@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * The script that runs inside every frame (ARCHITECTURE §3). A frame is an iframe sandboxed with
+ * `allow-scripts` only: no same-origin, so it cannot reach the app, its storage or IPC. It builds
+ * the frame's DOM from engine nodes, applies patches by `data-b-id`, reports layout rects,
+ * previews uncommitted styles during drags, and hosts inline text editing.
+ *
+ * The function is serialized with `toString()` into the frame's srcdoc, so it must not use
+ * anything from module scope. Design text is data: the runtime never evaluates node content.
+ */
+
+export type RectEntry = [id: string, x: number, y: number, w: number, h: number]
+
+/** Messages from the canvas into a frame. */
+export type ToFrame =
+  | { t: 'init'; frame: string; nodes: unknown[] }
+  | { t: 'patch'; put: unknown[]; del: string[] }
+  | { t: 'preview'; id: string; style: [string, string][] | null }
+  | { t: 'edit'; id: string }
+  | { t: 'endEdit' }
+  | { t: 'computed'; id: string; props: string[] }
+  | { t: 'fonts'; faces: { family: string; weight: string; style: string; data: ArrayBuffer }[] }
+
+/** Messages from a frame to the canvas. */
+export type FromFrame =
+  | { t: 'ready' }
+  | { t: 'rects'; rects: RectEntry[]; height: number }
+  | { t: 'text'; id: string; runs: { text: string; br?: boolean; marks?: Record<string, string> }[] }
+  | { t: 'editEnd'; id: string }
+  | { t: 'computed'; id: string; values: Record<string, string> }
+
+export function frameRuntime(): void {
+  type N = {
+    id: string
+    kind: string
+    tag: string
+    parent: string | null
+    order: string
+    attrs: [string, string][]
+    style: [string, string][]
+    text: { text: string; br?: boolean; marks?: Record<string, string> }[]
+    svg: string | null
+    hidden: boolean
+    root?: string | null
+  }
+  const MARKS = ['a', 'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'small', 'sub', 'sup', 'code', 'span']
+  const host = window.parent
+  const nodes = new Map<string, N>()
+  const els = new Map<string, Element>()
+  let frameId = ''
+  let editing: string | null = null
+  let pendingEdit: string | null = null
+  let queued = false
+
+  const post = (m: unknown) => host.postMessage(m, '*')
+
+  function measure() {
+    if (queued) return
+    queued = true
+    requestAnimationFrame(() => {
+      queued = false
+      const root = els.get(frameId)
+      if (!root) return
+      const o = root.getBoundingClientRect()
+      const rects: [string, number, number, number, number][] = []
+      const r2 = (v: number) => Math.round(v * 100) / 100
+      for (const [id, el] of els) {
+        const r = el.getBoundingClientRect()
+        rects.push([id, r2(r.left - o.left), r2(r.top - o.top), r2(r.width), r2(r.height)])
+      }
+      post({ t: 'rects', rects, height: Math.ceil(root.scrollHeight) })
+    })
+  }
+
+  function styleText(style: [string, string][]) {
+    return style.map(([k, v]) => `${k}: ${v}`).join('; ')
+  }
+
+  function setAttrs(el: Element, n: N) {
+    const keep = new Set(n.attrs.map(([k]) => k))
+    for (const a of [...el.attributes]) {
+      if (a.name.startsWith('data-b-') || a.name === 'style' || a.name === 'contenteditable') continue
+      if (!keep.has(a.name)) el.removeAttribute(a.name)
+    }
+    for (const [k, v] of n.attrs) {
+      // Event handlers never reach the engine; refuse them here too.
+      if (/^on/i.test(k)) continue
+      if (el.getAttribute(k) !== v) el.setAttribute(k, v)
+    }
+    const css = styleText(n.style)
+    if ((el.getAttribute('style') ?? '') !== css) {
+      if (css) el.setAttribute('style', css)
+      else el.removeAttribute('style')
+    }
+    if (n.hidden) el.setAttribute('data-b-hidden', '')
+    else el.removeAttribute('data-b-hidden')
+  }
+
+  function renderRuns(el: Element, runs: N['text']) {
+    el.textContent = ''
+    for (const r of runs) {
+      if (r.br) {
+        el.appendChild(document.createElement('br'))
+        continue
+      }
+      let node: Node = document.createTextNode(r.text)
+      const marks = r.marks ?? {}
+      for (const m of [...MARKS].reverse()) {
+        if (!(m in marks)) continue
+        const w = document.createElement(m)
+        const v = marks[m] ?? ''
+        if (m === 'a' && v) w.setAttribute('href', v)
+        if (m === 'span' && v) w.setAttribute('style', v)
+        w.appendChild(node)
+        node = w
+      }
+      el.appendChild(node)
+    }
+  }
+
+  function make(n: N): Element {
+    if (n.kind === 'svg' && n.svg) {
+      const t = document.createElement('template')
+      t.innerHTML = n.svg
+      const svg = t.content.firstElementChild
+      if (svg) return svg
+    }
+    if (n.tag === '#text') {
+      const s = document.createElement('span')
+      s.setAttribute('data-b-run', '')
+      return s
+    }
+    return document.createElement(n.kind === 'frame' ? 'div' : n.tag)
+  }
+
+  function put(n: N) {
+    const prev = nodes.get(n.id)
+    nodes.set(n.id, n)
+    let el = els.get(n.id)
+    const remake =
+      !el || !prev || prev.tag !== n.tag || prev.kind !== n.kind || (n.kind === 'svg' && prev.svg !== n.svg)
+    if (remake) {
+      const fresh = make(n)
+      fresh.setAttribute('data-b-id', n.id)
+      if (n.kind === 'frame') fresh.setAttribute('data-b-frame', '')
+      if (el) {
+        // Keep the children of a container whose tag changed.
+        if (n.kind !== 'text' && n.kind !== 'svg') while (el.firstChild) fresh.appendChild(el.firstChild)
+        el.replaceWith(fresh)
+      }
+      el = fresh
+      els.set(n.id, el)
+    }
+    if (!el) return
+    setAttrs(el, n)
+    if (n.kind === 'text' && editing !== n.id) renderRuns(el, n.text)
+  }
+
+  function drop(id: string) {
+    nodes.delete(id)
+    const el = els.get(id)
+    els.delete(id)
+    el?.remove()
+  }
+
+  /** Puts every child element of the given parents in node order. */
+  function place(parents: Set<string>) {
+    const kids = new Map<string, N[]>()
+    for (const n of nodes.values()) {
+      if (!n.parent || !parents.has(n.parent)) continue
+      let l = kids.get(n.parent)
+      if (!l) {
+        l = []
+        kids.set(n.parent, l)
+      }
+      l.push(n)
+    }
+    for (const p of parents) {
+      const pel = els.get(p)
+      if (!pel) continue
+      const list = (kids.get(p) ?? []).sort((a, b) =>
+        a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1,
+      )
+      let cursor: ChildNode | null = pel.firstChild
+      for (const n of list) {
+        const el = els.get(n.id)
+        if (!el) continue
+        if (el === cursor) {
+          cursor = cursor.nextSibling
+          continue
+        }
+        pel.insertBefore(el, cursor)
+      }
+    }
+  }
+
+  function apply(puts: N[], dels: string[]) {
+    const parents = new Set<string>()
+    for (const id of dels) {
+      const n = nodes.get(id)
+      if (n?.parent) parents.add(n.parent)
+      drop(id)
+    }
+    for (const n of puts) {
+      if (n.id !== frameId && n.root && n.root !== frameId) {
+        // Moved to another frame.
+        drop(n.id)
+        continue
+      }
+      const prev = nodes.get(n.id)
+      if (prev?.parent && prev.parent !== n.parent) parents.add(prev.parent)
+      put(n)
+      if (n.parent) parents.add(n.parent)
+      if (n.kind !== 'text' && n.kind !== 'svg') parents.add(n.id)
+    }
+    place(parents)
+    const root = els.get(frameId)
+    if (root && root.parentNode !== document.body) document.body.appendChild(root)
+    measure()
+    if (pendingEdit && els.has(pendingEdit)) startEdit(pendingEdit)
+  }
+
+  // ---- Inline text editing ----------------------------------------------------------------
+
+  function runsFrom(el: Node): N['text'] {
+    const out: N['text'] = []
+    const walk = (node: Node, marks: Record<string, string>, first: boolean) => {
+      node.childNodes.forEach((c, i) => {
+        if (c.nodeType === 3) {
+          const text = c.textContent ?? ''
+          if (text) out.push({ text, marks: { ...marks } })
+          return
+        }
+        if (c.nodeType !== 1) return
+        const e = c as Element
+        let tag = e.tagName.toLowerCase()
+        if (tag === 'br') {
+          out.push({ text: '', br: true })
+          return
+        }
+        if (tag === 'div' || tag === 'p') {
+          // Chromium wraps new lines in blocks while editing.
+          if (!(first && i === 0) && out.length) out.push({ text: '', br: true })
+          walk(e, marks, false)
+          return
+        }
+        if (tag === 'strike') tag = 's'
+        const next = { ...marks }
+        if (MARKS.includes(tag)) {
+          next[tag] =
+            tag === 'a' ? (e.getAttribute('href') ?? '') : tag === 'span' ? (e.getAttribute('style') ?? '') : ''
+        }
+        walk(e, next, false)
+      })
+    }
+    walk(el, {}, true)
+    // Merge neighbours with the same marks; drop a trailing line break.
+    const merged: N['text'] = []
+    for (const r of out) {
+      const last = merged.at(-1)
+      if (last && !last.br && !r.br && JSON.stringify(last.marks) === JSON.stringify(r.marks)) last.text += r.text
+      else merged.push(r)
+    }
+    while (merged.at(-1)?.br) merged.pop()
+    return merged
+  }
+
+  function startEdit(id: string) {
+    const el = els.get(id) as HTMLElement | undefined
+    if (!el || nodes.get(id)?.kind !== 'text') {
+      // Not here yet (a text just inserted): start when its patch lands.
+      pendingEdit = id
+      return
+    }
+    pendingEdit = null
+    endEdit()
+    document.body.inert = false
+    editing = id
+    el.contentEditable = 'true'
+    el.spellcheck = false
+    el.focus()
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const sel = getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+  }
+
+  function endEdit() {
+    const id = editing
+    if (!id) return
+    editing = null
+    document.body.inert = true
+    const el = els.get(id) as HTMLElement | undefined
+    if (!el) return
+    el.removeAttribute('contenteditable')
+    post({ t: 'text', id, runs: runsFrom(el) })
+    post({ t: 'editEnd', id })
+    const n = nodes.get(id)
+    if (n) renderRuns(el, n.text)
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!editing) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      endEdit()
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      document.execCommand('insertLineBreak')
+    } else if (e.key === 'Enter' && e.shiftKey) {
+      e.preventDefault()
+      endEdit()
+    }
+  })
+  document.addEventListener('input', () => measure())
+  window.addEventListener('blur', () => endEdit())
+  // Designs are pictures here: links and forms never navigate.
+  document.addEventListener('click', (e) => e.preventDefault(), true)
+  document.addEventListener('submit', (e) => e.preventDefault(), true)
+  document.fonts?.addEventListener?.('loadingdone', () => measure())
+  document.addEventListener('load', () => measure(), true)
+  new ResizeObserver(() => measure()).observe(document.documentElement)
+
+  window.addEventListener('message', (e) => {
+    if (e.source !== host) return
+    const m = e.data as { t: string; [k: string]: unknown }
+    if (m.t === 'init') {
+      frameId = m.frame as string
+      for (const id of [...els.keys()]) drop(id)
+      apply(m.nodes as N[], [])
+    } else if (m.t === 'patch') apply(m.put as N[], m.del as string[])
+    else if (m.t === 'preview') {
+      const el = els.get(m.id as string)
+      const n = nodes.get(m.id as string)
+      if (el && n) {
+        const extra = m.style as [string, string][] | null
+        const merged = new Map(n.style)
+        for (const [k, v] of extra ?? []) merged.set(k, v)
+        el.setAttribute('style', styleText([...merged]))
+        measure()
+      }
+    } else if (m.t === 'computed') {
+      const el = els.get(m.id as string)
+      if (el) {
+        const cs = getComputedStyle(el)
+        const values: Record<string, string> = {}
+        for (const p of m.props as string[]) values[p] = cs.getPropertyValue(p)
+        post({ t: 'computed', id: m.id, values })
+      }
+    } else if (m.t === 'fonts') {
+      // Faces arrive as bytes: the frame itself never fetches anything.
+      for (const f of m.faces as { family: string; weight: string; style: string; data: ArrayBuffer }[]) {
+        const ff = new FontFace(f.family, f.data, { weight: f.weight, style: f.style })
+        ff.load().then(
+          (loaded) => {
+            document.fonts.add(loaded)
+            measure()
+          },
+          () => {},
+        )
+      }
+    } else if (m.t === 'edit') startEdit(m.id as string)
+    else if (m.t === 'endEdit') {
+      pendingEdit = null
+      endEdit()
+    }
+  })
+  // A design on the canvas is a picture: nothing in it takes focus until a text is edited.
+  document.body.inert = true
+  post({ t: 'ready' })
+}
+
+export const BASE_CSS = [
+  'html,body{margin:0;padding:0;height:100%;overflow:hidden;-webkit-font-smoothing:antialiased}',
+  'body{font-family:Inter,system-ui,sans-serif;font-optical-sizing:auto}',
+  '[data-b-frame]{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}',
+  '[data-b-hidden]{display:none!important}',
+  '[contenteditable]{outline:none;cursor:text}',
+  'a{cursor:default}',
+].join('')
+
+/**
+ * The frame document. The CSP blocks everything but the runtime itself, inline styles and
+ * data:/beryl-asset: images and fonts (BUILD §10: frames reach nothing outside).
+ */
+export function frameSrcdoc(): string {
+  const csp =
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: beryl-asset:; font-src data: beryl-asset:; media-src data: beryl-asset:"
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${BASE_CSS}</style></head><body><script>(${frameRuntime.toString()})()</script></body></html>`
+}

@@ -1,13 +1,43 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The canvas ground: pan (wheel, Space-drag, middle-drag, Hand tool) and zoom (Ctrl+wheel,
- * pinch). While it moves, `data-canvas-moving` is set on the root so glass islands drop their
- * blur and scrolling holds 60 fps (BUILD §12). Frames arrive in step 3.
+ * The canvas: pan (wheel, Space-drag, middle-drag, Hand tool), zoom (Ctrl+wheel, pinch), the
+ * frames of the open page, and the editing gestures over them. While the view moves,
+ * `data-canvas-moving` is set on the root so glass islands drop their blur and scrolling holds
+ * 60 fps (BUILD §12).
  */
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  deleteSelection,
+  duplicateSelection,
+  nudge,
+  selectAll,
+  selectChildren,
+  selectParents,
+  viewport,
+  zoomToFit,
+  zoomToSelection,
+} from '../canvas/commands'
+import { FrameView, sendToFrame } from '../canvas/FrameView'
+import {
+  doubleClick,
+  downDraw,
+  downFrameLabel,
+  downHandle,
+  downMove,
+  hoverAt,
+  move,
+  type Pt,
+  up,
+} from '../canvas/gestures'
+import { useLive } from '../canvas/live'
+import { Overlay } from '../canvas/Overlay'
+import { Rulers } from '../canvas/Rulers'
+import { useSel } from '../canvas/selection'
+import { useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 
+const NONE: string[] = []
 const GRID = 20
 
 function markMoving() {
@@ -19,12 +49,124 @@ function markMoving() {
   }, 160)
 }
 
+function isTyping(e: KeyboardEvent) {
+  const t = e.target as HTMLElement | null
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
+}
+
+function useCanvasKeys() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') useLive.getState().set({ alt: true })
+      const ui = useUi.getState()
+      if (isTyping(e) || ui.settingsOpen || ui.paletteOpen) return
+      const doc = useDoc.getState()
+      const sel = useSel.getState()
+      const ctrl = e.ctrlKey || e.metaKey
+      const k = e.key
+      const run = (f: () => unknown) => {
+        e.preventDefault()
+        void f()
+      }
+      if (ctrl && !e.altKey) {
+        const key = k.toLowerCase()
+        if (key === 'z' && !e.shiftKey) run(doc.undo)
+        else if ((key === 'z' && e.shiftKey) || key === 'y') run(doc.redo)
+        else if (key === 'd') run(duplicateSelection)
+        else if (key === 'a') run(selectAll)
+        return
+      }
+      if (e.altKey) return
+      if (k === 'Delete' || k === 'Backspace') {
+        if (sel.ids.length) run(deleteSelection)
+      } else if (k === 'Escape') {
+        if (sel.ids.length) run(selectParents)
+      } else if (k === 'Enter') {
+        if (sel.ids.length) run(e.shiftKey ? selectParents : selectChildren)
+      } else if (k.startsWith('Arrow') && sel.ids.length) {
+        const d = e.shiftKey ? 10 : 1
+        const [dx, dy] = k === 'ArrowLeft' ? [-d, 0] : k === 'ArrowRight' ? [d, 0] : k === 'ArrowUp' ? [0, -d] : [0, d]
+        run(() => nudge(dx, dy))
+      } else if (e.shiftKey && k === '!') run(zoomToFit)
+      else if (e.shiftKey && k === '@') run(zoomToSelection)
+      else if (e.shiftKey && (k === 'R' || k === 'r')) run(ui.toggleRulers)
+    }
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') useLive.getState().set({ alt: false })
+    }
+    const onBlur = () => useLive.getState().set({ alt: false })
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [])
+}
+
+/** Starts and ends inline text editing in the frame that holds the text. */
+function useEditing() {
+  useEffect(
+    () =>
+      useSel.subscribe((s, prev) => {
+        if (s.editing === prev.editing) return
+        const nodes = useDoc.getState().nodes
+        if (prev.editing) {
+          const f = nodes.get(prev.editing)?.root
+          if (f) sendToFrame(f, { t: 'endEdit' })
+        }
+        if (s.editing) {
+          const f = nodes.get(s.editing)?.root
+          if (f) sendToFrame(f, { t: 'edit', id: s.editing })
+        }
+      }),
+    [],
+  )
+}
+
 /** `inset` pulls the canvas in between the side panels (Glass: panels sit on the window's Acrylic). */
-export function Canvas({ inset }: { inset?: { left: number; right: number } }) {
+export function Canvas({
+  inset,
+  free,
+}: {
+  inset?: { left: number; right: number }
+  free: { left: number; right: number }
+}) {
   const ref = useRef<HTMLDivElement>(null)
-  const { zoom, panX, panY, tool, setView, showGrid } = useUi()
+  const { zoom, panX, panY, tool, setView, showGrid, showRulers } = useUi()
+  const frames = useDoc((s) => s.children.get('') ?? NONE)
+  const pageId = useDoc((s) => s.pageId)
+  const editing = useSel((s) => s.editing)
   const space = useRef(false)
-  const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null)
+  const pan = useRef<{ x: number; y: number; px: number; py: number } | null>(null)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  useCanvasKeys()
+  useEditing()
+
+  // Islands overlap the canvas; the free area between them is what fitting and rulers use.
+  const offset = inset?.left ?? 0
+  viewport.left = free.left - offset
+  viewport.right = free.right - (inset?.right ?? 0)
+  viewport.width = size.w
+  viewport.height = size.h
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  // Fit the page when it opens.
+  const fitted = useRef<string | null>(null)
+  useEffect(() => {
+    if (!pageId || fitted.current === pageId || !size.w) return
+    fitted.current = pageId
+    if (frames.length) zoomToFit()
+  }, [pageId, size.w, frames.length])
 
   useEffect(() => {
     const el = ref.current
@@ -48,52 +190,104 @@ export function Canvas({ inset }: { inset?: { left: number; right: number } }) {
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement))
-        space.current = true
+      if (e.code === 'Space' && !isTyping(e)) space.current = true
     }
-    const up = (e: KeyboardEvent) => {
+    const keyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') space.current = false
     }
     window.addEventListener('keydown', down)
-    window.addEventListener('keyup', up)
+    window.addEventListener('keyup', keyUp)
     return () => {
       el.removeEventListener('wheel', onWheel)
       window.removeEventListener('keydown', down)
-      window.removeEventListener('keyup', up)
+      window.removeEventListener('keyup', keyUp)
     }
   }, [])
+
+  type Queued = { clientX: number; clientY: number; buttons: number; shift: boolean; alt: boolean; ctrl: boolean }
+  const queued = useRef<Queued | null>(null)
+  const raf = useRef(0)
+  const flush = () => {
+    cancelAnimationFrame(raf.current)
+    raf.current = 0
+    const e = queued.current
+    queued.current = null
+    if (!e) return
+    const d = pan.current
+    if (d) {
+      markMoving()
+      setView({ panX: d.px + e.clientX - d.x, panY: d.py + e.clientY - d.y })
+      return
+    }
+    const p = world(e)
+    const t = useUi.getState().tool
+    if (e.buttons & 1) move(p, local(e), { shift: e.shift, alt: e.alt })
+    else if (t === 'move' || t === 'design') hoverAt(p, e.ctrl)
+  }
+
+  const local = (e: { clientX: number; clientY: number }): Pt => {
+    const r = ref.current?.getBoundingClientRect()
+    return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) }
+  }
+  const world = (e: { clientX: number; clientY: number }): Pt => {
+    const s = useUi.getState()
+    const l = local(e)
+    return { x: (l.x - s.panX) / s.zoom, y: (l.y - s.panY) / s.zoom }
+  }
 
   // Dots fade in with zoom: invisible below 30%, full from 100%; the step doubles when they crowd.
   let step = GRID * zoom
   while (step < 10) step *= 4
   const dotOpacity = showGrid ? Math.min(1, Math.max(0, (zoom - 0.3) / 0.7)) : 0
+  const drawing = tool === 'frame' || tool === 'rect' || tool === 'ellipse' || tool === 'text'
+  const cursor = tool === 'hand' ? 'grab' : tool === 'text' ? 'text' : drawing ? 'crosshair' : 'default'
 
   return (
     <div
       ref={ref}
       role="application"
       aria-label="Canvas"
-      className="canvas-ground canvas-sheet absolute inset-0 overflow-hidden"
-      style={{
-        cursor: tool === 'hand' ? 'grab' : 'default',
-        backgroundImage: 'none',
-        ...(inset ? { left: inset.left, right: inset.right } : null),
-      }}
+      className="canvas-ground canvas-sheet absolute inset-0 touch-none overflow-hidden select-none"
+      style={{ cursor, backgroundImage: 'none', ...(inset ? { left: inset.left, right: inset.right } : null) }}
       onPointerDown={(e) => {
         if (e.button === 1 || (e.button === 0 && (space.current || tool === 'hand'))) {
           e.currentTarget.setPointerCapture(e.pointerId)
-          drag.current = { x: e.clientX, y: e.clientY, px: panX, py: panY }
+          pan.current = { x: e.clientX, y: e.clientY, px: panX, py: panY }
           e.preventDefault()
+          return
         }
+        if (e.button !== 0) return
+        if (editing) useSel.getState().setEditing(null)
+        e.currentTarget.setPointerCapture(e.pointerId)
+        const p = world(e)
+        if (tool === 'move' || tool === 'design')
+          downMove(p, local(e), { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey })
+        else if (drawing) downDraw(p, local(e), tool)
       }}
       onPointerMove={(e) => {
-        const d = drag.current
-        if (!d) return
-        markMoving()
-        setView({ panX: d.px + e.clientX - d.x, panY: d.py + e.clientY - d.y })
+        // Pointer events can outpace the display; handle at most one per frame.
+        const ev = {
+          clientX: e.clientX,
+          clientY: e.clientY,
+          buttons: e.buttons,
+          shift: e.shiftKey,
+          alt: e.altKey,
+          ctrl: e.ctrlKey || e.metaKey,
+        }
+        queued.current = ev
+        if (!raf.current) raf.current = requestAnimationFrame(flush)
       }}
-      onPointerUp={() => {
-        drag.current = null
+      onPointerUp={(e) => {
+        flush()
+        if (pan.current) {
+          pan.current = null
+          return
+        }
+        void up(world(e))
+      }}
+      onPointerLeave={() => useSel.getState().setHover(null)}
+      onDoubleClick={(e) => {
+        if (tool === 'move' || tool === 'design') doubleClick(world(e))
       }}
     >
       <div
@@ -109,6 +303,31 @@ export function Canvas({ inset }: { inset?: { left: number; right: number } }) {
           } as React.CSSProperties
         }
       />
+      <div
+        className="canvas-world absolute top-0 left-0 origin-top-left will-change-transform"
+        style={{ transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})` }}
+      >
+        {frames.map((id) => (
+          <FrameView key={`${pageId}:${id}`} id={id} />
+        ))}
+      </div>
+      <Overlay
+        onFrameLabelDown={(id, e) => {
+          if (e.button !== 0) return
+          e.stopPropagation()
+          ref.current?.setPointerCapture(e.pointerId)
+          downFrameLabel(world(e), id, e.shiftKey)
+        }}
+        onHandleDown={(h, e) => {
+          if (e.button !== 0) return
+          e.stopPropagation()
+          ref.current?.setPointerCapture(e.pointerId)
+          downHandle(world(e), local(e), h)
+        }}
+      />
+      {showRulers && (
+        <Rulers left={viewport.left} right={viewport.right} top={viewport.top} width={size.w} height={size.h} />
+      )}
     </div>
   )
 }

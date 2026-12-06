@@ -123,6 +123,9 @@ Budgets (§7 of BUILD): ≤20 ops or a 4 KB write in p50 < 30 ms / p95 < 100 ms 
 - Frames are `<iframe sandbox="allow-scripts" srcdoc>`, with a unique origin. The **frame runtime** (injected script) receives DocPatches over `postMessage` and applies them to its DOM (keyed by `data-b-id`). It also reports measurements, hit tests, text-edit results and picks back.
 - **Measurement cache**: Rust asks a view (or the hidden render window) for boxes of ids at a revision and caches `(frameId, rev) → boxes`. `get_tree_summary` reads sizes from it and never blocks on layout if a fresh entry exists.
 - **Screenshots**: WebView2 `CapturePreview` of the render window positioned at the frame or node (WebP via the `image` crate, ≤1280 px long edge). A node shot crops the frame shot with the cached box.
+- **Render requests (built, D-085)**: `render_html(html, w, h, scale)` → PNG via the hidden `render` window (`public/render.html`, sandboxed iframe, no scripts, no capability). `canvas/render.ts::frameDocument` builds the static document (engine HTML + base CSS + library fonts as data: URLs).
+- **Fonts (D-084)**: `canvas/fonts.ts` lists the bundled OFL library; FrameView posts face bytes to each frame (`{t:'fonts'}`) and the runtime adds them with `FontFace`.
+- **Preview backend (D-082)**: `doc/preview.ts` is a copy-on-write in-memory engine for the browser preview and Playwright.
 - **PDF**: `PrintToPdf` per frame at the frame's page size, joined into one combined PDF (`lopdf`). Glass fallback is in §6.
 
 ## 5. Agents and MCP

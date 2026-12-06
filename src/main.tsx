@@ -2,9 +2,10 @@
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { commands } from './bindings'
+import { useDoc } from './doc/store'
 import { Shell } from './shell/Shell'
-import { inTauri, useSettings } from './state/settings'
-import { applyAppearance } from './ui/theme'
+import { inTauri, lastSave, useSettings } from './state/settings'
+import { applyAppearance, effectiveMaterial } from './ui/theme'
 import './ui/base.css'
 
 function App() {
@@ -13,7 +14,26 @@ function App() {
   const loaded = useSettings((s) => s.loaded)
 
   useEffect(() => {
-    applyAppearance(document.documentElement, settings, env)
+    const root = document.documentElement
+    // Turning Glass on: keep the solid page until Windows has drawn Acrylic behind it, or the
+    // window shows clear for a moment. Everything else applies at once.
+    if (
+      inTauri &&
+      root.dataset.material &&
+      root.dataset.material !== 'glass' &&
+      effectiveMaterial(settings, env) === 'glass'
+    ) {
+      let live = true
+      void lastSave.then(() =>
+        setTimeout(() => {
+          if (live) applyAppearance(root, settings, env)
+        }, 90),
+      )
+      return () => {
+        live = false
+      }
+    }
+    applyAppearance(root, settings, env)
   }, [settings, env])
 
   // When following Windows in a browser preview, track the OS theme live.
@@ -34,7 +54,54 @@ function App() {
   return loaded ? <Shell /> : null
 }
 
-if (!inTauri) document.documentElement.dataset.preview = ''
+// Scrollbars show while an area scrolls or is hovered, and fade 3 s after it stops (base.css).
+const scrollTimers = new WeakMap<Element, number>()
+const showScrollbar = (el: Element, ms = 3000) => {
+  el.setAttribute('data-scrolling', '')
+  clearTimeout(scrollTimers.get(el))
+  scrollTimers.set(
+    el,
+    window.setTimeout(() => el.removeAttribute('data-scrolling'), ms),
+  )
+}
+document.addEventListener(
+  'scroll',
+  (e) => {
+    const t = e.target
+    showScrollbar(t instanceof Element ? t : document.documentElement)
+  },
+  true,
+)
+document.addEventListener(
+  'pointerover',
+  (e) => {
+    let el = e.target instanceof Element ? e.target : null
+    while (el && el !== document.body) {
+      if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
+        const o = getComputedStyle(el).overflowY
+        if (o === 'auto' || o === 'scroll') return showScrollbar(el, 1200)
+      }
+      el = el.parentElement
+    }
+  },
+  { passive: true },
+)
+
+// Show focus rings only after keyboard use (see base.css).
+window.addEventListener('pointerdown', () => (document.documentElement.dataset.input = 'pointer'), true)
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) document.documentElement.dataset.input = 'keyboard'
+  },
+  true,
+)
+
+if (!inTauri) {
+  document.documentElement.dataset.preview = ''
+  // Tests drive the preview's document directly (perf and stream simulations); never in the app.
+  ;(window as unknown as { __beryl: unknown }).__beryl = { useDoc }
+}
 
 const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('missing #root')

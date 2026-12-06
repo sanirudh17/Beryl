@@ -53,10 +53,15 @@ import {
   SourceCodeIcon,
   SparklesIcon,
   SquareIcon,
+  SquareLock02Icon,
+  SquareUnlock02Icon,
   Sun03Icon,
   TextIcon,
   Tick02Icon,
+  UserIcon,
   UserMultipleIcon,
+  ViewIcon,
+  ViewOffSlashIcon,
   WorkflowIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
@@ -98,6 +103,10 @@ export const I = {
   ellipse: make(CircleIcon, 'ellipse'),
   pen: make(PenTool03Icon, 'pen'),
   text: make(TextIcon, 'text'),
+  eye: make(ViewIcon, 'eye'),
+  eyeOff: make(ViewOffSlashIcon, 'eyeOff'),
+  lock: make(SquareLock02Icon, 'lock'),
+  unlock: make(SquareUnlock02Icon, 'unlock'),
   comment: make(BubbleChatIcon, 'comment'),
   design: make(CursorRectangleSelection01Icon, 'design'),
 
@@ -120,6 +129,7 @@ export const I = {
   agent: make(AiChat02Icon, 'agent'),
   send: make(ArrowUp02Icon, 'send'),
   people: make(UserMultipleIcon, 'people'),
+  user: make(UserIcon, 'user'),
 
   sun: make(Sun03Icon, 'sun'),
   moon: make(Moon02Icon, 'moon'),

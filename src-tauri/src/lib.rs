@@ -4,6 +4,7 @@
 
 pub mod appearance;
 pub mod documents;
+pub mod render;
 pub mod settings;
 
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,9 @@ pub struct AppState {
     store: SettingsStore,
     settings: Mutex<Settings>,
     env: Mutex<AppearanceEnv>,
+    /// The material last drawn behind the main window, `(glass, dark)`, so a settings change that
+    /// leaves it alone (accent, transparency) never clears and redraws Acrylic.
+    applied: Mutex<Option<(bool, bool)>>,
 }
 
 /// Sent to every window when settings change, so all views stay in step.
@@ -76,7 +80,15 @@ fn apply_material(app: &AppHandle, state: &AppState) {
     let env = state.env.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let glass = settings.material == Material::Glass && env.glass_allowed();
     let dark = resolved_dark(&settings, &env);
-    for window in app.webview_windows().values() {
+    {
+        let mut applied = state.applied.lock().unwrap_or_else(|e| e.into_inner());
+        if *applied == Some((glass, dark)) {
+            return;
+        }
+        *applied = Some((glass, dark));
+    }
+    // Only the editor window wears the material; the hidden render window stays plain.
+    for window in app.webview_windows().values().filter(|w| w.label() == "main") {
         #[cfg(windows)]
         {
             // Acrylic blurs whatever sits behind the window (D-061), the way Glint does; the
@@ -121,6 +133,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::doc_tree,
             documents::doc_subscribe,
             documents::doc_unsubscribe,
+            documents::doc_views_reset,
+            render::render_html,
             documents::doc_undo,
             documents::doc_redo,
             documents::checkpoint_create,
@@ -161,7 +175,7 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let store = SettingsStore::open(&dir.join("app.db"))?;
             let settings = store.load()?;
-            let state = Arc::new(AppState { store, settings: Mutex::new(settings), env: Mutex::new(appearance::probe()) });
+            let state = Arc::new(AppState { store, settings: Mutex::new(settings), env: Mutex::new(appearance::probe()), applied: Mutex::new(None) });
             app.manage(state.clone());
             let projects_dir = app.path().document_dir().map(|d| d.join("Beryl")).unwrap_or_else(|_| dir.join("Projects"));
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;

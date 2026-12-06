@@ -10,6 +10,7 @@ const base: Settings = {
   accent: { preset: 'cobalt', customHue: 255 },
   tone: 'neutral',
   canvasBg: { preset: 'default', custom: '#F0F1F3' },
+  glassTransparency: 50,
   panels: {
     leftWidth: 248,
     rightWidth: 264,

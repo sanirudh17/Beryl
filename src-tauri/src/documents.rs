@@ -23,6 +23,8 @@ pub struct Workspace {
     projects: Mutex<HashMap<String, Project>>,
     recent: Mutex<AppDb>,
     default_dir: PathBuf,
+    /// Open views per webview, so a reloaded webview's dead views can be dropped.
+    views: Mutex<HashMap<String, Vec<(String, u64)>>>,
 }
 
 impl Workspace {
@@ -31,6 +33,7 @@ impl Workspace {
             projects: Mutex::new(HashMap::new()),
             recent: Mutex::new(AppDb::open(app_db).map_err(|e| e.to_string())?),
             default_dir,
+            views: Mutex::new(HashMap::new()),
         })
     }
 
@@ -165,18 +168,30 @@ pub struct Subscription {
 /// Opens a view on a page: its nodes now, and every change after on `on_patch`.
 #[tauri::command]
 #[specta::specta]
-pub fn doc_subscribe(ws: Ws<'_>, project: String, page: String, on_patch: Channel<DocPatch>) -> Result<Subscription, String> {
-    ws.with(&project, |p| {
+pub fn doc_subscribe(ws: Ws<'_>, webview: tauri::Webview, project: String, page: String, on_patch: Channel<DocPatch>) -> Result<Subscription, String> {
+    let sub = ws.with(&project, |p| {
         let (id, nodes) = p.subscribe(
             &page,
-            Box::new(move |patch| {
-                if let Err(err) = on_patch.send(patch.clone()) {
-                    tracing::warn!(?err, "a view stopped listening");
-                }
-            }),
+            // A view that reloaded or closed stops receiving; it is dropped on the first failure.
+            Box::new(move |patch| on_patch.send(patch.clone()).is_ok()),
         )?;
         Ok(Subscription { id: id as u32, nodes })
-    })
+    })?;
+    ws.views.lock().unwrap_or_else(|e| e.into_inner()).entry(webview.label().to_owned()).or_default().push((project, u64::from(sub.id)));
+    Ok(sub)
+}
+
+/// Drops every view this webview opened before; called when the editor (re)loads.
+#[tauri::command]
+#[specta::specta]
+pub fn doc_views_reset(ws: Ws<'_>, webview: tauri::Webview) {
+    let old = ws.views.lock().unwrap_or_else(|e| e.into_inner()).remove(webview.label()).unwrap_or_default();
+    let mut projects = ws.projects();
+    for (project, id) in old {
+        if let Some(p) = projects.get_mut(&project) {
+            p.unsubscribe(id);
+        }
+    }
 }
 
 #[tauri::command]

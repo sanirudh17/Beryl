@@ -7,6 +7,7 @@
 import * as Popover from '@radix-ui/react-popover'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
@@ -23,33 +24,27 @@ export function BerylMark({ size = 16 }: { size?: number }) {
   )
 }
 
-/** A project's monogram tile, coloured from its name so projects are told apart at a glance. */
-export function ProjectTile({ name, size = 22 }: { name: string; size?: number }) {
-  let h = 0
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360
-  const hue = (h + 190) % 360
+/** A project's mark: a folder, as on disk (a project is a `.beryl` folder). */
+export function ProjectTile({ size = 22 }: { name?: string; size?: number }) {
   return (
-    <span
-      aria-hidden
-      className="inline-flex shrink-0 items-center justify-center rounded-[7px] font-semibold text-white"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.48,
-        background: `linear-gradient(160deg, oklch(0.62 0.12 ${hue}), oklch(0.48 0.12 ${hue + 20}))`,
-        boxShadow: 'inset 0 1px 0 rgb(255 255 255 / 0.25), 0 0 0 1px rgb(0 0 0 / 0.08)',
-      }}
-    >
-      {name
-        .replace(/^Untitled project ?/, 'U')
-        .slice(0, 1)
-        .toUpperCase()}
+    <span aria-hidden className="grid shrink-0 place-items-center text-ink-2" style={{ width: size, height: size }}>
+      {/* The folder's tab puts its weight low: a size near the cap height, lifted 1px, centres its
+          body on the name's letters rather than its bounding box. */}
+      <I.folder size={Math.round(size * 0.74)} className="-translate-y-px" />
     </span>
   )
 }
 
 function ProjectSwitcher() {
-  const { project, projects, files, switchProject, newProject } = useUi()
+  const { project, projects, files, switchProject, newProject } = useUi(
+    useShallow((s) => ({
+      project: s.project,
+      projects: s.projects,
+      files: s.files,
+      switchProject: s.switchProject,
+      newProject: s.newProject,
+    })),
+  )
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const list = projects.filter((p) => p.toLowerCase().includes(q.trim().toLowerCase()))
@@ -141,7 +136,16 @@ function ProjectSwitcher() {
 }
 
 function Tabs() {
-  const { files, activeId, selectFile, closeFile, newFile, moveFile } = useUi()
+  const { files, activeId, selectFile, closeFile, newFile, moveFile } = useUi(
+    useShallow((s) => ({
+      files: s.files,
+      activeId: s.activeId,
+      selectFile: s.selectFile,
+      closeFile: s.closeFile,
+      newFile: s.newFile,
+      moveFile: s.moveFile,
+    })),
+  )
   const drag = useRef<number | null>(null)
   return (
     <div className="flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>

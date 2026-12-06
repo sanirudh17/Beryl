@@ -6,6 +6,7 @@
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { useEffect, useRef } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
@@ -24,7 +25,9 @@ export function useDock() {
 
 /** The composer, after Zeron and Synara: one calm field, the agent picker and a send disc inside it. */
 function Composer() {
-  const { draft, setDraft, openSettings } = useUi()
+  const { draft, setDraft, openSettings } = useUi(
+    useShallow((s) => ({ draft: s.draft, setDraft: s.setDraft, openSettings: s.openSettings })),
+  )
   const input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (draft) input.current?.focus()

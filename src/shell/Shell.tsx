@@ -6,6 +6,7 @@
 
 import * as RTooltip from '@radix-ui/react-tooltip'
 import { useEffect } from 'react'
+import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
 import { effectiveMaterial } from '../ui/theme'
@@ -72,7 +73,7 @@ function useShortcuts() {
         }
         return
       }
-      if (e.altKey || e.metaKey || isTyping(e) || ui.settingsOpen || ui.paletteOpen) return
+      if (e.altKey || e.metaKey || e.shiftKey || isTyping(e) || ui.settingsOpen || ui.paletteOpen) return
       const tool = TOOLS.find((t) => t.key === e.key.toUpperCase())
       if (tool) ui.setTool(tool.id)
     }
@@ -83,6 +84,9 @@ function useShortcuts() {
 
 export function Shell() {
   useShortcuts()
+  useEffect(() => {
+    void useDoc.getState().open()
+  }, [])
   const panels = useSettings((s) => s.settings.panels)
   const glass = useSettings((s) => effectiveMaterial(s.settings, s.env) === 'glass')
   const { dock } = useDock()
@@ -98,7 +102,7 @@ export function Shell() {
       <div className="flex h-full flex-col bg-window">
         <TitleBar />
         <main className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]">
-          <Canvas inset={glass ? { left: left - GAP, right: right - GAP } : undefined} />
+          <Canvas inset={glass ? { left: left - GAP, right: right - GAP } : undefined} free={{ left, right }} />
 
           <ActionRow left={left} right={right} />
 

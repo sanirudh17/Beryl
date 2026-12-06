@@ -147,12 +147,14 @@ test('tabs: new, switch, reorder by keyboard shortcut, close', async ({ page }) 
 
 test('each tab keeps its own zoom', async ({ page }) => {
   await open(page, '?theme=light')
+  // The page opens fitted to its frames; zoom in from there.
+  const zoom = page.getByRole('button', { name: /^Zoom \d+%/ })
   await page.keyboard.press('Control+=')
-  await expect(page.getByRole('button', { name: /^Zoom 125%/ })).toBeVisible()
+  const zoomed = await zoom.getAttribute('aria-label')
   await page.keyboard.press('Control+t')
   await expect(page.getByRole('button', { name: /^Zoom 100%/ })).toBeVisible()
   await page.keyboard.press('Control+1')
-  await expect(page.getByRole('button', { name: /^Zoom 125%/ })).toBeVisible()
+  await expect(zoom).toHaveAttribute('aria-label', zoomed ?? '')
 })
 
 test('the command palette opens from Ctrl+K and the title bar, and runs commands', async ({ page }) => {

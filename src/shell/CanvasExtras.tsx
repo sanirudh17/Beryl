@@ -3,6 +3,7 @@
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
+import { useShallow } from 'zustand/react/shallow'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
@@ -77,7 +78,7 @@ function PanelPop({
 const ZOOMS = [0.25, 0.5, 1, 2, 4]
 
 export function CanvasExtras() {
-  const { zoom, setView } = useUi()
+  const { zoom, setView } = useUi(useShallow((s) => ({ zoom: s.zoom, setView: s.setView })))
   const minimap = useSettings((s) => s.settings.panels.minimap)
   const update = useSettings((s) => s.update)
   const zoomTo = (z: number) => setView({ zoom: z })

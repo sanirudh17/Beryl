@@ -33,6 +33,13 @@ export const commands = {
 	/**  Opens a view on a page: its nodes now, and every change after on `on_patch`. */
 	docSubscribe: (project: string, page: string, onPatch: Channel<DocPatch_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<Subscription_Serialize>("doc_subscribe", { project, page, onPatch }, options),
 	docUnsubscribe: (project: string, id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("doc_unsubscribe", { project, id }, options),
+	/**  Drops every view this webview opened before; called when the editor (re)loads. */
+	docViewsReset: (options?: InvokeOptions) => __TAURI_INVOKE<void>("doc_views_reset", undefined, options),
+	/**
+	 *  Renders a static HTML document at `width`×`height` CSS pixels and `scale` device pixels per
+	 *  CSS pixel. Returns PNG bytes.
+	 */
+	renderHtml: (html: string, width: number | null, height: number | null, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("render_html", { html, width, height, scale }, options),
 	/**  Ctrl+Z: undoes the local user's last change, never an agent's. */
 	docUndo: (project: string, page: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("doc_undo", { project, page }, options),
 	docRedo: (project: string, page: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("doc_redo", { project, page }, options),
@@ -429,6 +436,8 @@ export type Settings_Deserialize = {
 	tone?: Tone,
 	canvasBg?: CanvasBg_Deserialize,
 	panels?: PanelLayout_Deserialize,
+	/**  How see-through Glass is, 0 (frosted, nearly solid) to 100 (clearest). Default 50. */
+	glassTransparency?: number,
 };
 
 export type Settings_Serialize = {
@@ -438,6 +447,8 @@ export type Settings_Serialize = {
 	tone: Tone,
 	canvasBg: CanvasBg_Serialize,
 	panels: PanelLayout_Serialize,
+	/**  How see-through Glass is, 0 (frosted, nearly solid) to 100 (clearest). Default 50. */
+	glassTransparency: number,
 };
 
 export type Subscription = Subscription_Serialize | Subscription_Deserialize;

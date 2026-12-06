@@ -6,7 +6,8 @@
 
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Slider from '@radix-ui/react-slider'
-import type { ReactNode } from 'react'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import mark from '../../assets/brand/beryl-mark.svg'
 import type { AccentPreset, CanvasBgPreset } from '../bindings'
 import { useSettings } from '../state/settings'
@@ -255,6 +256,35 @@ function Appearance() {
             />
           }
         />
+        {settings.material === 'glass' && !blocker && (
+          <Row
+            label="Transparency"
+            hint="How much of your desktop shows through the panels. Lower is more frosted and easier to read; higher is clearer."
+            below={
+              <div className="flex items-center gap-4">
+                <span className="t-secondary text-ink-3">Frosted</span>
+                <Slider.Root
+                  className="relative flex h-5 flex-1 touch-none items-center"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={[settings.glassTransparency ?? 50]}
+                  onValueChange={([t]) => update((s) => ({ ...s, glassTransparency: t ?? 50 }))}
+                  aria-label="Glass transparency"
+                >
+                  <Slider.Track className="slider-track relative h-1.5 flex-1 rounded-full">
+                    <Slider.Range className="slider-range absolute h-full rounded-full" />
+                  </Slider.Track>
+                  <Slider.Thumb
+                    aria-label="Glass transparency"
+                    className="block size-[18px] rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_2px_6px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
+                  />
+                </Slider.Root>
+                <span className="t-secondary text-ink-3">Clear</span>
+              </div>
+            }
+          />
+        )}
       </Group>
 
       <Group title="Colour">
@@ -458,7 +488,27 @@ function About() {
 }
 
 export function SettingsDialog() {
-  const { settingsOpen, setSettingsOpen, settingsSection: section, setSettingsSection: setSection } = useUi()
+  const {
+    settingsOpen,
+    setSettingsOpen,
+    settingsSection: section,
+    setSettingsSection: setSection,
+  } = useUi(
+    useShallow((s) => ({
+      settingsOpen: s.settingsOpen,
+      setSettingsOpen: s.setSettingsOpen,
+      settingsSection: s.settingsSection,
+      setSettingsSection: s.setSettingsSection,
+    })),
+  )
+  // The highlight slides between sections, like the segmented controls.
+  const nav = useRef<HTMLElement>(null)
+  const [thumb, setThumb] = useState<number | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the section changes or the dialog opens
+  useLayoutEffect(() => {
+    const el = nav.current?.querySelector<HTMLElement>('[data-on]')
+    setThumb(el ? el.offsetTop : null)
+  }, [section, settingsOpen])
   const current = SECTIONS.find((s) => s.id === section)
   return (
     <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
@@ -474,10 +524,18 @@ export function SettingsDialog() {
           className="pop dialog glass-pop settings-dialog fixed top-1/2 left-1/2 z-50 flex h-[min(700px,calc(100vh-72px))] w-[min(1000px,calc(100vw-72px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-dialog outline-none"
         >
           <nav
+            ref={nav}
             aria-label="Settings sections"
-            className="settings-nav flex w-[232px] shrink-0 flex-col gap-0.5 px-3 py-4"
+            className="settings-nav relative flex w-[232px] shrink-0 flex-col gap-0.5 px-3 py-4"
           >
             <Dialog.Title className="settings-group-title px-3 pt-1 pb-3">Settings</Dialog.Title>
+            {thumb && (
+              <span
+                aria-hidden
+                className="nav-on nav-thumb pointer-events-none absolute right-3 left-3 h-9 rounded-[9px]"
+                style={{ transform: `translateY(${thumb}px)`, top: 0 }}
+              />
+            )}
             {SECTIONS.map((s) => {
               const on = section === s.id
               return (
@@ -485,10 +543,11 @@ export function SettingsDialog() {
                   key={s.id}
                   type="button"
                   aria-current={on ? 'page' : undefined}
+                  data-on={on || undefined}
                   onClick={() => setSection(s.id)}
                   className={cx(
-                    'flex h-9 items-center gap-2.5 rounded-[9px] px-3 text-left text-[13.5px] transition-colors motion',
-                    on ? 'nav-on font-medium text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
+                    'relative z-[1] flex h-9 items-center gap-2.5 rounded-[9px] px-3 text-left text-[13.5px] transition-colors motion',
+                    on ? 'font-medium text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
                   )}
                 >
                   <s.icon size={17} className={on ? 'text-accent' : undefined} />

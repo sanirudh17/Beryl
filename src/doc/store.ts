@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * The webview's read-only mirror of the open page. It is filled by the engine's patches and never
+ * written directly: every change goes out as ops (or frame commands) and comes back as a patch.
+ */
+
+import { create } from 'zustand'
+import { backend, type OpenProject } from './backend'
+import { type Box, type DocPatch, type NodeData, type Op, type PageInfo, toBox } from './types'
+
+export type Toast = { id: number; text: string; tone: 'info' | 'error' }
+
+interface DocState {
+  project: OpenProject | null
+  pages: PageInfo[]
+  pageId: string | null
+  nodes: Map<string, NodeData>
+  /** Children in order, keyed by parent id; top-level frames under ''. */
+  children: Map<string, string[]>
+  revs: Map<string, number>
+  /** Bumped on every patch, for consumers that index nodes themselves. */
+  version: number
+  sub: number | null
+  toast: Toast | null
+
+  open: () => Promise<void>
+  switchPage: (id: string) => Promise<void>
+  addPage: () => Promise<void>
+  renamePage: (id: string, name: string) => Promise<void>
+  applyPatch: (p: DocPatch) => void
+  /** Sends ops for one frame; reports refusals as a toast. Returns null when refused. */
+  ops: (frame: string, ops: Op[]) => Promise<import('./types').OpsResult | null>
+  createFrame: (box: Box, name?: string | null) => Promise<string | null>
+  updateFrame: (id: string, box: Box) => Promise<void>
+  deleteFrames: (ids: string[]) => Promise<void>
+  undo: () => Promise<void>
+  redo: () => Promise<void>
+  say: (text: string, tone?: Toast['tone']) => void
+}
+
+function index(nodes: Map<string, NodeData>): Map<string, string[]> {
+  const children = new Map<string, NodeData[]>()
+  for (const n of nodes.values()) {
+    const k = n.parent ?? ''
+    let list = children.get(k)
+    if (!list) {
+      list = []
+      children.set(k, list)
+    }
+    list.push(n)
+  }
+  const out = new Map<string, string[]>()
+  for (const [k, list] of children) {
+    list.sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1))
+    out.set(
+      k,
+      list.map((n) => n.id),
+    )
+  }
+  return out
+}
+
+let toastSeq = 0
+
+const patchListeners = new Set<(p: DocPatch) => void>()
+/** Every patch as it lands, for views that update incrementally (the frames). */
+export function onPatch(fn: (p: DocPatch) => void): () => void {
+  patchListeners.add(fn)
+  return () => patchListeners.delete(fn)
+}
+
+export const useDoc = create<DocState>((set, get) => {
+  const ctx = () => {
+    const { project, pageId } = get()
+    if (!project || !pageId) throw new Error('no page open')
+    return { project: project.id, page: pageId }
+  }
+  const guard = async <T>(f: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await f()
+    } catch (e) {
+      get().say(String((e as Error)?.message ?? e), 'error')
+      return null
+    }
+  }
+  const load = async (pageId: string) => {
+    const { project, sub } = get()
+    if (!project) return
+    if (sub != null) await backend.unsubscribe(project.id, sub)
+    const s = await backend.subscribe(project.id, pageId, (p) => {
+      if (p.page === get().pageId) get().applyPatch(p)
+    })
+    const nodes = new Map(s.nodes.map((n) => [n.id, n]))
+    set((st) => ({ pageId, sub: s.id, nodes, children: index(nodes), revs: new Map(), version: st.version + 1 }))
+  }
+
+  return {
+    project: null,
+    pages: [],
+    pageId: null,
+    nodes: new Map(),
+    children: new Map(),
+    revs: new Map(),
+    version: 0,
+    sub: null,
+    toast: null,
+
+    async open() {
+      const project = await backend.openStartup()
+      const pages = await backend.pages(project.id)
+      set({ project, pages })
+      const first = pages[0]
+      if (first) await load(first.id)
+    },
+    async switchPage(id) {
+      if (id !== get().pageId) await load(id)
+    },
+    async addPage() {
+      const { project, pages } = get()
+      if (!project) return
+      const p = await backend.createPage(project.id, `Page ${pages.length + 1}`)
+      set({ pages: [...pages, p] })
+      await load(p.id)
+    },
+    async renamePage(id, name) {
+      const { project } = get()
+      if (!project || !name.trim()) return
+      await backend.renamePage(project.id, id, name.trim())
+      set((s) => ({ pages: s.pages.map((p) => (p.id === id ? { ...p, name: name.trim() } : p)) }))
+    },
+    applyPatch(p) {
+      set((s) => {
+        const nodes = new Map(s.nodes)
+        // Only parents whose children came, went or moved are re-sorted; a style or text
+        // change (most of an agent's stream) leaves the tree index as it is.
+        const touched = new Set<string>()
+        for (const id of p.del) {
+          const prev = nodes.get(id)
+          if (prev) touched.add(prev.parent ?? '')
+          nodes.delete(id)
+        }
+        for (const n of p.put) {
+          const prev = nodes.get(n.id)
+          if (!prev || prev.parent !== n.parent || prev.order !== n.order) {
+            touched.add(n.parent ?? '')
+            if (prev) touched.add(prev.parent ?? '')
+          }
+          nodes.set(n.id, n)
+        }
+        let children = s.children
+        if (touched.size > 64) children = index(nodes)
+        else if (touched.size) {
+          children = new Map(s.children)
+          for (const parent of touched) {
+            const list = [...nodes.values()].filter((n) => (n.parent ?? '') === parent)
+            if (!list.length) {
+              children.delete(parent)
+              continue
+            }
+            list.sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1))
+            children.set(
+              parent,
+              list.map((n) => n.id),
+            )
+          }
+          // A deleted container's own list goes with it.
+          for (const id of p.del) children.delete(id)
+        }
+        const revs = new Map(s.revs)
+        for (const f of p.frames) revs.set(f.frame, f.rev)
+        return { nodes, children, revs, version: s.version + 1 }
+      })
+      for (const fn of patchListeners) fn(p)
+    },
+    ops: (frame, ops) =>
+      guard(async () => {
+        const c = ctx()
+        const r = await backend.applyOps(c.project, c.page, frame, ops)
+        if (!r.applied && r.conflicts.length) get().say(r.conflicts[0]?.reason ?? 'That change conflicted', 'error')
+        else if (r.dropped.length) get().say(r.dropped.join('; '), 'info')
+        return r
+      }),
+    createFrame: (box, name = null) =>
+      guard(async () => {
+        const c = ctx()
+        return backend.createFrame(c.project, c.page, name, box)
+      }),
+    updateFrame: async (id, box) => {
+      await guard(async () => {
+        const c = ctx()
+        await backend.updateFrame(c.project, c.page, id, box)
+      })
+    },
+    deleteFrames: async (ids) => {
+      await guard(async () => {
+        const c = ctx()
+        await backend.deleteFrames(c.project, c.page, ids)
+      })
+    },
+    undo: async () => {
+      await guard(async () => {
+        const c = ctx()
+        await backend.undo(c.project, c.page)
+      })
+    },
+    redo: async () => {
+      await guard(async () => {
+        const c = ctx()
+        await backend.redo(c.project, c.page)
+      })
+    },
+    say(text, tone = 'info') {
+      const id = ++toastSeq
+      set({ toast: { id, text, tone } })
+      setTimeout(() => {
+        if (get().toast?.id === id) set({ toast: null })
+      }, 4000)
+    },
+  }
+})
+
+// ---- Tree helpers ---------------------------------------------------------------------------
+
+export const frameBox = (n: NodeData | undefined): Box => toBox(n?.frame)
+
+export function ancestors(nodes: Map<string, NodeData>, id: string): string[] {
+  const out: string[] = []
+  let cur = nodes.get(id)?.parent
+  while (cur) {
+    out.push(cur)
+    cur = nodes.get(cur)?.parent
+  }
+  return out
+}
+
+export function frameOf(nodes: Map<string, NodeData>, id: string): string | null {
+  const n = nodes.get(id)
+  if (!n) return null
+  if (n.kind === 'frame') return n.id
+  return n.root ?? ancestors(nodes, id).at(-1) ?? null
+}
