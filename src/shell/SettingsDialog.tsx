@@ -732,6 +732,7 @@ const CREDITS: [string, string][] = [
   ['Hedvig Letters Serif', 'Headings. SIL Open Font License 1.1.'],
   ['IBM Plex Mono', 'Paths, numbers, keys and code. SIL Open Font License 1.1.'],
   ['Hugeicons free set', 'The interface icons. MIT licence.'],
+  ['Coding agent marks', 'Real SVG marks shared with Glint (CC0; Pi and Oh My Pi from Ember).'],
   ['Lucide, Tabler, Phosphor and Simple Icons', 'The icons and logos agents design with. ISC, MIT and CC0.'],
 ]
 

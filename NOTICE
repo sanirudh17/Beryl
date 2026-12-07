@@ -24,6 +24,13 @@ Hugeicons free icon set (used through @hugeicons/core-free-icons and
   Copyright (c) 2025 Hugeicons
   Licence: MIT
 
+Coding agent marks (src/assets/agents/*.svg)
+  Shared with Glint (https://github.com/sanirudh17/Glint). CC0 vector marks;
+  Pi and Oh My Pi marks from Ember.
+
+Schibsted Grotesk, Hedvig Letters Serif and IBM Plex Mono (src/ui/fonts/)
+  Interface, display and mono chrome typefaces. SIL Open Font License 1.1.
+
 -------------------------------------------------------------------------------
 Ported and vendored code
 -------------------------------------------------------------------------------

@@ -154,6 +154,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             mcp::mcp_answer,
             mcp::render_set_assets,
             agents::agents_detect,
+            agents::agents_models,
         ])
         .events(tauri_specta::collect_events![SettingsChanged, AppearanceEnvChanged])
 }

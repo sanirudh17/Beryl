@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The agent dock: docked (right or bottom), floating, or a draggable bubble. Ctrl+J toggles it.
- * The picker lists the six supported agents and which are installed; sending starts with the
- * agent harness (step 6), so until then an agent connects from outside over MCP.
+ * The model picker lists live models discovered from installed agents (ACP and native protocols)
+ * with each agent's real SVG icon beside its model name.
  */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
@@ -13,7 +13,7 @@ import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Tip } from '../ui/kit'
 import type { Settings } from '../ui/theme'
-import { AgentMark, useAgents } from './agents'
+import { type AgentInfo, AgentMark, type AgentModel, useAgents } from './agents'
 
 type Dock = Settings['panels']['dock']
 
@@ -25,57 +25,122 @@ export function useDock() {
   return { dock, set }
 }
 
-/** Choose which agent the composer talks to: the six supported agents, installed ones first. */
+const SEP = '\u0000'
+const encodeChoice = (agentId: string, modelId: string) => `${agentId}${SEP}${modelId}`
+
+/** Choose the model (and its agent) from live ACP / CLI discovery: icon + model beside it only. */
 function AgentPicker() {
-  const { list, chosen, load, choose } = useAgents()
+  const { list, chosen, chosenModel, modelsByAgent, modelsLoading, load, loadModels, choose, chooseModel } = useAgents()
   const openSettings = useUi((s) => s.openSettings)
   useEffect(() => {
     if (!list) void load()
   }, [list, load])
-  const current = list?.find((a) => a.id === chosen)
-  const sorted = list ? [...list].sort((a, b) => Number(!a.path) - Number(!b.path)) : []
+
+  const installed = list?.filter((a) => a.path) ?? []
+  const currentAgent = list?.find((a) => a.id === chosen) ?? installed[0]
+  const currentModels = currentAgent ? (modelsByAgent[currentAgent.id] ?? []) : []
+  const currentModel = currentModels.find((m) => m.id === chosenModel) ?? currentModels[0]
+
+  const entries: { agent: AgentInfo; model: AgentModel }[] = []
+  for (const agent of installed) {
+    const models = modelsByAgent[agent.id] ?? []
+    for (const model of models) {
+      entries.push({ agent, model })
+    }
+  }
+  const agentsWithoutModels = installed.filter((a) => (modelsByAgent[a.id] ?? []).length === 0)
+  const radioValue =
+    currentAgent && currentModel
+      ? encodeChoice(currentAgent.id, currentModel.id)
+      : currentAgent
+        ? encodeChoice(currentAgent.id, '')
+        : ''
+
+  const triggerLabel = currentModel?.label ?? currentAgent?.name ?? 'Choose model'
+
   return (
-    <Menu.Root onOpenChange={(open) => open && void load()}>
+    <Menu.Root
+      onOpenChange={(open) => {
+        if (open) {
+          void load()
+          void loadModels(false)
+        }
+      }}
+    >
       <Menu.Trigger asChild>
         <button
           type="button"
-          className="flex h-7 items-center gap-1.5 rounded-control px-2 text-[12.5px] font-medium text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
+          className="flex h-7 max-w-[200px] items-center gap-1.5 rounded-control px-2 text-[12.5px] font-medium text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
         >
-          {current?.name ?? 'Choose agent'}
-          <I.chevronDown size={13} className="text-ink-3" />
+          {currentAgent && <AgentMark id={currentAgent.id} size={15} bare />}
+          <span className="truncate">{triggerLabel}</span>
+          <I.chevronDown size={13} className="shrink-0 text-ink-3" />
         </button>
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Content side="top" align="end" sideOffset={8} className="pop glass-pop z-50 w-72 p-1.5">
-          <Menu.Label className="px-2 pt-1.5 pb-1 text-[11.5px] text-ink-3">Agents on this computer</Menu.Label>
-          <Menu.RadioGroup value={chosen ?? ''} onValueChange={choose}>
-            {sorted.map((a) => (
-              <Menu.RadioItem key={a.id} value={a.id} disabled={!a.path} className="menu-row menu-row-tall">
-                <AgentMark id={a.id} size={24} dim={!a.path} />
-                <span className="min-w-0 flex-1">
-                  <span className={cx('block text-[13px]', a.path ? 'text-ink' : 'text-ink-3')}>{a.name}</span>
-                  <span className="block truncate font-mono text-[10.5px] text-ink-3">
-                    {a.path ? a.command : 'Not installed'}
-                  </span>
-                </span>
-                <Menu.ItemIndicator>
-                  <I.check size={14} className="text-accent" />
-                </Menu.ItemIndicator>
-              </Menu.RadioItem>
-            ))}
-          </Menu.RadioGroup>
-          <Menu.Separator className="my-1 h-px bg-[var(--hairline)]" />
-          <Menu.Item className="menu-row" onSelect={() => openSettings('agents')}>
-            <I.settings size={16} className="text-ink-2" />
-            <span className="flex-1">Agent settings</span>
-          </Menu.Item>
+        <Menu.Content
+          side="top"
+          align="end"
+          sideOffset={8}
+          className="pop glass-pop z-50 max-h-80 w-64 overflow-y-auto p-1.5"
+        >
+          {installed.length === 0 ? (
+            <div className="px-2 py-2">
+              <p className="text-[12px] text-ink-3">No coding agents detected yet.</p>
+              <Menu.Item className="menu-row mt-1.5" onSelect={() => openSettings('agents')}>
+                <I.settings size={15} className="text-ink-2" />
+                <span className="flex-1">Agent settings</span>
+              </Menu.Item>
+            </div>
+          ) : (
+            <Menu.RadioGroup
+              value={radioValue}
+              onValueChange={(val) => {
+                const idx = val.indexOf(SEP)
+                if (idx < 0) return
+                const agentId = val.slice(0, idx)
+                const modelId = val.slice(idx + 1)
+                if (modelId) chooseModel(agentId, modelId)
+                else choose(agentId)
+              }}
+            >
+              {entries.map(({ agent, model }) => (
+                <Menu.RadioItem
+                  key={`${agent.id}:${model.id}`}
+                  value={encodeChoice(agent.id, model.id)}
+                  className="menu-row"
+                >
+                  <AgentMark id={agent.id} size={16} bare />
+                  <span className="min-w-0 flex-1 truncate">{model.label}</span>
+                  <Menu.ItemIndicator>
+                    <I.check size={14} className="text-accent" />
+                  </Menu.ItemIndicator>
+                </Menu.RadioItem>
+              ))}
+              {modelsLoading && entries.length === 0 && (
+                <div className="flex h-8 items-center gap-2 px-2 text-[12px] text-ink-3">
+                  <span>Detecting models…</span>
+                </div>
+              )}
+              {!modelsLoading &&
+                agentsWithoutModels.map((agent) => (
+                  <Menu.RadioItem key={agent.id} value={encodeChoice(agent.id, '')} className="menu-row">
+                    <AgentMark id={agent.id} size={16} bare />
+                    <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                    <Menu.ItemIndicator>
+                      <I.check size={14} className="text-accent" />
+                    </Menu.ItemIndicator>
+                  </Menu.RadioItem>
+                ))}
+            </Menu.RadioGroup>
+          )}
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
   )
 }
 
-/** The composer, after Zeron and Synara: one calm field, the agent picker and a send disc inside it. */
+/** The composer, after Zeron and Synara: one calm field, the model picker and a send disc inside it. */
 function Composer() {
   const { draft, setDraft } = useUi(useShallow((s) => ({ draft: s.draft, setDraft: s.setDraft })))
   const input = useRef<HTMLTextAreaElement>(null)
@@ -109,12 +174,29 @@ function Composer() {
 
 function DockBody() {
   const openSettings = useUi((s) => s.openSettings)
+  const { list, chosen, chosenModel, modelsByAgent, load } = useAgents()
+  useEffect(() => {
+    if (!list) void load()
+  }, [list, load])
+  const installed = list?.filter((a) => a.path) ?? []
+  const current = installed.find((a) => a.id === chosen) ?? installed[0]
+  const currentModel = current
+    ? ((modelsByAgent[current.id] ?? []).find((m) => m.id === chosenModel) ?? modelsByAgent[current.id]?.[0])
+    : null
   return (
     <>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-        <Button variant="secondary" size="sm" icon={I.plug} onClick={() => openSettings('agents')}>
-          Connect an agent
-        </Button>
+        {current ? (
+          <div className="flex flex-col items-center gap-2 text-center">
+            <AgentMark id={current.id} size={36} />
+            <p className="t-body font-medium text-ink">{currentModel?.label ?? current.name}</p>
+            <p className="t-secondary max-w-[26ch] text-ink-3">Pick any detected model below or edit live over MCP.</p>
+          </div>
+        ) : (
+          <Button variant="secondary" size="sm" icon={I.plug} onClick={() => openSettings('agents')}>
+            Connect an agent
+          </Button>
+        )}
       </div>
       <div className="px-2.5 pb-2.5">
         <Composer />

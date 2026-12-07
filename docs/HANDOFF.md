@@ -108,3 +108,18 @@ Done in step 5:
 ## Uncommitted risks / known gaps
 - Project thumbnails are captured only when a page is opened.
 - The README's Glass + dark title bar is faint when the window isn't focused. This is intentional.
+
+## Agent 2 progress log (`handoff/agent-2`)
+
+### 1. Optical centring (Schibsted Grotesk), Impeccable check, Glint agent SVGs, live ACP/CLI model picker
+- **Done:**
+  - Re-measured cap-to-baseline optical centring across all chrome controls at DPR 1.25 (real WebView2 + Playwright) for Schibsted Grotesk and IBM Plex Mono (D-123). Removed the stale Instrument Sans `pt-[0.5px]` from `Button` (`src/ui/kit.tsx`), bringing buttons, panel tabs, zoom, segmented controls and settings nav to 0.00 dp (keycaps ±0.50 dp).
+  - Ran `impeccable detect` against the dev server: zero font findings on both home and editor; zero findings on Home; only the three intentional floating canvas islands (`nested-cards`, D-121) on Editor. Documented as D-122/D-123.
+  - Replaced two-letter monograms in `AgentMark` with the real SVG marks from Glint (`src/assets/agents/`, using the `#D97757` Claude starburst for Claude Code, with dark-theme inversion for ink marks; credited in `NOTICE` and Settings → About).
+  - Added live ACP and native-protocol model discovery (`agents_models` in `src-tauri/src/agents.rs`) for Claude Code, Codex, OpenCode, Pi, Grok Build and Antigravity CLI (cached-login auth only, zero credentials). Verified live in the running app (Claude Code, Codex and OpenCode return their real model lists).
+  - Rebuilt the AgentDock picker trigger and dropdown (`src/shell/AgentDock.tsx`, `src/shell/agents.tsx`) to show only the agent's real SVG icon and model name beside it, selecting `(agent, model)` directly without redirecting to Settings (D-124).
+  - All gates verified green (`pnpm check`, 36/36 Playwright with `SCREENS=1`, `cargo test --workspace`, `cargo clippy --all-targets`, 34/34 MCP evals).
+- **Left:**
+  - Finish Step 5 (`import_asset`, `upload_font`, Material Symbols, online Iconify/svgl/Openverse/Wikimedia, bundled backgrounds library, `vectorize_image`, `view_website`, evals in CI).
+  - Native integration of the open-source design craft kits & skills (Keyline/Frost UI, Emil's apple-design/Motion, shadcn/ui, HeroUI, OpenUI, OpenDashboards, AI Canvas, Agentation/React Grab/Paper Mirror concepts) into Beryl's canvas and MCP tools.
+  - Step 6 onward: Direct-mode agent harness (vendored trimmed Zeron harness), ACP mode, and wiring AgentDock live sends.

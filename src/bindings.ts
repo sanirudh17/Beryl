@@ -73,6 +73,8 @@ export const commands = {
 	renderSetAssets: (baseCss: string, fonts: FontRef[], options?: InvokeOptions) => __TAURI_INVOKE<void>("render_set_assets", { baseCss, fonts }, options),
 	/**  The supported agents and which are installed on this computer. */
 	agentsDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentInfo_Serialize[]>("agents_detect", undefined, options),
+	/**  Discover live models for one agent or all installed agents. */
+	agentsModels: (agentId: string | null, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<AgentModels_Serialize[]>("agents_models", { agentId, force }, options),
 };
 
 /** Events */
@@ -123,6 +125,34 @@ export type AgentInfo_Serialize = {
 	signIn: string,
 	/**  Where the command was found, when it was. */
 	path: string | null,
+};
+
+/**  One model advertised by an installed agent (over ACP or its native protocol). */
+export type AgentModel = {
+	id: string,
+	label: string,
+	default: boolean,
+};
+
+/**  Live model discovery result for one agent. */
+export type AgentModels = AgentModels_Serialize | AgentModels_Deserialize;
+
+/**  Live model discovery result for one agent. */
+export type AgentModels_Deserialize = {
+	agentId: string,
+	models: AgentModel[],
+	/**  Where the list came from: `acp`, `direct`, `cache`, or `none`. */
+	source: string,
+	error?: string | null,
+};
+
+/**  Live model discovery result for one agent. */
+export type AgentModels_Serialize = {
+	agentId: string,
+	models: AgentModel[],
+	/**  Where the list came from: `acp`, `direct`, `cache`, or `none`. */
+	source: string,
+	error: string | null,
 };
 
 export type AppearanceEnv = AppearanceEnv_Serialize | AppearanceEnv_Deserialize;
