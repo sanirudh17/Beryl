@@ -513,7 +513,7 @@ fn token_ok(t: &str) -> bool {
 
 fn holds_children(n: &SimNode) -> Result<(), String> {
     match n.kind {
-        Kind::Text => Err("it is a text layer; change its text with set_text or replace it with replace_html".into()),
+        Kind::Text => Err("it is a text layer; change its text with set_text, or to put an icon or element beside the text, replace_html it with markup that keeps the text".into()),
         Kind::Svg => Err("it is an SVG; replace it with replace_html".into()),
         _ if VOID_TAGS.contains(&n.tag.as_str()) => Err(format!("<{}> cannot contain children", n.tag)),
         _ => Ok(()),

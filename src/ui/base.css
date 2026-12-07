@@ -29,6 +29,7 @@
 
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
+  --font-display: var(--font-display);
 
   --radius-tag: var(--r-tag);
   --radius-row: var(--r-row);
@@ -92,16 +93,24 @@
     background-clip: padding-box;
     border-radius: 999px;
   }
+  /* Barely there: a 4px thumb at low contrast in the surface's own ink, the same in both themes. */
   [data-scrolling]::-webkit-scrollbar-thumb {
-    background-color: color-mix(in oklab, var(--text) 22%, transparent);
+    background-color: color-mix(in oklab, var(--text) 13%, transparent);
   }
   [data-scrolling]::-webkit-scrollbar-thumb:hover,
   ::-webkit-scrollbar-thumb:active {
-    background-color: color-mix(in oklab, var(--text) 36%, transparent);
+    background-color: color-mix(in oklab, var(--text) 26%, transparent);
   }
   ::-webkit-scrollbar-track,
   ::-webkit-scrollbar-corner {
     background: transparent;
+  }
+  /* Equal room at both ends, so the thumb never runs into a rounded corner at one end only. */
+  ::-webkit-scrollbar-track:vertical {
+    margin-block: 6px;
+  }
+  ::-webkit-scrollbar-track:horizontal {
+    margin-inline: 6px;
   }
 
   button {
@@ -855,6 +864,21 @@
   transition: transform var(--dur-slide) var(--ease-slide);
   will-change: transform;
 }
+/* A thumb's first placement appears in place; only later moves slide. */
+.seg-thumb[data-still],
+.nav-thumb[data-still] {
+  transition: none;
+}
+/* A settings section arrives with a short rise, so switching reads as one motion. */
+.settings-pane {
+  animation: pane-in 220ms var(--ease) both;
+}
+@keyframes pane-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
 
 /* Canvas overlay, refined (Doop and Gui weight): hairline outline, corner grips, quiet labels. */
 .frame-label {
@@ -904,15 +928,24 @@
 .home {
   background: var(--surface);
 }
-.home-search {
-  transition: background-color var(--dur-fast) var(--ease);
+/* Search fields (home and title bar): a faint fill inside a mild hairline, so they read as
+   fields at a glance without shouting. */
+.field-search {
+  background: color-mix(in oklab, var(--text) 2.5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--border);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
 }
-.home-search:hover {
-  background: var(--hover);
+.field-search:hover {
+  background: color-mix(in oklab, var(--text) 4.5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 16%, transparent);
 }
-.home-search:focus-within {
+.field-search:focus-within {
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 55%, var(--border)),
+    0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent);
 }
 /* Cards arrive with Paper's soft entrance: a short rise out of a slight blur, one after another. */
 .home-grid > li {
@@ -938,6 +971,22 @@
   background: var(--canvas);
   box-shadow: inset 0 0 0 1px var(--hairline);
   transition: box-shadow var(--dur-fast) var(--ease);
+}
+.home-canvas {
+  background-color: var(--canvas-page, var(--canvas));
+  background-image: radial-gradient(circle at center, var(--dot) 0.9px, transparent 1.1px);
+  background-size: 12px 12px;
+  background-position: 6px 6px;
+}
+/* An empty project: one blank frame waiting on the canvas. */
+.home-empty-frame {
+  width: 34%;
+  aspect-ratio: 4 / 3;
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--text) 12%, transparent),
+    0 2px 10px rgb(0 0 0 / 0.12);
 }
 .home-card:disabled .home-thumb {
   opacity: 0.6;

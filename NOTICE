@@ -70,13 +70,24 @@ OpenPencil — https://github.com/open-pencil/open-pencil — MIT
 ibelick/skills — https://github.com/ibelick/skills — MIT
   Nothing ported yet (step 8: extract-taste method, measure.mjs, canvas/).
 
+Bundled icon sets (src-tauri/assets/icons/, built by scripts/build-icons.mjs), offered to agents:
+  Lucide — https://lucide.dev — ISC. Copyright (c) Lucide Contributors; parts (c) Cole Bemis (Feather, MIT).
+  Tabler Icons — https://tabler.io/icons — MIT. Copyright (c) 2020-2026 Paweł Kuna.
+  Phosphor Icons — https://phosphoricons.com — MIT. Copyright (c) 2023 Phosphor Icons.
+  Simple Icons — https://simpleicons.org — CC0-1.0. The logos are trademarks of their owners and
+  are offered only for referring to those brands.
+
 Bundled typefaces (SIL Open Font License 1.1), used in designs and the font picker:
   Inter, Manrope, DM Sans, Plus Jakarta Sans, Instrument Sans, Instrument Serif, Onest,
   Space Grotesk, Bricolage Grotesque, Fraunces, Newsreader, JetBrains Mono (via Fontsource),
+  Hedvig Letters Serif, Hedvig Letters Sans, Halant, Cal Sans (via Fontsource),
   and Geist and Geist Mono (Vercel). Each remains under its own OFL-1.1 licence.
+  Instrument Sans and Hedvig Letters Serif are also Beryl's own interface and display faces
+  (src/ui/fonts/).
 
 Inspiration, no code or text copied (the agent design brief in src-tauri/src/mcp/guide.rs,
 and the taste studies behind the home screen and title bar):
   Taste Skill (Leonxlnx/taste-skill), Impeccable (pbakaus/impeccable), Uizze, ibelick's
   extract-taste (ibelick/skills), Emil Kowalski's animation writing, shadcn/ui component
-  anatomy, UI UX Pro Max, Monocode (hardbeat920/monocode), Paper (paper.design), Zeron.
+  anatomy, UI UX Pro Max, Jakub Krehel's skills (jakubkrehel/skills), Hallmark (Nutlope/hallmark),
+  Monocode (hardbeat920/monocode), Paper (paper.design), Zeron.

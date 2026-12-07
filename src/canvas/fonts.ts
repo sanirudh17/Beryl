@@ -6,6 +6,11 @@
  * frames that name it (`FontFace` from an ArrayBuffer).
  */
 
+import calSans from '@fontsource/cal-sans/files/cal-sans-latin-400-normal.woff2?url'
+import halant400 from '@fontsource/halant/files/halant-latin-400-normal.woff2?url'
+import halant600 from '@fontsource/halant/files/halant-latin-600-normal.woff2?url'
+import hedvigSans from '@fontsource/hedvig-letters-sans/files/hedvig-letters-sans-latin-400-normal.woff2?url'
+import hedvigSerif from '@fontsource/hedvig-letters-serif/files/hedvig-letters-serif-latin-400-normal.woff2?url'
 import instrumentSerifItalic from '@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2?url'
 import instrumentSerif from '@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2?url'
 import bricolage from '@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2?url'
@@ -51,6 +56,18 @@ export const FONTS: Font[] = [
   { family: 'Plus Jakarta Sans', category: 'Sans', faces: [v(jakarta)], stack: '"Plus Jakarta Sans", sans-serif' },
   { family: 'Instrument Sans', category: 'Sans', faces: [v(instrumentSans)], stack: '"Instrument Sans", sans-serif' },
   { family: 'Onest', category: 'Sans', faces: [v(onest)], stack: 'Onest, sans-serif' },
+  {
+    family: 'Hedvig Letters Sans',
+    category: 'Sans',
+    faces: [{ url: hedvigSans, weight: '400', style: 'normal' }],
+    stack: '"Hedvig Letters Sans", sans-serif',
+  },
+  {
+    family: 'Cal Sans',
+    category: 'Display',
+    faces: [{ url: calSans, weight: '400', style: 'normal' }],
+    stack: '"Cal Sans", sans-serif',
+  },
   { family: 'Space Grotesk', category: 'Display', faces: [v(spaceGrotesk)], stack: '"Space Grotesk", sans-serif' },
   {
     family: 'Bricolage Grotesque',
@@ -78,6 +95,21 @@ export const FONTS: Font[] = [
       { url: instrumentSerifItalic, weight: '400', style: 'italic' },
     ],
     stack: '"Instrument Serif", serif',
+  },
+  {
+    family: 'Hedvig Letters Serif',
+    category: 'Serif',
+    faces: [{ url: hedvigSerif, weight: '400', style: 'normal' }],
+    stack: '"Hedvig Letters Serif", serif',
+  },
+  {
+    family: 'Halant',
+    category: 'Serif',
+    faces: [
+      { url: halant400, weight: '400', style: 'normal' },
+      { url: halant600, weight: '600', style: 'normal' },
+    ],
+    stack: 'Halant, serif',
   },
   { family: 'Geist Mono', category: 'Mono', faces: [v(geistMono)], stack: '"Geist Mono", monospace' },
   { family: 'JetBrains Mono', category: 'Mono', faces: [v(jetbrains)], stack: '"JetBrains Mono", monospace' },

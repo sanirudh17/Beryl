@@ -5,8 +5,9 @@
  */
 
 import * as RTooltip from '@radix-ui/react-tooltip'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { AskDialog, useMcpBridge } from '../agents/bridge'
+import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
@@ -94,6 +95,22 @@ export function Shell() {
     void useWorkspace.getState().init()
   }, [])
   const home = useWorkspace((s) => s.ready && s.activeId === null)
+  const activeId = useWorkspace((s) => s.activeId)
+  const pageId = useDoc((s) => s.pageId)
+  const main = useRef<HTMLElement>(null)
+  // Switching tabs (or pages) settles the new view in with a short fade and rise, instead of a cut.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: plays when the visible tab or page changes
+  useEffect(() => {
+    const el = main.current
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    el.animate(
+      [
+        { opacity: 0.35, transform: 'translateY(4px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' },
+    )
+  }, [activeId, home ? null : pageId])
   const panels = useSettings((s) => s.settings.panels)
   const glass = useSettings((s) => effectiveMaterial(s.settings, s.env) === 'glass')
   const { dock } = useDock()
@@ -108,14 +125,22 @@ export function Shell() {
     <RTooltip.Provider delayDuration={500} skipDelayDuration={200}>
       <div className="flex h-full flex-col bg-window">
         <TitleBar />
-        <main className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]">
+        <main
+          ref={main}
+          className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]"
+        >
           {home ? (
             <Home />
           ) : (
             <>
-              <Canvas inset={glass ? { left: left - GAP, right: right - GAP } : undefined} free={{ left, right }} />
+              <Canvas inset={glass ? { left, right, y: GAP } : undefined} free={{ left, right }} />
 
-              <ActionRow left={left} right={right} />
+              {/* Glass: the row sits inside the canvas sheet, a gap in from its edges. */}
+              <ActionRow
+                left={glass ? left + GAP : left}
+                right={glass ? right + GAP : right}
+                top={glass ? GAP * 2 : GAP}
+              />
 
               <div className="pointer-events-none absolute inset-0 flex gap-2 p-2">
                 {panels.leftOpen && (

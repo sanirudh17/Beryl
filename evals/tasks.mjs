@@ -396,6 +396,28 @@ export const TASKS = [
     },
   },
   {
+    name: 'put a bundled icon in a button',
+    async run(t) {
+      const f = await t.frame(
+        '<button data-b-name="Cart" style="display:flex;gap:8px;align-items:center;padding:10px 16px">Cart</button>',
+      )
+      const r = await t.call('search_icons', { query: 'shopping cart', set: 'lucide', limit: 3, size: 18, stroke: 1.5 })
+      expect(r.json.results.length > 0 && r.json.results[0].id.includes('cart'), 'found a cart')
+      t.budget('search_icons', r.ms, 50)
+      // The button is a text layer, so the icon goes in by replacing it with markup that keeps the text.
+      const svg = r.json.results[0].svg
+      await t.ops(f, [
+        {
+          op: 'replace_html',
+          id: await t.id(f, 'Cart'),
+          html: `<button data-b-name="Cart" style="display:flex;gap:8px;align-items:center;padding:10px 16px">${svg}Cart</button>`,
+        },
+      ])
+      const html = await t.html(f)
+      expect(html.includes('<svg') && html.includes('stroke-width="1.5"'), 'icon inserted')
+    },
+  },
+  {
     name: 'export static HTML',
     async run(t) {
       const f = await t.frame(CARD('Export me', 'Out', 'Now'))

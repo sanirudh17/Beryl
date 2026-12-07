@@ -16,7 +16,7 @@ use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotation
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{AgentStatus, Mcp, Target, frame, guide, lint, stream};
+use super::{AgentStatus, Mcp, Target, frame, guide, icons, lint, stream};
 use crate::documents::Workspace;
 
 pub struct Ctx {
@@ -149,6 +149,12 @@ fn defs() -> Vec<Def> {
         d("inspect_frame", "quality", true, true,
           "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast) with ids, plus the design in use: fonts, text styles, colours, fills, radii.",
           schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
+        d("search_icons", "assets", true, true,
+          "Bundled icons (Lucide, Tabler, Phosphor; 9,500+) by name or meaning, as SVG ready for write_html. No query lists the sets. Keep one set per design.",
+          schema(json!({"query": s("What the icon shows, e.g. \"shopping cart\""), "set": s("lucide, tabler or phosphor"), "limit": n("Max results (default 12)"), "size": n("Pixels (default 24)"), "stroke": n("Stroke width for line sets")}), &[], false)),
+        d("search_logos", "assets", false, true,
+          "Brand logos (Simple Icons, 3,400+) as SVG in the brand colour, or mono. For referring to a brand (integrations, sign-in), never as the product's own mark.",
+          schema(json!({"query": s("Brand name"), "limit": n("Max results (default 6)"), "size": n("Pixels (default 24)"), "mono": json!({"type": "boolean"})}), &["query"], false)),
         d("lint", "quality", true, true,
           "Design lint of a frame (or a layer's subtree): contrast, touch targets, text size, spacing and radius scale, tokens, naming, structure. Presets: recommended (default), strict, accessibility. Findings carry ids and, where safe, a fix.",
           schema(json!({"id": s("Frame id, or a layer inside it"), "preset": s("recommended, strict or accessibility"), "rules": json!({"type": "array", "items": {"type": "string"}, "description": "Only these rule ids"})}), &["id"], true)),
@@ -800,6 +806,20 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let mut v = frame::eval(&loaded, frame::INSPECT, &Value::Null).await?;
             v["frame"] = json!(f);
             Ok(Out::Json(v))
+        }
+
+        "search_icons" => {
+            let limit = num(a, "limit").unwrap_or(12.0).clamp(1.0, 60.0) as usize;
+            let size = num(a, "size").unwrap_or(24.0).clamp(8.0, 512.0) as u32;
+            let q = opt(a, "query").unwrap_or_default();
+            Ok(Out::Json(icons::search_icons(&q, opt(a, "set").as_deref(), limit, size, num(a, "stroke").map(|w| w.clamp(0.5, 4.0)))))
+        }
+
+        "search_logos" => {
+            let limit = num(a, "limit").unwrap_or(6.0).clamp(1.0, 30.0) as usize;
+            let size = num(a, "size").unwrap_or(24.0).clamp(8.0, 512.0) as u32;
+            let mono = a.get("mono").and_then(Value::as_bool).unwrap_or(false);
+            Ok(Out::Json(icons::search_logos(&req(a, "query")?, limit, size, mono)))
         }
 
         "lint" | "fix_lint" => {

@@ -10,6 +10,7 @@
 
 pub mod frame;
 mod guide;
+mod icons;
 mod lint;
 pub mod shim;
 mod stream;
@@ -278,6 +279,7 @@ impl ServerHandler for Server {
 
 /// Starts the server on a random loopback port.
 pub fn start(app: &AppHandle) {
+    icons::warm();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(err) = serve(app).await {

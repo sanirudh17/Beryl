@@ -131,7 +131,7 @@ function Presence() {
   )
 }
 
-export function ActionRow({ left, right }: { left: number; right: number }) {
+export function ActionRow({ left, right, top }: { left: number; right: number; top: number }) {
   const projectName = useDoc((s) => s.project?.name ?? '')
   const pageName = useDoc((s) => s.pages.find((p) => p.id === s.pageId)?.name ?? '')
   const update = useSettings((s) => s.update)
@@ -140,10 +140,10 @@ export function ActionRow({ left, right }: { left: number; right: number }) {
 
   return (
     <div
-      className="@container pointer-events-none absolute top-2 z-20 flex h-11 items-center gap-2"
-      style={{ left, right }}
+      className="@container pointer-events-none absolute z-20 flex h-9 items-center gap-2"
+      style={{ left, right, top }}
     >
-      <div className="island pointer-events-auto flex h-11 min-w-[112px] shrink items-center @max-[420px]:hidden gap-1.5 pr-3 pl-3.5">
+      <div className="island pointer-events-auto flex h-9 min-w-[96px] shrink items-center @max-[420px]:hidden gap-1.5 pr-1.5 pl-3">
         <span className="contents @max-[600px]:hidden">
           <span className="t-body max-w-[160px] truncate text-ink-2">{projectName}</span>
           <I.chevronRight size={12} className="shrink-0 text-ink-3" />
@@ -154,7 +154,7 @@ export function ActionRow({ left, right }: { left: number; right: number }) {
 
       <div className="flex-1" />
 
-      <div className="island pointer-events-auto flex h-11 shrink-0 items-center gap-0.5 pr-1.5 pl-1.5">
+      <div className="island pointer-events-auto flex h-9 shrink-0 items-center gap-0.5 px-1">
         <Presence />
         <MenuButton icon={I.import} label="Import">
           <Menu.Label className="menu-label">Bring in</Menu.Label>
@@ -192,7 +192,14 @@ export function ActionRow({ left, right }: { left: number; right: number }) {
         <Tip label="Play prototype" keys="Shift Space">
           <Button variant="ghost" size="sm" icon={I.play} aria-label="Play prototype" />
         </Tip>
-        <Button variant="ink" size="sm" icon={I.sparkles} className="mx-1" onClick={openAgent} aria-label="Connect AI">
+        <Button
+          variant="ink"
+          size="sm"
+          icon={I.sparkles}
+          className="mx-0.5"
+          onClick={openAgent}
+          aria-label="Connect AI"
+        >
           <span className="@max-[520px]:hidden">Connect AI</span>
         </Button>
         <ThemeMenu />

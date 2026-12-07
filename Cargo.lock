@@ -267,6 +267,7 @@ dependencies = [
  "base64 0.22.1",
  "beryl-core",
  "image",
+ "miniz_oxide 0.8.9",
  "rand 0.9.5",
  "rmcp",
  "rusqlite",

@@ -135,7 +135,7 @@ export function Canvas({
   inset,
   free,
 }: {
-  inset?: { left: number; right: number }
+  inset?: { left: number; right: number; y: number }
   free: { left: number; right: number }
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -153,6 +153,7 @@ export function Canvas({
   const offset = inset?.left ?? 0
   viewport.left = free.left - offset
   viewport.right = free.right - (inset?.right ?? 0)
+  viewport.top = 52 - (inset?.y ?? 0)
   viewport.width = size.w
   viewport.height = size.h
 
@@ -252,7 +253,11 @@ export function Canvas({
       role="application"
       aria-label="Canvas"
       className="canvas-ground canvas-sheet absolute inset-0 touch-none overflow-hidden select-none"
-      style={{ cursor, backgroundImage: 'none', ...(inset ? { left: inset.left, right: inset.right } : null) }}
+      style={{
+        cursor,
+        backgroundImage: 'none',
+        ...(inset ? { left: inset.left, right: inset.right, top: inset.y, bottom: inset.y } : null),
+      }}
       onPointerDown={(e) => {
         if (e.button === 1 || (e.button === 0 && (space.current || tool === 'hand'))) {
           e.currentTarget.setPointerCapture(e.pointerId)

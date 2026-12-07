@@ -87,12 +87,26 @@ document.addEventListener(
   { passive: true },
 )
 
-// Show focus rings only after keyboard use (see base.css).
+// Show focus rings only after keyboard navigation (see base.css).
+const NAV_KEYS = new Set([
+  'Tab',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+])
 window.addEventListener('pointerdown', () => (document.documentElement.dataset.input = 'pointer'), true)
 window.addEventListener(
   'keydown',
   (e) => {
-    if (!['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) document.documentElement.dataset.input = 'keyboard'
+    // Only keys that move focus count: a shortcut (Ctrl K, a screenshot hotkey) or typing must not
+    // light a ring on whatever was last clicked.
+    if (NAV_KEYS.has(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey)
+      document.documentElement.dataset.input = 'keyboard'
   },
   true,
 )

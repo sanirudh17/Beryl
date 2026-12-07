@@ -2,7 +2,7 @@
 /** Left island: Pages, Layers, Assets and Code. Their content arrives with the document model (step 2). */
 
 import * as Tabs from '@radix-ui/react-tabs'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useDoc } from '../doc/store'
 import { Layers } from '../panels/Layers'
@@ -10,7 +10,7 @@ import { Pages } from '../panels/Pages'
 import { useSettings } from '../state/settings'
 import { type LeftTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Empty, IconTile, Kbd, ResizeHandle } from '../ui/kit'
+import { Empty, IconTile, Kbd, ResizeHandle, useThumb } from '../ui/kit'
 
 const TABS: { id: LeftTab; label: string }[] = [
   { id: 'pages', label: 'Pages' },
@@ -26,12 +26,7 @@ export const LEFT_DEFAULT = 248
 /** Island tabs: a segmented strip whose thumb slides to the active tab. */
 export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; label: string }[]; value: T }) {
   const list = useRef<HTMLDivElement>(null)
-  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the active tab changes
-  useLayoutEffect(() => {
-    const el = list.current?.querySelector<HTMLElement>('[data-state="active"]')
-    if (el) setThumb({ x: el.offsetLeft, w: el.offsetWidth })
-  }, [value])
+  const thumb = useThumb(list, '[data-state="active"]', value)
   return (
     <div className="px-2 pt-2 pb-1.5">
       <Tabs.List ref={list} className="seg relative flex h-8 p-0.5" aria-label="Panel">
@@ -39,6 +34,7 @@ export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; l
           <span
             aria-hidden
             className="seg-thumb absolute top-0.5 bottom-0.5 left-0"
+            data-still={!thumb.slide || undefined}
             style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
           />
         )}

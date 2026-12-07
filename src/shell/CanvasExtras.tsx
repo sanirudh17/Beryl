@@ -112,7 +112,7 @@ export function CanvasExtras() {
               <button
                 type="button"
                 aria-label={`Zoom ${Math.round(zoom * 100)}%`}
-                className="t-num h-8 w-[60px] rounded-control text-[12px] font-medium text-ink transition-colors motion hover:bg-[var(--hover)] data-[state=open]:bg-[var(--press)]"
+                className="t-num h-8 w-[60px] pt-[0.5px] rounded-control text-[12px] font-medium text-ink transition-colors motion hover:bg-[var(--hover)] data-[state=open]:bg-[var(--press)]"
               >
                 {Math.round(zoom * 100)}%
               </button>

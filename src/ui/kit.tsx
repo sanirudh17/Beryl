@@ -15,6 +15,58 @@ import type { IconType } from './icons'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
+export interface Thumb {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** False for the first placement, which appears in place instead of sliding in from 0. */
+  slide: boolean
+}
+
+/**
+ * The sliding highlight behind segmented controls, panel tabs and the settings nav. Measures the
+ * active item (matched by `selector` inside `ref`) when `key` changes, when the strip resizes and
+ * once web fonts finish loading, so it never rests on a stale width (D-118).
+ */
+export function useThumb(ref: { current: HTMLElement | null }, selector: string, key: unknown) {
+  const [thumb, setThumb] = useState<Thumb | null>(null)
+  const observed = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null)
+  const measure = useCallback(
+    (tries = 0): void => {
+      const strip = ref.current
+      // Content in a portal (a dialog) mounts a frame after it opens: look again shortly.
+      if (!strip) {
+        if (tries < 10) requestAnimationFrame(() => measure(tries + 1))
+        return
+      }
+      if (observed.current?.el !== strip) {
+        observed.current?.ro.disconnect()
+        const ro = new ResizeObserver(() => measure())
+        ro.observe(strip)
+        observed.current = { el: strip, ro }
+      }
+      const el = strip.querySelector<HTMLElement>(selector)
+      if (!el) return setThumb(null)
+      const next = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }
+      setThumb((t) =>
+        t && t.x === next.x && t.y === next.y && t.w === next.w && t.h === next.h ? t : { ...next, slide: t !== null },
+      )
+    },
+    [ref, selector],
+  )
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` is the change that moves the thumb
+  useLayoutEffect(() => measure(), [measure, key])
+  useLayoutEffect(() => {
+    void document.fonts?.ready.then(() => measure())
+    return () => {
+      observed.current?.ro.disconnect()
+      observed.current = null
+    }
+  }, [measure])
+  return thumb
+}
+
 /**
  * Arrow-key movement for a radiogroup of buttons: arrows move focus and select, Home/End jump.
  * Only the checked radio is in the tab order (roving tabindex), as WAI-ARIA describes.
@@ -61,7 +113,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[background-color,color,box-shadow] motion',
         'disabled:pointer-events-none disabled:opacity-45',
         size === 'md' ? 'h-8 text-[13px]' : 'h-7 text-[12px]',
+        // Instrument Sans at 12–13 px rounds its baseline a device pixel high at 125% scaling:
+        // half a pixel of top padding puts the label on the optical centre (D-117).
+        'pt-[0.5px]',
         iconOnly ? (size === 'md' ? 'w-8' : 'w-7') : size === 'md' ? 'px-3' : 'px-2.5',
+        // A leading icon carries empty space inside its box: trim the padding on that side so the
+        // content looks centred, not just measures centred.
+        Icon && !iconOnly && (size === 'md' ? 'pl-2.5' : 'pl-2'),
         VARIANT[variant],
         className,
       )}
@@ -175,14 +233,7 @@ export function Segmented<T extends string>({
   stretch?: boolean
 }) {
   const wrap = useRef<HTMLDivElement>(null)
-  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null)
-  useLayoutEffect(() => {
-    const el = wrap.current?.querySelector<HTMLElement>('[aria-checked="true"]')
-    if (!el) return
-    const x = el.offsetLeft
-    const w = el.offsetWidth
-    setThumb((t) => (t && t.x === x && t.w === w ? t : { x, w }))
-  })
+  const thumb = useThumb(wrap, '[aria-checked="true"]', value)
   return (
     <div
       ref={wrap}
@@ -199,6 +250,7 @@ export function Segmented<T extends string>({
         <span
           aria-hidden
           className="seg-thumb absolute top-0.5 bottom-0.5"
+          data-still={!thumb.slide || undefined}
           style={{ width: thumb.w, transform: `translateX(${thumb.x - 2}px)`, left: 2 }}
         />
       )}

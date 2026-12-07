@@ -44,12 +44,23 @@ function Card({ p }: { p: RecentItem }) {
         title={p.path.startsWith('preview://') ? undefined : p.path}
         className="home-card block w-full text-left disabled:cursor-default"
       >
-        <div className="home-thumb relative aspect-[16/10] overflow-hidden rounded-[10px]">
+        {/* The card is a little canvas: the page ground and its dot grid, with the frames on it. */}
+        <div
+          className={cx('home-thumb relative aspect-[16/10] overflow-hidden rounded-[10px]', p.exists && 'home-canvas')}
+        >
           {p.thumb ? (
-            <img src={p.thumb} alt="" className="absolute inset-0 m-auto max-h-[82%] max-w-[86%] object-contain" />
+            <img
+              src={p.thumb}
+              alt=""
+              className="absolute inset-0 m-auto max-h-[80%] max-w-[84%] object-contain drop-shadow-[0_2px_8px_rgb(0_0_0/0.18)]"
+            />
+          ) : p.exists ? (
+            <div className="absolute inset-0 grid place-items-center">
+              <span className="home-empty-frame" />
+            </div>
           ) : (
             <div className="absolute inset-0 grid place-items-center text-ink-3">
-              {p.exists ? <I.folder size={28} /> : <I.alert size={26} />}
+              <I.alert size={26} />
             </div>
           )}
         </div>
@@ -119,9 +130,11 @@ export function Home() {
     <div className="home absolute inset-0 overflow-auto">
       <div className="mx-auto flex max-w-[1080px] flex-col gap-12 px-12 pt-16 pb-20">
         <header className="flex flex-wrap items-center gap-2">
-          <h1 className="mr-auto text-[30px] leading-[36px] font-[420] tracking-[-0.025em] text-ink">Projects</h1>
+          <h1 className="mr-auto font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink">
+            Projects
+          </h1>
           {recent.length > 0 && (
-            <label className="home-search mr-1 flex h-8 w-[200px] items-center gap-2 rounded-control px-2.5 text-ink-3">
+            <label className="field-search mr-1 flex h-8 w-[220px] items-center gap-2 rounded-control px-2.5 text-ink-3">
               <I.search size={15} />
               <input
                 value={q}

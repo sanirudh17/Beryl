@@ -375,11 +375,11 @@ export function TitleBar() {
         onClick={() => setPaletteOpen(true)}
         aria-label="Search and run commands"
         aria-keyshortcuts="Control+K"
-        className="flex h-8 shrink items-center gap-2 rounded-control px-2.5 text-ink-3 transition-colors motion hover:bg-[var(--hover)] hover:text-ink-2"
+        className="field-search flex h-7 w-[240px] min-w-[96px] shrink items-center gap-2 rounded-control pr-2 pl-2.5 text-ink-3 hover:text-ink-2"
       >
-        <I.search size={15} />
-        <span className="t-secondary truncate">Search</span>
-        <span className="t-secondary ml-1 text-ink-3 @max-[900px]:hidden">Ctrl K</span>
+        <I.search size={14} />
+        <span className="t-secondary flex-1 truncate text-left">Search</span>
+        <span className="t-secondary text-ink-3 @max-[900px]:hidden">Ctrl K</span>
       </button>
 
       <div className="h-full w-3" data-tauri-drag-region />

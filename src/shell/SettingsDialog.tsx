@@ -6,7 +6,7 @@
 
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Slider from '@radix-ui/react-slider'
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import mark from '../../assets/brand/beryl-mark.svg'
 import type { AccentPreset, CanvasBgPreset } from '../bindings'
@@ -14,7 +14,7 @@ import { useSettings } from '../state/settings'
 import { type SettingsSection, TOOLS, useUi } from '../state/ui'
 import { contrast, customAccent } from '../ui/color'
 import { I, type IconType } from '../ui/icons'
-import { cx, Empty, IconButton, IconTile, Kbd, radioKeys, Segmented } from '../ui/kit'
+import { cx, Empty, IconButton, IconTile, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconType }[] = [
@@ -503,12 +503,13 @@ export function SettingsDialog() {
   )
   // The highlight slides between sections, like the segmented controls.
   const nav = useRef<HTMLElement>(null)
-  const [thumb, setThumb] = useState<number | null>(null)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the section changes or the dialog opens
+  const thumb = useThumb(nav, '[data-on]', `${section}:${settingsOpen}`)
+  const pane = useRef<HTMLDivElement>(null)
+  // A new section starts at its top.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll resets when the section changes
   useLayoutEffect(() => {
-    const el = nav.current?.querySelector<HTMLElement>('[data-on]')
-    setThumb(el ? el.offsetTop : null)
-  }, [section, settingsOpen])
+    pane.current?.scrollTo({ top: 0 })
+  }, [section])
   const current = SECTIONS.find((s) => s.id === section)
   return (
     <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
@@ -533,7 +534,8 @@ export function SettingsDialog() {
               <span
                 aria-hidden
                 className="nav-on nav-thumb pointer-events-none absolute right-3 left-3 h-9 rounded-[9px]"
-                style={{ transform: `translateY(${thumb}px)`, top: 0 }}
+                data-still={!thumb.slide || undefined}
+                style={{ transform: `translateY(${thumb.y}px)`, top: 0 }}
               />
             )}
             {SECTIONS.map((s) => {
@@ -562,8 +564,8 @@ export function SettingsDialog() {
                 <IconButton icon={I.close} label="Close settings" />
               </Dialog.Close>
             </div>
-            <div className="min-h-0 flex-1 overflow-auto">
-              <div className="mx-auto w-full max-w-[680px] px-10 pt-10 pb-12">
+            <div ref={pane} className="min-h-0 flex-1 overflow-auto">
+              <div key={section} className="settings-pane mx-auto w-full max-w-[680px] px-10 pt-10 pb-12">
                 <h2 className="mb-8 text-[24px] leading-8 font-semibold tracking-[-0.4px] text-ink">
                   {current?.label}
                 </h2>
