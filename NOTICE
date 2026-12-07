@@ -62,7 +62,10 @@ Zeron — https://github.com/zeronsh/zeron — MIT
   Nothing vendored yet (step 4: crates/harness and crates/proto).
 
 OpenPencil — https://github.com/open-pencil/open-pencil — MIT
-  Nothing vendored yet (step 13: open-pencil-fig crate; packages/fig encoder port).
+  Copyright (c) 2026 Danila Poyarkov and OpenPencil contributors.
+  Ported: the design lint rule set, rule ids, thresholds, spacing and radius scales and presets
+  (packages/core/src/lint), rewritten for HTML in src-tauri/src/mcp/lint.rs.
+  Planned (step 13): open-pencil-fig crate; packages/fig encoder port.
 
 ibelick/skills — https://github.com/ibelick/skills — MIT
   Nothing ported yet (step 8: extract-taste method, measure.mjs, canvas/).

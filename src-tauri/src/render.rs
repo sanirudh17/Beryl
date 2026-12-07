@@ -44,6 +44,18 @@ impl Loaded {
         platform::capture(&self.w).await
     }
 
+    /// Re-rasterises the loaded document at another scale without loading it again: layout is in
+    /// CSS pixels, so boxes read at one scale still hold. Waits two frames for the repaint.
+    pub async fn rescale(&self, width: f64, height: f64, scale: f64) -> Result<f64, String> {
+        let scale = scale.clamp(0.1, 4.0).min(MAX_SIDE / width.max(height));
+        platform::prepare(&self.w, width, height, scale)?;
+        self.w
+            .eval("window.__painted = false; requestAnimationFrame(() => requestAnimationFrame(() => { window.__painted = true }))")
+            .map_err(|e| e.to_string())?;
+        wait_until(&self.w, "window.__painted === true", Duration::from_secs(5)).await?;
+        Ok(scale)
+    }
+
     /// Evaluates a script in the render page (it reaches the design through `window.__doc()`) and
     /// returns its JSON result.
     pub async fn eval(&self, expr: &str) -> Result<serde_json::Value, String> {

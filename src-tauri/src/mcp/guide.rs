@@ -151,7 +151,7 @@ Run every line against the screenshot and fix what fails:
 
 Never ship these generated-UI tells: everything centred; three identical feature cards with emoji icons; purple-blue gradients; gradient text; glassmorphism without anything behind it; a drop shadow on every card; pill buttons with heavy shadows; "Revolutionize your workflow" copy; uniform 16 px gaps everywhere; stock-photo smiles.
 
-Then `inspect_frame` once more, and finish with a one-line verdict."#;
+Then `inspect_frame` and `lint` once more (`fix_lint` applies the mechanical fixes; `analyze` shows near-duplicate colours, stray type sizes and repeated structures worth making components), and finish with a one-line verdict."#;
 
 const MATERIALS: &str = r#"# Materials
 

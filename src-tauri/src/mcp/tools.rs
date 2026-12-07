@@ -16,7 +16,7 @@ use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotation
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{AgentStatus, Mcp, Target, frame, guide, stream};
+use super::{AgentStatus, Mcp, Target, frame, guide, lint, stream};
 use crate::documents::Workspace;
 
 pub struct Ctx {
@@ -149,6 +149,15 @@ fn defs() -> Vec<Def> {
         d("inspect_frame", "quality", true, true,
           "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast) with ids, plus the design in use: fonts, text styles, colours, fills, radii.",
           schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
+        d("lint", "quality", true, true,
+          "Design lint of a frame (or a layer's subtree): contrast, touch targets, text size, spacing and radius scale, tokens, naming, structure. Presets: recommended (default), strict, accessibility. Findings carry ids and, where safe, a fix.",
+          schema(json!({"id": s("Frame id, or a layer inside it"), "preset": s("recommended, strict or accessibility"), "rules": json!({"type": "array", "items": {"type": "string"}, "description": "Only these rule ids"})}), &["id"], true)),
+        d("fix_lint", "quality", false, false,
+          "Apply the safe fixes lint offers (text size, touch targets, spacing and radius to the scale, whole pixels). Pass ids to limit it to those layers.",
+          schema(json!({"id": s("Frame id"), "preset": s("Preset"), "ids": json!({"type": "array", "items": {"type": "string"}})}), &["id"], true)),
+        d("analyze", "quality", false, true,
+          "What a frame really uses: colours (with near-duplicates), type styles, spacing values (off-scale ones), and repeated structures that could become components.",
+          schema(json!({"id": s("Frame id"), "kind": s("colors, type, spacing or clusters (default all)")}), &["id"], true)),
         d("get_guidelines", "memory", true, true,
           "The project's guidelines for agents and the decisions recorded so far. Follow them.",
           schema(json!({}), &[], true)),
@@ -782,6 +791,61 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(Out::Json(v))
         }
 
+        "lint" | "fix_lint" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let f = ctx.frame_of(&project, &page, &id)?;
+            let name_of_preset = opt(a, "preset").unwrap_or_else(|| "recommended".into());
+            let mut rules = lint::preset(&name_of_preset);
+            let only = list(a, "rules");
+            if !only.is_empty() {
+                rules.as_object_mut().into_iter().for_each(|m| m.retain(|k, _| only.contains(k)));
+            }
+            let scope = if id == f { Value::Null } else { json!(id) };
+            let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
+            let arg = json!({"rules": rules, "target": lint::target_size(&name_of_preset), "scope": scope});
+            let v = frame::eval(&loaded, lint::LINT, &arg).await?;
+            drop(loaded);
+            let findings = v["findings"].as_array().cloned().unwrap_or_default();
+            if name == "lint" {
+                let n = |sev: &str| findings.iter().filter(|x| x["severity"] == sev).count();
+                return Ok(Out::Json(json!({
+                    "frame": f, "preset": name_of_preset, "checked": v["checked"],
+                    "counts": {"error": n("error"), "warning": n("warning"), "info": n("info")},
+                    "findings": findings.iter().take(120).collect::<Vec<_>>(),
+                })));
+            }
+            let ids = list(a, "ids");
+            let ops: Vec<Op> = findings
+                .iter()
+                .filter(|x| x["fix"].is_object())
+                .filter(|x| ids.is_empty() || x["id"].as_str().is_some_and(|i| ids.iter().any(|w| w == i)))
+                .filter_map(|x| {
+                    let id = x["id"].as_str()?.to_owned();
+                    let styles = x["fix"].as_object()?.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_owned))).collect();
+                    Some(Op::SetStyles { id, styles: beryl_core::ops::Entries(styles) })
+                })
+                .collect();
+            if ops.is_empty() {
+                return Ok(Out::Json(json!({"fixed": 0, "note": "nothing lint can fix safely; the rest needs design judgement"})));
+            }
+            let n = ops.len();
+            let r = apply(ctx, &project, &page, &f, None, ops, None)?;
+            let mut out = ops_out(&r);
+            merge(&mut out, json!({"fixed": n}));
+            Ok(Out::Json(out))
+        }
+
+        "analyze" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let f = ctx.frame_of(&project, &page, &id)?;
+            let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
+            let mut v = frame::eval(&loaded, lint::ANALYZE, &json!({"kind": opt(a, "kind")})).await?;
+            v["frame"] = json!(f);
+            Ok(Out::Json(v))
+        }
+
         "get_guidelines" => {
             let (project, _) = ctx.target(a)?;
             let (g, d) = ws.with(&project, |p| Ok((p.note("guidelines")?, p.note("decisions")?)))?;
@@ -1005,7 +1069,6 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
     // A layer: find its box, then render at a scale that makes it about SHOT_EDGE on its long side.
     let loaded = crate::render::load(&ctx.app, &doc.html, doc.w, doc.h, 1.0).await?;
     let r = frame::eval(&loaded, frame::RECT, &json!(id)).await?;
-    drop(loaded);
     let (x, y, w, h) = (r["x"].as_f64(), r["y"].as_f64(), r["w"].as_f64(), r["h"].as_f64());
     let (Some(x), Some(y), Some(w), Some(h)) = (x, y, w, h) else {
         return Err(format!("{id} is not rendered (hidden or empty)"));
@@ -1014,7 +1077,7 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
         return Err(format!("{id} has no size ({w}×{h})"));
     }
     let scale = scale.unwrap_or((SHOT_EDGE / w.max(h)).min(2.0)).min(8192.0 / long);
-    let loaded = crate::render::load(&ctx.app, &doc.html, doc.w, doc.h, scale).await?;
+    let scale = loaded.rescale(doc.w, doc.h, scale).await?;
     let png = frame::crop(&loaded.capture().await?, x, y, w, h, scale)?;
     Ok(Out::Image {
         png,

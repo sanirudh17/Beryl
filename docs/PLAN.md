@@ -58,8 +58,9 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [ ] Every §7 tool (80+), `canvas_guide` topics (workflow, layout, type, color, components, mobile, review, materials), core-25 default + `find_tools`/`call_tool`, descriptions < 400 chars, the Verdict rule
 - [ ] Keyless assets: bundled Lucide/Tabler/Phosphor/Material Symbols + Simple Icons; online Iconify, svgl, Openverse, Wikimedia (switchable, labelled); Beryl's own backgrounds library; `vectorize_image` via `vtracer`
 - [ ] Bring-your-own assets through the agent (user request, 2026-12-07): `upload_font` / `import_asset(url)` let an agent that found a new open-source font or an image on the web add it to the project. The fetch asks first; fonts are accepted only with an embeddable licence (OFL, Apache, MIT…), stored in `assets/` with their licence, listed in the font picker under "Project", and sent to frames as bytes (D-084). Unlicensed or unknown fonts get the closest open swap instead. Images keep source and licence for attribution in exports. Agents design on the canvas with these assets like any other.
-- [ ] `inspect_frame`, `lint` (OpenPencil's 18 rules + presets), `analyze`, `query_nodes`
-- [ ] Perf suite at the MCP boundary + ≥ 30 evals (fake agent replaying recorded calls) incl. review and material tasks — in CI
+- [x] `inspect_frame`, `lint` (OpenPencil's 18 rules + presets), `fix_lint`, `analyze`, `query_nodes` (D-113)
+- [x] Perf suite at the MCP boundary + 32 evals (`pnpm evals`), incl. a material task; all budgets met in a dev build (D-114)
+- [ ] Evals in CI (needs a headless app launch with a test token) and the review-layer tasks (once comments exist, step 9)
 - [ ] End-to-end check from Claude Code in a terminal
 
 ### Feedback fixes (2026-12-07)

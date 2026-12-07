@@ -2,7 +2,30 @@
 /**
  * A minimal MCP client over Streamable HTTP, for evals and checks: initialize, list tools, call
  * tools. Responses may come as JSON or as an SSE stream; both are read.
+ *
+ * It uses node:http on one keep-alive socket with Nagle off: fetch on Windows adds a ~15 ms
+ * floor per call, which would measure the client instead of Beryl.
  */
+
+import http from 'node:http'
+
+const agent = new http.Agent({ keepAlive: true, maxSockets: 1 })
+
+function send(url, headers, body) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(url, { method: 'POST', headers, agent }, (res) => {
+      const chunks = []
+      res.on('data', (c) => chunks.push(c))
+      res.on('end', () =>
+        resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }),
+      )
+      res.on('error', reject)
+    })
+    req.on('socket', (s) => s.setNoDelay(true))
+    req.on('error', reject)
+    req.end(body)
+  })
+}
 
 export async function connect(url, token) {
   let session = null
@@ -15,12 +38,12 @@ export async function connect(url, token) {
     ...(session ? { 'mcp-session-id': session } : {}),
   })
   async function post(body) {
-    const res = await fetch(url, { method: 'POST', headers: headers(), body: JSON.stringify(body) })
-    session = res.headers.get('mcp-session-id') ?? session
+    const res = await send(url, headers(), JSON.stringify(body))
+    session = res.headers['mcp-session-id'] ?? session
     if (res.status === 202) return null
-    const text = await res.text()
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${text}`)
-    const ct = res.headers.get('content-type') ?? ''
+    const text = res.text
+    if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}: ${text}`)
+    const ct = res.headers['content-type'] ?? ''
     const msgs = ct.includes('event-stream')
       ? text
           .split(/\r?\n/)
@@ -41,6 +64,7 @@ export async function connect(url, token) {
   })
   await post({ jsonrpc: '2.0', method: 'notifications/initialized' })
   return {
+    close: () => agent.destroy(),
     listTools: async () => (await request('tools/list', {})).tools,
     /** Calls a tool; returns { text, json, images, isError, ms }. */
     async call(name, args = {}) {

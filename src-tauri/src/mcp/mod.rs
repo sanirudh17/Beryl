@@ -10,6 +10,7 @@
 
 pub mod frame;
 mod guide;
+mod lint;
 pub mod shim;
 mod stream;
 mod tools;
