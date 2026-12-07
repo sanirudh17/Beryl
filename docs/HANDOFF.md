@@ -144,5 +144,12 @@ Done in step 5:
   - Added `src-tauri/src/mcp/mirror.rs` (Paper Mirror-inspired read-only loopback live preview server on `127.0.0.1:0` with revision-polling auto-refresh), exposed as MCP tool `mirror_frame` and Tauri command `mirror_frame` + `open_mirror_url`.
   - Built native UI integrations: `src/panels/Assets.tsx` (Left Island `Assets` tab for one-click inserting Design Kit patterns & Curated Backgrounds), `src/canvas/grab.ts` (`Ctrl+Shift+G` / Inspector "Grab for agent" attaching structured `<beryl_element>` chips into `AgentDock` + clipboard), and `MirrorButton` (`Shift+Space`) in `src/shell/ActionRow.tsx`.
   - Added eval tasks for `list_design_kits`/`get_design_pattern` and `mirror_frame` (39/39 passing); updated `NOTICE` and `docs/DECISIONS.md` (D-129).
+### 5. Step 6 — Direct-mode & ACP in-app agent harness + live AgentDock
+- **Done:**
+  - Built `src-tauri/src/harness/` (`job.rs` Windows Job Objects adapted from Zeron MIT; `adapters.rs` Direct-mode + ACP stream adapters for Claude Code, Codex, OpenCode, Pi, Grok Build, and Antigravity CLI with automatic Beryl MCP injection and cached logins only; `manager.rs` process manager with concurrency cap 4, FIFO wait queue, cancel, stderr secret redaction, and `agent-turn-event` streaming).
+  - Exposed `agent_send`, `agent_cancel`, `agent_sessions_status`, and `agent_sign_in` Tauri commands (bindings regenerated in `src/bindings.ts`).
+  - Built `src/agents/session.ts` and wired live conversation streaming into `src/shell/AgentDock.tsx` (`<beryl_context>` + grabbed `<beryl_element>` chips, Enter to send, Stop to cancel, streamed assistant text, collapsible thoughts, clickable tool-call rows that select/zoom canvas layers, New chat, and one-click sign-in terminal launcher; D-130).
+  - Updated `NOTICE`, `docs/PLAN.md` (Step 6 ticked), and `docs/DECISIONS.md`.
 - **Left:**
-  - Step 6 onward: Direct-mode agent harness (vendored trimmed Zeron harness), live AgentDock sends, and ACP mode.
+  - Step 7–8 refinements: full ACP Registry resolution, interactive permission cards inside the dock, access/effort pickers, per-turn undo/restore cards, and Design mode (`D`) numbered picks.
+  - Step 9 onward: parallel multi-agent presence/cursors/claims, multiplayer, Design system/Taste boards, Materials, Review layer, Linked repo, and Figma import/export.

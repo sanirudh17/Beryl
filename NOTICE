@@ -66,7 +66,9 @@ Tailwind CSS — https://github.com/tailwindlabs/tailwindcss — MIT
   in assets/TAILWIND-LICENSE; used to compile classes to inline styles.
 
 Zeron — https://github.com/zeronsh/zeron — MIT
-  Nothing vendored yet (step 4: crates/harness and crates/proto).
+  Step 6: Windows Job Object process-tree isolation (crates/harness/src/windows_process.rs) and
+  secret-redacting Direct-mode CLI stream adapters (crates/harness/src/{claude,codex,opencode,pi,acp})
+  adapted into src-tauri/src/harness/{job.rs,adapters.rs,manager.rs} with zero provider keys.
 
 OpenPencil — https://github.com/open-pencil/open-pencil — MIT
   Copyright (c) 2026 Danila Poyarkov and OpenPencil contributors.

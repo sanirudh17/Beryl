@@ -79,8 +79,9 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 6 — Agent harness (Direct mode)
 
-- [ ] Vendor + trim Zeron harness (D-012), MIT notice; detection, version and compatibility states, sign-in launchers, process manager (cap 4, queue, cancel, restart, crash monitor, Job Objects)
-- [ ] Direct: Claude Code, Codex, OpenCode, Pi (+ MCP bridge, D-013), headless Grok Build and Antigravity
+- [x] Adapted Zeron harness patterns (D-012, MIT notice in `NOTICE`): detection, sign-in terminal launcher (`agent_sign_in`), process manager (`src-tauri/src/harness/manager.rs`: concurrency cap 4, FIFO wait queue, cancel, crash/exit monitor, Windows Job Objects in `job.rs`, per-session MCP bearer tokens)
+- [x] Direct + ACP turn execution (`src-tauri/src/harness/adapters.rs`): Claude Code (`stream-json` + `--mcp-config`), Codex (`codex exec --json` + `-c mcp_servers.beryl.*`), OpenCode (`opencode run --format json` + `OPENCODE_CONFIG_CONTENT`), Pi (`--mode json` + Beryl MCP env), Grok Build, and Antigravity CLI (`agy acp` with `mcpServers` injection)
+- [x] Wired live `AgentDock` composer (`src/agents/session.ts`, `src/shell/AgentDock.tsx`): sends `<beryl_context>` + grabbed `<beryl_element>` chips, streams assistant text, collapsible thoughts, clickable tool-call rows, Stop/Cancel, New chat, and one-click Sign-in terminal launcher (D-130)
 
 ## Step 7 — ACP mode
 

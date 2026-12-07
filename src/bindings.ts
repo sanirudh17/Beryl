@@ -86,6 +86,10 @@ export const commands = {
 	agentsDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentInfo_Serialize[]>("agents_detect", undefined, options),
 	/**  Discover live models for one agent or all installed agents. */
 	agentsModels: (agentId: string | null, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<AgentModels_Serialize[]>("agents_models", { agentId, force }, options),
+	agentSend: (req: AgentTurnRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AgentTurnAck>("agent_send", { req }, options),
+	agentCancel: (turnId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_cancel", { turnId }, options),
+	agentSessionsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AgentManagerStatus>("agent_sessions_status", undefined, options),
+	agentSignIn: (agentId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_sign_in", { agentId }, options),
 };
 
 /** Events */
@@ -138,6 +142,12 @@ export type AgentInfo_Serialize = {
 	path: string | null,
 };
 
+export type AgentManagerStatus = {
+	running: number,
+	queued: number,
+	maxConcurrent: number,
+};
+
 /**  One model advertised by an installed agent (over ACP or its native protocol). */
 export type AgentModel = {
 	id: string,
@@ -164,6 +174,29 @@ export type AgentModels_Serialize = {
 	/**  Where the list came from: `acp`, `direct`, `cache`, or `none`. */
 	source: string,
 	error: string | null,
+};
+
+export type AgentTurnAck = {
+	turnId: string,
+	queued: boolean,
+};
+
+export type AgentTurnRequest = AgentTurnRequest_Serialize | AgentTurnRequest_Deserialize;
+
+export type AgentTurnRequest_Deserialize = {
+	agentId: string,
+	modelId?: string | null,
+	prompt: string,
+	projectDir?: string | null,
+	resumeId?: string | null,
+};
+
+export type AgentTurnRequest_Serialize = {
+	agentId: string,
+	modelId: string | null,
+	prompt: string,
+	projectDir: string | null,
+	resumeId: string | null,
 };
 
 export type AppearanceEnv = AppearanceEnv_Serialize | AppearanceEnv_Deserialize;

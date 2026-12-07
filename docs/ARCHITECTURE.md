@@ -1,6 +1,6 @@
 # Beryl architecture
 
-Status: steps 1–2 built (shell; document engine in `src-tauri/crates/core`). Kept current at the end of every step. Decisions referenced as D-nnn live in `DECISIONS.md`.
+Status: steps 1–6 built (shell, document engine in `src-tauri/crates/core`, canvas & editing, projects & tabs, MCP server + assets + design kits + live mirror, Direct/ACP agent harness & live AgentDock). Kept current at the end of every step. Decisions referenced as D-nnn live in `DECISIONS.md`.
 
 ## 1. Shape of the system
 

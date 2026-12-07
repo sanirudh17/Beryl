@@ -5,6 +5,7 @@
 pub mod agents;
 pub mod appearance;
 pub mod documents;
+pub mod harness;
 pub mod mcp;
 pub mod render;
 pub mod settings;
@@ -245,6 +246,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             open_mirror_url,
             agents::agents_detect,
             agents::agents_models,
+            harness::agent_send,
+            harness::agent_cancel,
+            harness::agent_sessions_status,
+            harness::agent_sign_in,
         ])
         .events(tauri_specta::collect_events![SettingsChanged, AppearanceEnvChanged])
 }
@@ -285,6 +290,7 @@ pub fn run() {
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
             app.manage(Arc::new(workspace));
             app.manage(Arc::new(mcp::Mcp::new(app.path().app_config_dir().unwrap_or_else(|_| dir.clone()))));
+            app.manage(Arc::new(harness::AgentManager::new()));
             mcp::start(app.handle());
             apply_material(app.handle(), &state);
             watch_environment(app.handle().clone(), state);
