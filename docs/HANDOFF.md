@@ -123,3 +123,12 @@ Done in step 5:
   - Finish Step 5 (`import_asset`, `upload_font`, Material Symbols, online Iconify/svgl/Openverse/Wikimedia, bundled backgrounds library, `vectorize_image`, `view_website`, evals in CI).
   - Native integration of the open-source design craft kits & skills (Keyline/Frost UI, Emil's apple-design/Motion, shadcn/ui, HeroUI, OpenUI, OpenDashboards, AI Canvas, Agentation/React Grab/Paper Mirror concepts) into Beryl's canvas and MCP tools.
   - Step 6 onward: Direct-mode agent harness (vendored trimmed Zeron harness), ACP mode, and wiring AgentDock live sends.
+
+### 2. Settings dialog craft pass (all 5 tabs, Impeccable + Taste)
+- **Done:**
+  - Redesigned all five tabs in `src/shell/SettingsDialog.tsx` using Impeccable Operate + Taste craft discipline (D-125): nav badges + grounded footer; Appearance 2-column Material grid with live transparency `%` & active accent hex readout; Agents split into installed agents (real SVG marks, command chips, live ACP/CLI model counts & default model preview, Refresh models button) + compact 2-column Not installed strip + unified Local MCP card with copyable endpoint & stdio bridge command; Projects with `All / Pinned / Missing` filter and inline Open/Pin/Remove actions; Shortcuts with instant search, Editing group and symmetric 3×3 Tools grid; About with Commitments strip and structured credits table.
+  - Verified all five tabs visually in the real running Tauri app, ran `impeccable detect`, updated all four appearance screenshots (`SCREENS=1 npx playwright test`), and passed all gates (`pnpm check`, Playwright 36/36).
+- **Left:**
+  - Finish Step 5 (remaining asset tools & sources + evals in CI).
+  - Native integration of the open-source design craft kits & skills into Beryl's canvas and MCP tools.
+  - Step 6 onward: Direct-mode agent harness + ACP mode + live AgentDock sends.

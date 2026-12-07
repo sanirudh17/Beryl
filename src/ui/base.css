@@ -736,6 +736,12 @@
 .agent-row:not(:disabled):hover {
   background: var(--hover);
 }
+.agent-row-on {
+  background: color-mix(in oklab, var(--accent) 5%, transparent);
+}
+.agent-row-on:not(:disabled):hover {
+  background: color-mix(in oklab, var(--accent) 8%, transparent);
+}
 .default-badge {
   height: 20px;
   padding: 0 8px;
