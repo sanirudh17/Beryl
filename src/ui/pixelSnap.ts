@@ -13,18 +13,41 @@
 const els = new Set<HTMLElement>()
 let raf = 0
 
+/** Within this much of a device pixel counts as on the grid: no float noise can flip a nudge. */
+const ON_GRID = 0.05
+
+/** True while something above `el` is animating its position: its rect is not where it will rest. */
+function moving(el: HTMLElement): boolean {
+  for (const a of document.getAnimations()) {
+    const t = (a.effect as KeyframeEffect | null)?.target
+    if (a.playState === 'running' && t instanceof Element && t !== el && t.contains(el)) return true
+  }
+  return false
+}
+
 function flush() {
   raf = 0
   const dpr = window.devicePixelRatio || 1
   const moves: [HTMLElement, number, number][] = []
+  let later = false
   for (const el of els) {
     if (!el.isConnected) {
       els.delete(el)
       continue
     }
+    if (moving(el)) {
+      // Measure once it lands (animationend / transitionend schedule another flush).
+      later = true
+      continue
+    }
     const x0 = Number(el.dataset.snapX ?? 0)
     const y0 = Number(el.dataset.snapY ?? 0)
     const r = el.getBoundingClientRect()
+    // Already on the grid as it is: keep the nudge it has. Recomputing from a position exactly half
+    // a pixel off flipped between +0.4 and −0.4 px on every flush, a visible jitter (D-150).
+    const ax = r.left * dpr
+    const ay = r.top * dpr
+    if (Math.abs(ax - Math.round(ax)) < ON_GRID && Math.abs(ay - Math.round(ay)) < ON_GRID) continue
     const x = (r.left - x0) * dpr
     const y = (r.top - y0) * dpr
     moves.push([el, (Math.round(x) - x) / dpr, (Math.round(y) - y) / dpr])
@@ -37,6 +60,7 @@ function flush() {
     el.dataset.snapY = String(ey)
     el.style.translate = ex || ey ? `${ex}px ${ey}px` : ''
   }
+  if (later) setTimeout(schedule, 120)
 }
 
 function schedule() {

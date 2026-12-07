@@ -111,10 +111,10 @@ export function Shell() {
   const activeId = useWorkspace((s) => s.activeId)
   const pageId = useDoc((s) => s.pageId)
   const main = useRef<HTMLElement>(null)
-  // Switching tabs (or pages) settles the new view in with a short fade and rise, instead of a cut.
-  // Between home and a tab the whole view is mounted anew, which holds the main thread for a
-  // moment; the motion starts once that first frame is painted, so it is seen rather than spent
-  // during the mount.
+  // Switching tabs or pages fades the canvas in instead of cutting; the panels and toolbars stay
+  // perfectly still (moving the whole workspace read as the app trembling, D-150). Between home and
+  // a tab the whole view is mounted anew, which holds the main thread for a moment; that rise
+  // starts once the first frame is painted, so it is seen rather than spent during the mount.
   const wasHome = useRef(home)
   // biome-ignore lint/correctness/useExhaustiveDependencies: plays when the visible tab or page changes
   useLayoutEffect(() => {
@@ -122,20 +122,22 @@ export function Shell() {
     const crossing = wasHome.current !== home
     wasHome.current = home
     if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!crossing) {
+      // Only the canvas content changes: fade it, move nothing.
+      el.querySelector<HTMLElement>('.canvas-world')?.animate([{ opacity: 0.55 }, { opacity: 1 }], {
+        duration: 180,
+        easing: 'cubic-bezier(.22,1,.36,1)',
+      })
+      return
+    }
     const play = () =>
       el.animate(
-        crossing
-          ? [
-              { opacity: 0.6, transform: 'translateY(6px) scale(0.995)' },
-              { opacity: 1, transform: 'none' },
-            ]
-          : [
-              { opacity: 0.88, transform: 'translateY(3px)' },
-              { opacity: 1, transform: 'none' },
-            ],
-        { duration: crossing ? 260 : 180, easing: 'cubic-bezier(.22,1,.36,1)' },
+        [
+          { opacity: 0.6, transform: 'translateY(6px) scale(0.995)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)' },
       )
-    if (!crossing) return void play()
     // Hold the start pose from the first paint, then move.
     el.style.opacity = '0.6'
     el.style.transform = 'translateY(6px) scale(0.995)'

@@ -286,7 +286,7 @@ function Tabs() {
               )}
             >
               <I.page size={14} className={cx('tab-part shrink-0', on ? 'text-accent' : 'text-ink-3')} />
-              <span className="tab-part tab-label t-secondary min-w-0 flex-1 truncate font-medium">
+              <span className="tab-part tab-label t-secondary min-w-0 flex-1 truncate font-medium tabular-nums">
                 {multi && <span className="font-normal text-ink-3">{f.project.name} / </span>}
                 {f.title}
               </span>

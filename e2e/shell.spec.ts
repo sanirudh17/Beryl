@@ -235,5 +235,54 @@ for (const scale of [1.25, 1.5]) {
       await expect(page.getByRole('button', { name: 'Connect AI' })).toBeVisible()
       await shot(page, `shell-light-solid-${scale * 100}.png`)
     })
+
+    test('switching pages moves nothing but the canvas', async ({ page }) => {
+      await open(page, '?theme=light')
+      await page.getByRole('tab', { name: 'Pages' }).click()
+      for (let i = 0; i < 2; i++)
+        await page
+          .getByRole('button', { name: /new page|add page/i })
+          .first()
+          .click()
+      await page.getByText('Page 1', { exact: true }).first().click()
+      await page.waitForTimeout(500)
+      // Every frame: the panels, toolbars, tab strip and controls keep their place and pixel nudge.
+      await page.evaluate(() => {
+        const w = window as unknown as { __moved: string[]; __stop: boolean }
+        w.__moved = []
+        w.__stop = false
+        const pick = () => [
+          ...document.querySelectorAll<HTMLElement>('aside, main, .island, header button, [role=radiogroup]'),
+        ]
+        const where = (e: HTMLElement) => {
+          const r = e.getBoundingClientRect()
+          return `${r.x},${r.y}|${e.style.translate}`
+        }
+        const seen = new Map(pick().map((e) => [e, where(e)]))
+        const tick = () => {
+          for (const e of pick()) {
+            const v = where(e)
+            if (seen.has(e) && seen.get(e) !== v)
+              w.__moved.push(`${e.tagName}.${e.className.slice(0, 40)}: ${seen.get(e)} → ${v}`)
+            seen.set(e, v)
+          }
+          if (!w.__stop) requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+      for (let i = 0; i < 9; i++) {
+        await page
+          .getByText(`Page ${(i % 3) + 1}`, { exact: true })
+          .first()
+          .click()
+        await page.waitForTimeout(220)
+      }
+      const moved = await page.evaluate(() => {
+        const w = window as unknown as { __moved: string[]; __stop: boolean }
+        w.__stop = true
+        return w.__moved
+      })
+      expect(moved).toEqual([])
+    })
   })
 }
