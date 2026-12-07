@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Agents on the canvas (BUILD §9), drawn over the frames in screen space: each working agent's
- * named cursor beside the layers it last touched, with its status line; outlines around the layers
- * agents have claimed, in their colour; and ghost frames where task-board cards will land. Nothing
- * here takes the pointer.
+ * People and agents on the canvas (BUILD §9), drawn over the frames in screen space:
+ * - each working agent's named cursor beside the layers it last touched, with its status line
+ *   (owner-labelled `"Claude Code · Alice"` inside a shared room)
+ * - outlines around layers agents have claimed, in their colour
+ * - ghost frames where task-board cards will land
+ * - remote peers' live cursors, selections, and per-frame "who's editing" indicators
+ * Nothing here takes the pointer.
  */
 
 import { useEffect, useState } from 'react'
 import { useAgents as useBridge } from '../agents/bridge'
 import { type AgentPresence, type Task, usePresence } from '../agents/presence'
-import { useDoc } from '../doc/store'
+import type { AgentAwareness } from '../bindings'
+import { type PeerAwareness, useCollab } from '../collab/store'
+import { frameOf, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { type Rect, union } from './geometry'
 import { useMeasure } from './measure'
@@ -18,6 +23,7 @@ import { worldRect } from './selection'
 /** Agents from outside this window (external MCP clients) fade out a minute after their last call. */
 const STALE_MS = 60_000
 const NO_TASKS: Task[] = []
+const NO_AWARENESS: PeerAwareness[] = []
 
 function useTicker(ms: number) {
   const [, set] = useState(0)
@@ -45,15 +51,61 @@ export function PresenceLayer() {
   const claims = usePresence((s) => (project ? s.claims[project] : undefined))
   const tasks = usePresence((s) => (project ? s.tasks[project] : undefined)) ?? NO_TASKS
   const status = useBridge((s) => s.status)
+  const room = useCollab((s) => (project ? s.rooms[project] : undefined))
   if (!project || !pageId) return null
 
   const toScreen = (r: Rect): Rect => ({ x: panX + r.x * zoom, y: panY + r.y * zoom, w: r.w * zoom, h: r.h * zoom })
   const here = Object.values(agents).filter(
     (a) => a.project === project && a.page === pageId && Date.now() - a.at < STALE_MS,
   )
-  const byOwner = new Map(Object.values(agents).map((a) => [`agent:${a.client}`, a]))
-  const frames = (top ?? []).map((id) => worldRect(id)).filter((r): r is Rect => !!r)
+  const remotePeers = (room?.awareness ?? NO_AWARENESS).filter((a) => a.peerId !== room?.localPeerId)
+  const remoteOnPage = remotePeers.filter((a) => !a.page || a.page === pageId)
 
+  // Map `agent:<client>` -> { label, colour } across both local agents and remote peers' agents.
+  const byOwner = new Map<string, { label: string; colour: string }>()
+  for (const a of Object.values(agents)) {
+    byOwner.set(`agent:${a.client}`, {
+      label: room ? `${a.label} · ${room.localName}` : a.label,
+      colour: a.colour,
+    })
+  }
+  const remoteAgents: { peerId: string; agent: AgentAwareness }[] = []
+  for (const p of remotePeers) {
+    for (const a of p.agents ?? []) {
+      const ownerLabel = `${a.label} · ${a.ownerName || p.name}`
+      if (!byOwner.has(`agent:${a.client}`)) {
+        byOwner.set(`agent:${a.client}`, { label: ownerLabel, colour: a.colour || p.colour })
+      }
+      if (a.page === pageId) remoteAgents.push({ peerId: p.peerId, agent: a })
+    }
+  }
+
+  // Per-frame "who's editing" pill: remote peers selecting nodes inside a frame, or their agents focusing it.
+  const frameEditors = new Map<string, { id: string; name: string; colour: string }[]>()
+  const addEditor = (frameId: string | null, editor: { id: string; name: string; colour: string }) => {
+    if (!frameId) return
+    const list = frameEditors.get(frameId) ?? []
+    if (!list.some((e) => e.id === editor.id)) {
+      list.push(editor)
+      frameEditors.set(frameId, list)
+    }
+  }
+  for (const p of remoteOnPage) {
+    for (const nodeId of p.selection ?? []) {
+      addEditor(frameOf(nodes, nodeId), { id: p.peerId, name: p.name, colour: p.colour })
+    }
+  }
+  for (const { peerId, agent } of remoteAgents) {
+    for (const nodeId of agent.focus ?? []) {
+      addEditor(frameOf(nodes, nodeId), {
+        id: `${peerId}:${agent.client}`,
+        name: `${agent.label} · ${agent.ownerName}`,
+        colour: agent.colour,
+      })
+    }
+  }
+
+  const frames = (top ?? []).map((id) => worldRect(id)).filter((r): r is Rect => !!r)
   const ghosts = tasks.filter(
     (t) => t.slot && (t.status === 'queued' || t.status === 'running') && (t.page ?? pageId) === pageId,
   )
@@ -95,6 +147,58 @@ export function PresenceLayer() {
         )
       })}
 
+      {/* Remote peer selections, outlined in each person's colour. */}
+      {remoteOnPage.flatMap((p) =>
+        (p.selection ?? [])
+          .filter((id) => nodes.has(id))
+          .map((id) => {
+            const rect = worldRect(id)
+            if (!rect) return null
+            const r = toScreen(rect)
+            return (
+              <div
+                key={`sel:${p.peerId}:${id}`}
+                data-peer-selection={id}
+                data-peer-id={p.peerId}
+                className="absolute rounded-[2px]"
+                style={{
+                  left: r.x - 1,
+                  top: r.y - 1,
+                  width: r.w + 2,
+                  height: r.h + 2,
+                  boxShadow: `0 0 0 1.5px ${p.colour}`,
+                }}
+              />
+            )
+          }),
+      )}
+
+      {/* Per-frame "who's editing" pills above active frames. */}
+      {[...frameEditors.entries()].map(([frameId, editors]) => {
+        const rect = worldRect(frameId)
+        if (!rect) return null
+        const r = toScreen(rect)
+        return (
+          <div
+            key={`editors:${frameId}`}
+            data-frame-editors={frameId}
+            className="glass-pop absolute flex h-5 items-center gap-1.5 rounded-full px-2 text-[10.5px] font-medium whitespace-nowrap text-ink-2 shadow-sm"
+            style={{
+              left: Math.round(r.x + r.w),
+              top: Math.round(r.y - 24),
+              transform: 'translateX(-100%)',
+            }}
+          >
+            <span className="flex items-center -space-x-0.5">
+              {editors.slice(0, 3).map((e) => (
+                <span key={e.id} className="size-2 rounded-full" style={{ background: e.colour }} />
+              ))}
+            </span>
+            <span className="max-w-[200px] truncate">{editors.map((e) => e.name).join(', ')}</span>
+          </div>
+        )
+      })}
+
       {(claims ?? [])
         .filter((c) => nodes.has(c.node))
         .map((c) => {
@@ -119,13 +223,73 @@ export function PresenceLayer() {
         })}
 
       {here.map((a) => (
-        <AgentCursor key={a.client} agent={a} line={status[a.client] ?? ''} toScreen={toScreen} />
+        <AgentCursor
+          key={a.client}
+          agent={a}
+          badge={room ? `${a.label} · ${room.localName}` : a.label}
+          line={status[a.client] ?? ''}
+          toScreen={toScreen}
+        />
       ))}
+
+      {remoteAgents.map(({ peerId, agent }) => (
+        <RemoteAgentCursor key={`${peerId}:${agent.client}`} peerId={peerId} agent={agent} toScreen={toScreen} />
+      ))}
+
+      {remoteOnPage.map((p) => {
+        if (!p.cursor || p.cursor.x == null || p.cursor.y == null) return null
+        const pos = toScreen({ x: p.cursor.x, y: p.cursor.y, w: 0, h: 0 })
+        return <PeerCursor key={p.peerId} peer={p} x={pos.x} y={pos.y} />
+      })}
     </div>
   )
 }
 
-function AgentCursor({ agent, line, toScreen }: { agent: AgentPresence; line: string; toScreen: (r: Rect) => Rect }) {
+function CursorArrow({ colour }: { colour: string }) {
+  return (
+    <svg width="18" height="20" viewBox="0 0 18 20" className="block drop-shadow-sm" aria-hidden>
+      <path
+        d="M1.5 1.5 L1.5 16 L5.6 12.3 L8.4 18.4 L11 17.2 L8.3 11.2 L14 11.2 Z"
+        fill={colour}
+        stroke="white"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function PeerCursor({ peer, x, y }: { peer: PeerAwareness; x: number; y: number }) {
+  return (
+    <div
+      data-peer-cursor={peer.peerId}
+      className="agent-cursor absolute top-0 left-0"
+      style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` }}
+    >
+      <CursorArrow colour={peer.colour} />
+      <div className="mt-0.5 ml-3 flex max-w-[200px] items-center">
+        <span
+          className="truncate rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap text-white shadow-sm"
+          style={{ background: peer.colour }}
+        >
+          {peer.name}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function AgentCursor({
+  agent,
+  badge,
+  line,
+  toScreen,
+}: {
+  agent: AgentPresence
+  badge: string
+  line: string
+  toScreen: (r: Rect) => Rect
+}) {
   const rect = union(agent.focus.map((id) => worldRect(id)).filter((r): r is Rect => !!r))
   if (!rect) return null
   const r = toScreen(rect)
@@ -138,25 +302,56 @@ function AgentCursor({ agent, line, toScreen }: { agent: AgentPresence; line: st
       className="agent-cursor absolute top-0 left-0"
       style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` }}
     >
-      <svg width="18" height="20" viewBox="0 0 18 20" className="block drop-shadow-sm" aria-hidden>
-        <path
-          d="M1.5 1.5 L1.5 16 L5.6 12.3 L8.4 18.4 L11 17.2 L8.3 11.2 L14 11.2 Z"
-          fill={agent.colour}
-          stroke="white"
-          strokeWidth="1.4"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <CursorArrow colour={agent.colour} />
       <div className="mt-0.5 ml-3 flex max-w-[240px] flex-col items-start gap-0.5">
         <span
           className="rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap text-white shadow-sm"
           style={{ background: agent.colour }}
         >
-          {agent.label}
+          {badge}
         </span>
         {line && (
           <span className="glass-pop max-w-[240px] truncate rounded-[6px] px-2 py-1 text-[11px] leading-tight text-ink-2 shadow-sm">
             {line}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function RemoteAgentCursor({
+  peerId,
+  agent,
+  toScreen,
+}: {
+  peerId: string
+  agent: AgentAwareness
+  toScreen: (r: Rect) => Rect
+}) {
+  const rect = union(agent.focus.map((id) => worldRect(id)).filter((r): r is Rect => !!r))
+  if (!rect) return null
+  const r = toScreen(rect)
+  const x = r.x + Math.max(0, r.w - 10)
+  const y = r.y + Math.max(0, r.h - 10)
+  const badge = agent.ownerName ? `${agent.label} · ${agent.ownerName}` : agent.label
+  return (
+    <div
+      data-remote-agent-cursor={`${peerId}:${agent.client}`}
+      className="agent-cursor absolute top-0 left-0"
+      style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` }}
+    >
+      <CursorArrow colour={agent.colour} />
+      <div className="mt-0.5 ml-3 flex max-w-[240px] flex-col items-start gap-0.5">
+        <span
+          className="rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap text-white shadow-sm"
+          style={{ background: agent.colour }}
+        >
+          {badge}
+        </span>
+        {agent.status && (
+          <span className="glass-pop max-w-[240px] truncate rounded-[6px] px-2 py-1 text-[11px] leading-tight text-ink-2 shadow-sm">
+            {agent.status}
           </span>
         )}
       </div>

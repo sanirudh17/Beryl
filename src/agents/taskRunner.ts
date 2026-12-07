@@ -9,6 +9,7 @@
 
 import { create } from 'zustand'
 import { commands, type FrameBox } from '../bindings'
+import { shouldRunSharedTask, useCollab } from '../collab/store'
 import { frameBox, useDoc } from '../doc/store'
 import { outgoingFor, useAgents } from '../shell/agents'
 import { inTauri, useSettings } from '../state/settings'
@@ -64,6 +65,8 @@ export async function queueTasks(project: string, t: NewTask) {
   const n = Math.max(1, Math.min(4, Math.round(t.variants)))
   const group = n > 1 ? newId() : null
   const page = useDoc.getState().pageId
+  const room = useCollab.getState().rooms[project]
+  const owner = room ? room.localName : null
   for (let i = 1; i <= n; i++) {
     await board.put(project, {
       id: newId(),
@@ -77,6 +80,7 @@ export async function queueTasks(project: string, t: NewTask) {
       agent: t.agent,
       role: t.role,
       group,
+      owner,
       created: 0,
       updated: 0,
     })
@@ -203,8 +207,22 @@ export async function pump() {
     const limit = useSettings.getState().settings.agentLimit || 4
     const busy = Object.values(useAgentSession.getState().threads).filter((t) => t.activeTurnId).length
     let free = limit - busy
-    const queued = (usePresence.getState().tasks[project.id] ?? []).filter(
+    const rawQueued = (usePresence.getState().tasks[project.id] ?? []).filter(
       (t) => t.status === 'queued' && !live.has(t.id),
+    )
+    if (rawQueued.length === 0) return
+    const collab = useCollab.getState()
+    const room = collab.rooms[project.id]
+    if (room && !useAgents.getState().list) await useAgents.getState().load()
+    const installedAgentIds = (useAgents.getState().list ?? []).filter((a) => a.path).map((a) => a.id)
+    const queued = rawQueued.filter((t) =>
+      shouldRunSharedTask(t, {
+        inRoom: !!room,
+        localName: room?.localName ?? null,
+        localRole: room?.localRole ?? null,
+        runSharedCards: collab.runSharedCards,
+        installedAgentIds,
+      }),
     )
     for (const t of queued) {
       if (free <= 0) break
@@ -251,5 +269,8 @@ export function ensureTaskRunner() {
   })
   useSettings.subscribe((s, p) => {
     if (s.settings.agentLimit !== p.settings.agentLimit) void pump()
+  })
+  useCollab.subscribe((s, p) => {
+    if (s.runSharedCards !== p.runSharedCards || s.rooms !== p.rooms) void pump()
   })
 }

@@ -13,6 +13,7 @@ import { ROLES, type RoleId } from '../agents/session'
 import { queueTasks, removeTask, retryTask, useRunner } from '../agents/taskRunner'
 import { zoomToIds, zoomToRect } from '../canvas/commands'
 import { useSel } from '../canvas/selection'
+import { canEditRole, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, Empty, IconButton, IconTile, Segmented, Tip } from '../ui/kit'
@@ -217,7 +218,20 @@ const STATUS_LABEL: Record<string, string> = { running: 'Working', queued: 'Queu
 
 function TaskRow({ project, t }: { project: string; t: Task }) {
   const agents = usePresence((s) => s.agents)
-  const who = t.assignee ? Object.values(agents).find((a) => `agent:${a.client}` === t.assignee) : undefined
+  const room = useCollab((s) => s.rooms[project])
+  const localWho = t.assignee ? Object.values(agents).find((a) => `agent:${a.client}` === t.assignee) : undefined
+  const remoteWho =
+    !localWho && t.assignee && room
+      ? room.awareness.flatMap((p) => p.agents ?? []).find((a) => `agent:${a.client}` === t.assignee)
+      : undefined
+  const whoLabel = localWho
+    ? room
+      ? `${localWho.label} · ${room.localName}`
+      : localWho.label
+    : remoteWho
+      ? `${remoteWho.label} · ${remoteWho.ownerName}`
+      : null
+  const whoColour = localWho?.colour ?? remoteWho?.colour
   const show = () => {
     const ids = (t.result ?? []).filter((id) => useDoc.getState().nodes.has(id))
     if (ids.length > 0) {
@@ -227,7 +241,8 @@ function TaskRow({ project, t }: { project: string; t: Task }) {
   }
   const meta = [
     t.role,
-    who?.label ?? (t.agent ? agentName(t.agent) : null),
+    whoLabel ?? (t.agent ? agentName(t.agent) : null),
+    t.owner ? `by ${t.owner}` : null,
     t.status === 'done' || t.status === 'failed' ? t.note : null,
   ]
     .filter(Boolean)
@@ -236,7 +251,7 @@ function TaskRow({ project, t }: { project: string; t: Task }) {
     <li className="group flex items-start gap-2.5 rounded-[8px] px-2 py-1.5 hover:bg-[var(--hover)]">
       <span className="mt-[3px] flex size-4 shrink-0 items-center justify-center">
         {t.status === 'running' ? (
-          <span className="size-2 animate-pulse rounded-full" style={{ background: who?.colour ?? 'var(--accent)' }} />
+          <span className="size-2 animate-pulse rounded-full" style={{ background: whoColour ?? 'var(--accent)' }} />
         ) : t.status === 'done' ? (
           <I.check size={14} className="text-[var(--success,#2f9e44)]" />
         ) : t.status === 'failed' ? (
@@ -276,6 +291,10 @@ export function TaskBoardPanel() {
   const tasks = usePresence((s) => (project ? s.tasks[project] : undefined)) ?? NO_TASKS
   const paused = useRunner((s) => (project ? s.paused.includes(project) : false))
   const toggle = useRunner((s) => s.togglePaused)
+  const room = useCollab((s) => (project ? s.rooms[project] : undefined))
+  const runSharedCards = useCollab((s) => s.runSharedCards)
+  const setRunSharedCards = useCollab((s) => s.setRunSharedCards)
+  const editable = !room || canEditRole(room.localRole)
   const running = tasks.filter((t) => t.status === 'running').length
   const queued = tasks.filter((t) => t.status === 'queued').length
   return (
@@ -286,7 +305,7 @@ export function TaskBoardPanel() {
             {[running && `${running} working`, queued && `${queued} queued`].filter(Boolean).join(' · ')}
           </span>
         )}
-        {project && (
+        {project && editable && (
           <IconButton
             icon={paused ? I.play : I.pause}
             label={paused ? 'Resume the board' : 'Pause the board'}
@@ -298,7 +317,38 @@ export function TaskBoardPanel() {
       </PanelHeader>
       {project ? (
         <>
-          <NewTaskForm project={project} />
+          {editable ? (
+            <NewTaskForm project={project} />
+          ) : (
+            <p className="shrink-0 border-b border-hairline px-3.5 py-2 text-[11.5px] text-ink-2">
+              {room?.localRole === 'comment' ? 'Comment-only access' : 'View-only access'}: ask the host for edit
+              permission to queue or run tasks.
+            </p>
+          )}
+          {room && editable && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-3.5 py-2">
+              <span className="text-[11.5px] text-ink-2">Run cards queued by peers</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={runSharedCards}
+                aria-label="Run cards queued by peers"
+                onClick={() => setRunSharedCards(!runSharedCards)}
+                className={cx(
+                  'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors motion',
+                  runSharedCards ? 'bg-accent' : 'bg-[var(--hairline)]',
+                )}
+              >
+                <span
+                  aria-hidden
+                  className={cx(
+                    'size-3 rounded-full bg-white shadow-sm transition-transform motion',
+                    runSharedCards ? 'translate-x-3' : 'translate-x-0',
+                  )}
+                />
+              </button>
+            </div>
+          )}
           {paused && (
             <p className="shrink-0 border-b border-hairline px-3.5 py-2 text-[11.5px] text-ink-2">
               Paused: queued cards wait until you resume.

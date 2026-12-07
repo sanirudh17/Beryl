@@ -5,6 +5,7 @@
 pub mod agents;
 pub mod appearance;
 pub mod board;
+pub mod collab;
 pub mod documents;
 pub mod harness;
 pub mod mcp;
@@ -293,6 +294,17 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             board::task_assign,
             board::task_settle,
             board::claims_list,
+            collab::room_state,
+            collab::room_host_start,
+            collab::room_invite_link,
+            collab::room_set_peer_role,
+            collab::room_set_allow_save_copy,
+            collab::room_revoke_peer,
+            collab::room_join,
+            collab::room_leave,
+            collab::room_save_copy,
+            collab::room_discover_lan,
+            collab::room_send_awareness,
             mcp::mcp_info,
             mcp::mcp_client_token,
             mcp::mcp_focus,
@@ -375,6 +387,7 @@ pub fn run() {
             };
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
             app.manage(Arc::new(workspace));
+            app.manage(Arc::new(collab::CollabManager::new()));
             let config_dir = match &custom_dir {
                 Some(d) => d.clone(),
                 None => app.path().app_config_dir().unwrap_or_else(|_| dir.clone()),

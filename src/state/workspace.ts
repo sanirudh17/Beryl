@@ -32,6 +32,8 @@ interface WorkspaceState {
   init: () => Promise<void>
   refreshRecent: () => Promise<void>
   openProject: (path: string) => Promise<void>
+  /** Opens a project that is already mounted in the engine (e.g. a joined room or saved copy). */
+  openOpenedProject: (project: OpenProject) => Promise<void>
   newProject: () => Promise<void>
   openFolder: () => Promise<void>
   /** Ctrl+T: a new page of the current project in a new tab (a new project from home). */
@@ -188,6 +190,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       } catch (e) {
         say(`Could not open the project: ${(e as Error).message ?? e}`)
         void get().refreshRecent()
+      }
+    },
+
+    async openOpenedProject(project) {
+      const tabs = stash()
+      const open = tabs.find((t) => t.project.id === project.id)
+      if (open) return activate(tabs, open.id)
+      try {
+        const t = await tabFor(project)
+        await activate([...tabs, t], t.id)
+      } catch (e) {
+        say(`Could not open the project: ${(e as Error).message ?? e}`)
       }
     },
 

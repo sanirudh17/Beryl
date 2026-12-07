@@ -9,6 +9,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAgentSession } from '../agents/session'
+import { peerInitials, useCollab } from '../collab/store'
+import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
@@ -380,6 +382,78 @@ function Caption({
   )
 }
 
+function RoomPeers() {
+  const projectId = useDoc((s) => s.project?.id ?? null)
+  const room = useCollab((s) => (projectId ? s.rooms[projectId] : undefined))
+  const followPeerId = useCollab((s) => s.followPeerId)
+  const toggleFollow = useCollab((s) => s.toggleFollow)
+  const stopFollow = useCollab((s) => s.stopFollow)
+
+  if (!room || room.peers.length === 0) return null
+  const followed = followPeerId ? room.peers.find((p) => p.peerId === followPeerId) : null
+
+  return (
+    <div className="mr-1.5 flex shrink-0 items-center gap-1.5" data-room-avatars>
+      {followed && (
+        <div
+          data-following-peer={followed.peerId}
+          className="flex h-6 items-center gap-1.5 rounded-full pr-1 pl-2.5 text-[11.5px] font-medium text-white shadow-sm"
+          style={{ background: followed.colour }}
+        >
+          <span className="max-w-[120px] truncate">Following {followed.name}</span>
+          <button
+            type="button"
+            aria-label="Stop following"
+            onClick={stopFollow}
+            className="flex size-4 items-center justify-center rounded-full bg-black/15 hover:bg-black/25"
+          >
+            <I.close size={10} />
+          </button>
+        </div>
+      )}
+      <div className="flex items-center -space-x-1.5">
+        {room.peers.slice(0, 6).map((p) => {
+          const isSelf = p.peerId === room.localPeerId
+          const following = followPeerId === p.peerId
+          const tip = isSelf
+            ? `${p.name} (you)`
+            : following
+              ? `${p.name} · Following (click to stop)`
+              : `${p.name} · Click to follow`
+          return (
+            <Tip key={p.peerId} label={tip}>
+              <button
+                type="button"
+                data-peer-avatar={p.peerId}
+                aria-label={tip}
+                aria-pressed={following}
+                disabled={isSelf}
+                onClick={() => !isSelf && toggleFollow(p.peerId)}
+                className={cx(
+                  'relative flex size-6 items-center justify-center rounded-full text-[10.5px] font-semibold text-white ring-2 ring-[var(--window)] transition-transform motion',
+                  !isSelf && 'cursor-pointer hover:z-10 hover:scale-105',
+                  following && 'z-10 ring-offset-1 ring-offset-[var(--window)]',
+                )}
+                style={{
+                  background: p.colour,
+                  boxShadow: following ? `0 0 0 2px ${p.colour}` : undefined,
+                }}
+              >
+                {peerInitials(p.name)}
+              </button>
+            </Tip>
+          )
+        })}
+        {room.peers.length > 6 && (
+          <span className="flex size-6 items-center justify-center rounded-full bg-surface-2 text-[10px] font-semibold text-ink-2 ring-2 ring-[var(--window)] tabular-nums">
+            +{room.peers.length - 6}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function TitleBar() {
   const [maximized, setMaximized] = useState(false)
   const setPaletteOpen = useUi((s) => s.setPaletteOpen)
@@ -405,6 +479,8 @@ export function TitleBar() {
       <Tabs />
 
       <div className="h-full min-w-6 flex-1" data-tauri-drag-region />
+
+      <RoomPeers />
 
       <button
         type="button"

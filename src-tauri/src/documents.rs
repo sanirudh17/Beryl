@@ -41,6 +41,10 @@ impl Workspace {
         self.projects.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(crate) fn close_project(&self, id: &str) {
+        self.projects().remove(id);
+    }
+
     fn remember(&self, p: &Project) {
         let info = p.info();
         if let Err(err) = self
@@ -64,6 +68,19 @@ impl Workspace {
             .get_mut(project)
             .ok_or_else(|| format!("project {project} is not open"))?;
         f(p).map_err(|e| e.to_string())
+    }
+
+    /// Runs a fallible closure returning `Result<T, String>` on an open project (used by `collab`).
+    pub(crate) fn with_raw<T>(
+        &self,
+        project: &str,
+        f: impl FnOnce(&mut Project) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut projects = self.projects();
+        let p = projects
+            .get_mut(project)
+            .ok_or_else(|| format!("project {project} is not open"))?;
+        f(p)
     }
 }
 
@@ -97,9 +114,82 @@ impl Workspace {
             .recent(50)
             .map_err(|e| e.to_string())
     }
+
+    /// Creates an empty guest project folder for joining a multiplayer room (sync receives the
+    /// host's pages without creating a duplicate local Page 1).
+    pub(crate) fn create_guest_project(&self, name: &str, id: &str) -> Result<ProjectInfo, String> {
+        let base = std::env::temp_dir().join("beryl-rooms");
+        std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+        let folder = format!("{}-{}", name.trim(), beryl_core::id::token(6));
+        let p = Project::create_blank(&base, &folder, id).map_err(|e| e.to_string())?;
+        let info = p.info();
+        self.projects().insert(info.id.clone(), p);
+        Ok(info)
+    }
+
+    /// Saves a copy of an open project (used by guests when the host enables Save a copy).
+    pub(crate) fn save_copy(&self, project: &str, new_name: Option<String>) -> Result<ProjectInfo, String> {
+        let (src_dir, orig_name) = self.with(project, |p| {
+            let info = p.info();
+            Ok((PathBuf::from(info.path), info.name))
+        })?;
+        std::fs::create_dir_all(&self.default_dir).map_err(|e| e.to_string())?;
+        let base = new_name
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{orig_name} copy"));
+        let mut name = base.clone();
+        let mut n = 2;
+        while self
+            .default_dir
+            .join(beryl_core::project::folder_name(&name))
+            .exists()
+        {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        let dst_dir = self.default_dir.join(beryl_core::project::folder_name(&name));
+        copy_dir_recursive(&src_dir, &dst_dir)?;
+        // Stamp a fresh project id and name so the saved copy is an independent project.
+        let mut pf: beryl_core::project::ProjectFile = serde_json::from_str(
+            &std::fs::read_to_string(dst_dir.join("project.json")).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        pf.id = beryl_core::id::token(12);
+        pf.name = name;
+        std::fs::write(
+            dst_dir.join("project.json"),
+            serde_json::to_string_pretty(&pf).map_err(|e| e.to_string())? + "\n",
+        )
+        .map_err(|e| e.to_string())?;
+        self.open_path(&dst_dir.display().to_string())
+    }
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in std::fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let ty = entry.file_type().map_err(|e| e.to_string())?;
+        let name = entry.file_name();
+        // Skip SQLite WAL/SHM transient lock files while copying; main db is flushed.
+        if let Some(s) = name.to_str()
+            && (s.ends_with("-wal") || s.ends_with("-shm"))
+        {
+            continue;
+        }
+        let target = dst.join(name);
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 type Ws<'a> = tauri::State<'a, Arc<Workspace>>;
+type Cm<'a> = tauri::State<'a, Arc<crate::collab::CollabManager>>;
 
 /// Where new projects go unless the user picks a folder: Documents\Beryl.
 #[tauri::command]
@@ -145,7 +235,8 @@ pub fn project_open(ws: Ws<'_>, path: String) -> Result<ProjectInfo, String> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn project_close(ws: Ws<'_>, project: String) {
+pub fn project_close(ws: Ws<'_>, cm: crate::collab::Cm<'_>, project: String) {
+    cm.leave(&project);
     ws.projects().remove(&project);
 }
 
@@ -275,13 +366,15 @@ pub fn project_pages(ws: Ws<'_>, project: String) -> Result<Vec<PageInfo>, Strin
 
 #[tauri::command]
 #[specta::specta]
-pub fn page_create(ws: Ws<'_>, project: String, name: String) -> Result<PageInfo, String> {
+pub fn page_create(ws: Ws<'_>, cm: Cm<'_>, project: String, name: String) -> Result<PageInfo, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.create_page(&name))
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn page_rename(ws: Ws<'_>, project: String, page: String, name: String) -> Result<(), String> {
+pub fn page_rename(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, name: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.rename_page(&page, &name))
 }
 
@@ -289,11 +382,13 @@ pub fn page_rename(ws: Ws<'_>, project: String, page: String, name: String) -> R
 #[specta::specta]
 pub fn frame_create(
     ws: Ws<'_>,
+    cm: Cm<'_>,
     project: String,
     page: String,
     name: Option<String>,
     frame: FrameBox,
 ) -> Result<String, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| {
         p.create_frame(&page, LOCAL_USER, name.as_deref(), frame)
     })
@@ -303,12 +398,14 @@ pub fn frame_create(
 #[specta::specta]
 pub fn frame_update(
     ws: Ws<'_>,
+    cm: Cm<'_>,
     project: String,
     page: String,
     id: String,
     frame: FrameBox,
     name: Option<String>,
 ) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| {
         p.update_frame(
             &page,
@@ -324,10 +421,12 @@ pub fn frame_update(
 #[specta::specta]
 pub fn frames_delete(
     ws: Ws<'_>,
+    cm: Cm<'_>,
     project: String,
     page: String,
     ids: Vec<String>,
 ) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.delete_frames(&page, LOCAL_USER, &ids))
 }
 
@@ -336,10 +435,12 @@ pub fn frames_delete(
 #[specta::specta]
 pub fn doc_apply_ops(
     ws: Ws<'_>,
+    cm: Cm<'_>,
     project: String,
     page: String,
     request: OpsRequest,
 ) -> Result<OpsResult, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.apply_ops(&page, &request, LOCAL_USER))
 }
 

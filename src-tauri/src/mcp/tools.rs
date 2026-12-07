@@ -461,10 +461,62 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
         "name": args.get("name").or(args.get("title")),
     });
     let has_verdict = opt(args, "verdict").is_some_and(|v| !v.trim().is_empty());
+    // Enforce local room permission for canvas-mutating agent tools (BUILD §9: agents inherit
+    // their owner's access level in a room).
+    if matches!(
+        tool.as_str(),
+        "create_frame"
+            | "update_frame"
+            | "delete_frames"
+            | "duplicate_frames"
+            | "write_html"
+            | "stream_html"
+            | "apply_ops"
+            | "fix_lint"
+            | "create_page"
+            | "rename_page"
+            | "delete_page"
+    ) && let Ok((ref project, _)) = ctx.target(&probe)
+    {
+        ctx.app
+            .state::<Arc<crate::collab::CollabManager>>()
+            .ensure_can_edit_nodes(project)?;
+    }
     let out = dispatch(ctx, name, a).await;
     let out = apply_verdict_gate(ctx, &tool, has_verdict, out);
+    let out = attach_other_agent_claims(ctx, &probe, out);
     tracing::debug!(tool = name, client = %ctx.client, ms = start.elapsed().as_secs_f64() * 1000.0, ok = out.is_ok(), "tool call");
     activity(ctx, &tool, &probe, &out);
+    out
+}
+
+/// Sheet-inspired multi-agent awareness note (RESEARCH.md): when another agent currently holds
+/// active node claims in the same project, attach a compact `otherAgentClaims` reminder to JSON
+/// tool results so concurrent agents see who else is working and stay off their nodes.
+fn attach_other_agent_claims(
+    ctx: &Ctx,
+    probe: &Value,
+    mut out: Result<Out, String>,
+) -> Result<Out, String> {
+    let Ok(Out::Json(Value::Object(ref mut map))) = out else {
+        return out;
+    };
+    let Ok((project, _)) = ctx.target(probe) else {
+        return out;
+    };
+    let my_origin = ctx.origin();
+    let others: Vec<Value> = ctx
+        .ws()
+        .with(&project, |p| Ok(p.claims()))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| c.owner != my_origin)
+        .take(20)
+        .map(|c| json!({ "node": c.node, "owner": c.owner }))
+        .collect();
+    if !others.is_empty() {
+        map.insert("otherAgentClaims".into(), Value::Array(others));
+    }
     out
 }
 

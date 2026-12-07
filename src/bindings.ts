@@ -90,6 +90,17 @@ export const commands = {
 	taskSettle: (project: string, id: string, owner: string, failed: boolean, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize | null>("task_settle", { project, id, owner, failed, note }, options),
 	/**  Claims still in force, for the canvas outlines. */
 	claimsList: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Claim[]>("claims_list", { project }, options),
+	roomState: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<RoomSnapshot_Serialize | null>("room_state", { project }, options),
+	roomHostStart: (req: HostRoomRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<RoomSnapshot_Serialize>("room_host_start", { req }, options),
+	roomInviteLink: (project: string, role: Role, options?: InvokeOptions) => __TAURI_INVOKE<string>("room_invite_link", { project, role }, options),
+	roomSetPeerRole: (project: string, peerId: string, role: Role, options?: InvokeOptions) => __TAURI_INVOKE<RoomSnapshot_Serialize>("room_set_peer_role", { project, peerId, role }, options),
+	roomSetAllowSaveCopy: (project: string, allow: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RoomSnapshot_Serialize>("room_set_allow_save_copy", { project, allow }, options),
+	roomRevokePeer: (project: string, peerId: string, options?: InvokeOptions) => __TAURI_INVOKE<RoomSnapshot_Serialize>("room_revoke_peer", { project, peerId }, options),
+	roomJoin: (inviteUrl: string, displayName: string | null, options?: InvokeOptions) => __TAURI_INVOKE<JoinedRoom_Serialize>("room_join", { inviteUrl, displayName }, options),
+	roomLeave: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("room_leave", { project }, options),
+	roomSaveCopy: (project: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo>("room_save_copy", { project, name }, options),
+	roomDiscoverLan: (options?: InvokeOptions) => __TAURI_INVOKE<LanRoomAdvert[]>("room_discover_lan", undefined, options),
+	roomSendAwareness: (project: string, state: AwarenessState_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("room_send_awareness", { project, state }, options),
 	/**  The server's address and size, for Connect AI and the dock. */
 	mcpInfo: (options?: InvokeOptions) => __TAURI_INVOKE<McpInfo_Serialize>("mcp_info", undefined, options),
 	/**  The token for a client the user connects (Claude Code, Codex, Cursor…), kept between launches. */
@@ -170,6 +181,21 @@ export type AcpSupport_Serialize = {
 	adapter: string | null,
 	/**  The adapter's installed version, if installed. */
 	installed: string | null,
+};
+
+/**
+ *  Summary of one local agent running on a peer's machine, broadcast in awareness so everyone
+ *  sees "Claude · <owner>" cursors and statuses (BUILD §9).
+ */
+export type AgentAwareness = {
+	client: string,
+	agentId: string,
+	label: string,
+	ownerName: string,
+	colour: string,
+	page: string,
+	focus: string[],
+	status: string,
 };
 
 /**  One supported agent, as Settings and the agent picker show it. */
@@ -329,6 +355,46 @@ export type AppearanceEnv_Serialize = {
 	highContrast: boolean,
 	/**  The first reason glass cannot be used, or `None` when it can. */
 	glassBlocker: GlassBlocker | null,
+};
+
+/**
+ *  Live presence state for one peer (ARCHITECTURE §2.8: cursor, selection, viewport, name,
+ *  colour, role, and local agents).
+ */
+export type AwarenessState = AwarenessState_Serialize | AwarenessState_Deserialize;
+
+/**
+ *  Live presence state for one peer (ARCHITECTURE §2.8: cursor, selection, viewport, name,
+ *  colour, role, and local agents).
+ */
+export type AwarenessState_Deserialize = {
+	peerId: string,
+	name: string,
+	colour: string,
+	role: Role,
+	page?: string | null,
+	cursor?: Point | null,
+	selection: string[],
+	viewport?: Viewport | null,
+	agents?: AgentAwareness[],
+	updatedAt: number | null,
+};
+
+/**
+ *  Live presence state for one peer (ARCHITECTURE §2.8: cursor, selection, viewport, name,
+ *  colour, role, and local agents).
+ */
+export type AwarenessState_Serialize = {
+	peerId: string,
+	name: string,
+	colour: string,
+	role: Role,
+	page: string | null,
+	cursor: Point | null,
+	selection: string[],
+	viewport: Viewport | null,
+	agents: AgentAwareness[],
+	updatedAt: number | null,
 };
 
 /**  One curated offline background item for the Assets browser and MCP. */
@@ -528,13 +594,54 @@ export type GlassBlocker = "windows10" | "transparencyOff" | "batterySaver" | "h
 /**  How a change reads to a person (BUILD §11 change review). */
 export type Group = "added" | "removed" | "text" | "layout" | "colour" | "other";
 
+export type HostRoomRequest = HostRoomRequest_Serialize | HostRoomRequest_Deserialize;
+
+export type HostRoomRequest_Deserialize = {
+	project: string,
+	displayName?: string | null,
+	defaultRole: Role,
+	allowSaveCopy: boolean,
+	relayUrl?: string | null,
+};
+
+export type HostRoomRequest_Serialize = {
+	project: string,
+	displayName: string | null,
+	defaultRole: Role,
+	allowSaveCopy: boolean,
+	relayUrl: string | null,
+};
+
 export type ImageAttachment = {
 	mimeType: string,
 	/**  Base64, without a `data:` prefix. */
 	data: string,
 };
 
+/**  Result of joining a room as a guest: the local guest project + room snapshot. */
+export type JoinedRoom = JoinedRoom_Serialize | JoinedRoom_Deserialize;
+
+/**  Result of joining a room as a guest: the local guest project + room snapshot. */
+export type JoinedRoom_Deserialize = {
+	project: ProjectInfo,
+	room: RoomSnapshot_Deserialize,
+};
+
+/**  Result of joining a room as a guest: the local guest project + room snapshot. */
+export type JoinedRoom_Serialize = {
+	project: ProjectInfo,
+	room: RoomSnapshot_Serialize,
+};
+
 export type Kind = "frame" | "el" | "text" | "svg" | "instance";
+
+/**  A Beryl room discovered on the local network. */
+export type LanRoomAdvert = {
+	roomId: string,
+	projectName: string,
+	hostName: string,
+	addr: string,
+};
 
 export type Material = "solid" | "glass";
 
@@ -706,6 +813,20 @@ export type PanelLayout_Serialize = {
 	dock: DockLayout_Serialize,
 };
 
+/**  Public metadata for a connected peer, shown in the Share dialog and title-bar avatar stack. */
+export type PeerInfo = {
+	peerId: string,
+	name: string,
+	colour: string,
+	role: Role,
+	online: boolean,
+};
+
+export type Point = {
+	x: number | null,
+	y: number | null,
+};
+
 /**  Where a node goes among its new siblings. */
 export type Position = "first" | "last" | ({ before: string }) & { after?: never; index?: never } | ({ after: string }) & { before?: never; index?: never } | ({ index: number }) & { after?: never; before?: never };
 
@@ -749,6 +870,48 @@ export type RecentProject = {
 	name: string,
 	openedAt: number | null,
 	pinned: boolean,
+};
+
+/**  Access level inside a room (BUILD §9: view, comment, edit; host owns disk persistence). */
+export type Role = "host" | "edit" | "comment" | "view";
+
+/**  Snapshot of a project's live room, sent to the Share UI and TitleBar avatars. */
+export type RoomSnapshot = RoomSnapshot_Serialize | RoomSnapshot_Deserialize;
+
+/**  Snapshot of a project's live room, sent to the Share UI and TitleBar avatars. */
+export type RoomSnapshot_Deserialize = {
+	roomId: string,
+	projectId: string,
+	isHost: boolean,
+	localPeerId: string,
+	localName: string,
+	localColour: string,
+	localRole: Role,
+	allowSaveCopy: boolean,
+	epoch: number,
+	lanAddr?: string | null,
+	relayUrl?: string | null,
+	inviteUrl?: string | null,
+	peers: PeerInfo[],
+	awareness: AwarenessState_Deserialize[],
+};
+
+/**  Snapshot of a project's live room, sent to the Share UI and TitleBar avatars. */
+export type RoomSnapshot_Serialize = {
+	roomId: string,
+	projectId: string,
+	isHost: boolean,
+	localPeerId: string,
+	localName: string,
+	localColour: string,
+	localRole: Role,
+	allowSaveCopy: boolean,
+	epoch: number,
+	lanAddr: string | null,
+	relayUrl: string | null,
+	inviteUrl: string | null,
+	peers: PeerInfo[],
+	awareness: AwarenessState_Serialize[],
 };
 
 /**
@@ -919,6 +1082,12 @@ export type Tone = "neutral" | "cool" | "warm";
 export type TreeLine = {
 	depth: number,
 	line: string,
+};
+
+export type Viewport = {
+	panX: number | null,
+	panY: number | null,
+	zoom: number | null,
 };
 
 /* Tauri Specta runtime */

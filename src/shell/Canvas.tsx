@@ -38,6 +38,7 @@ import { PresenceLayer } from '../canvas/PresenceLayer'
 import { Rulers } from '../canvas/Rulers'
 import { useSel } from '../canvas/selection'
 import { useAgentReveal } from '../canvas/useAgentReveal'
+import { reportLocalCursor, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { firstVisit } from '../state/workspace'
@@ -183,6 +184,7 @@ export function Canvas({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       markMoving()
+      useCollab.getState().stopFollow()
       const s = useUi.getState()
       if (e.ctrlKey || e.metaKey) {
         const rect = el.getBoundingClientRect()
@@ -225,10 +227,12 @@ export function Canvas({
     const d = pan.current
     if (d) {
       markMoving()
+      useCollab.getState().stopFollow()
       setView({ panX: d.px + e.clientX - d.x, panY: d.py + e.clientY - d.y })
       return
     }
     const p = world(e)
+    reportLocalCursor(p)
     const t = useUi.getState().tool
     if (e.buttons & 1) move(p, local(e), { shift: e.shift, alt: e.alt })
     else if (t === 'move' || t === 'design') hoverAt(p, e.ctrl)
@@ -301,7 +305,10 @@ export function Canvas({
           if (tool === 'design') void pickSelection()
         })
       }}
-      onPointerLeave={() => useSel.getState().setHover(null)}
+      onPointerLeave={() => {
+        useSel.getState().setHover(null)
+        reportLocalCursor(null)
+      }}
       onDoubleClick={(e) => {
         if (tool === 'move' || tool === 'design') doubleClick(world(e))
       }}

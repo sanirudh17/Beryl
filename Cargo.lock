@@ -390,6 +390,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "beryl-core",
+ "beryl-sync",
  "image 0.25.10",
  "miniz_oxide 0.8.9",
  "rand 0.9.5",

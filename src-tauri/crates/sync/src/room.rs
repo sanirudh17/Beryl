@@ -929,6 +929,11 @@ where
         loop {
             tokio::select! {
                 _ = &mut stop_rx => {
+                    while let Ok(pkt) = out_rx.try_recv() {
+                        if sink.send(WsMsg::Binary(pkt.into())).await.is_err() {
+                            break;
+                        }
+                    }
                     let _ = sink.close().await;
                     break;
                 }

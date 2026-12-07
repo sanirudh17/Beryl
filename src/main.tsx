@@ -6,6 +6,7 @@ import { applyActivity, board, refreshBoard, usePresence } from './agents/presen
 import { useAgentSession } from './agents/session'
 import { useRunner } from './agents/taskRunner'
 import { commands } from './bindings'
+import { useCollab } from './collab/store'
 import { useDoc } from './doc/store'
 import { Shell } from './shell/Shell'
 import { inTauri, lastSave, useSettings } from './state/settings'
@@ -127,6 +128,7 @@ if (!inTauri) {
     board,
     refreshBoard,
     useRunner,
+    useCollab,
     useUi,
   }
 }

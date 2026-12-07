@@ -7,12 +7,14 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { clientLabel, useAgents } from '../agents/bridge'
 import { commands, type MirrorInfo } from '../bindings'
 import { useSel } from '../canvas/selection'
+import { canEditRole, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
 import { inTauri, useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
 import { Button, IconButton, Kbd, Tip } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
+import { ShareButton } from './ShareDialog'
 import { SavePill } from './Versions'
 
 function Item({
@@ -256,8 +258,10 @@ function MirrorButton() {
 }
 
 export function ActionRow({ left, right, top }: { left: number; right: number; top: number }) {
+  const projectId = useDoc((s) => s.project?.id ?? null)
   const projectName = useDoc((s) => s.project?.name ?? '')
   const pageName = useDoc((s) => s.pages.find((p) => p.id === s.pageId)?.name ?? '')
+  const room = useCollab((s) => (projectId ? s.rooms[projectId] : undefined))
   const update = useSettings((s) => s.update)
   const dockOpen = useSettings((s) => s.settings.panels.dock.open)
   // Opens the agent docked; pressed again while it is open, closes it (like Ctrl+J).
@@ -282,6 +286,14 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
           <I.chevronRight size={12} className="shrink-0 text-ink-3" />
         </span>
         <span className="t-body min-w-[4ch] truncate font-semibold tracking-[-0.1px] text-ink">{pageName}</span>
+        {room && !canEditRole(room.localRole) && (
+          <span
+            data-room-role={room.localRole}
+            className="shrink-0 rounded-full bg-[var(--hover)] px-2 py-0.5 text-[11px] font-medium text-ink-2"
+          >
+            {room.localRole === 'comment' ? 'Comment only' : 'View only'}
+          </span>
+        )}
         <SavePill />
       </div>
 
@@ -313,15 +325,7 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
             HTML, Tailwind or React
           </Item>
         </MenuButton>
-        <MenuButton icon={I.share} label="Share">
-          <div className="px-2 pt-2 pb-1.5">
-            <p className="t-body font-medium text-ink">Share this file</p>
-            <p className="t-secondary mt-1 text-ink-2">
-              Rooms on your network and invite links arrive with multiplayer. Files stay on this computer until you
-              share them.
-            </p>
-          </div>
-        </MenuButton>
+        <ShareButton />
         <MirrorButton />
         <Button
           variant="ink"
