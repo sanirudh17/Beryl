@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tone: 'neutral',
   canvasBg: { preset: 'default', custom: '#F0F1F3' },
   glassTransparency: 50,
+  projectDir: null,
   panels: {
     leftWidth: 248,
     rightWidth: 264,

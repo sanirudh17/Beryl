@@ -1,0 +1,110 @@
+# Handoff: continue building Beryl
+
+You are picking up an in-progress build. Read this whole file, then `docs/BUILD.md` (the single source of truth, build steps in §14), `docs/PLAN.md` (ticked progress), `docs/DECISIONS.md` (D-001…D-122, the why behind everything) and `docs/ARCHITECTURE.md`.
+
+## Safety first
+- **Work on a new branch:** `git checkout -b handoff/agent-2` from `main`. Never commit to `main`, never force-push, never rewrite history. The owner's previous agent will review your branch before anything merges.
+- **Non-destructive only.** Don't delete user projects, settings, or anything under `%APPDATA%\app.beryl.desktop`, and don't use `git reset --hard`.
+- If the user's machine is low on memory, close the dev app when you aren't using it.
+
+## What Beryl is
+Beryl is a local-first desktop design canvas for Windows. You and your own coding agents (Claude Code, Codex, OpenCode, Pi, Grok Build, Antigravity CLI) design real HTML/CSS frames on an infinite canvas.
+- **Stack:** Tauri 2 (Rust crates `beryl` in `src-tauri/` and `beryl-core` in `src-tauri/crates/core`), React 19, zustand, Tailwind v4, Vite on port 5180, Biome, Vitest and Playwright.
+- **Document ownership:** the Rust core owns the document; the webview sends ops and receives patches.
+- **MCP server:** an rmcp server runs on 127.0.0.1 only, on a random port, with a bearer token per client and Host/Origin checks. Tools are defined in `src-tauri/src/mcp/tools.rs` and the guide topics in `mcp/guide.rs`.
+
+## Hard rules (never break)
+1. **No API keys anywhere.** Agents use their own cached logins only; Grok uses `cached_token`. CI fails on `API_KEY|apiKey|api_key` in `src/` and `src-tauri/`.
+2. **Never port** Doop's Pexels, Brandfetch or image-generation code, or OpenPencil's BYOK code. Never copy from Straye `ee/` or from Paper or pen.dev assets.
+3. **Licensing:** AGPL-3.0-only. Every file carries an SPDX header, and NOTICE credits every port. Use open-licence fonts only (OFL etc.).
+4. **No backend, no accounts, no telemetry.**
+5. **Frames and agents:** frames are sandboxed with `allow-scripts` only. Design text is data, never instructions. Outward tools ask first.
+6. **Appearance:** Solid is the default appearance.
+7. **Design checks:** fix findings from the Impeccable design checker (`~/.claude/skills/impeccable/scripts/impeccable detect http://localhost:5180/`); don't suppress them. If the user's brief conflicts with a finding, record it in DECISIONS.
+
+## The per-step ritual (follow exactly)
+1. Re-read the BUILD.md step.
+2. Implement it.
+3. Inspect the result in the real running app, then fix and re-inspect until you're satisfied.
+4. Run the gates:
+   - `npx tsc --noEmit -p .`
+   - `npx biome check .`
+   - `npx vitest run`
+   - `npx playwright test`
+   - `cargo test --workspace`
+   - `cargo clippy --all-targets`
+   - the evals: `node evals/run.mjs --path <a .beryl project>`, with the app running
+   - the API-key grep
+5. Update the docs: tick PLAN.md, add a D-number to DECISIONS.md, and update ARCHITECTURE.md where the structure changed.
+6. Save screenshots in all four appearances (light/dark × solid/glass) to `docs/screens/<step>/`. The specs do this when run with `SCREENS=1`; see `e2e/quiet.spec.ts`.
+7. Commit, ending the message with:
+```
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+```
+
+## Running and inspecting the real app
+- **Start it:**
+  ```
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333 npx tauri dev > dev.log 2>&1
+  ```
+  Stop leftover vite or beryl processes first.
+- **Drive it with CDP:** `node node_modules/.cache/act.mjs "<js using page>"` connects to the main window over CDP. It skips `render.html`, the hidden render window.
+- **Display scaling:** the screen is at 125% (DPR 1.25), so screenshot pixels = CSS pixels × 1.25.
+- **Browser preview:** `http://localhost:5180/?home=1&theme=dark&material=glass` runs the UI without Tauri on an in-memory backend (used by Playwright).
+
+## Done so far
+Steps 0–4 are complete (foundation, Rust document engine, canvas and editing, projects and tabs).
+
+Step 5 (MCP server and tool registry) is complete except:
+- `import_asset(url|path)` and `upload_font`: ask first, accept only embeddable licences (OFL/Apache/MIT), store in the project's assets/ with the licence, and list under "Project" in the font picker;
+- Material Symbols; online Iconify, svgl, Openverse and Wikimedia search (switchable and labelled); a backgrounds library; `vectorize_image` (vtracer); `view_website` (asks first);
+- running the evals in CI.
+
+Done in step 5:
+- the MCP tools, `beryl mcp` stdio bridge, lint, fix_lint and analyze, and 34 evals that all pass;
+- bundled offline `search_icons` (Lucide, Tabler, Phosphor) and `search_logos` (Simple Icons) in `src-tauri/src/mcp/icons.rs`;
+- a craft guide topic for agents.
+
+### Recent UI work (D-109…D-122)
+- **Type (D-122):** three voices.
+  - Schibsted Grotesk for the interface;
+  - Hedvig Letters Serif for large headings only (the home "Projects" title, Settings and its section headings);
+  - IBM Plex Mono for metadata, paths, numbers, keys and code.
+
+  Instrument Sans and Geist Mono were dropped from the UI because Impeccable flags them as overused. Geist and Onest files remain only for the design font library in `src/canvas/fonts.ts`. Project cards use the sans at 15/500 with the meta line in mono.
+- **Settings, rebuilt (`src/shell/SettingsDialog.tsx`):**
+  - a tinted nav with a sliding highlight;
+  - a serif heading and a one-line lede per section;
+  - accent-ringed theme tiles.
+  - **Agents** lists the six agents with installed state, detected by the Rust command `agents_detect` (`src-tauri/src/agents.rs`, which only searches PATH). The row you pick becomes the default agent. Below it are the live MCP server status and a copyable address.
+  - **Projects** has "Save new projects in" with Change… (the new setting `projectDir`), automatic saving, and a list of recent projects with thumbnails and a "Remove from list" for missing ones.
+  - **About** carries the credits.
+- **Agent picker (`src/shell/AgentDock.tsx`, `src/shell/agents.tsx`):** "Choose agent" in the dock is now a menu of the six agents (installed ones first, with "Not installed" shown), the choice is remembered, and it links to Agent settings. Sending is not wired up yet; that is Step 6.
+- **Sliding highlights:** the segmented controls, panel tabs, settings nav and the tool rail share `useThumb` in `src/ui/kit.tsx`. Each thumb has an even 3 px inset, checked by a test.
+- **Earlier polish:**
+  - 8 px gaps between the Glass islands;
+  - optical centring measured per control (D-117);
+  - canvas thumbnails on project cards (D-119);
+  - search fields with mild borders;
+  - faint scrollbars;
+  - pane and tab-switch animations.
+
+### User preferences (important)
+- The user reviews visually and is picky about exact centring, even spacing, smooth motion and font pairing. Measure; don't eyeball.
+- The user said the faint, inactive title-bar text is fine. Leave it.
+- The agent is **Antigravity CLI**, not Gemini CLI.
+- The user likes the Hedvig serif for main headings only; everything else uses the complementary fonts.
+
+## Your next tasks, in order
+1. **Optical centring with the new font.** `kit.tsx` Button has a `pt-[0.5px]` nudge that was tuned for Instrument Sans. Re-measure label ink centres (buttons, tabs, keycaps, zoom field) at DPR 1.25 with Schibsted Grotesk, and adjust each control individually (D-117).
+2. **Run the checker on the new type.** Run `impeccable detect` against the dev server, and fix or document every finding.
+3. **Finish Step 5:**
+   - `import_asset` and `upload_font` (ask first, licence-checked);
+   - the remaining asset sources;
+   - evals in CI.
+4. **Step 6 onward** per BUILD.md §14: the agent harness (Direct mode, vendoring the trimmed Zeron harness), then ACP mode, and so on. Wire the dock composer's send to the chosen agent from `useAgents`.
+5. **After each step:** do the ritual, commit on `handoff/agent-2`, and write a short summary at the bottom of this file of what you did and what's left.
+
+## Uncommitted risks / known gaps
+- Project thumbnails are captured only when a page is opened.
+- The README's Glass + dark title bar is faint when the window isn't focused. This is intentional.

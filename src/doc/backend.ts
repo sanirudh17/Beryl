@@ -8,7 +8,7 @@
 
 import { Channel } from '@tauri-apps/api/core'
 import { commands } from '../bindings'
-import { inTauri } from '../state/settings'
+import { inTauri, useSettings } from '../state/settings'
 import { previewBackend } from './preview'
 import type { Box, DocPatch, NodeData, Op, OpsResult, PageInfo } from './types'
 
@@ -79,7 +79,8 @@ const tauriBackend: DocBackend = {
       thumb: r.thumb ?? null,
     })),
   openProject: (path) => commands.projectOpen(path),
-  createProject: (name) => commands.projectCreate(null, name),
+  // A folder chosen in Settings → Projects, or the default one in Documents.
+  createProject: (name) => commands.projectCreate(useSettings.getState().settings.projectDir ?? null, name),
   closeProject: (id) => commands.projectClose(id),
   pinProject: (path, pinned) => commands.projectPin(path, pinned),
   forgetProject: (path) => commands.projectForget(path),

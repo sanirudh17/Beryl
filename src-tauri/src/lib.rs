@@ -2,6 +2,7 @@
 //! Beryl's app shell: settings, appearance probing, window material, and the typed commands
 //! over the document engine (crate beryl-core).
 
+pub mod agents;
 pub mod appearance;
 pub mod documents;
 pub mod mcp;
@@ -152,6 +153,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             mcp::mcp_focus,
             mcp::mcp_answer,
             mcp::render_set_assets,
+            agents::agents_detect,
         ])
         .events(tauri_specta::collect_events![SettingsChanged, AppearanceEnvChanged])
 }

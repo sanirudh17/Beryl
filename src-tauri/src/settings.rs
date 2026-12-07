@@ -154,6 +154,8 @@ pub struct Settings {
     pub panels: PanelLayout,
     /// How see-through Glass is, 0 (frosted, nearly solid) to 100 (clearest). Default 50.
     pub glass_transparency: u8,
+    /// Where new projects are saved; none for the default folder in Documents.
+    pub project_dir: Option<String>,
 }
 
 impl Default for Settings {
@@ -166,6 +168,7 @@ impl Default for Settings {
             canvas_bg: CanvasBg::default(),
             panels: PanelLayout::default(),
             glass_transparency: 50,
+            project_dir: None,
         }
     }
 }

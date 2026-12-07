@@ -71,6 +71,8 @@ export const commands = {
 	mcpAnswer: (id: number, allow: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("mcp_answer", { id, allow }, options),
 	/**  The frame base styles and the library fonts, so Rust can build documents to render. */
 	renderSetAssets: (baseCss: string, fonts: FontRef[], options?: InvokeOptions) => __TAURI_INVOKE<void>("render_set_assets", { baseCss, fonts }, options),
+	/**  The supported agents and which are installed on this computer. */
+	agentsDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentInfo_Serialize[]>("agents_detect", undefined, options),
 };
 
 /** Events */
@@ -94,6 +96,33 @@ export type Accent_Serialize = {
 	preset: AccentPreset,
 	/**  OKLCH hue in whole degrees (0–359), used when `preset` is `Custom`. */
 	customHue: number,
+};
+
+/**  One supported agent, as Settings and the agent picker show it. */
+export type AgentInfo = AgentInfo_Serialize | AgentInfo_Deserialize;
+
+/**  One supported agent, as Settings and the agent picker show it. */
+export type AgentInfo_Deserialize = {
+	id: string,
+	name: string,
+	/**  The command Beryl starts it with. */
+	command: string,
+	/**  How the user signs in, in the agent's own tool. */
+	signIn: string,
+	/**  Where the command was found, when it was. */
+	path?: string | null,
+};
+
+/**  One supported agent, as Settings and the agent picker show it. */
+export type AgentInfo_Serialize = {
+	id: string,
+	name: string,
+	/**  The command Beryl starts it with. */
+	command: string,
+	/**  How the user signs in, in the agent's own tool. */
+	signIn: string,
+	/**  Where the command was found, when it was. */
+	path: string | null,
 };
 
 export type AppearanceEnv = AppearanceEnv_Serialize | AppearanceEnv_Deserialize;
@@ -520,6 +549,8 @@ export type Settings_Deserialize = {
 	panels?: PanelLayout_Deserialize,
 	/**  How see-through Glass is, 0 (frosted, nearly solid) to 100 (clearest). Default 50. */
 	glassTransparency?: number,
+	/**  Where new projects are saved; none for the default folder in Documents. */
+	projectDir?: string | null,
 };
 
 export type Settings_Serialize = {
@@ -531,6 +562,8 @@ export type Settings_Serialize = {
 	panels: PanelLayout_Serialize,
 	/**  How see-through Glass is, 0 (frosted, nearly solid) to 100 (clearest). Default 50. */
 	glassTransparency: number,
+	/**  Where new projects are saved; none for the default folder in Documents. */
+	projectDir: string | null,
 };
 
 export type Subscription = Subscription_Serialize | Subscription_Deserialize;

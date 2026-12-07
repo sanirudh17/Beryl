@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The agent dock: docked (right or bottom), floating, or a draggable bubble. Ctrl+J toggles it.
- * Step 1 is the shell; agents connect in step 4.
+ * The picker lists the six supported agents and which are installed; sending starts with the
+ * agent harness (step 6), so until then an agent connects from outside over MCP.
  */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
@@ -12,6 +13,7 @@ import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Tip } from '../ui/kit'
 import type { Settings } from '../ui/theme'
+import { AgentMark, useAgents } from './agents'
 
 type Dock = Settings['panels']['dock']
 
@@ -23,11 +25,59 @@ export function useDock() {
   return { dock, set }
 }
 
+/** Choose which agent the composer talks to: the six supported agents, installed ones first. */
+function AgentPicker() {
+  const { list, chosen, load, choose } = useAgents()
+  const openSettings = useUi((s) => s.openSettings)
+  useEffect(() => {
+    if (!list) void load()
+  }, [list, load])
+  const current = list?.find((a) => a.id === chosen)
+  const sorted = list ? [...list].sort((a, b) => Number(!a.path) - Number(!b.path)) : []
+  return (
+    <Menu.Root onOpenChange={(open) => open && void load()}>
+      <Menu.Trigger asChild>
+        <button
+          type="button"
+          className="flex h-7 items-center gap-1.5 rounded-control px-2 text-[12.5px] font-medium text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
+        >
+          {current?.name ?? 'Choose agent'}
+          <I.chevronDown size={13} className="text-ink-3" />
+        </button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content side="top" align="end" sideOffset={8} className="pop glass-pop z-50 w-72 p-1.5">
+          <Menu.Label className="px-2 pt-1.5 pb-1 text-[11.5px] text-ink-3">Agents on this computer</Menu.Label>
+          <Menu.RadioGroup value={chosen ?? ''} onValueChange={choose}>
+            {sorted.map((a) => (
+              <Menu.RadioItem key={a.id} value={a.id} disabled={!a.path} className="menu-row menu-row-tall">
+                <AgentMark id={a.id} size={24} dim={!a.path} />
+                <span className="min-w-0 flex-1">
+                  <span className={cx('block text-[13px]', a.path ? 'text-ink' : 'text-ink-3')}>{a.name}</span>
+                  <span className="block truncate font-mono text-[10.5px] text-ink-3">
+                    {a.path ? a.command : 'Not installed'}
+                  </span>
+                </span>
+                <Menu.ItemIndicator>
+                  <I.check size={14} className="text-accent" />
+                </Menu.ItemIndicator>
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+          <Menu.Separator className="my-1 h-px bg-[var(--hairline)]" />
+          <Menu.Item className="menu-row" onSelect={() => openSettings('agents')}>
+            <I.settings size={16} className="text-ink-2" />
+            <span className="flex-1">Agent settings</span>
+          </Menu.Item>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+}
+
 /** The composer, after Zeron and Synara: one calm field, the agent picker and a send disc inside it. */
 function Composer() {
-  const { draft, setDraft, openSettings } = useUi(
-    useShallow((s) => ({ draft: s.draft, setDraft: s.setDraft, openSettings: s.openSettings })),
-  )
+  const { draft, setDraft } = useUi(useShallow((s) => ({ draft: s.draft, setDraft: s.setDraft })))
   const input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (draft) input.current?.focus()
@@ -46,15 +96,8 @@ function Composer() {
       <div className="flex items-center gap-1 px-2 pt-1 pb-2">
         <IconButton icon={I.plus} label="Attach images or files (with an agent)" disabled className="size-7" />
         <div className="flex-1" />
-        <button
-          type="button"
-          onClick={() => openSettings('agents')}
-          className="flex h-7 items-center gap-1 rounded-control px-2 text-[12.5px] font-medium text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink"
-        >
-          Choose agent
-          <I.chevronDown size={13} className="text-ink-3" />
-        </button>
-        <Tip label="Connect an agent to send">
+        <AgentPicker />
+        <Tip label="Running agents inside Beryl comes next; connect one over MCP for now">
           <span className="send-disc flex size-7 items-center justify-center rounded-full" aria-hidden>
             <I.send size={15} strokeWidth={2} />
           </span>

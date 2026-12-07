@@ -68,13 +68,13 @@ function Card({ p }: { p: RecentItem }) {
           <div className="min-w-0 flex-1">
             <p
               className={cx(
-                'truncate font-display text-[17px] leading-[22px] tracking-[-0.005em]',
+                'truncate text-[15px] leading-5 font-medium tracking-[-0.01em]',
                 p.exists ? 'text-ink' : 'text-ink-3',
               )}
             >
               {p.name}
             </p>
-            <p className="mt-0.5 truncate text-[12px] leading-4 text-ink-3">
+            <p className="mt-1 truncate font-mono text-[11px] leading-4 text-ink-3">
               {p.exists ? `Opened ${ago(p.openedAt)}` : 'Moved or deleted'}
             </p>
           </div>

@@ -6,24 +6,18 @@
  * the values here are the Cobalt / Neutral defaults, so the UI is correct before any script runs.
  */
 
+/*
+ * Three voices, each with one job (D-122): Schibsted Grotesk for the interface, Hedvig Letters
+ * Serif for a few large headings, IBM Plex Mono for metadata, numbers, keys and code. All OFL-1.1.
+ */
 @font-face {
-  font-family: "Geist";
-  src: url("./fonts/Geist-Variable.woff2") format("woff2");
-  font-weight: 100 900;
+  font-family: "Schibsted Grotesk";
+  src: url("./fonts/SchibstedGrotesk-Variable.woff2") format("woff2");
+  font-weight: 400 900;
   font-style: normal;
   font-display: block;
 }
 
-/* The interface voice: Instrument Sans (OFL-1.1), paired with the display serif below (D-116). */
-@font-face {
-  font-family: "Instrument Sans";
-  src: url("./fonts/InstrumentSans-Variable.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
-  font-display: block;
-}
-
-/* The display voice for a few large moments (the home title); OFL-1.1, see NOTICE (D-116). */
 @font-face {
   font-family: "Hedvig Letters Serif";
   src: url("./fonts/HedvigLettersSerif-Regular.woff2") format("woff2");
@@ -33,9 +27,17 @@
 }
 
 @font-face {
-  font-family: "Geist Mono";
-  src: url("./fonts/GeistMono-Variable.woff2") format("woff2");
-  font-weight: 100 900;
+  font-family: "IBM Plex Mono";
+  src: url("./fonts/IBMPlexMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("./fonts/IBMPlexMono-Medium.woff2") format("woff2");
+  font-weight: 500 700;
   font-style: normal;
   font-display: block;
 }
@@ -109,8 +111,8 @@
   --dur-slow: 200ms;
 
   /* Type */
-  --font-sans: "Instrument Sans", "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "Geist Mono", "Cascadia Mono", ui-monospace, monospace;
+  --font-sans: "Schibsted Grotesk", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", ui-monospace, monospace;
   --font-display: "Hedvig Letters Serif", Georgia, serif;
 
   /* Canvas dot grid */

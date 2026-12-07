@@ -15,22 +15,29 @@ import { inTauri, useSettings } from '../state/settings'
 import { type SettingsSection, TOOLS, useUi } from '../state/ui'
 import { contrast, customAccent } from '../ui/color'
 import { I, type IconType } from '../ui/icons'
-import { cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
+import { Button, cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
+import { AgentMark, useAgents } from './agents'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconType; lede: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: I.paint, lede: 'How Beryl looks around your work.' },
-  { id: 'agents', label: 'Agents', icon: I.agent, lede: 'The coding agents that design with you, signed in as you.' },
-  { id: 'projects', label: 'Projects', icon: I.folder, lede: 'Where your work is kept on this computer.' },
+  {
+    id: 'agents',
+    label: 'Agents',
+    icon: I.agent,
+    lede: 'The coding agents that design with you, each signed in as you.',
+  },
+  { id: 'projects', label: 'Projects', icon: I.folder, lede: 'Where your work is saved, and what you opened last.' },
   { id: 'shortcuts', label: 'Shortcuts', icon: I.keyboard, lede: 'Every key Beryl listens for.' },
   { id: 'about', label: 'About', icon: I.info, lede: 'The app, its licence and the work it builds on.' },
 ]
 
-function Group({ title, children }: { title?: string; children: ReactNode }) {
+/** A titled group of rows in one soft card; `bare` leaves the children to bring their own. */
+function Group({ title, children, bare }: { title?: string; children: ReactNode; bare?: boolean }) {
   return (
     <section className="mt-7 first:mt-0">
       {title && <h3 className="settings-group-title mb-2.5 px-1">{title}</h3>}
-      <div className="settings-card">{children}</div>
+      {bare ? children : <div className="settings-card">{children}</div>}
     </section>
   )
 }
@@ -505,11 +512,11 @@ function Status({ on, children }: { on: boolean; children: ReactNode }) {
   )
 }
 
-const AGENTS = ['Claude Code', 'Codex', 'Gemini CLI', 'Grok', 'OpenCode']
-
 function Agents() {
+  const { list, chosen, load, choose } = useAgents()
   const [mcp, setMcp] = useState<{ url: string | null; tools: number } | null>(null)
   useEffect(() => {
+    void load()
     if (!inTauri) return
     let live = true
     const poll = () =>
@@ -522,13 +529,63 @@ function Agents() {
     return () => {
       live = false
     }
-  }, [])
+  }, [load])
+  const installed = list?.filter((a) => a.path).length ?? 0
   return (
     <>
-      <Group title="Connection">
+      <Group title="Agents on this computer" bare>
+        <p className="-mt-1 mb-3 px-1 text-[12.5px] leading-[18px] text-ink-3">
+          {list === null
+            ? 'Looking for installed agents…'
+            : `${installed} of ${list.length} installed. Each signs in with its own login; Beryl never asks for an API key.`}
+        </p>
+        <div
+          role="radiogroup"
+          aria-label="Default agent"
+          onKeyDown={radioKeys}
+          className="settings-card overflow-hidden"
+        >
+          {(list ?? []).map((a) => {
+            const on = a.id === chosen
+            return (
+              // biome-ignore lint/a11y/useSemanticElements: a row acting as a radio; radioKeys moves it
+              <button
+                key={a.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                tabIndex={on ? 0 : -1}
+                disabled={!a.path}
+                onClick={() => choose(a.id)}
+                className="settings-row agent-row flex w-full items-center gap-3 px-4 py-3 text-left"
+              >
+                <AgentMark id={a.id} size={30} dim={!a.path} />
+                <span className="min-w-0 flex-1">
+                  <span className={cx('block text-[13px] leading-5 font-medium', a.path ? 'text-ink' : 'text-ink-2')}>
+                    {a.name}
+                  </span>
+                  <span className="block truncate text-[12px] leading-4 text-ink-3">{a.signIn}</span>
+                </span>
+                {a.path ? (
+                  on ? (
+                    <span className="default-badge">Default</span>
+                  ) : (
+                    <span className="font-mono text-[11px] text-ink-3" title={a.path}>
+                      {a.command}
+                    </span>
+                  )
+                ) : (
+                  <span className="text-[12px] text-ink-3">Not installed</span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      </Group>
+      <Group title="Connect from a terminal">
         <Row
           label="Beryl’s agent server"
-          hint="Agents reach your canvas through it. It listens on this computer only, and each agent connects with its own access token."
+          hint="An agent you run yourself, or Cursor, VS Code and Zed, reaches the canvas here. It listens on this computer only, and each client gets its own access token."
         >
           <Status on={!!mcp?.url}>{mcp?.url ? 'Running' : inTauri ? 'Starting' : 'Off in preview'}</Status>
         </Row>
@@ -540,70 +597,140 @@ function Agents() {
           </Row>
         )}
       </Group>
-      <Group title="Agents on this computer">
-        <Row
-          label="Sign-in stays with each agent"
-          hint="Beryl uses the login each agent already has on this computer. It never asks for, stores or sends an API key."
-          below={
-            <div className="flex flex-wrap gap-1.5">
-              {AGENTS.map((a) => (
-                <span key={a} className="agent-chip">
-                  {a}
-                </span>
-              ))}
-            </div>
-          }
-        />
-      </Group>
     </>
   )
 }
 
+/** The last two folders of a path: enough to tell projects apart without the whole drive. */
+function shortPath(path: string) {
+  const sep = path.includes('\\') ? '\\' : '/'
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts.length > 2 ? `…${sep}${parts.slice(-2).join(sep)}` : path
+}
+
+function ago(ts: number) {
+  const m = Math.round((Date.now() - ts) / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m} min ago`
+  const h = Math.round(m / 60)
+  if (h < 24) return `${h} h ago`
+  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
 function Projects() {
+  const { settings, update } = useSettings()
   const [dir, setDir] = useState<string | null>(null)
   const [recent, setRecent] = useState<RecentItem[] | null>(null)
+  const refresh = () => void backend.recent().then(setRecent)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once when the section opens
   useEffect(() => {
     if (inTauri) void commands.projectDefaultDir().then(setDir)
-    void backend.recent().then(setRecent)
+    refresh()
   }, [])
-  const pinned = recent?.filter((r) => r.pinned).length ?? 0
-  const missing = recent?.filter((r) => !r.exists).length ?? 0
+  const where = settings.projectDir ?? dir
+  const missing = recent?.filter((r) => !r.exists) ?? []
+  const shown = recent?.slice(0, 6) ?? []
   return (
     <>
       <Group title="Storage">
         <Row
-          label="New projects"
+          label="Save new projects in"
           hint="Each project is one .beryl folder you can move, back up or put in Git."
-          below={dir && <CopyField value={dir} label="folder path" />}
+          below={
+            where && (
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <CopyField value={where} label="folder path" />
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={async () => {
+                    const picked = await backend.pickFolder()
+                    if (picked) update((s) => ({ ...s, projectDir: picked }))
+                  }}
+                >
+                  Change…
+                </Button>
+                {settings.projectDir && (
+                  <Button variant="ghost" size="sm" onClick={() => update((s) => ({ ...s, projectDir: null }))}>
+                    Use default
+                  </Button>
+                )}
+              </div>
+            )
+          }
         />
         <Row
           label="Saving"
-          hint="Every change is written as you make it. Version history keeps a point you can return to after each burst of work."
+          hint="Every change is written as you make it, and version history keeps a point to return to after each burst of work."
         >
           <Status on>Automatic</Status>
         </Row>
       </Group>
-      <Group title="Recent">
-        <Row
-          label="Projects on the home screen"
-          hint={
-            missing
-              ? `${missing} ${missing === 1 ? 'has' : 'have'} moved or been deleted; remove ${missing === 1 ? 'it' : 'them'} from the home screen.`
-              : 'Pin a project on the home screen to keep it first.'
-          }
-        >
-          <span className="text-[12.5px] text-ink-2 tabular-nums">
-            {recent === null ? '…' : `${recent.length} · ${pinned} pinned`}
-          </span>
-        </Row>
+      <Group title="Recent projects" bare>
+        <div className="settings-card">
+          {recent?.length === 0 && (
+            <div className="settings-row px-4 py-3.5 text-[12.5px] text-ink-2">No projects opened yet.</div>
+          )}
+          {shown.map((r) => (
+            <div key={r.path} className="settings-row flex items-center gap-3 px-4 py-2.5">
+              <span className="recent-thumb home-canvas flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[6px]">
+                {r.thumb ? (
+                  <img src={r.thumb} alt="" className="max-h-[80%] max-w-[84%]" />
+                ) : !r.exists ? (
+                  <I.alert size={14} className="text-ink-3" />
+                ) : null}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span
+                  className={cx(
+                    'flex items-center gap-1.5 text-[13px] leading-5 font-medium',
+                    r.exists ? 'text-ink' : 'text-ink-3',
+                  )}
+                >
+                  <span className="truncate">{r.name}</span>
+                  {r.pinned && <I.pin size={12} className="shrink-0 text-ink-3" aria-label="Pinned" />}
+                </span>
+                <span className="block truncate font-mono text-[11px] leading-4 text-ink-3" title={r.path}>
+                  {r.exists ? shortPath(r.path) : 'Moved or deleted'}
+                </span>
+              </span>
+              <span className="shrink-0 font-mono text-[11px] text-ink-3">{ago(r.openedAt)}</span>
+            </div>
+          ))}
+          {recent && recent.length > shown.length && (
+            <div className="settings-row px-4 py-2.5 text-[12px] text-ink-3">
+              and {recent.length - shown.length} more on the home screen
+            </div>
+          )}
+        </div>
+        {missing.length > 0 && (
+          <div className="mt-3 flex items-center gap-3 px-1">
+            <p className="flex-1 text-[12.5px] text-ink-2">
+              {missing.length} {missing.length === 1 ? 'project has' : 'projects have'} moved or been deleted.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={async () => {
+                for (const m of missing) await backend.forgetProject(m.path)
+                refresh()
+              }}
+            >
+              Remove from list
+            </Button>
+          </div>
+        )}
       </Group>
     </>
   )
 }
 
 const CREDITS: [string, string][] = [
-  ['Instrument Sans and Hedvig Letters', 'The interface type. SIL Open Font License 1.1.'],
-  ['Geist Mono', 'Code and numbers. SIL Open Font License 1.1.'],
+  ['Schibsted Grotesk', 'The interface type. SIL Open Font License 1.1.'],
+  ['Hedvig Letters Serif', 'Headings. SIL Open Font License 1.1.'],
+  ['IBM Plex Mono', 'Paths, numbers, keys and code. SIL Open Font License 1.1.'],
   ['Hugeicons free set', 'The interface icons. MIT licence.'],
   ['Lucide, Tabler, Phosphor and Simple Icons', 'The icons and logos agents design with. ISC, MIT and CC0.'],
 ]

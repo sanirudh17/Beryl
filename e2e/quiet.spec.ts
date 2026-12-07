@@ -51,7 +51,7 @@ test('settings opens on a serif heading, every section has content, thumbs sit e
       await dialog.getByRole('button', { name: section }).click()
       await expect(dialog.getByRole('heading', { name: section, exact: true })).toBeVisible()
     }
-    await expect(dialog.getByText('Instrument Sans and Hedvig Letters')).toBeVisible()
+    await expect(dialog.getByText('Schibsted Grotesk', { exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
   }
 })
