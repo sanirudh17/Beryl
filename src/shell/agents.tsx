@@ -38,7 +38,34 @@ const PREVIEW: AgentInfo[] = [
   ['antigravity', 'Antigravity CLI', 'agy', 'Your Google login (agy acp --login)'],
 ].map(([id, name, command, signIn]) => ({ id, name, command, signIn, path: null }) as AgentInfo)
 
-/** Real marks from Glint (CC0 drawings; Pi and Oh My Pi from Ember). `ink` marks invert in dark mode. */
+/**
+ * `?agents` in the browser preview pretends three agents are installed, with the kinds of model
+ * lists they report, so the picker can be seen and tested without the desktop app.
+ */
+const previewInstalled = typeof location !== 'undefined' && new URLSearchParams(location.search).has('agents')
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+const PREVIEW_MODELS: Record<string, AgentModel[]> = {
+  claude: [
+    { id: 'opus', label: 'Opus 5.5', default: true, efforts: LEVELS, defaultEffort: null },
+    { id: 'sonnet', label: 'Sonnet 5.5', default: false, efforts: LEVELS, defaultEffort: null },
+    { id: 'claude-haiku-4-5', label: 'Haiku 4.5', default: false, efforts: [], defaultEffort: null },
+  ],
+  codex: [
+    { id: 'gpt-6-luna', label: 'GPT-6 Luna', default: true, efforts: LEVELS, defaultEffort: 'medium' },
+    { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', default: false, efforts: LEVELS, defaultEffort: 'medium' },
+  ],
+  antigravity: [
+    {
+      id: 'gemini-4-neon',
+      label: 'Gemini 4 Neon',
+      default: true,
+      efforts: ['low', 'medium', 'high', 'xhigh'],
+      defaultEffort: 'high',
+    },
+  ],
+}
+
+/** Agent marks (drawings shared with Glint; Pi and Oh My Pi from Ember), trademarks of their owners. `ink` marks invert in dark mode. */
 export const AGENT_LOGOS: Record<string, { src: string; ink?: boolean }> = {
   claude: { src: claudeDesktopSvg },
   'claude-code': { src: claudeDesktopSvg },
@@ -64,6 +91,19 @@ interface AgentsState {
   loadModels: (force?: boolean) => Promise<void>
   choose: (id: string) => void
   chooseModel: (agentId: string, modelId: string) => void
+  /** Effort chosen per `agent:model`; absent means the model's own default. */
+  efforts: Record<string, string>
+  setEffort: (agentId: string, modelId: string, level: string | null) => void
+}
+
+const EFFORT_KEY = 'beryl.agentEfforts'
+const effortKey = (agentId: string, modelId: string) => `${agentId}:${modelId}`
+
+/** The effort a turn should use: the chosen level if the model still offers it, else none. */
+export function effortFor(s: Pick<AgentsState, 'efforts'>, agentId: string, model: AgentModel | undefined) {
+  if (!model) return null
+  const level = s.efforts[effortKey(agentId, model.id)]
+  return level && model.efforts.includes(level) ? level : null
 }
 
 function readStorage(key: string): string | null {
@@ -91,8 +131,24 @@ export const useAgents = create<AgentsState>((set, get) => ({
   modelsByAgent: {},
   modelsLoading: false,
   modelsLoaded: false,
+  efforts: (() => {
+    try {
+      return JSON.parse(readStorage(EFFORT_KEY) ?? '{}') as Record<string, string>
+    } catch {
+      return {}
+    }
+  })(),
+  setEffort: (agentId, modelId, level) => {
+    const efforts = { ...get().efforts }
+    if (level) efforts[effortKey(agentId, modelId)] = level
+    else delete efforts[effortKey(agentId, modelId)]
+    writeStorage(EFFORT_KEY, JSON.stringify(efforts))
+    set({ efforts })
+  },
   load: async () => {
-    const list = inTauri ? await commands.agentsDetect() : PREVIEW
+    const list = inTauri
+      ? await commands.agentsDetect()
+      : PREVIEW.map((a) => (previewInstalled && a.id in PREVIEW_MODELS ? { ...a, path: a.command } : a))
     set({ list })
     const cur = get().chosen
     const curInstalled = cur ? list.some((a) => a.id === cur && a.path) : false
@@ -103,13 +159,21 @@ export const useAgents = create<AgentsState>((set, get) => ({
         set({ chosen: first.id })
       }
     }
-    if (inTauri && list.some((a) => a.path) && !get().modelsLoaded) {
+    if ((inTauri || previewInstalled) && list.some((a) => a.path) && !get().modelsLoaded) {
       void get().loadModels(false)
     }
   },
   loadModels: async (force = false) => {
     if (!inTauri) {
-      set({ modelsLoading: false, modelsLoaded: true })
+      const models = previewInstalled ? PREVIEW_MODELS : {}
+      const chosen = get().chosen
+      const first = chosen ? models[chosen]?.[0] : undefined
+      set({
+        modelsByAgent: models,
+        chosenModel: get().chosenModel ?? first?.id ?? null,
+        modelsLoading: false,
+        modelsLoaded: true,
+      })
       return
     }
     if (inFlightModels && !force) return inFlightModels

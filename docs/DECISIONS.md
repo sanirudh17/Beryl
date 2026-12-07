@@ -222,3 +222,12 @@ Why: yrs has no move for XML or array items, so a delete+insert "move" would los
 5. NOTICE: the agent marks are named as their owners' trademarks, and Zeron's copyright line is added.
 
 Known gaps carried forward: CI only checks that the eval harness parses (live evals need the app); a dock menu left open stays above Settings when Settings opens from the keyboard; there is no permission card yet, so an ACP agent's permission requests are declined.
+
+**D-132 — The model picker chooses agent, model and effort; switching waits for the new view.**
+1. *Picker.* Agents appear as icon tabs (the name is a tooltip), above a search field and the viewed agent's models; the footer is the chosen model's effort.
+2. *Effort levels come from each agent.* Codex `model/list` (`supportedReasoningEfforts`, `defaultReasoningEffort`), Claude Code's `initialize` (`supportedEffortLevels`), and the ACP `thought_level` select (Antigravity, OpenCode). A model with none shows "This model has no effort setting"; one whose default is not reported gets an "Auto" first stop (the agent decides), so the slider never claims a default it does not know. An ACP agent's `model` select wins over `availableModels`, which repeats each model per effort.
+3. *Effort reaches the turn.* `AgentTurnRequest.effort` becomes `--effort` (Claude), `-c model_reasoning_effort=` (Codex), a `#variant` (OpenCode), or `session/set_config_option` (ACP), and only short `[A-Za-z0-9_-]` names pass. An agent that rejects a setting keeps its default.
+4. *No flash on switching.* A tab becomes active only after its page has loaded, so the canvas never paints an empty page. Each frame stays transparent until its runtime first reports layout, so a design never shows as a blank white box (a 600 ms guard covers a frame that never reports). The settle animation is softened to 0.88→1.
+5. The canvas's bottom bar sits a gap inside the canvas sheet in Glass, matching the action row at the top.
+
+`?agents` in the browser preview fakes three installed agents with model lists of the kind they report, for e2e/picker.spec.ts.

@@ -50,7 +50,13 @@ interface AgentSessionState {
   messages: DockMessage[]
   activeTurnId: string | null
   resumeByAgent: Record<string, string>
-  send: (prompt: string, agentId: string, modelId: string | null, modelLabel: string) => Promise<void>
+  send: (
+    prompt: string,
+    agentId: string,
+    modelId: string | null,
+    modelLabel: string,
+    effort?: string | null,
+  ) => Promise<void>
   cancel: () => Promise<void>
   clear: () => void
   signIn: (agentId: string) => Promise<void>
@@ -92,7 +98,7 @@ export const useAgentSession = create<AgentSessionState>((set, get) => ({
   activeTurnId: null,
   resumeByAgent: {},
 
-  async send(prompt, agentId, modelId, modelLabel) {
+  async send(prompt, agentId, modelId, modelLabel, effort = null) {
     const clean = prompt.trim()
     if (!clean) return
     const chips = useGrab.getState().chips
@@ -146,6 +152,7 @@ export const useAgentSession = create<AgentSessionState>((set, get) => ({
       const ack = await commands.agentSend({
         agentId,
         modelId,
+        effort,
         prompt: fullPrompt,
         projectDir,
         resumeId,

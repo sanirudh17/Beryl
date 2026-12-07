@@ -6,7 +6,9 @@
  */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
-import { useEffect, useRef } from 'react'
+import * as Popover from '@radix-ui/react-popover'
+import * as Slider from '@radix-ui/react-slider'
+import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { type DockMessage, ensureAgentSessionListener, useAgentSession } from '../agents/session'
 import { zoomToIds } from '../canvas/commands'
@@ -16,9 +18,9 @@ import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Button, cx, IconButton, Tip } from '../ui/kit'
+import { Button, cx, IconButton, Tip, useThumb } from '../ui/kit'
 import type { Settings } from '../ui/theme'
-import { type AgentInfo, AgentMark, type AgentModel, useAgents } from './agents'
+import { AgentMark, type AgentModel, effortFor, useAgents } from './agents'
 
 type Dock = Settings['panels']['dock']
 
@@ -30,118 +32,249 @@ export function useDock() {
   return { dock, set }
 }
 
-const SEP = '\u0000'
-const encodeChoice = (agentId: string, modelId: string) => `${agentId}${SEP}${modelId}`
+const EFFORT_LABEL: Record<string, string> = {
+  auto: 'Auto',
+  none: 'Off',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
+}
+const effortLabel = (level: string) => EFFORT_LABEL[level] ?? level.charAt(0).toUpperCase() + level.slice(1)
 
-/** Choose the model (and its agent) from live ACP / CLI discovery: icon + model beside it only. */
+/**
+ * Effort as a stepped slider over the levels the model reports. When the agent does not say which
+ * level it uses by default, the first stop is "Auto": the agent decides.
+ */
+function EffortControl({ agentId, model }: { agentId: string; model: AgentModel | undefined }) {
+  const efforts = useAgents((s) => s.efforts)
+  const setEffort = useAgents((s) => s.setEffort)
+  if (!model || model.efforts.length === 0) {
+    return (
+      <div className="flex h-10 items-center gap-2 px-3 text-[12px] text-ink-3">
+        <I.effort size={15} />
+        <span>{model ? 'This model has no effort setting' : 'Choose a model'}</span>
+      </div>
+    )
+  }
+  const stops = model.defaultEffort ? model.efforts : ['auto', ...model.efforts]
+  const chosen = effortFor({ efforts }, agentId, model)
+  const current = chosen ?? model.defaultEffort ?? 'auto'
+  const index = Math.max(0, stops.indexOf(current))
+  const pick = (i: number) => {
+    const level = stops[i]
+    setEffort(agentId, model.id, !level || level === 'auto' || level === model.defaultEffort ? null : level)
+  }
+  return (
+    <div className="px-3 pt-2.5 pb-3">
+      <div className="flex h-6 items-center">
+        <I.effort size={15} className="text-accent" />
+        <span className="flex-1 text-center text-[13px] font-medium text-accent" aria-live="polite">
+          {effortLabel(current)}
+        </span>
+        <Tip label="Reset to the model’s default" side="top">
+          <button
+            type="button"
+            aria-label="Reset effort"
+            disabled={!chosen}
+            onClick={() => setEffort(agentId, model.id, null)}
+            className="flex size-6 items-center justify-center rounded-[6px] text-ink-3 transition-colors motion hover:bg-[var(--hover)] hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent"
+          >
+            <I.restore size={13} />
+          </button>
+        </Tip>
+      </div>
+      <Slider.Root
+        className="effort-slider relative mt-2 flex h-7 touch-none items-center select-none"
+        min={0}
+        max={stops.length - 1}
+        step={1}
+        value={[index]}
+        onValueChange={([v]) => pick(v ?? 0)}
+      >
+        <Slider.Track className="effort-track relative h-7 grow overflow-hidden rounded-full">
+          <Slider.Range className="effort-range absolute h-full rounded-full" />
+        </Slider.Track>
+        <div aria-hidden className="pointer-events-none absolute inset-x-[14px] flex justify-between">
+          {stops.map((s, i) => (
+            <span
+              key={s}
+              className={cx('effort-dot size-[5px] rounded-full', i < index && 'on', i === index && 'opacity-0')}
+            />
+          ))}
+        </div>
+        <Slider.Thumb
+          className="effort-thumb block size-[22px] rounded-full outline-none"
+          aria-label="Reasoning effort"
+          aria-valuetext={effortLabel(current)}
+        />
+      </Slider.Root>
+    </div>
+  )
+}
+
+/**
+ * The model picker: agents as icon tabs, a search field, the agent's models, and the chosen
+ * model's effort. Models and their effort levels come from each agent's own discovery.
+ */
 function AgentPicker() {
-  const { list, chosen, chosenModel, modelsByAgent, modelsLoading, load, loadModels, choose, chooseModel } = useAgents()
+  const { list, chosen, chosenModel, modelsByAgent, modelsLoading, load, loadModels, chooseModel, choose } = useAgents()
+  const efforts = useAgents((s) => s.efforts)
   const openSettings = useUi((s) => s.openSettings)
+  const [open, setOpen] = useState(false)
+  const [tab, setTab] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const strip = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!list) void load()
   }, [list, load])
 
   const installed = list?.filter((a) => a.path) ?? []
-  const currentAgent = list?.find((a) => a.id === chosen) ?? installed[0]
+  const currentAgent = installed.find((a) => a.id === chosen) ?? installed[0]
   const currentModels = currentAgent ? (modelsByAgent[currentAgent.id] ?? []) : []
   const currentModel = currentModels.find((m) => m.id === chosenModel) ?? currentModels[0]
-
-  const entries: { agent: AgentInfo; model: AgentModel }[] = []
-  for (const agent of installed) {
-    const models = modelsByAgent[agent.id] ?? []
-    for (const model of models) {
-      entries.push({ agent, model })
-    }
-  }
-  const agentsWithoutModels = installed.filter((a) => (modelsByAgent[a.id] ?? []).length === 0)
-  const radioValue =
-    currentAgent && currentModel
-      ? encodeChoice(currentAgent.id, currentModel.id)
-      : currentAgent
-        ? encodeChoice(currentAgent.id, '')
-        : ''
-
-  const triggerLabel = currentModel?.label ?? currentAgent?.name ?? 'Choose model'
+  const viewed = installed.find((a) => a.id === tab) ?? currentAgent
+  const q = query.trim().toLowerCase()
+  const models = (viewed ? (modelsByAgent[viewed.id] ?? []) : []).filter(
+    (m) => !q || m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q),
+  )
+  const thumb = useThumb(strip, '[data-on="true"]', `${open}:${viewed?.id}`)
+  const level = currentAgent ? effortFor({ efforts }, currentAgent.id, currentModel) : null
 
   return (
-    <Menu.Root
-      onOpenChange={(open) => {
-        if (open) {
+    <Popover.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (o) {
+          setTab(currentAgent?.id ?? null)
+          setQuery('')
           void load()
           void loadModels(false)
         }
       }}
     >
-      <Menu.Trigger asChild>
+      <Popover.Trigger asChild>
         <button
           type="button"
-          className="flex h-7 max-w-[200px] items-center gap-1.5 rounded-control px-2 text-[12.5px] font-medium text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
+          className="flex h-7 max-w-[230px] items-center gap-1.5 rounded-control px-2 text-[12.5px] font-medium text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
         >
           {currentAgent && <AgentMark id={currentAgent.id} size={15} bare />}
-          <span className="truncate">{triggerLabel}</span>
+          <span className="truncate">{currentModel?.label ?? currentAgent?.name ?? 'Choose model'}</span>
+          {level && <span className="shrink-0 text-ink-3">{effortLabel(level)}</span>}
           <I.chevronDown size={13} className="shrink-0 text-ink-3" />
         </button>
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Content
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
           side="top"
           align="end"
           sideOffset={8}
-          className="pop glass-pop z-50 max-h-80 w-64 overflow-y-auto p-1.5"
+          className="pop glass-pop z-50 flex w-[320px] flex-col overflow-hidden p-0 outline-none"
+          onOpenAutoFocus={(e) => {
+            e.preventDefault()
+            ;(e.currentTarget as HTMLElement).querySelector<HTMLInputElement>('input')?.focus()
+          }}
         >
           {installed.length === 0 ? (
-            <div className="px-2 py-2">
-              <p className="text-[12px] text-ink-3">No coding agents detected yet.</p>
-              <Menu.Item className="menu-row mt-1.5" onSelect={() => openSettings('agents')}>
-                <I.settings size={15} className="text-ink-2" />
-                <span className="flex-1">Agent settings</span>
-              </Menu.Item>
+            <div className="p-3">
+              <p className="text-[12.5px] text-ink-3">No coding agents found on this computer yet.</p>
+              <Button className="mt-2" onClick={() => openSettings('agents')}>
+                Agent settings
+              </Button>
             </div>
           ) : (
-            <Menu.RadioGroup
-              value={radioValue}
-              onValueChange={(val) => {
-                const idx = val.indexOf(SEP)
-                if (idx < 0) return
-                const agentId = val.slice(0, idx)
-                const modelId = val.slice(idx + 1)
-                if (modelId) chooseModel(agentId, modelId)
-                else choose(agentId)
-              }}
-            >
-              {entries.map(({ agent, model }) => (
-                <Menu.RadioItem
-                  key={`${agent.id}:${model.id}`}
-                  value={encodeChoice(agent.id, model.id)}
-                  className="menu-row"
-                >
-                  <AgentMark id={agent.id} size={16} bare />
-                  <span className="min-w-0 flex-1 truncate">{model.label}</span>
-                  <Menu.ItemIndicator>
-                    <I.check size={14} className="text-accent" />
-                  </Menu.ItemIndicator>
-                </Menu.RadioItem>
-              ))}
-              {modelsLoading && entries.length === 0 && (
-                <div className="flex h-8 items-center gap-2 px-2 text-[12px] text-ink-3">
-                  <span>Detecting models…</span>
-                </div>
-              )}
-              {!modelsLoading &&
-                agentsWithoutModels.map((agent) => (
-                  <Menu.RadioItem key={agent.id} value={encodeChoice(agent.id, '')} className="menu-row">
-                    <AgentMark id={agent.id} size={16} bare />
-                    <span className="min-w-0 flex-1 truncate">{agent.name}</span>
-                    <Menu.ItemIndicator>
-                      <I.check size={14} className="text-accent" />
-                    </Menu.ItemIndicator>
-                  </Menu.RadioItem>
+            <>
+              <div ref={strip} role="tablist" aria-label="Agents" className="relative flex gap-1 px-2 pt-2 pb-1.5">
+                {thumb && (
+                  <span
+                    aria-hidden
+                    className="seg-thumb pointer-events-none absolute top-0 left-0"
+                    data-still={!thumb.slide || undefined}
+                    style={{ width: thumb.w, height: thumb.h, transform: `translate(${thumb.x}px, ${thumb.y}px)` }}
+                  />
+                )}
+                {installed.map((a) => (
+                  <Tip key={a.id} label={a.name} side="top">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-label={a.name}
+                      aria-selected={a.id === viewed?.id}
+                      data-on={a.id === viewed?.id}
+                      onClick={() => setTab(a.id)}
+                      className={cx(
+                        'relative flex size-8 items-center justify-center rounded-[6px] transition-opacity motion',
+                        a.id === viewed?.id ? 'opacity-100' : 'opacity-60 hover:opacity-100',
+                      )}
+                    >
+                      <AgentMark id={a.id} size={17} bare />
+                      {a.id === currentAgent?.id && a.id !== viewed?.id && (
+                        <span aria-hidden className="absolute top-1 right-1 size-[5px] rounded-full bg-accent" />
+                      )}
+                    </button>
+                  </Tip>
                 ))}
-            </Menu.RadioGroup>
+              </div>
+              <label className="mx-2 flex h-8 items-center gap-2 rounded-control bg-[var(--hover)] px-2.5 text-ink-3 focus-within:text-ink-2">
+                <I.search size={14} />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && viewed && models[0]) {
+                      chooseModel(viewed.id, models[0].id)
+                      setOpen(false)
+                    }
+                  }}
+                  placeholder={`Search ${viewed?.name ?? ''} models…`}
+                  aria-label="Search models"
+                  className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
+                />
+              </label>
+              <div role="listbox" aria-label="Models" className="mt-1 max-h-[248px] overflow-y-auto px-1.5 pb-1.5">
+                {models.map((m) => {
+                  const on = viewed?.id === currentAgent?.id && m.id === currentModel?.id
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="option"
+                      aria-selected={on}
+                      onClick={() => viewed && chooseModel(viewed.id, m.id)}
+                      className={cx('menu-row w-full text-left', on && 'text-ink')}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                      {on && <I.check size={14} className="shrink-0 text-accent" />}
+                    </button>
+                  )
+                })}
+                {models.length === 0 && (
+                  <div className="flex h-9 items-center px-2 text-[12px] text-ink-3">
+                    {modelsLoading ? (
+                      'Finding models…'
+                    ) : q ? (
+                      'No model matches'
+                    ) : viewed && viewed.id !== currentAgent?.id ? (
+                      <button type="button" className="text-accent hover:underline" onClick={() => choose(viewed.id)}>
+                        Use {viewed.name} with its default model
+                      </button>
+                    ) : (
+                      'This agent did not list its models'
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="border-t border-hairline">
+                {currentAgent && <EffortControl agentId={currentAgent.id} model={currentModel} />}
+              </div>
+            </>
           )}
-        </Menu.Content>
-      </Menu.Portal>
-    </Menu.Root>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }
 
@@ -149,7 +282,7 @@ function AgentPicker() {
 function Composer() {
   const { draft, setDraft } = useUi(useShallow((s) => ({ draft: s.draft, setDraft: s.setDraft })))
   const { chips, remove } = useGrab(useShallow((s) => ({ chips: s.chips, remove: s.remove })))
-  const { list, chosen, chosenModel, modelsByAgent } = useAgents()
+  const { list, chosen, chosenModel, modelsByAgent, efforts } = useAgents()
   const { activeTurnId, send, cancel } = useAgentSession(
     useShallow((s) => ({ activeTurnId: s.activeTurnId, send: s.send, cancel: s.cancel })),
   )
@@ -168,7 +301,13 @@ function Composer() {
     if (!canSend || !currentAgent) return
     const prompt = draft
     setDraft('')
-    void send(prompt, currentAgent.id, currentModel?.id ?? null, currentModel?.label ?? currentAgent.name)
+    void send(
+      prompt,
+      currentAgent.id,
+      currentModel?.id ?? null,
+      currentModel?.label ?? currentAgent.name,
+      effortFor({ efforts }, currentAgent.id, currentModel),
+    )
   }
 
   return (

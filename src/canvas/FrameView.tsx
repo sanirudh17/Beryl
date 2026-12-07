@@ -5,7 +5,7 @@
  * back to the measurement cache.
  */
 
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { commands } from '../bindings'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
@@ -88,6 +88,7 @@ const sameRuns = (a: RunIn[], b: RunIn[]) => JSON.stringify(norm(a)) === JSON.st
 
 export const FrameView = memo(function FrameView({ id }: { id: string }) {
   const ref = useRef<HTMLIFrameElement>(null)
+  const [painted, setPainted] = useState(false)
   const node = useDoc((s) => s.nodes.get(id))
   const live = useLive((s) => s.boxes.get(id))
   const editingHere = useSel((s) => (s.editing ? useDoc.getState().nodes.get(s.editing)?.root === id : false))
@@ -131,13 +132,17 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
         windows.get(id)?.postMessage({ t: 'init', frame: id, nodes: resolved } satisfies ToFrame, '*')
       })
       void sendFonts(nodes)
+      // Shown when it first reports its layout; this only guards a frame that never does.
+      setTimeout(() => setPainted(true), 600)
     }
     const onMessage = (e: MessageEvent) => {
       if (e.source !== iframe.contentWindow) return
       const m = e.data as FromFrame
       if (m.t === 'ready') init()
-      else if (m.t === 'rects') useMeasure.getState().set(id, m.rects, m.height)
-      else if (m.t === 'computed') useMeasure.getState().setComputed(m.id, m.values)
+      else if (m.t === 'rects') {
+        useMeasure.getState().set(id, m.rects, m.height)
+        setPainted(true)
+      } else if (m.t === 'computed') useMeasure.getState().setComputed(m.id, m.values)
       else if (m.t === 'text') {
         const n = useDoc.getState().nodes.get(m.id)
         if (n && !sameRuns(n.text, m.runs)) {
@@ -211,6 +216,9 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
         height: Math.max(1, box.h),
         pointerEvents: editingHere ? 'auto' : 'none',
         visibility: node.hidden ? 'hidden' : 'visible',
+        // A frame shows once it has drawn its content, never as a blank white box first.
+        opacity: painted ? 1 : 0,
+        transition: 'opacity 120ms ease-out',
         colorScheme: 'light',
       }}
     />

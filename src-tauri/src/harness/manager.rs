@@ -30,6 +30,8 @@ pub const MAX_CONCURRENT: usize = 4;
 pub struct AgentTurnRequest {
     pub agent_id: String,
     pub model_id: Option<String>,
+    /// The reasoning effort chosen in the picker; none for the model's default.
+    pub effort: Option<String>,
     pub prompt: String,
     pub project_dir: Option<String>,
     pub resume_id: Option<String>,
@@ -109,7 +111,8 @@ impl TurnHandle {
     }
 
     fn cancel(&self) {
-        self.cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         self.cancel.notify_waiters();
         if let Some(job) = self.job.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             job.terminate();
@@ -153,7 +156,12 @@ impl AgentManager {
     }
 
     pub fn cancel(&self, turn_id: &str) -> bool {
-        let handle = self.turns.lock().unwrap_or_else(|e| e.into_inner()).get(turn_id).cloned();
+        let handle = self
+            .turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(turn_id)
+            .cloned();
         if let Some(h) = handle {
             h.cancel();
             true
@@ -162,7 +170,11 @@ impl AgentManager {
         }
     }
 
-    pub fn start_turn(self: &Arc<Self>, app: AppHandle, req: AgentTurnRequest) -> Result<AgentTurnAck, String> {
+    pub fn start_turn(
+        self: &Arc<Self>,
+        app: AppHandle,
+        req: AgentTurnRequest,
+    ) -> Result<AgentTurnAck, String> {
         let prompt = req.prompt.trim().to_owned();
         if prompt.is_empty() {
             return Err("message is empty".into());
@@ -178,11 +190,15 @@ impl AgentManager {
         let bytes: [u8; 6] = rand::rng().random();
         let turn_id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let handle = Arc::new(TurnHandle::new());
-        self.turns.lock().unwrap_or_else(|e| e.into_inner()).insert(turn_id.clone(), handle.clone());
+        self.turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(turn_id.clone(), handle.clone());
 
         let queued = self.permits.available_permits() == 0;
         if queued {
-            self.queued.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            self.queued
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         }
 
         let mgr = self.clone();
@@ -208,7 +224,10 @@ impl AgentManager {
         };
 
         if was_queued {
-            emit(AgentTurnEvent::Status { turn_id: turn_id.clone(), text: "Waiting for an open agent slot…".into() });
+            emit(AgentTurnEvent::Status {
+                turn_id: turn_id.clone(),
+                text: "Waiting for an open agent slot…".into(),
+            });
         }
 
         let permit = tokio::select! {
@@ -216,7 +235,8 @@ impl AgentManager {
             _ = handle.cancel.notified() => None,
         };
         if was_queued {
-            self.queued.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+            self.queued
+                .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         }
         let Some(_permit) = permit else {
             self.finish_turn(&turn_id, &emit, "cancelled", None);
@@ -227,7 +247,8 @@ impl AgentManager {
             return;
         }
 
-        self.running.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        self.running
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         emit(AgentTurnEvent::Started {
             turn_id: turn_id.clone(),
             agent_id: req.agent_id.clone(),
@@ -238,7 +259,11 @@ impl AgentManager {
             let mcp = app.state::<Arc<Mcp>>();
             let client_name = format!("{}-{}", req.agent_id, &turn_id[..6]);
             match (mcp.url(), mcp.token_for(&client_name)) {
-                (Some(url), Ok(bearer_token)) => Some(McpInjection { url, bearer_token, client_name }),
+                (Some(url), Ok(bearer_token)) => Some(McpInjection {
+                    url,
+                    bearer_token,
+                    client_name,
+                }),
                 _ => None,
             }
         };
@@ -254,13 +279,15 @@ impl AgentManager {
             &req.agent_id,
             &exe_path,
             req.model_id.as_deref(),
+            req.effort.as_deref(),
             &req.prompt,
             req.resume_id.as_deref(),
             mcp_inj.as_ref(),
         ) {
             Ok(s) => s,
             Err(e) => {
-                self.running.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                self.running
+                    .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
                 self.finish_turn(&turn_id, &emit, "failed", Some(e));
                 return;
             }
@@ -276,7 +303,8 @@ impl AgentManager {
             let _ = std::fs::remove_file(tmp);
         }
 
-        self.running.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        self.running
+            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         match result {
             Ok(()) if handle.is_cancelled() => self.finish_turn(&turn_id, &emit, "cancelled", None),
             Ok(()) => self.finish_turn(&turn_id, &emit, "completed", None),
@@ -285,9 +313,22 @@ impl AgentManager {
         }
     }
 
-    fn finish_turn(&self, turn_id: &str, emit: &impl Fn(AgentTurnEvent), status: &str, error: Option<String>) {
-        self.turns.lock().unwrap_or_else(|e| e.into_inner()).remove(turn_id);
-        emit(AgentTurnEvent::Done { turn_id: turn_id.to_owned(), status: status.to_owned(), error });
+    fn finish_turn(
+        &self,
+        turn_id: &str,
+        emit: &impl Fn(AgentTurnEvent),
+        status: &str,
+        error: Option<String>,
+    ) {
+        self.turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(turn_id);
+        emit(AgentTurnEvent::Done {
+            turn_id: turn_id.to_owned(),
+            status: status.to_owned(),
+            error,
+        });
     }
 }
 
@@ -299,11 +340,17 @@ async fn run_direct_turn(
     emit: &impl Fn(AgentTurnEvent),
 ) -> Result<(), String> {
     let mut cmd = adapters::configure_command(spec, cwd)?;
-    cmd.stdin(if spec.stdin_prompt.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdin(if spec.stdin_prompt.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
 
-    let mut child = cmd.spawn().map_err(|e| format!("failed to start {}: {e}", spec.program))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to start {}: {e}", spec.program))?;
     attach_job(&child, handle);
 
     if let (Some(prompt), Some(mut stdin)) = (spec.stdin_prompt.as_deref(), child.stdin.take()) {
@@ -371,7 +418,10 @@ async fn run_direct_turn(
         });
     }
     if !saw_text {
-        emit(AgentTurnEvent::Status { turn_id: turn_id.to_owned(), text: "Turn finished.".into() });
+        emit(AgentTurnEvent::Status {
+            turn_id: turn_id.to_owned(),
+            text: "Turn finished.".into(),
+        });
     }
     Ok(())
 }
@@ -386,8 +436,12 @@ async fn run_acp_turn(
     emit: &impl Fn(AgentTurnEvent),
 ) -> Result<(), String> {
     let mut cmd = adapters::configure_command(spec, cwd)?;
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = cmd.spawn().map_err(|e| format!("failed to start ACP agent: {e}"))?;
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to start ACP agent: {e}"))?;
     attach_job(&child, handle);
 
     let mut stdin = child.stdin.take().ok_or("ACP stdin unavailable")?;
@@ -436,7 +490,24 @@ async fn run_acp_turn(
         .and_then(Value::as_str)
         .ok_or("ACP session/new returned no sessionId")?
         .to_owned();
-    emit(AgentTurnEvent::SessionId { turn_id: turn_id.to_owned(), session_id: session_id.clone() });
+    emit(AgentTurnEvent::SessionId {
+        turn_id: turn_id.to_owned(),
+        session_id: session_id.clone(),
+    });
+
+    // The chosen model and effort, as session options. An agent that refuses one keeps its default.
+    for (i, (config_id, value)) in spec.acp_config.iter().enumerate() {
+        let id = 10 + i as i64;
+        send_rpc(
+            &mut stdin,
+            json!({
+                "jsonrpc": "2.0", "id": id, "method": "session/set_config_option",
+                "params": { "sessionId": session_id, "configId": config_id, "value": value }
+            }),
+        )
+        .await?;
+        let _ = read_rpc_response(&mut lines, &mut stdin, id, turn_id, handle, emit).await?;
+    }
 
     // 3. session/prompt
     let prompt_text = spec.stdin_prompt.as_deref().unwrap_or("");
@@ -459,7 +530,10 @@ async fn run_acp_turn(
 async fn send_rpc(stdin: &mut tokio::process::ChildStdin, msg: Value) -> Result<(), String> {
     let mut s = msg.to_string();
     s.push('\n');
-    stdin.write_all(s.as_bytes()).await.map_err(|e| format!("ACP write: {e}"))?;
+    stdin
+        .write_all(s.as_bytes())
+        .await
+        .map_err(|e| format!("ACP write: {e}"))?;
     stdin.flush().await.map_err(|e| format!("ACP flush: {e}"))
 }
 
@@ -506,9 +580,15 @@ async fn read_rpc_response(
 /// agent's work on the canvas goes through Beryl's MCP tools, which need none.
 fn answer_agent_request(method: &str, id: &Value, params: Option<&Value>) -> Value {
     if method == "session/request_permission" {
-        let options = params.and_then(|p| p.get("options")).and_then(Value::as_array);
+        let options = params
+            .and_then(|p| p.get("options"))
+            .and_then(Value::as_array);
         let reject = options.and_then(|o| {
-            o.iter().find(|x| x.get("kind").and_then(Value::as_str).is_some_and(|k| k.starts_with("reject")))
+            o.iter().find(|x| {
+                x.get("kind")
+                    .and_then(Value::as_str)
+                    .is_some_and(|k| k.starts_with("reject"))
+            })
         });
         let outcome = match reject.and_then(|r| r.get("optionId")) {
             Some(option_id) => json!({ "outcome": "selected", "optionId": option_id }),
@@ -536,17 +616,36 @@ fn dispatch_parsed(
     saw_error: &mut Option<String>,
 ) {
     match ev {
-        ParsedEvent::SessionId(session_id) => emit(AgentTurnEvent::SessionId { turn_id: turn_id.to_owned(), session_id }),
+        ParsedEvent::SessionId(session_id) => emit(AgentTurnEvent::SessionId {
+            turn_id: turn_id.to_owned(),
+            session_id,
+        }),
         ParsedEvent::TextDelta(text) => {
             *saw_text = true;
-            emit(AgentTurnEvent::TextDelta { turn_id: turn_id.to_owned(), text });
+            emit(AgentTurnEvent::TextDelta {
+                turn_id: turn_id.to_owned(),
+                text,
+            });
         }
-        ParsedEvent::ThoughtDelta(text) => emit(AgentTurnEvent::ThoughtDelta { turn_id: turn_id.to_owned(), text }),
+        ParsedEvent::ThoughtDelta(text) => emit(AgentTurnEvent::ThoughtDelta {
+            turn_id: turn_id.to_owned(),
+            text,
+        }),
         ParsedEvent::ToolUse { id, name, summary } => {
-            emit(AgentTurnEvent::ToolUse { turn_id: turn_id.to_owned(), id, name, summary });
+            emit(AgentTurnEvent::ToolUse {
+                turn_id: turn_id.to_owned(),
+                id,
+                name,
+                summary,
+            });
         }
         ParsedEvent::ToolResult { id, ok, summary } => {
-            emit(AgentTurnEvent::ToolResult { turn_id: turn_id.to_owned(), id, ok, summary });
+            emit(AgentTurnEvent::ToolResult {
+                turn_id: turn_id.to_owned(),
+                id,
+                ok,
+                summary,
+            });
         }
         ParsedEvent::Error(e) => *saw_error = Some(e),
     }

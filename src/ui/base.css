@@ -1100,3 +1100,35 @@
 .home-chip[aria-pressed="true"] {
   color: var(--accent);
 }
+
+/* The effort slider in the model picker: a pill track with a stop per level. */
+.effort-track {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.effort-range {
+  background: color-mix(in oklab, var(--accent) 78%, transparent);
+}
+.effort-dot {
+  background: color-mix(in oklab, var(--text) 32%, transparent);
+  transition:
+    background-color var(--dur-slide) var(--ease-slide),
+    opacity 120ms ease;
+}
+.effort-dot.on {
+  background: rgb(255 255 255 / 0.8);
+}
+.effort-thumb {
+  background: #fff;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.3),
+    0 0 0 1px rgb(0 0 0 / 0.06);
+  transition: transform 120ms ease;
+  margin-inline: 3px;
+}
+.effort-thumb:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 45%, transparent);
+}
+.effort-thumb:active {
+  transform: scale(0.94);
+}

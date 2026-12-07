@@ -149,10 +149,34 @@ export type AgentManagerStatus = {
 };
 
 /**  One model advertised by an installed agent (over ACP or its native protocol). */
-export type AgentModel = {
+export type AgentModel = AgentModel_Serialize | AgentModel_Deserialize;
+
+/**  One model advertised by an installed agent (over ACP or its native protocol). */
+export type AgentModel_Deserialize = {
 	id: string,
 	label: string,
 	default: boolean,
+	/**
+	 *  Reasoning effort levels the model takes, lowest first, as the agent names them
+	 *  (`none`, `minimal`, `low` … `max`); empty when it has no setting.
+	 */
+	efforts: string[],
+	/**  The level the agent uses when none is chosen, when it says. */
+	defaultEffort?: string | null,
+};
+
+/**  One model advertised by an installed agent (over ACP or its native protocol). */
+export type AgentModel_Serialize = {
+	id: string,
+	label: string,
+	default: boolean,
+	/**
+	 *  Reasoning effort levels the model takes, lowest first, as the agent names them
+	 *  (`none`, `minimal`, `low` … `max`); empty when it has no setting.
+	 */
+	efforts: string[],
+	/**  The level the agent uses when none is chosen, when it says. */
+	defaultEffort: string | null,
 };
 
 /**  Live model discovery result for one agent. */
@@ -161,7 +185,7 @@ export type AgentModels = AgentModels_Serialize | AgentModels_Deserialize;
 /**  Live model discovery result for one agent. */
 export type AgentModels_Deserialize = {
 	agentId: string,
-	models: AgentModel[],
+	models: AgentModel_Deserialize[],
 	/**  Where the list came from: `acp`, `direct`, `cache`, or `none`. */
 	source: string,
 	error?: string | null,
@@ -170,7 +194,7 @@ export type AgentModels_Deserialize = {
 /**  Live model discovery result for one agent. */
 export type AgentModels_Serialize = {
 	agentId: string,
-	models: AgentModel[],
+	models: AgentModel_Serialize[],
 	/**  Where the list came from: `acp`, `direct`, `cache`, or `none`. */
 	source: string,
 	error: string | null,
@@ -186,6 +210,8 @@ export type AgentTurnRequest = AgentTurnRequest_Serialize | AgentTurnRequest_Des
 export type AgentTurnRequest_Deserialize = {
 	agentId: string,
 	modelId?: string | null,
+	/**  The reasoning effort chosen in the picker; none for the model's default. */
+	effort?: string | null,
 	prompt: string,
 	projectDir?: string | null,
 	resumeId?: string | null,
@@ -194,6 +220,8 @@ export type AgentTurnRequest_Deserialize = {
 export type AgentTurnRequest_Serialize = {
 	agentId: string,
 	modelId: string | null,
+	/**  The reasoning effort chosen in the picker; none for the model's default. */
+	effort: string | null,
 	prompt: string,
 	projectDir: string | null,
 	resumeId: string | null,

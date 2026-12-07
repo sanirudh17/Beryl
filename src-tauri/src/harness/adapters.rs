@@ -25,6 +25,8 @@ pub struct LaunchSpec {
     pub stdin_prompt: Option<String>,
     pub temp_files: Vec<PathBuf>,
     pub mode: StreamMode,
+    /// ACP session options to set before the prompt (`model`, the effort select), in order.
+    pub acp_config: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,8 +44,16 @@ pub enum ParsedEvent {
     SessionId(String),
     TextDelta(String),
     ThoughtDelta(String),
-    ToolUse { id: String, name: String, summary: String },
-    ToolResult { id: String, ok: bool, summary: String },
+    ToolUse {
+        id: String,
+        name: String,
+        summary: String,
+    },
+    ToolResult {
+        id: String,
+        ok: bool,
+        summary: String,
+    },
     Error(String),
 }
 
@@ -52,11 +62,19 @@ pub fn build_launch(
     agent_id: &str,
     exe_path: &str,
     model_id: Option<&str>,
+    effort: Option<&str>,
     prompt: &str,
     resume_id: Option<&str>,
     mcp: Option<&McpInjection>,
 ) -> Result<LaunchSpec, String> {
     let model = model_id.map(str::trim).filter(|m| !m.is_empty());
+    // Effort names are short words (`low`, `xhigh`); anything else is ignored.
+    let effort = effort.map(str::trim).filter(|e| {
+        !e.is_empty()
+            && e.len() <= 16
+            && e.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    });
     let resume = resume_id.map(str::trim).filter(|r| !r.is_empty());
 
     match agent_id {
@@ -78,7 +96,8 @@ pub fn build_launch(
             ];
             let mut temp_files = Vec::new();
             if let Some(m) = mcp {
-                let cfg_path = std::env::temp_dir().join(format!("beryl-mcp-{}.json", m.client_name));
+                let cfg_path =
+                    std::env::temp_dir().join(format!("beryl-mcp-{}.json", m.client_name));
                 let cfg = json!({
                     "mcpServers": {
                         "beryl": {
@@ -90,7 +109,8 @@ pub fn build_launch(
                         }
                     }
                 });
-                std::fs::write(&cfg_path, cfg.to_string()).map_err(|e| format!("write mcp config: {e}"))?;
+                std::fs::write(&cfg_path, cfg.to_string())
+                    .map_err(|e| format!("write mcp config: {e}"))?;
                 args.push("--mcp-config".into());
                 args.push(cfg_path.display().to_string());
                 temp_files.push(cfg_path);
@@ -98,6 +118,10 @@ pub fn build_launch(
             if let Some(m) = model {
                 args.push("--model".into());
                 args.push(m.to_owned());
+            }
+            if let Some(e) = effort {
+                args.push("--effort".into());
+                args.push(e.to_owned());
             }
             if let Some(sid) = resume {
                 args.push("--resume".into());
@@ -109,14 +133,20 @@ pub fn build_launch(
                 env: vec![],
                 stdin_prompt: Some(prompt.to_owned()),
                 temp_files,
+                acp_config: vec![],
                 mode: StreamMode::ClaudeStreamJson,
             })
         }
 
         "codex" => {
             // Read-only sandbox: the design changes through Beryl's tools, not the file system.
-            let mut args =
-                vec!["exec".into(), "--json".into(), "--skip-git-repo-check".into(), "--sandbox".into(), "read-only".into()];
+            let mut args = vec![
+                "exec".into(),
+                "--json".into(),
+                "--skip-git-repo-check".into(),
+                "--sandbox".into(),
+                "read-only".into(),
+            ];
             let mut env = Vec::new();
             if let Some(m) = mcp {
                 args.push("-c".into());
@@ -130,6 +160,10 @@ pub fn build_launch(
                 args.push("--model".into());
                 args.push(m.to_owned());
             }
+            if let Some(e) = effort {
+                args.push("-c".into());
+                args.push(format!("model_reasoning_effort={e}"));
+            }
             args.push("-".into());
             Ok(LaunchSpec {
                 program: exe_path.to_owned(),
@@ -137,6 +171,7 @@ pub fn build_launch(
                 env,
                 stdin_prompt: Some(prompt.to_owned()),
                 temp_files: vec![],
+                acp_config: vec![],
                 mode: StreamMode::CodexJsonl,
             })
         }
@@ -145,7 +180,11 @@ pub fn build_launch(
             let mut args = vec!["run".into(), "--format".into(), "json".into()];
             if let Some(m) = model {
                 args.push("--model".into());
-                args.push(m.to_owned());
+                // OpenCode names an effort as a model variant: `provider/model#high`.
+                args.push(match effort {
+                    Some(e) => format!("{m}#{e}"),
+                    None => m.to_owned(),
+                });
             }
             args.push(prompt.to_owned());
             let mut env = Vec::new();
@@ -170,6 +209,7 @@ pub fn build_launch(
                 env,
                 stdin_prompt: None,
                 temp_files: vec![],
+                acp_config: vec![],
                 mode: StreamMode::OpenCodeJsonl,
             })
         }
@@ -191,6 +231,7 @@ pub fn build_launch(
                 env,
                 stdin_prompt: Some(prompt.to_owned()),
                 temp_files: vec![],
+                acp_config: vec![],
                 mode: StreamMode::PiJsonl,
             })
         }
@@ -207,18 +248,29 @@ pub fn build_launch(
                 env: vec![],
                 stdin_prompt: Some(prompt.to_owned()),
                 temp_files: vec![],
+                acp_config: vec![],
                 mode: StreamMode::ClaudeStreamJson,
             })
         }
 
-        "antigravity" => Ok(LaunchSpec {
-            program: exe_path.to_owned(),
-            args: vec!["acp".into()],
-            env: vec![],
-            stdin_prompt: Some(prompt.to_owned()),
-            temp_files: vec![],
-            mode: StreamMode::AcpRpc,
-        }),
+        "antigravity" => {
+            let mut acp_config = Vec::new();
+            if let Some(m) = model {
+                acp_config.push(("model".to_owned(), m.to_owned()));
+            }
+            if let Some(e) = effort {
+                acp_config.push(("thought_level".to_owned(), e.to_owned()));
+            }
+            Ok(LaunchSpec {
+                program: exe_path.to_owned(),
+                args: vec!["acp".into()],
+                env: vec![],
+                stdin_prompt: Some(prompt.to_owned()),
+                temp_files: vec![],
+                mode: StreamMode::AcpRpc,
+                acp_config,
+            })
+        }
 
         other => Err(format!("unsupported agent \"{other}\"")),
     }
@@ -230,7 +282,10 @@ pub fn build_launch(
 fn resolve_shim(shim: &std::path::Path) -> Option<(PathBuf, Vec<String>)> {
     let text = std::fs::read_to_string(shim).ok()?;
     let dir = shim.parent()?;
-    let line = text.lines().rev().find(|l| l.contains("%dp0%") && l.contains("%*"))?;
+    let line = text
+        .lines()
+        .rev()
+        .find(|l| l.contains("%dp0%") && l.contains("%*"))?;
     let quoted: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
     let expand = |q: &str| {
         let rel = q.replace("%dp0%", "").replace("%~dp0", "");
@@ -240,9 +295,15 @@ fn resolve_shim(shim: &std::path::Path) -> Option<(PathBuf, Vec<String>)> {
         // A script shim: "%_prog%" "%dp0%\node_modules\pkg\bin\cli.js" %*
         [prog, script, ..] if prog.contains("_prog") => {
             let local = dir.join("node.exe");
-            let node = if local.is_file() { local } else { PathBuf::from("node") };
+            let node = if local.is_file() {
+                local
+            } else {
+                PathBuf::from("node")
+            };
             let script = expand(script);
-            script.is_file().then(|| (node, vec![script.display().to_string()]))
+            script
+                .is_file()
+                .then(|| (node, vec![script.display().to_string()]))
         }
         // A binary shim: "%dp0%\node_modules\pkg\bin\cli.exe" %*
         [exe, ..] if exe.contains("dp0") => {
@@ -255,7 +316,12 @@ fn resolve_shim(shim: &std::path::Path) -> Option<(PathBuf, Vec<String>)> {
 
 /// Characters `cmd.exe` treats as syntax even inside quotes.
 fn cmd_safe(arg: &str) -> bool {
-    !arg.chars().any(|c| matches!(c, '"' | '%' | '!' | '^' | '&' | '|' | '<' | '>' | '\r' | '\n'))
+    !arg.chars().any(|c| {
+        matches!(
+            c,
+            '"' | '%' | '!' | '^' | '&' | '|' | '<' | '>' | '\r' | '\n'
+        )
+    })
 }
 
 /// Builds the command for one launch. A `.cmd`/`.bat` shim is resolved to the program it wraps;
@@ -273,7 +339,10 @@ pub fn configure_command(spec: &LaunchSpec, cwd: &std::path::Path) -> Result<Com
             c.arg("/C").arg(&spec.program).args(&spec.args);
             c
         } else {
-            return Err(format!("{} could not be started safely: reinstall the agent so Beryl can find its program", spec.program));
+            return Err(format!(
+                "{} could not be started safely: reinstall the agent so Beryl can find its program",
+                spec.program
+            ));
         }
     } else {
         let mut c = Command::new(&spec.program);
@@ -312,9 +381,14 @@ pub fn parse_line(mode: StreamMode, line: &str) -> Vec<ParsedEvent> {
 fn summarize_input(input: &Value) -> String {
     if let Some(obj) = input.as_object() {
         let mut parts = Vec::new();
-        for key in ["id", "frame", "parent", "name", "query", "selector", "topic"] {
+        for key in [
+            "id", "frame", "parent", "name", "query", "selector", "topic",
+        ] {
             if let Some(val) = obj.get(key).and_then(Value::as_str) {
-                parts.push(format!("{key}={}", val.chars().take(36).collect::<String>()));
+                parts.push(format!(
+                    "{key}={}",
+                    val.chars().take(36).collect::<String>()
+                ));
             }
         }
         if !parts.is_empty() {
@@ -356,9 +430,21 @@ fn parse_claude(v: &Value) -> Vec<ParsedEvent> {
                     && let Some(cb) = ev.get("content_block")
                     && cb.get("type").and_then(Value::as_str) == Some("tool_use")
                 {
-                    let id = cb.get("id").and_then(Value::as_str).unwrap_or("tool").to_owned();
-                    let name = cb.get("name").and_then(Value::as_str).unwrap_or("tool").to_owned();
-                    out.push(ParsedEvent::ToolUse { id, name, summary: String::new() });
+                    let id = cb
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("tool")
+                        .to_owned();
+                    let name = cb
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("tool")
+                        .to_owned();
+                    out.push(ParsedEvent::ToolUse {
+                        id,
+                        name,
+                        summary: String::new(),
+                    });
                 }
             }
         }
@@ -366,8 +452,16 @@ fn parse_claude(v: &Value) -> Vec<ParsedEvent> {
             if let Some(blocks) = v.pointer("/message/content").and_then(Value::as_array) {
                 for b in blocks {
                     if b.get("type").and_then(Value::as_str) == Some("tool_use") {
-                        let id = b.get("id").and_then(Value::as_str).unwrap_or("tool").to_owned();
-                        let name = b.get("name").and_then(Value::as_str).unwrap_or("tool").to_owned();
+                        let id = b
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("tool")
+                            .to_owned();
+                        let name = b
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("tool")
+                            .to_owned();
                         let summary = summarize_input(b.get("input").unwrap_or(&Value::Null));
                         out.push(ParsedEvent::ToolUse { id, name, summary });
                     }
@@ -378,7 +472,11 @@ fn parse_claude(v: &Value) -> Vec<ParsedEvent> {
             if let Some(blocks) = v.pointer("/message/content").and_then(Value::as_array) {
                 for b in blocks {
                     if b.get("type").and_then(Value::as_str) == Some("tool_result") {
-                        let id = b.get("tool_use_id").and_then(Value::as_str).unwrap_or("tool").to_owned();
+                        let id = b
+                            .get("tool_use_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("tool")
+                            .to_owned();
                         let ok = !b.get("is_error").and_then(Value::as_bool).unwrap_or(false);
                         let summary = b
                             .get("content")
@@ -415,7 +513,11 @@ fn parse_codex(v: &Value) -> Vec<ParsedEvent> {
         "item.started" | "item.updated" | "item.completed" => {
             if let Some(item) = v.get("item") {
                 let it = item.get("type").and_then(Value::as_str).unwrap_or("");
-                let id = item.get("id").and_then(Value::as_str).unwrap_or("item").to_owned();
+                let id = item
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("item")
+                    .to_owned();
                 match it {
                     "agent_message" if kind == "item.completed" => {
                         if let Some(text) = item.get("text").and_then(Value::as_str) {
@@ -435,11 +537,16 @@ fn parse_codex(v: &Value) -> Vec<ParsedEvent> {
                             .unwrap_or(it)
                             .to_owned();
                         if kind == "item.started" {
-                            let summary = summarize_input(item.get("arguments").unwrap_or(&Value::Null));
+                            let summary =
+                                summarize_input(item.get("arguments").unwrap_or(&Value::Null));
                             out.push(ParsedEvent::ToolUse { id, name, summary });
                         } else if kind == "item.completed" {
                             let ok = item.get("status").and_then(Value::as_str) != Some("failed");
-                            out.push(ParsedEvent::ToolResult { id, ok, summary: name });
+                            out.push(ParsedEvent::ToolResult {
+                                id,
+                                ok,
+                                summary: name,
+                            });
                         }
                     }
                     _ => {}
@@ -467,24 +574,48 @@ fn parse_opencode(v: &Value) -> Vec<ParsedEvent> {
     }
     match kind {
         "text" => {
-            if let Some(t) = v.pointer("/part/text").or_else(|| v.get("text")).and_then(Value::as_str) {
+            if let Some(t) = v
+                .pointer("/part/text")
+                .or_else(|| v.get("text"))
+                .and_then(Value::as_str)
+            {
                 out.push(ParsedEvent::TextDelta(t.to_owned()));
             }
         }
         "reasoning" => {
-            if let Some(t) = v.pointer("/part/text").or_else(|| v.get("text")).and_then(Value::as_str) {
+            if let Some(t) = v
+                .pointer("/part/text")
+                .or_else(|| v.get("text"))
+                .and_then(Value::as_str)
+            {
                 out.push(ParsedEvent::ThoughtDelta(t.to_owned()));
             }
         }
         "tool_use" => {
-            let id = v.pointer("/part/callID").and_then(Value::as_str).unwrap_or("tool").to_owned();
-            let name = v.pointer("/part/tool").and_then(Value::as_str).unwrap_or("tool").to_owned();
+            let id = v
+                .pointer("/part/callID")
+                .and_then(Value::as_str)
+                .unwrap_or("tool")
+                .to_owned();
+            let name = v
+                .pointer("/part/tool")
+                .and_then(Value::as_str)
+                .unwrap_or("tool")
+                .to_owned();
             let summary = summarize_input(v.pointer("/part/state/input").unwrap_or(&Value::Null));
-            out.push(ParsedEvent::ToolUse { id: id.clone(), name, summary });
+            out.push(ParsedEvent::ToolUse {
+                id: id.clone(),
+                name,
+                summary,
+            });
             if let Some(status) = v.pointer("/part/state/status").and_then(Value::as_str)
                 && matches!(status, "completed" | "error")
             {
-                out.push(ParsedEvent::ToolResult { id, ok: status == "completed", summary: String::new() });
+                out.push(ParsedEvent::ToolResult {
+                    id,
+                    ok: status == "completed",
+                    summary: String::new(),
+                });
             }
         }
         "error" => {
@@ -519,15 +650,31 @@ fn parse_pi(v: &Value) -> Vec<ParsedEvent> {
             }
         }
         "tool_execution_start" => {
-            let id = v.get("toolCallId").and_then(Value::as_str).unwrap_or("tool").to_owned();
-            let name = v.get("toolName").and_then(Value::as_str).unwrap_or("tool").to_owned();
+            let id = v
+                .get("toolCallId")
+                .and_then(Value::as_str)
+                .unwrap_or("tool")
+                .to_owned();
+            let name = v
+                .get("toolName")
+                .and_then(Value::as_str)
+                .unwrap_or("tool")
+                .to_owned();
             let summary = summarize_input(v.get("args").unwrap_or(&Value::Null));
             out.push(ParsedEvent::ToolUse { id, name, summary });
         }
         "tool_execution_end" => {
-            let id = v.get("toolCallId").and_then(Value::as_str).unwrap_or("tool").to_owned();
+            let id = v
+                .get("toolCallId")
+                .and_then(Value::as_str)
+                .unwrap_or("tool")
+                .to_owned();
             let ok = !v.get("isError").and_then(Value::as_bool).unwrap_or(false);
-            out.push(ParsedEvent::ToolResult { id, ok, summary: String::new() });
+            out.push(ParsedEvent::ToolResult {
+                id,
+                ok,
+                summary: String::new(),
+            });
         }
         _ => {}
     }
@@ -542,7 +689,10 @@ fn parse_acp(v: &Value) -> Vec<ParsedEvent> {
     let Some(upd) = v.pointer("/params/update") else {
         return out;
     };
-    let kind = upd.get("sessionUpdate").and_then(Value::as_str).unwrap_or("");
+    let kind = upd
+        .get("sessionUpdate")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     match kind {
         "agent_message_chunk" => {
             if let Some(t) = upd.pointer("/content/text").and_then(Value::as_str) {
@@ -555,16 +705,36 @@ fn parse_acp(v: &Value) -> Vec<ParsedEvent> {
             }
         }
         "tool_call" => {
-            let id = upd.get("toolCallId").and_then(Value::as_str).unwrap_or("tool").to_owned();
-            let name = upd.get("title").and_then(Value::as_str).unwrap_or("tool").to_owned();
-            out.push(ParsedEvent::ToolUse { id, name, summary: String::new() });
+            let id = upd
+                .get("toolCallId")
+                .and_then(Value::as_str)
+                .unwrap_or("tool")
+                .to_owned();
+            let name = upd
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("tool")
+                .to_owned();
+            out.push(ParsedEvent::ToolUse {
+                id,
+                name,
+                summary: String::new(),
+            });
         }
         "tool_call_update" => {
-            let id = upd.get("toolCallId").and_then(Value::as_str).unwrap_or("tool").to_owned();
+            let id = upd
+                .get("toolCallId")
+                .and_then(Value::as_str)
+                .unwrap_or("tool")
+                .to_owned();
             if let Some(status) = upd.get("status").and_then(Value::as_str)
                 && matches!(status, "completed" | "failed")
             {
-                out.push(ParsedEvent::ToolResult { id, ok: status == "completed", summary: String::new() });
+                out.push(ParsedEvent::ToolResult {
+                    id,
+                    ok: status == "completed",
+                    summary: String::new(),
+                });
             }
         }
         _ => {}
@@ -583,7 +753,11 @@ pub fn redact_secrets(text: &str) -> String {
         .filter_map(|m| lower[offset..].find(m).map(|at| (offset + at, *m)))
         .min_by_key(|(at, _)| *at)
     {
-        let cred = if marker.ends_with(' ') || marker.ends_with('=') { start + marker.len() } else { start };
+        let cred = if marker.ends_with(' ') || marker.ends_with('=') {
+            start + marker.len()
+        } else {
+            start
+        };
         let end = text[cred..]
             .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '&'))
             .map_or(text.len(), |at| cred + at);
@@ -646,14 +820,24 @@ mod tests {
 
     #[test]
     fn parses_codex_opencode_and_acp_events() {
-        let codex_msg = r#"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Done!"}}"#;
-        assert_eq!(parse_line(StreamMode::CodexJsonl, codex_msg), vec![ParsedEvent::TextDelta("Done!".into())]);
+        let codex_msg =
+            r#"{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Done!"}}"#;
+        assert_eq!(
+            parse_line(StreamMode::CodexJsonl, codex_msg),
+            vec![ParsedEvent::TextDelta("Done!".into())]
+        );
 
         let oc_text = r#"{"type":"text","sessionID":"oc1","part":{"text":"Building"}}"#;
-        assert!(parse_line(StreamMode::OpenCodeJsonl, oc_text).contains(&ParsedEvent::TextDelta("Building".into())));
+        assert!(
+            parse_line(StreamMode::OpenCodeJsonl, oc_text)
+                .contains(&ParsedEvent::TextDelta("Building".into()))
+        );
 
         let acp_msg = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi"}}}}"#;
-        assert_eq!(parse_line(StreamMode::AcpRpc, acp_msg), vec![ParsedEvent::TextDelta("Hi".into())]);
+        assert_eq!(
+            parse_line(StreamMode::AcpRpc, acp_msg),
+            vec![ParsedEvent::TextDelta("Hi".into())]
+        );
     }
 
     #[test]
@@ -664,7 +848,11 @@ mod tests {
         std::fs::write(bin.join("tool.exe"), "").unwrap();
         std::fs::write(bin.join("cli.js"), "").unwrap();
         let exe_shim = dir.join("tool.cmd");
-        std::fs::write(&exe_shim, "@ECHO off\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\pkg\\bin\\tool.exe\"   %*\r\n").unwrap();
+        std::fs::write(
+            &exe_shim,
+            "@ECHO off\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\pkg\\bin\\tool.exe\"   %*\r\n",
+        )
+        .unwrap();
         let (prog, lead) = super::resolve_shim(&exe_shim).unwrap();
         assert!(prog.ends_with("tool.exe") && lead.is_empty());
         let js_shim = dir.join("cli.cmd");

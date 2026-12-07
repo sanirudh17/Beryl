@@ -33,12 +33,17 @@ pub struct AgentInfo {
 }
 
 /// One model advertised by an installed agent (over ACP or its native protocol).
-#[derive(Serialize, Type, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Type, Clone, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentModel {
     pub id: String,
     pub label: String,
     pub default: bool,
+    /// Reasoning effort levels the model takes, lowest first, as the agent names them
+    /// (`none`, `minimal`, `low` … `max`); empty when it has no setting.
+    pub efforts: Vec<String>,
+    /// The level the agent uses when none is chosen, when it says.
+    pub default_effort: Option<String>,
 }
 
 /// Live model discovery result for one agent.
@@ -53,12 +58,37 @@ pub struct AgentModels {
 }
 
 const AGENTS: &[(&str, &str, &str, &str)] = &[
-    ("claude", "Claude Code", "claude", "Your Claude login (claude, then /login)"),
-    ("codex", "Codex", "codex", "Your ChatGPT login (codex login)"),
-    ("opencode", "OpenCode", "opencode", "OpenCode's own provider logins"),
+    (
+        "claude",
+        "Claude Code",
+        "claude",
+        "Your Claude login (claude, then /login)",
+    ),
+    (
+        "codex",
+        "Codex",
+        "codex",
+        "Your ChatGPT login (codex login)",
+    ),
+    (
+        "opencode",
+        "OpenCode",
+        "opencode",
+        "OpenCode's own provider logins",
+    ),
     ("pi", "Pi", "pi", "Pi's own login"),
-    ("grok", "Grok Build", "grok", "Your SuperGrok or X Premium+ login"),
-    ("antigravity", "Antigravity CLI", "agy", "Your Google login (agy acp --login)"),
+    (
+        "grok",
+        "Grok Build",
+        "grok",
+        "Your SuperGrok or X Premium+ login",
+    ),
+    (
+        "antigravity",
+        "Antigravity CLI",
+        "agy",
+        "Your Google login (agy acp --login)",
+    ),
 ];
 
 const CACHE_TTL: Duration = Duration::from_secs(120);
@@ -76,8 +106,11 @@ fn cache() -> &'static Mutex<HashMap<String, CachedEntry>> {
 
 /// The first file on `PATH` that runs as `command` (on Windows, with any of `PATHEXT`).
 fn find_on_path(command: &str, path: &std::ffi::OsStr, exts: &[String]) -> Option<PathBuf> {
-    std::env::split_paths(path)
-        .find_map(|dir| exts.iter().map(|e| dir.join(format!("{command}{e}"))).find(|p| is_file(p)))
+    std::env::split_paths(path).find_map(|dir| {
+        exts.iter()
+            .map(|e| dir.join(format!("{command}{e}")))
+            .find(|p| is_file(p))
+    })
 }
 
 fn is_file(p: &Path) -> bool {
@@ -116,7 +149,9 @@ pub fn detect() -> Vec<AgentInfo> {
 #[tauri::command]
 #[specta::specta]
 pub async fn agents_detect() -> Vec<AgentInfo> {
-    tauri::async_runtime::spawn_blocking(detect).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(detect)
+        .await
+        .unwrap_or_default()
 }
 
 /// Discover live models for one agent or all installed agents.
@@ -195,7 +230,10 @@ async fn discover_one(info: AgentInfo, force: bool) -> AgentModels {
         let mut guard = cache().lock().await;
         guard.insert(
             info.id.clone(),
-            CachedEntry { fetched_at: Instant::now(), result: res.clone() },
+            CachedEntry {
+                fetched_at: Instant::now(),
+                result: res.clone(),
+            },
         );
     }
     res
@@ -368,7 +406,9 @@ async fn probe_claude(agent_id: &str, exe: &str) -> AgentModels {
         );
         cmd.env("CLAUDE_CODE_AUTO_CONNECT_IDE", "0")
             .env("CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL", "1");
-        let mut child = cmd.spawn().map_err(|e| format!("failed to launch claude: {e}"))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("failed to launch claude: {e}"))?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let mut lines = BufReader::new(stdout).lines();
@@ -508,10 +548,16 @@ async fn probe_pi(agent_id: &str, exe: &str) -> AgentModels {
     }
 }
 
-async fn write_json_line(stdin: &mut tokio::process::ChildStdin, value: &Value) -> Result<(), String> {
+async fn write_json_line(
+    stdin: &mut tokio::process::ChildStdin,
+    value: &Value,
+) -> Result<(), String> {
     let mut line = value.to_string();
     line.push('\n');
-    stdin.write_all(line.as_bytes()).await.map_err(|e| e.to_string())?;
+    stdin
+        .write_all(line.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
     stdin.flush().await.map_err(|e| e.to_string())
 }
 
@@ -570,7 +616,37 @@ pub(crate) fn parse_acp_session_models(session: &Value) -> Vec<AgentModel> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    if let Some(models_obj) = session.get("models") {
+    // A `model` select lists each model once; `availableModels` may repeat it per effort
+    // ("Gemini 4 Neon (High)"), so the select wins when both exist.
+    let options = session.get("configOptions").and_then(Value::as_array);
+    if let Some(opts) = options {
+        for opt in opts {
+            let is_model = opt.get("category").and_then(Value::as_str) == Some("model")
+                || opt.get("id").and_then(Value::as_str) == Some("model");
+            if !is_model {
+                continue;
+            }
+            let current = opt.get("currentValue").and_then(Value::as_str);
+            for c in opt
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(group) = c.get("options").and_then(Value::as_array) {
+                    for item in group {
+                        push_acp_choice(item, current, &mut seen, &mut out);
+                    }
+                } else {
+                    push_acp_choice(c, current, &mut seen, &mut out);
+                }
+            }
+        }
+    }
+
+    if out.is_empty()
+        && let Some(models_obj) = session.get("models")
+    {
         let current = models_obj.get("currentModelId").and_then(Value::as_str);
         if let Some(arr) = models_obj.get("availableModels").and_then(Value::as_array) {
             for m in arr {
@@ -586,33 +662,37 @@ pub(crate) fn parse_acp_session_models(session: &Value) -> Vec<AgentModel> {
                     .filter(|s| !s.is_empty())
                     .unwrap_or(id)
                     .to_owned();
-                out.push(AgentModel { id: id.to_owned(), label, default: current == Some(id) });
+                out.push(AgentModel {
+                    id: id.to_owned(),
+                    label,
+                    default: current == Some(id),
+                    ..Default::default()
+                });
             }
         }
     }
 
-    if out.is_empty()
-        && let Some(opts) = session.get("configOptions").and_then(Value::as_array)
-    {
-        for opt in opts {
-            let is_model = opt.get("category").and_then(Value::as_str) == Some("model")
-                || opt.get("id").and_then(Value::as_str) == Some("model");
-            if !is_model {
-                continue;
-            }
-            let current = opt.get("currentValue").and_then(Value::as_str);
-            if let Some(choices) = opt.get("options").and_then(Value::as_array) {
-                for c in choices {
-                    // ACP config option choices can be flat `{value, name}` or grouped `{options: [...]}`.
-                    if let Some(group) = c.get("options").and_then(Value::as_array) {
-                        for item in group {
-                            push_acp_choice(item, current, &mut seen, &mut out);
-                        }
-                    } else {
-                        push_acp_choice(c, current, &mut seen, &mut out);
-                    }
-                }
-            }
+    // The effort select (`thought_level`) applies to whichever model is chosen.
+    if let Some(effort) = options.and_then(|o| {
+        o.iter()
+            .find(|x| x.get("category").and_then(Value::as_str) == Some("thought_level"))
+    }) {
+        let levels: Vec<String> = effort
+            .get("options")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.get("value").and_then(Value::as_str))
+            .filter(|v| *v != "default")
+            .map(str::to_owned)
+            .collect();
+        let current = effort
+            .get("currentValue")
+            .and_then(Value::as_str)
+            .filter(|v| *v != "default");
+        for m in &mut out {
+            m.efforts.clone_from(&levels);
+            m.default_effort = current.map(str::to_owned);
         }
     }
 
@@ -638,7 +718,12 @@ fn push_acp_choice(
         .filter(|s| !s.is_empty())
         .unwrap_or(id)
         .to_owned();
-    out.push(AgentModel { id: id.to_owned(), label, default: current == Some(id) });
+    out.push(AgentModel {
+        id: id.to_owned(),
+        label,
+        default: current == Some(id),
+        ..Default::default()
+    });
 }
 
 pub(crate) fn parse_codex_models(page: &Value) -> Vec<AgentModel> {
@@ -669,7 +754,27 @@ pub(crate) fn parse_codex_models(page: &Value) -> Vec<AgentModel> {
             .unwrap_or(id)
             .to_owned();
         let default = m.get("isDefault").and_then(Value::as_bool).unwrap_or(false);
-        out.push(AgentModel { id: id.to_owned(), label, default });
+        let efforts = m
+            .get("supportedReasoningEfforts")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|e| e.get("reasoningEffort").or(Some(e)).and_then(Value::as_str))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let default_effort = m
+            .get("defaultReasoningEffort")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        out.push(AgentModel {
+            id: id.to_owned(),
+            label,
+            default,
+            efforts,
+            default_effort,
+        });
     }
     ensure_one_default(&mut out);
     out
@@ -711,7 +816,23 @@ pub(crate) fn parse_claude_init_models(resp: &Value) -> Vec<AgentModel> {
             .or_else(|| m.get("default"))
             .and_then(Value::as_bool)
             .unwrap_or(idx == 0);
-        out.push(AgentModel { id: id.to_owned(), label, default });
+        let efforts = m
+            .get("supportedEffortLevels")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push(AgentModel {
+            id: id.to_owned(),
+            label,
+            default,
+            efforts,
+            default_effort: None,
+        });
     }
     ensure_one_default(&mut out);
     out
@@ -729,7 +850,12 @@ pub(crate) fn parse_opencode_cli_models(text: &str) -> Vec<AgentModel> {
             continue;
         }
         let label = id.split('/').next_back().unwrap_or(id).to_owned();
-        out.push(AgentModel { id: id.to_owned(), label, default: out.is_empty() });
+        out.push(AgentModel {
+            id: id.to_owned(),
+            label,
+            default: out.is_empty(),
+            ..Default::default()
+        });
     }
     out
 }
@@ -757,7 +883,12 @@ pub(crate) fn parse_pi_models(resp: &Value) -> Vec<AgentModel> {
             .filter(|s| !s.is_empty())
             .unwrap_or(id)
             .to_owned();
-        out.push(AgentModel { id: id.to_owned(), label, default: out.is_empty() });
+        out.push(AgentModel {
+            id: id.to_owned(),
+            label,
+            default: out.is_empty(),
+            ..Default::default()
+        });
     }
     out
 }
@@ -788,7 +919,17 @@ mod tests {
     #[test]
     fn lists_the_six_agents() {
         let names: Vec<_> = detect().into_iter().map(|a| a.name).collect();
-        assert_eq!(names, ["Claude Code", "Codex", "OpenCode", "Pi", "Grok Build", "Antigravity CLI"]);
+        assert_eq!(
+            names,
+            [
+                "Claude Code",
+                "Codex",
+                "OpenCode",
+                "Pi",
+                "Grok Build",
+                "Antigravity CLI"
+            ]
+        );
     }
 
     #[test]
@@ -849,5 +990,45 @@ mod tests {
         assert_eq!(cl.len(), 2);
         assert_eq!(cl[0].label, "Claude Opus 4.6");
         assert!(cl[0].default);
+    }
+
+    #[test]
+    fn reads_effort_levels_each_agent_reports() {
+        // ACP (Antigravity): one entry per model from the `model` select, not per effort, and the
+        // `thought_level` select's levels on each model.
+        let acp = serde_json::json!({
+            "models": { "availableModels": [
+                { "modelId": "neon-high", "name": "Neon (High)" },
+                { "modelId": "neon-low", "name": "Neon (Low)" }
+            ], "currentModelId": "neon-high" },
+            "configOptions": [
+                { "id": "model", "category": "model", "currentValue": "neon",
+                  "options": [{ "value": "neon", "name": "Neon" }, { "value": "carbon", "name": "Carbon" }] },
+                { "id": "thought_level", "category": "thought_level", "currentValue": "high",
+                  "options": [{ "value": "low" }, { "value": "high" }, { "value": "default" }] }
+            ]
+        });
+        let m = super::parse_acp_session_models(&acp);
+        assert_eq!(
+            m.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(),
+            ["neon", "carbon"]
+        );
+        assert_eq!(m[0].efforts, ["low", "high"]);
+        assert_eq!(m[0].default_effort.as_deref(), Some("high"));
+
+        let codex = serde_json::json!({ "data": [{ "id": "luna", "displayName": "Luna",
+            "supportedReasoningEfforts": [{ "reasoningEffort": "none" }, { "reasoningEffort": "low" }],
+            "defaultReasoningEffort": "low", "isDefault": true }] });
+        let c = super::parse_codex_models(&codex);
+        assert_eq!(c[0].efforts, ["none", "low"]);
+        assert_eq!(c[0].default_effort.as_deref(), Some("low"));
+
+        let claude = serde_json::json!({ "models": [
+            { "value": "opus", "displayName": "Opus", "supportedEffortLevels": ["low", "max"] },
+            { "value": "haiku", "displayName": "Haiku" }
+        ] });
+        let cl = super::parse_claude_init_models(&claude);
+        assert_eq!(cl[0].efforts, ["low", "max"]);
+        assert!(cl[1].efforts.is_empty());
     }
 }

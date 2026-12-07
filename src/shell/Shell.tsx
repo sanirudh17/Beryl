@@ -12,6 +12,7 @@ import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
+import { cx } from '../ui/kit'
 import { effectiveMaterial } from '../ui/theme'
 import { ActionRow } from './ActionRow'
 import { DockedDock, FloatingDock, useDock } from './AgentDock'
@@ -117,10 +118,10 @@ export function Shell() {
     if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
     el.animate(
       [
-        { opacity: 0.35, transform: 'translateY(4px)' },
+        { opacity: 0.88, transform: 'translateY(3px)' },
         { opacity: 1, transform: 'none' },
       ],
-      { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' },
+      { duration: 180, easing: 'cubic-bezier(.22,1,.36,1)' },
     )
   }, [activeId, home ? null : pageId])
   const panels = useSettings((s) => s.settings.panels)
@@ -166,7 +167,8 @@ export function Shell() {
 
                 <div className="flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
                   <div className="min-h-0 flex-1" />
-                  <div className="flex justify-end">
+                  {/* Sits as far in from the canvas edge as the action row does at the top. */}
+                  <div className={cx('flex justify-end', glass ? 'pb-2' : 'pb-1')}>
                     <div className="pointer-events-auto">
                       <CanvasExtras />
                     </div>

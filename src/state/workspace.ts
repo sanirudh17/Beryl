@@ -107,15 +107,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
   const activate = async (tabs: Tab[], id: string | null) => {
     await runLeaving()
     const t = tabs.find((x) => x.id === id) ?? null
-    set({ tabs, activeId: t?.id ?? null })
-    persist()
     if (!t) {
+      set({ tabs, activeId: null })
+      persist()
       await useDoc.getState().hide()
       void get().refreshRecent()
       return
     }
-    useUi.getState().setView(t.view)
-    await useDoc.getState().show(t.project, t.pageId)
+    // Load first, then switch: the old view stays until the new page is ready, so the canvas
+    // never paints an empty page between the two.
+    try {
+      await useDoc.getState().show(t.project, t.pageId)
+    } finally {
+      useUi.getState().setView(t.view)
+      set({ tabs, activeId: t.id })
+      persist()
+    }
   }
   const tabFor = async (project: OpenProject, pageId: string | null = null, view = HOME_VIEW): Promise<Tab> => {
     const pages = await backend.pages(project.id)

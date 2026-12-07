@@ -14,6 +14,7 @@ import {
   ArrowShrink02Icon,
   ArrowTurnBackwardIcon,
   ArrowUp02Icon,
+  Brain02Icon,
   BubbleChatIcon,
   Cancel01Icon,
   CheckListIcon,
@@ -177,4 +178,5 @@ export const I = {
   dockBottom: make(LayoutBottomIcon, 'dockBottom'),
   float: make(PictureInPictureOnIcon, 'float'),
   collapse: make(ArrowShrink02Icon, 'collapse'),
+  effort: make(Brain02Icon, 'effort'),
 }
