@@ -5,6 +5,7 @@
 pub mod agents;
 pub mod appearance;
 pub mod documents;
+pub mod harness;
 pub mod mcp;
 pub mod render;
 pub mod settings;
@@ -27,6 +28,12 @@ pub struct AppState {
     /// The material last drawn behind the main window, `(glass, dark)`, so a settings change that
     /// leaves it alone (accent, transparency) never clears and redraws Acrylic.
     applied: Mutex<Option<(bool, bool)>>,
+}
+
+impl AppState {
+    pub fn online_assets(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).online_assets
+    }
 }
 
 /// Sent to every window when settings change, so all views stay in step.
@@ -65,6 +72,82 @@ fn get_appearance_env(state: tauri::State<'_, Arc<AppState>>) -> AppearanceEnv {
 fn ui_ready(window: WebviewWindow) -> Result<(), String> {
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())
+}
+
+/// Project-scoped open-licence fonts stored under `<project>/assets/fonts/`.
+#[tauri::command]
+#[specta::specta]
+fn project_fonts(ws: tauri::State<'_, Arc<documents::Workspace>>, project: String) -> Result<Vec<mcp::assets::ProjectFont>, String> {
+    let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?;
+    Ok(mcp::assets::list_project_fonts(&dir))
+}
+
+/// Resolves a `beryl-asset:` filename in `<project>/assets/` to a data URL for sandboxed frames.
+#[tauri::command]
+#[specta::specta]
+fn project_asset_data(ws: tauri::State<'_, Arc<documents::Workspace>>, project: String, filename: String) -> Result<String, String> {
+    let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?;
+    mcp::assets::asset_data_url(&dir, &filename)
+}
+
+#[tauri::command]
+#[specta::specta]
+fn design_kits_list() -> Vec<mcp::kits::DesignKit> {
+    mcp::kits::all_kits()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn design_patterns_list() -> Vec<mcp::kits::DesignPatternMeta> {
+    mcp::kits::all_pattern_metas()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn design_pattern_html(id: String, theme: Option<String>) -> Result<mcp::kits::DesignPatternPayload, String> {
+    mcp::kits::get_pattern(&id, theme.as_deref())
+}
+
+#[tauri::command]
+#[specta::specta]
+fn backgrounds_list(mood: Option<String>) -> Vec<mcp::assets::BackgroundItem> {
+    mcp::assets::all_backgrounds(mood.as_deref())
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn mirror_frame(
+    app: AppHandle,
+    mcp_state: tauri::State<'_, Arc<mcp::Mcp>>,
+    project: String,
+    page: String,
+    frame: String,
+) -> Result<mcp::mirror::MirrorInfo, String> {
+    mcp_state.mirror.ensure_mirror(&app, project, page, frame).await
+}
+
+/// Opens a loopback Beryl live-mirror URL in the default browser (refuses non-loopback URLs).
+#[tauri::command]
+#[specta::specta]
+fn open_mirror_url(url: String) -> Result<(), String> {
+    if !url.starts_with("http://127.0.0.1:") {
+        return Err("only loopback Beryl mirror URLs can be opened".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| format!("open browser: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = url;
+        Err("browser open is only implemented on Windows".into())
+    }
 }
 
 /// Whether the window should be drawn dark, resolving `System` against the OS.
@@ -153,7 +236,20 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             mcp::mcp_focus,
             mcp::mcp_answer,
             mcp::render_set_assets,
+            project_fonts,
+            project_asset_data,
+            design_kits_list,
+            design_patterns_list,
+            design_pattern_html,
+            backgrounds_list,
+            mirror_frame,
+            open_mirror_url,
             agents::agents_detect,
+            agents::agents_models,
+            harness::agent_send,
+            harness::agent_cancel,
+            harness::agent_sessions_status,
+            harness::agent_sign_in,
         ])
         .events(tauri_specta::collect_events![SettingsChanged, AppearanceEnvChanged])
 }
@@ -194,6 +290,7 @@ pub fn run() {
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
             app.manage(Arc::new(workspace));
             app.manage(Arc::new(mcp::Mcp::new(app.path().app_config_dir().unwrap_or_else(|_| dir.clone()))));
+            app.manage(Arc::new(harness::AgentManager::new()));
             mcp::start(app.handle());
             apply_material(app.handle(), &state);
             watch_environment(app.handle().clone(), state);

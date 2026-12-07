@@ -27,10 +27,13 @@ import newsreader from '@fontsource-variable/newsreader/files/newsreader-latin-w
 import onest from '@fontsource-variable/onest/files/onest-latin-wght-normal.woff2?url'
 import jakarta from '@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2?url'
 import spaceGrotesk from '@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2?url'
+import { create } from 'zustand'
+import { commands } from '../bindings'
+import { inTauri } from '../state/settings'
 import geist from '../ui/fonts/Geist-Variable.woff2?url'
 import geistMono from '../ui/fonts/GeistMono-Variable.woff2?url'
 
-export type FontCategory = 'Sans' | 'Serif' | 'Display' | 'Mono'
+export type FontCategory = 'Project' | 'Sans' | 'Serif' | 'Display' | 'Mono'
 
 export interface Face {
   url: string
@@ -119,8 +122,59 @@ export const FONTS: Font[] = [
 export const DEFAULT_FONT = 'Inter'
 
 const byName = new Map(FONTS.map((f) => [f.family.toLowerCase(), f]))
+const projectByName = new Map<string, Font>()
 
-/** Library families named in a CSS value (`font-family` or the `font` shorthand). */
+interface ProjectFontsState {
+  projectId: string | null
+  fonts: Font[]
+  version: number
+}
+
+export const useProjectFonts = create<ProjectFontsState>(() => ({
+  projectId: null,
+  fonts: [],
+  version: 0,
+}))
+
+/** Loads `<project>/assets/fonts/` for the active project so designs and the font picker use them. */
+export async function loadProjectFonts(projectId: string | null) {
+  projectByName.clear()
+  if (!projectId || !inTauri) {
+    useProjectFonts.setState((s) => ({ projectId, fonts: [], version: s.version + 1 }))
+    return
+  }
+  try {
+    const listRes = await commands.projectFonts(projectId)
+    const grouped = new Map<string, Font>()
+    for (const pf of listRes) {
+      const key = pf.family.toLowerCase()
+      const face: Face = {
+        url: pf.dataUrl,
+        weight: pf.weight || '400',
+        style: pf.style === 'italic' ? 'italic' : 'normal',
+      }
+      const existing = grouped.get(key)
+      if (existing) {
+        existing.faces.push(face)
+      } else {
+        const quoted = /\s/.test(pf.family) ? `"${pf.family}"` : pf.family
+        grouped.set(key, {
+          family: pf.family,
+          category: 'Project',
+          faces: [face],
+          stack: `${quoted}, sans-serif`,
+        })
+      }
+    }
+    const list = [...grouped.values()]
+    for (const f of list) projectByName.set(f.family.toLowerCase(), f)
+    useProjectFonts.setState((s) => ({ projectId, fonts: list, version: s.version + 1 }))
+  } catch {
+    useProjectFonts.setState((s) => ({ projectId, fonts: [], version: s.version + 1 }))
+  }
+}
+
+/** Library and project families named in a CSS value (`font-family` or the `font` shorthand). */
 export function familiesIn(value: string): string[] {
   const out: string[] = []
   for (const part of value.split(',')) {
@@ -136,18 +190,31 @@ export function familiesIn(value: string): string[] {
       .join(' ')
       .replace(/^["']|["']$/g, '')
       .toLowerCase()
-    const f = byName.get(name)
+    const f = projectByName.get(name) ?? byName.get(name)
     if (f) out.push(f.family)
   }
   return out
 }
 
-export const fontByFamily = (family: string) => byName.get(family.toLowerCase())
+export const fontByFamily = (family: string) => {
+  const key = family.toLowerCase()
+  return projectByName.get(key) ?? byName.get(key)
+}
 
 const bytes = new Map<string, Promise<ArrayBuffer>>()
 
+function decodeDataUrl(url: string): ArrayBuffer {
+  const comma = url.indexOf(',')
+  const b64 = comma >= 0 ? url.slice(comma + 1) : ''
+  const bin = atob(b64)
+  const arr = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i)
+  return arr.buffer
+}
+
 /** A face's bytes, read once per session. */
 export function faceBytes(url: string): Promise<ArrayBuffer> {
+  if (url.startsWith('data:')) return Promise.resolve(decodeDataUrl(url))
   let p = bytes.get(url)
   if (!p) {
     p = fetch(url).then((r) => r.arrayBuffer())

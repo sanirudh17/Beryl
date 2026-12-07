@@ -71,8 +71,25 @@ export const commands = {
 	mcpAnswer: (id: number, allow: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("mcp_answer", { id, allow }, options),
 	/**  The frame base styles and the library fonts, so Rust can build documents to render. */
 	renderSetAssets: (baseCss: string, fonts: FontRef[], options?: InvokeOptions) => __TAURI_INVOKE<void>("render_set_assets", { baseCss, fonts }, options),
+	/**  Project-scoped open-licence fonts stored under `<project>/assets/fonts/`. */
+	projectFonts: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFont[]>("project_fonts", { project }, options),
+	/**  Resolves a `beryl-asset:` filename in `<project>/assets/` to a data URL for sandboxed frames. */
+	projectAssetData: (project: string, filename: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("project_asset_data", { project, filename }, options),
+	designKitsList: (options?: InvokeOptions) => __TAURI_INVOKE<DesignKit[]>("design_kits_list", undefined, options),
+	designPatternsList: (options?: InvokeOptions) => __TAURI_INVOKE<DesignPatternMeta[]>("design_patterns_list", undefined, options),
+	designPatternHtml: (id: string, theme: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DesignPatternPayload>("design_pattern_html", { id, theme }, options),
+	backgroundsList: (mood: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BackgroundItem[]>("backgrounds_list", { mood }, options),
+	mirrorFrame: (project: string, page: string, frame: string, options?: InvokeOptions) => __TAURI_INVOKE<MirrorInfo>("mirror_frame", { project, page, frame }, options),
+	/**  Opens a loopback Beryl live-mirror URL in the default browser (refuses non-loopback URLs). */
+	openMirrorUrl: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_mirror_url", { url }, options),
 	/**  The supported agents and which are installed on this computer. */
 	agentsDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentInfo_Serialize[]>("agents_detect", undefined, options),
+	/**  Discover live models for one agent or all installed agents. */
+	agentsModels: (agentId: string | null, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<AgentModels_Serialize[]>("agents_models", { agentId, force }, options),
+	agentSend: (req: AgentTurnRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AgentTurnAck>("agent_send", { req }, options),
+	agentCancel: (turnId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_cancel", { turnId }, options),
+	agentSessionsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AgentManagerStatus>("agent_sessions_status", undefined, options),
+	agentSignIn: (agentId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_sign_in", { agentId }, options),
 };
 
 /** Events */
@@ -125,6 +142,63 @@ export type AgentInfo_Serialize = {
 	path: string | null,
 };
 
+export type AgentManagerStatus = {
+	running: number,
+	queued: number,
+	maxConcurrent: number,
+};
+
+/**  One model advertised by an installed agent (over ACP or its native protocol). */
+export type AgentModel = {
+	id: string,
+	label: string,
+	default: boolean,
+};
+
+/**  Live model discovery result for one agent. */
+export type AgentModels = AgentModels_Serialize | AgentModels_Deserialize;
+
+/**  Live model discovery result for one agent. */
+export type AgentModels_Deserialize = {
+	agentId: string,
+	models: AgentModel[],
+	/**  Where the list came from: `acp`, `direct`, `cache`, or `none`. */
+	source: string,
+	error?: string | null,
+};
+
+/**  Live model discovery result for one agent. */
+export type AgentModels_Serialize = {
+	agentId: string,
+	models: AgentModel[],
+	/**  Where the list came from: `acp`, `direct`, `cache`, or `none`. */
+	source: string,
+	error: string | null,
+};
+
+export type AgentTurnAck = {
+	turnId: string,
+	queued: boolean,
+};
+
+export type AgentTurnRequest = AgentTurnRequest_Serialize | AgentTurnRequest_Deserialize;
+
+export type AgentTurnRequest_Deserialize = {
+	agentId: string,
+	modelId?: string | null,
+	prompt: string,
+	projectDir?: string | null,
+	resumeId?: string | null,
+};
+
+export type AgentTurnRequest_Serialize = {
+	agentId: string,
+	modelId: string | null,
+	prompt: string,
+	projectDir: string | null,
+	resumeId: string | null,
+};
+
 export type AppearanceEnv = AppearanceEnv_Serialize | AppearanceEnv_Deserialize;
 
 /**  Sent when the OS appearance environment changes (theme, transparency, power, contrast). */
@@ -154,6 +228,17 @@ export type AppearanceEnv_Serialize = {
 	highContrast: boolean,
 	/**  The first reason glass cannot be used, or `None` when it can. */
 	glassBlocker: GlassBlocker | null,
+};
+
+/**  One curated offline background item for the Assets browser and MCP. */
+export type BackgroundItem = {
+	id: string,
+	name: string,
+	mood: string,
+	theme: string,
+	palette: string[],
+	textColor: string,
+	css: string,
 };
 
 export type CanvasBg = CanvasBg_Serialize | CanvasBg_Deserialize;
@@ -200,6 +285,37 @@ export type Conflict = {
 	op: number,
 	id: string,
 	reason: string,
+};
+
+export type DesignKit = {
+	id: string,
+	name: string,
+	category: string,
+	summary: string,
+	inspiration: string,
+	rules: string[],
+	patternIds: string[],
+};
+
+export type DesignPatternMeta = {
+	id: string,
+	kitId: string,
+	name: string,
+	category: string,
+	summary: string,
+	defaultWidth: number | null,
+	defaultHeight: number | null,
+	tags: string[],
+};
+
+export type DesignPatternPayload = {
+	id: string,
+	kitId: string,
+	name: string,
+	theme: string,
+	defaultWidth: number | null,
+	defaultHeight: number | null,
+	html: string,
 };
 
 /**
@@ -320,6 +436,14 @@ export type McpInfo_Serialize = {
 	/**  The server's URL, or none while it starts. */
 	url: string | null,
 	tools: number,
+};
+
+export type MirrorInfo = {
+	url: string,
+	rawUrl: string,
+	frame: string,
+	width: number | null,
+	height: number | null,
 };
 
 export type NodeChange = {
@@ -471,6 +595,16 @@ export type PanelLayout_Serialize = {
 /**  Where a node goes among its new siblings. */
 export type Position = "first" | "last" | ({ before: string }) & { after?: never; index?: never } | ({ after: string }) & { before?: never; index?: never } | ({ index: number }) & { after?: never; before?: never };
 
+/**  One project-scoped font stored under `<project>/assets/fonts/`. */
+export type ProjectFont = {
+	family: string,
+	weight: string,
+	style: string,
+	license: string,
+	filename: string,
+	dataUrl: string,
+};
+
 export type ProjectInfo = {
 	id: string,
 	name: string,
@@ -551,6 +685,8 @@ export type Settings_Deserialize = {
 	glassTransparency?: number,
 	/**  Where new projects are saved; none for the default folder in Documents. */
 	projectDir?: string | null,
+	/**  Keyless online asset search (Iconify, svgl, Openverse, Wikimedia). Bundled sets work offline. */
+	onlineAssets?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -564,6 +700,8 @@ export type Settings_Serialize = {
 	glassTransparency: number,
 	/**  Where new projects are saved; none for the default folder in Documents. */
 	projectDir: string | null,
+	/**  Keyless online asset search (Iconify, svgl, Openverse, Wikimedia). Bundled sets work offline. */
+	onlineAssets: boolean,
 };
 
 export type Subscription = Subscription_Serialize | Subscription_Deserialize;

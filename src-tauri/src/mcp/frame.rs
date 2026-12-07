@@ -2,12 +2,13 @@
 //! Frames as static documents for the render window, and the reads only a browser engine can
 //! answer: computed styles, CSS selector queries, layout problems, screenshots.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
-use super::Mcp;
+use super::{Mcp, assets};
 use crate::documents::Workspace;
 use crate::render::{self, Loaded};
 
@@ -24,16 +25,17 @@ pub struct FrameDoc {
 /// what the browser sees back to ids.
 pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<FrameDoc, String> {
     let ws = app.state::<Arc<Workspace>>();
-    let (body, b) = ws.with(project, |p| {
+    let (body, b, project_dir) = ws.with(project, |p| {
         let pg = p.page(page)?;
         let node = pg.node(frame).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no layer {frame}")))?;
         let b = node.frame.ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{frame} is not a frame")))?;
-        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b))
+        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, PathBuf::from(p.info().path)))
     })?;
-    let assets = app.state::<Arc<Mcp>>().assets();
+    let body = assets::resolve_beryl_assets(&project_dir, &body);
+    let render_assets = app.state::<Arc<Mcp>>().assets();
     let lower = body.to_ascii_lowercase();
     let mut faces = String::new();
-    for f in &assets.fonts {
+    for f in &render_assets.fonts {
         if f.family == "Inter" || lower.contains(&f.family.to_ascii_lowercase()) {
             faces.push_str(&format!(
                 "@font-face{{font-family:\"{}\";src:url({}) format(\"woff2\");font-weight:{};font-style:{};font-display:block}}",
@@ -41,9 +43,20 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
             ));
         }
     }
+    for pf in assets::list_project_fonts(&project_dir) {
+        if lower.contains(&pf.family.to_ascii_lowercase()) {
+            faces.push_str(&format!(
+                "@font-face{{font-family:\"{}\";src:url({});font-weight:{};font-style:{};font-display:block}}",
+                pf.family.replace('"', ""),
+                pf.data_url,
+                pf.weight,
+                pf.style
+            ));
+        }
+    }
     let html = format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{faces}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}}</style></head><body>{body}</body></html>",
-        assets.base_css
+        render_assets.base_css
     );
     Ok(FrameDoc { html, w: b.w, h: b.h })
 }

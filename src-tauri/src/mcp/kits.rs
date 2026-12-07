@@ -1,0 +1,396 @@
+﻿// SPDX-License-Identifier: AGPL-3.0-only
+//! Curated open-source design kits and zero-JS HTML/CSS pattern blueprints for Beryl's canvas
+//! and MCP tools (`list_design_kits`, `get_design_pattern`).
+//!
+//! Draws on public design systems and craft guides: Keyline & Frost UI, Apple HIG & Emil
+//! Kowalski's apple-design / Motion, shadcn/ui & HeroUI & Vercel ui-sdk, OpenUI & OpenDashboards,
+//! AI Canvas, and Agentation / React Grab / Paper Mirror handoff workflows. See NOTICE.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use specta::Type;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignKit {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub summary: String,
+    pub inspiration: String,
+    pub rules: Vec<String>,
+    pub pattern_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignPatternMeta {
+    pub id: String,
+    pub kit_id: String,
+    pub name: String,
+    pub category: String,
+    pub summary: String,
+    pub default_width: f64,
+    pub default_height: f64,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignPatternPayload {
+    pub id: String,
+    pub kit_id: String,
+    pub name: String,
+    pub theme: String,
+    pub default_width: f64,
+    pub default_height: f64,
+    pub html: String,
+}
+
+struct PatternDef {
+    id: &'static str,
+    kit_id: &'static str,
+    name: &'static str,
+    category: &'static str,
+    summary: &'static str,
+    w: f64,
+    h: f64,
+    tags: &'static [&'static str],
+    light_html: &'static str,
+    dark_html: &'static str,
+}
+
+pub fn all_kits() -> Vec<DesignKit> {
+    vec![
+        DesignKit {
+            id: "keyline-frost".into(),
+            name: "Keyline & Frost UI".into(),
+            category: "surfaces".into(),
+            summary: "1 px specular keylines, frosted translucent layers, subtle dark rim light, and strict DESIGN.md token discipline.".into(),
+            inspiration: "Keyline (Mihirmodi27/keyline) & Frost UI (ui.modimihir.com)".into(),
+            rules: vec![
+                "Use 1 px translucent keylines (rgba(255,255,255,0.09) on dark, rgba(15,23,42,0.08) on light) instead of heavy borders.".into(),
+                "Top rim highlight inset 0 1px 0 rgba(255,255,255,0.12) lifts dark frosted glass surfaces without muddy shadows.".into(),
+                "Keep backdrop-filter blur to 16-24 px and place frosted surfaces over rich tonal grounds or imagery.".into(),
+            ],
+            pattern_ids: vec!["frost-glass-nav".into(), "frost-bento-card".into()],
+        },
+        DesignKit {
+            id: "apple-hig".into(),
+            name: "Apple HIG & Motion".into(),
+            category: "interaction".into(),
+            summary: "Concentric corner radii, calm grouped lists, optical alignment, tactile press scale, and spring-derived motion specs.".into(),
+            inspiration: "Apple Human Interface Guidelines, Emil Kowalski (emilkowalski/skills), Motion (motion.dev)".into(),
+            rules: vec![
+                "Concentric corners: inner radius = outer radius - padding (e.g. 18 px sheet with 6 px inset holds 12 px rows).".into(),
+                "Optical centring: nudge leading icons 2 px toward the edge; use tabular-nums on every updating value.".into(),
+                "Document spring physics (e.g. stiffness 420, damping 32, mass 0.9; 150-240 ms) and press scale 0.97.".into(),
+            ],
+            pattern_ids: vec!["hig-grouped-sheet".into(), "hig-action-pill".into()],
+        },
+        DesignKit {
+            id: "shadcn-ui-sdk".into(),
+            name: "shadcn/ui Â· HeroUI Â· ui-sdk".into(),
+            category: "components".into(),
+            summary: "Accessible, composable product UI primitives with keyboard focus rings, clear hierarchy, and honest states.".into(),
+            inspiration: "shadcn/ui, HeroUI (heroui-inc/heroui), Vercel ui-sdk (vercel-labs/ui)".into(),
+            rules: vec![
+                "Height ladder: 32 px sm, 36 px md, 40 px lg controls with consistent 8-10 px horizontal rhythm.".into(),
+                "Pair primary actions (high-contrast ink or accent) with quiet secondary/ghost controls; never two competing primaries.".into(),
+                "Include visible keyboard shortcuts, labels, and explicit disabled/focus/selected states.".into(),
+            ],
+            pattern_ids: vec!["shadcn-command-dialog".into(), "heroui-pricing-tier".into()],
+        },
+        DesignKit {
+            id: "openui-dashboards".into(),
+            name: "OpenUI & OpenDashboards".into(),
+            category: "data".into(),
+            summary: "Operational KPI strips, crisp pure-SVG area and sparkline charts, and dense tabular analytics views.".into(),
+            inspiration: "OpenUI (thesysdev/openui) & OpenDashboards (thesysdev/opendashboards)".into(),
+            rules: vec![
+                "Every number uses font-variant-numeric: tabular-nums; right-align numeric table columns.".into(),
+                "Draw charts as clean inline SVG with calm gridlines at 6-8% ink and a single accent series.".into(),
+                "Pair headline metrics with explicit period deltas (+12.4% vs 30d) instead of unlabelled digits.".into(),
+            ],
+            pattern_ids: vec!["openui-kpi-strip".into(), "openui-area-chart-card".into(), "openui-data-table".into()],
+        },
+        DesignKit {
+            id: "aicanvas-blocks".into(),
+            name: "AI Canvas Editorial Blocks".into(),
+            category: "marketing".into(),
+            summary: "Asymmetric editorial heroes, balanced display typography, and paced bento showcases without generic templates.".into(),
+            inspiration: "AI Canvas (aicanvas-me/aicanvas)".into(),
+            rules: vec![
+                "Lead with left-aligned editorial type (text-wrap: balance, -0.03em tracking) rather than centred stacks.".into(),
+                "Vary card spans in bento grids (2+1 or 7/5 split) so one signature visual leads.".into(),
+                "Ground every section with generous 48-72 px breathing room and specific, believable copy.".into(),
+            ],
+            pattern_ids: vec!["aicanvas-editorial-hero".into(), "aicanvas-bento-grid".into()],
+        },
+        DesignKit {
+            id: "agent-handoff".into(),
+            name: "Agentation Â· Grab Â· Mirror".into(),
+            category: "handoff".into(),
+            summary: "Design-to-code handoff cards, live element grabbing into agent prompts, and live Paper Mirror browser previews.".into(),
+            inspiration: "Agentation (benjitaylor/agentation), React Grab (aidenybai/react-grab), Paper Mirror (@adrianmg/paper-mirror)".into(),
+            rules: vec![
+                "Name semantic layers with data-b-name so Grab for Agent emits clear element paths and styles.".into(),
+                "Attach token and spacing callouts directly alongside components for zero-ambiguity code implementation.".into(),
+                "Use mirror_frame to inspect live HTML/CSS in a real browser viewport alongside the canvas.".into(),
+            ],
+            pattern_ids: vec!["handoff-spec-card".into()],
+        },
+    ]
+}
+
+const PATTERNS: &[PatternDef] = &[
+    PatternDef {
+        id: "frost-glass-nav",
+        kit_id: "keyline-frost",
+        name: "Frost Keyline Navbar",
+        category: "surfaces",
+        summary: "Floating 1 px specular-keyline frosted navigation bar with brand mark, links and primary CTA.",
+        w: 960.0,
+        h: 72.0,
+        tags: &["nav", "navbar", "glass", "frost", "keyline", "header"],
+        light_html: r##"<nav data-b-name="Frost navbar" style="display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 16px 12px 20px;border-radius:16px;background:rgba(255,255,255,0.78);backdrop-filter:blur(20px);border:1px solid rgba(15,23,42,0.08);box-shadow:inset 0 1px 0 rgba(255,255,255,0.9),0 8px 24px rgba(15,23,42,0.06);font-family:Geist,sans-serif;color:#0f172a"><div data-b-name="Brand" style="display:flex;align-items:center;gap:10px"><div style="width:24px;height:24px;border-radius:7px;background:#0f172a;display:flex;align-items:center;justify-content:center;color:#ffffff;font-size:12px;font-weight:600">K</div><span style="font-size:14px;font-weight:600;letter-spacing:-0.015em">Keyline</span></div><div data-b-name="Nav links" style="display:flex;align-items:center;gap:24px;font-size:13.5px;color:#475569"><span>Components</span><span>Tokens</span><span>Changelog</span><span>Docs</span></div><div data-b-name="Nav actions" style="display:flex;align-items:center;gap:8px"><button style="height:32px;padding:0 12px;border-radius:9px;background:transparent;color:#334155;font-size:13px;font-weight:500">Sign in</button><button style="height:32px;padding:0 14px;border-radius:9px;background:#0f172a;color:#ffffff;font-size:13px;font-weight:500">Get started</button></div></nav>"##,
+        dark_html: r##"<nav data-b-name="Frost navbar" style="display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 16px 12px 20px;border-radius:16px;background:rgba(20,22,28,0.76);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,0.1);box-shadow:inset 0 1px 0 rgba(255,255,255,0.12),0 12px 32px rgba(0,0,0,0.45);font-family:Geist,sans-serif;color:#f1f5f9"><div data-b-name="Brand" style="display:flex;align-items:center;gap:10px"><div style="width:24px;height:24px;border-radius:7px;background:#f8fafc;display:flex;align-items:center;justify-content:center;color:#0b0d12;font-size:12px;font-weight:600">K</div><span style="font-size:14px;font-weight:600;letter-spacing:-0.015em">Keyline</span></div><div data-b-name="Nav links" style="display:flex;align-items:center;gap:24px;font-size:13.5px;color:#94a3b8"><span>Components</span><span>Tokens</span><span>Changelog</span><span>Docs</span></div><div data-b-name="Nav actions" style="display:flex;align-items:center;gap:8px"><button style="height:32px;padding:0 12px;border-radius:9px;background:transparent;color:#cbd5e1;font-size:13px;font-weight:500">Sign in</button><button style="height:32px;padding:0 14px;border-radius:9px;background:#f8fafc;color:#0b0d12;font-size:13px;font-weight:500">Get started</button></div></nav>"##,
+    },
+    PatternDef {
+        id: "frost-bento-card",
+        kit_id: "keyline-frost",
+        name: "Specular Keyline Card",
+        category: "surfaces",
+        summary: "Tactile frosted feature card with 1 px top rim highlight, pill badge, and tabular latency metric.",
+        w: 420.0,
+        h: 260.0,
+        tags: &["card", "frost", "keyline", "bento", "metric"],
+        light_html: r##"<article data-b-name="Keyline card" style="display:flex;flex-direction:column;justify-content:space-between;gap:20px;padding:24px;border-radius:20px;background:linear-gradient(180deg,#ffffff 0%,#f8fafc 100%);border:1px solid rgba(15,23,42,0.08);box-shadow:inset 0 1px 0 #ffffff,0 8px 24px rgba(15,23,42,0.05);font-family:Geist,sans-serif;color:#0f172a"><div style="display:flex;align-items:center;justify-content:space-between"><span style="padding:4px 10px;border-radius:999px;background:rgba(15,23,42,0.05);font-size:11.5px;font-weight:500;color:#475569;letter-spacing:0.01em">Local engine</span><span style="font-family:'Geist Mono',monospace;font-size:12px;font-variant-numeric:tabular-nums;color:#0f766e">1.9 ms p50</span></div><div style="display:flex;flex-direction:column;gap:8px"><h3 style="margin:0;font-size:20px;line-height:1.25;font-weight:600;letter-spacing:-0.02em;text-wrap:balance">Zero-latency local canvas</h3><p style="margin:0;font-size:14px;line-height:1.55;color:#475569">Every edit persists straight to SQLite with CRDT history and instant deterministic HTML output.</p></div></article>"##,
+        dark_html: r##"<article data-b-name="Keyline card" style="display:flex;flex-direction:column;justify-content:space-between;gap:20px;padding:24px;border-radius:20px;background:linear-gradient(180deg,#171920 0%,#111318 100%);border:1px solid rgba(255,255,255,0.09);box-shadow:inset 0 1px 0 rgba(255,255,255,0.12);font-family:Geist,sans-serif;color:#f1f5f9"><div style="display:flex;align-items:center;justify-content:space-between"><span style="padding:4px 10px;border-radius:999px;background:rgba(255,255,255,0.07);font-size:11.5px;font-weight:500;color:#cbd5e1;letter-spacing:0.01em">Local engine</span><span style="font-family:'Geist Mono',monospace;font-size:12px;font-variant-numeric:tabular-nums;color:#34d399">1.9 ms p50</span></div><div style="display:flex;flex-direction:column;gap:8px"><h3 style="margin:0;font-size:20px;line-height:1.25;font-weight:600;letter-spacing:-0.02em;text-wrap:balance">Zero-latency local canvas</h3><p style="margin:0;font-size:14px;line-height:1.55;color:#94a3b8">Every edit persists straight to SQLite with CRDT history and instant deterministic HTML output.</p></div></article>"##,
+    },
+    PatternDef {
+        id: "hig-grouped-sheet",
+        kit_id: "apple-hig",
+        name: "HIG Concentric Settings Sheet",
+        category: "interaction",
+        summary: "Apple HIG grouped preferences sheet with concentric radii (18 px outer / 12 px inner), tactile rows, and spring spec.",
+        w: 440.0,
+        h: 340.0,
+        tags: &["hig", "apple", "settings", "sheet", "list", "concentric"],
+        light_html: r##"<section data-b-name="HIG Sheet" style="display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:20px;background:#f5f5f7;border:1px solid rgba(0,0,0,0.08);font-family:Inter,sans-serif;color:#1d1d1f"><div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px"><h2 style="margin:0;font-size:17px;font-weight:600;letter-spacing:-0.015em">Display &amp; Motion</h2><span style="font-size:12px;color:#6e6e73">Spring 420 / 32</span></div><div data-b-name="Grouped list" style="display:flex;flex-direction:column;border-radius:14px;background:#ffffff;border:1px solid rgba(0,0,0,0.06);overflow:hidden"><div style="display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid rgba(0,0,0,0.06)"><div><div style="font-size:14px;font-weight:500">Adaptive refresh</div><div style="font-size:12px;color:#6e6e73;margin-top:2px">Matches 120 Hz canvas gestures</div></div><div style="width:42px;height:24px;border-radius:999px;background:#0071e3;padding:2px;display:flex;justify-content:flex-end;align-items:center"><div style="width:20px;height:20px;border-radius:999px;background:#ffffff"></div></div></div><div style="display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid rgba(0,0,0,0.06)"><div><div style="font-size:14px;font-weight:500">Concentric corners</div><div style="font-size:12px;color:#6e6e73;margin-top:2px">Inner radius = outer minus inset</div></div><span style="font-size:13px;color:#6e6e73">Automatic</span></div><div style="display:flex;align-items:center;justify-content:space-between;padding:13px 16px"><div><div style="font-size:14px;font-weight:500">Reduce motion</div><div style="font-size:12px;color:#6e6e73;margin-top:2px">Cross-fade transitions only</div></div><span style="font-size:13px;color:#6e6e73">Off</span></div></div></section>"##,
+        dark_html: r##"<section data-b-name="HIG Sheet" style="display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:20px;background:#161618;border:1px solid rgba(255,255,255,0.09);font-family:Inter,sans-serif;color:#f5f5f7"><div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px"><h2 style="margin:0;font-size:17px;font-weight:600;letter-spacing:-0.015em">Display &amp; Motion</h2><span style="font-size:12px;color:#8e8e93">Spring 420 / 32</span></div><div data-b-name="Grouped list" style="display:flex;flex-direction:column;border-radius:14px;background:#202024;border:1px solid rgba(255,255,255,0.07);overflow:hidden"><div style="display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid rgba(255,255,255,0.07)"><div><div style="font-size:14px;font-weight:500">Adaptive refresh</div><div style="font-size:12px;color:#a1a1a6;margin-top:2px">Matches 120 Hz canvas gestures</div></div><div style="width:42px;height:24px;border-radius:999px;background:#0a84ff;padding:2px;display:flex;justify-content:flex-end;align-items:center"><div style="width:20px;height:20px;border-radius:999px;background:#ffffff"></div></div></div><div style="display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid rgba(255,255,255,0.07)"><div><div style="font-size:14px;font-weight:500">Concentric corners</div><div style="font-size:12px;color:#a1a1a6;margin-top:2px">Inner radius = outer minus inset</div></div><span style="font-size:13px;color:#a1a1a6">Automatic</span></div><div style="display:flex;align-items:center;justify-content:space-between;padding:13px 16px"><div><div style="font-size:14px;font-weight:500">Reduce motion</div><div style="font-size:12px;color:#a1a1a6;margin-top:2px">Cross-fade transitions only</div></div><span style="font-size:13px;color:#a1a1a6">Off</span></div></div></section>"##,
+    },
+    PatternDef {
+        id: "hig-action-pill",
+        kit_id: "apple-hig",
+        name: "Floating Action Pill",
+        category: "interaction",
+        summary: "Compact segmented pill toolbar with active highlight thumb and optical padding.",
+        w: 360.0,
+        h: 56.0,
+        tags: &["pill", "toolbar", "segmented", "hig", "motion"],
+        light_html: r##"<div data-b-name="Action pill" style="display:inline-flex;align-items:center;gap:4px;padding:5px;border-radius:999px;background:#ffffff;border:1px solid rgba(15,23,42,0.09);box-shadow:0 6px 20px rgba(15,23,42,0.08);font-family:Geist,sans-serif"><button style="height:34px;padding:0 16px;border-radius:999px;background:#111315;color:#ffffff;font-size:13px;font-weight:500">Design</button><button style="height:34px;padding:0 16px;border-radius:999px;background:transparent;color:#475569;font-size:13px;font-weight:500">Prototype</button><button style="height:34px;padding:0 16px;border-radius:999px;background:transparent;color:#475569;font-size:13px;font-weight:500">Inspect</button></div>"##,
+        dark_html: r##"<div data-b-name="Action pill" style="display:inline-flex;align-items:center;gap:4px;padding:5px;border-radius:999px;background:#18191d;border:1px solid rgba(255,255,255,0.1);box-shadow:inset 0 1px 0 rgba(255,255,255,0.1),0 10px 28px rgba(0,0,0,0.45);font-family:Geist,sans-serif"><button style="height:34px;padding:0 16px;border-radius:999px;background:#f4f4f5;color:#09090b;font-size:13px;font-weight:500">Design</button><button style="height:34px;padding:0 16px;border-radius:999px;background:transparent;color:#a1a1aa;font-size:13px;font-weight:500">Prototype</button><button style="height:34px;padding:0 16px;border-radius:999px;background:transparent;color:#a1a1aa;font-size:13px;font-weight:500">Inspect</button></div>"##,
+    },
+    PatternDef {
+        id: "shadcn-command-dialog",
+        kit_id: "shadcn-ui-sdk",
+        name: "Command Palette Dialog",
+        category: "components",
+        summary: "Accessible shadcn/ui & ui-sdk command palette with search input, active row, and shortcut keycaps.",
+        w: 480.0,
+        h: 320.0,
+        tags: &["command", "palette", "shadcn", "dialog", "search", "keyboard"],
+        light_html: r##"<div data-b-name="Command palette" style="display:flex;flex-direction:column;border-radius:14px;background:#ffffff;border:1px solid #e4e4e7;box-shadow:0 16px 40px rgba(9,9,11,0.12);overflow:hidden;font-family:Geist,sans-serif;color:#09090b"><div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #f4f4f5"><span style="font-size:14px;color:#71717a">Search commands or jump to a frameâ€¦</span></div><div style="display:flex;flex-direction:column;gap:2px;padding:8px"><div style="padding:6px 10px;font-size:11px;font-weight:500;color:#71717a;letter-spacing:0.02em">Canvas actions</div><div style="display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:8px;background:#f4f4f5"><span style="font-size:13.5px;font-weight:500">New responsive frame</span><span style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 6px;border-radius:5px;background:#ffffff;border:1px solid #e4e4e7;color:#52525b">F</span></div><div style="display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:8px"><span style="font-size:13.5px;color:#3f3f46">Grab element for coding agent</span><span style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 6px;border-radius:5px;background:#fafafa;border:1px solid #e4e4e7;color:#71717a">Ctrl Shift G</span></div><div style="display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:8px"><span style="font-size:13.5px;color:#3f3f46">Open live browser mirror</span><span style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 6px;border-radius:5px;background:#fafafa;border:1px solid #e4e4e7;color:#71717a">Shift Space</span></div></div></div>"##,
+        dark_html: r##"<div data-b-name="Command palette" style="display:flex;flex-direction:column;border-radius:14px;background:#111113;border:1px solid rgba(255,255,255,0.1);box-shadow:0 20px 50px rgba(0,0,0,0.6);overflow:hidden;font-family:Geist,sans-serif;color:#fafafa"><div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,0.08)"><span style="font-size:14px;color:#71717a">Search commands or jump to a frameâ€¦</span></div><div style="display:flex;flex-direction:column;gap:2px;padding:8px"><div style="padding:6px 10px;font-size:11px;font-weight:500;color:#71717a;letter-spacing:0.02em">Canvas actions</div><div style="display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:8px;background:#1f1f24"><span style="font-size:13.5px;font-weight:500">New responsive frame</span><span style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 6px;border-radius:5px;background:#111113;border:1px solid rgba(255,255,255,0.12);color:#d4d4d8">F</span></div><div style="display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:8px"><span style="font-size:13.5px;color:#d4d4d8">Grab element for coding agent</span><span style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 6px;border-radius:5px;background:#18181b;border:1px solid rgba(255,255,255,0.1);color:#a1a1aa">Ctrl Shift G</span></div><div style="display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:8px"><span style="font-size:13.5px;color:#d4d4d8">Open live browser mirror</span><span style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 6px;border-radius:5px;background:#18181b;border:1px solid rgba(255,255,255,0.1);color:#a1a1aa">Shift Space</span></div></div></div>"##,
+    },
+    PatternDef {
+        id: "heroui-pricing-tier",
+        kit_id: "shadcn-ui-sdk",
+        name: "HeroUI Pricing Tier",
+        category: "components",
+        summary: "Clean SaaS pricing card with tabular price row, checkmark feature list, and full-width primary action.",
+        w: 360.0,
+        h: 400.0,
+        tags: &["pricing", "heroui", "shadcn", "card", "saas"],
+        light_html: r##"<article data-b-name="Pricing tier" style="display:flex;flex-direction:column;gap:20px;padding:26px;border-radius:20px;background:#ffffff;border:1px solid rgba(15,23,42,0.1);box-shadow:0 12px 32px rgba(15,23,42,0.06);font-family:Geist,sans-serif;color:#0f172a"><div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:15px;font-weight:600">Studio</span><span style="padding:3px 9px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:11.5px;font-weight:500">Popular</span></div><div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:40px;line-height:1;font-weight:600;letter-spacing:-0.03em;font-variant-numeric:tabular-nums">$24</span><span style="font-size:13.5px;color:#64748b">per seat / month</span></div><p style="margin:0;font-size:13.5px;line-height:1.5;color:#475569">For product design teams shipping directly with local coding agents.</p><ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:13.5px;color:#334155"><li>Unlimited local .beryl projects</li><li>Real-time MCP &amp; ACP canvas bridge</li><li>Version history &amp; design lint</li><li>Static HTML, SVG &amp; PNG exports</li></ul><button style="margin-top:auto;height:40px;border-radius:10px;background:#0f172a;color:#ffffff;font-size:14px;font-weight:500">Start 14-day trial</button></article>"##,
+        dark_html: r##"<article data-b-name="Pricing tier" style="display:flex;flex-direction:column;gap:20px;padding:26px;border-radius:20px;background:#14161b;border:1px solid rgba(255,255,255,0.11);box-shadow:inset 0 1px 0 rgba(255,255,255,0.1);font-family:Geist,sans-serif;color:#f8fafc"><div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:15px;font-weight:600">Studio</span><span style="padding:3px 9px;border-radius:999px;background:rgba(59,130,246,0.18);color:#93c5fd;font-size:11.5px;font-weight:500">Popular</span></div><div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:40px;line-height:1;font-weight:600;letter-spacing:-0.03em;font-variant-numeric:tabular-nums">$24</span><span style="font-size:13.5px;color:#94a3b8">per seat / month</span></div><p style="margin:0;font-size:13.5px;line-height:1.5;color:#cbd5e1">For product design teams shipping directly with local coding agents.</p><ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:13.5px;color:#cbd5e1"><li>Unlimited local .beryl projects</li><li>Real-time MCP &amp; ACP canvas bridge</li><li>Version history &amp; design lint</li><li>Static HTML, SVG &amp; PNG exports</li></ul><button style="margin-top:auto;height:40px;border-radius:10px;background:#f8fafc;color:#0b0d12;font-size:14px;font-weight:500">Start 14-day trial</button></article>"##,
+    },
+    PatternDef {
+        id: "openui-kpi-strip",
+        kit_id: "openui-dashboards",
+        name: "OpenDashboards KPI Strip",
+        category: "data",
+        summary: "Three-column KPI metric strip with tabular numerals, trend deltas, and crisp inline SVG sparklines.",
+        w: 920.0,
+        h: 168.0,
+        tags: &["kpi", "dashboard", "openui", "metrics", "sparkline", "stats"],
+        light_html: r##"<section data-b-name="KPI strip" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;font-family:Geist,sans-serif;color:#0f172a"><div data-b-name="KPI Revenue" style="display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:14px;background:#ffffff;border:1px solid rgba(15,23,42,0.08)"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px;font-weight:500;color:#64748b">Net revenue</span><span style="font-size:12px;font-weight:500;color:#047857;font-variant-numeric:tabular-nums">+14.2%</span></div><div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><span style="font-size:28px;line-height:1;font-weight:600;letter-spacing:-0.025em;font-variant-numeric:tabular-nums">$128,450</span><svg width="88" height="28" viewBox="0 0 88 28" fill="none"><path d="M2 24L18 19L34 21L50 12L66 14L86 4" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span style="font-size:11.5px;color:#64748b">vs $112,480 prior 30 days</span></div><div data-b-name="KPI Active" style="display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:14px;background:#ffffff;border:1px solid rgba(15,23,42,0.08)"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px;font-weight:500;color:#64748b">Active workspaces</span><span style="font-size:12px;font-weight:500;color:#047857;font-variant-numeric:tabular-nums">+8.6%</span></div><div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><span style="font-size:28px;line-height:1;font-weight:600;letter-spacing:-0.025em;font-variant-numeric:tabular-nums">4,812</span><svg width="88" height="28" viewBox="0 0 88 28" fill="none"><path d="M2 22L20 18L36 16L54 14L70 9L86 6" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span style="font-size:11.5px;color:#64748b">94.1% weekly retention</span></div><div data-b-name="KPI Latency" style="display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:14px;background:#ffffff;border:1px solid rgba(15,23,42,0.08)"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px;font-weight:500;color:#64748b">P95 response</span><span style="font-size:12px;font-weight:500;color:#047857;font-variant-numeric:tabular-nums">-18 ms</span></div><div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><span style="font-size:28px;line-height:1;font-weight:600;letter-spacing:-0.025em;font-variant-numeric:tabular-nums">42 ms</span><svg width="88" height="28" viewBox="0 0 88 28" fill="none"><path d="M2 6L18 11L36 13L52 18L70 20L86 23" stroke="#0f172a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span style="font-size:11.5px;color:#64748b">Across 12 edge regions</span></div></section>"##,
+        dark_html: r##"<section data-b-name="KPI strip" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;font-family:Geist,sans-serif;color:#f8fafc"><div data-b-name="KPI Revenue" style="display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:14px;background:#14161b;border:1px solid rgba(255,255,255,0.08)"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px;font-weight:500;color:#94a3b8">Net revenue</span><span style="font-size:12px;font-weight:500;color:#34d399;font-variant-numeric:tabular-nums">+14.2%</span></div><div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><span style="font-size:28px;line-height:1;font-weight:600;letter-spacing:-0.025em;font-variant-numeric:tabular-nums">$128,450</span><svg width="88" height="28" viewBox="0 0 88 28" fill="none"><path d="M2 24L18 19L34 21L50 12L66 14L86 4" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span style="font-size:11.5px;color:#94a3b8">vs $112,480 prior 30 days</span></div><div data-b-name="KPI Active" style="display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:14px;background:#14161b;border:1px solid rgba(255,255,255,0.08)"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px;font-weight:500;color:#94a3b8">Active workspaces</span><span style="font-size:12px;font-weight:500;color:#34d399;font-variant-numeric:tabular-nums">+8.6%</span></div><div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><span style="font-size:28px;line-height:1;font-weight:600;letter-spacing:-0.025em;font-variant-numeric:tabular-nums">4,812</span><svg width="88" height="28" viewBox="0 0 88 28" fill="none"><path d="M2 22L20 18L36 16L54 14L70 9L86 6" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span style="font-size:11.5px;color:#94a3b8">94.1% weekly retention</span></div><div data-b-name="KPI Latency" style="display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:14px;background:#14161b;border:1px solid rgba(255,255,255,0.08)"><div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:12.5px;font-weight:500;color:#94a3b8">P95 response</span><span style="font-size:12px;font-weight:500;color:#34d399;font-variant-numeric:tabular-nums">-18 ms</span></div><div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><span style="font-size:28px;line-height:1;font-weight:600;letter-spacing:-0.025em;font-variant-numeric:tabular-nums">42 ms</span><svg width="88" height="28" viewBox="0 0 88 28" fill="none"><path d="M2 6L18 11L36 13L52 18L70 20L86 23" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><span style="font-size:11.5px;color:#94a3b8">Across 12 edge regions</span></div></section>"##,
+    },
+    PatternDef {
+        id: "openui-area-chart-card",
+        kit_id: "openui-dashboards",
+        name: "Analytics Area Chart Card",
+        category: "data",
+        summary: "Clean SVG area chart card with horizontal gridlines, date axis, and timeframe pills.",
+        w: 680.0,
+        h: 320.0,
+        tags: &["chart", "area", "graph", "openui", "dashboard", "svg"],
+        light_html: r##"<section data-b-name="Area chart card" style="display:flex;flex-direction:column;gap:16px;padding:22px 24px;border-radius:16px;background:#ffffff;border:1px solid rgba(15,23,42,0.08);font-family:Geist,sans-serif;color:#0f172a"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px"><div><h3 style="margin:0;font-size:15px;font-weight:600">Design commits per day</h3><p style="margin:4px 0 0;font-size:12.5px;color:#64748b">Human + agent edits merged across active pages</p></div><div style="display:flex;gap:4px;padding:3px;border-radius:8px;background:#f1f5f9;font-size:12px"><span style="padding:4px 9px;border-radius:6px;background:#ffffff;font-weight:500;color:#0f172a">30D</span><span style="padding:4px 9px;color:#64748b">90D</span><span style="padding:4px 9px;color:#64748b">1Y</span></div></div><svg viewBox="0 0 600 180" style="width:100%;height:180px;display:block" fill="none"><line x1="0" y1="36" x2="600" y2="36" stroke="#e2e8f0" stroke-dasharray="3 4"/><line x1="0" y1="90" x2="600" y2="90" stroke="#e2e8f0" stroke-dasharray="3 4"/><line x1="0" y1="144" x2="600" y2="144" stroke="#e2e8f0"/><path d="M0 140 L75 124 L150 130 L225 96 L300 104 L375 68 L450 76 L525 44 L600 32 L600 176 L0 176 Z" fill="rgba(37,99,235,0.10)"/><path d="M0 140 L75 124 L150 130 L225 96 L300 104 L375 68 L450 76 L525 44 L600 32" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><div style="display:flex;justify-content:space-between;font-family:'Geist Mono',monospace;font-size:11px;color:#64748b;font-variant-numeric:tabular-nums"><span>Nov 8</span><span>Nov 15</span><span>Nov 22</span><span>Nov 29</span><span>Dec 7</span></div></section>"##,
+        dark_html: r##"<section data-b-name="Area chart card" style="display:flex;flex-direction:column;gap:16px;padding:22px 24px;border-radius:16px;background:#14161b;border:1px solid rgba(255,255,255,0.08);font-family:Geist,sans-serif;color:#f8fafc"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px"><div><h3 style="margin:0;font-size:15px;font-weight:600">Design commits per day</h3><p style="margin:4px 0 0;font-size:12.5px;color:#94a3b8">Human + agent edits merged across active pages</p></div><div style="display:flex;gap:4px;padding:3px;border-radius:8px;background:#1e2028;font-size:12px"><span style="padding:4px 9px;border-radius:6px;background:#2b2e38;font-weight:500;color:#f8fafc">30D</span><span style="padding:4px 9px;color:#94a3b8">90D</span><span style="padding:4px 9px;color:#94a3b8">1Y</span></div></div><svg viewBox="0 0 600 180" style="width:100%;height:180px;display:block" fill="none"><line x1="0" y1="36" x2="600" y2="36" stroke="rgba(255,255,255,0.08)" stroke-dasharray="3 4"/><line x1="0" y1="90" x2="600" y2="90" stroke="rgba(255,255,255,0.08)" stroke-dasharray="3 4"/><line x1="0" y1="144" x2="600" y2="144" stroke="rgba(255,255,255,0.08)"/><path d="M0 140 L75 124 L150 130 L225 96 L300 104 L375 68 L450 76 L525 44 L600 32 L600 176 L0 176 Z" fill="rgba(96,165,250,0.16)"/><path d="M0 140 L75 124 L150 130 L225 96 L300 104 L375 68 L450 76 L525 44 L600 32" stroke="#60a5fa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><div style="display:flex;justify-content:space-between;font-family:'Geist Mono',monospace;font-size:11px;color:#94a3b8;font-variant-numeric:tabular-nums"><span>Nov 8</span><span>Nov 15</span><span>Nov 22</span><span>Nov 29</span><span>Dec 7</span></div></section>"##,
+    },
+    PatternDef {
+        id: "openui-data-table",
+        kit_id: "openui-dashboards",
+        name: "Operational Data Table",
+        category: "data",
+        summary: "Scannable data table with status indicators, monospace IDs, and right-aligned tabular figures.",
+        w: 760.0,
+        h: 280.0,
+        tags: &["table", "data", "dashboard", "openui", "list"],
+        light_html: r##"<section data-b-name="Data table" style="border-radius:14px;background:#ffffff;border:1px solid rgba(15,23,42,0.08);overflow:hidden;font-family:Geist,sans-serif;color:#0f172a"><table style="width:100%;font-size:13px"><thead><tr style="border-bottom:1px solid rgba(15,23,42,0.08);background:#f8fafc;text-align:left;color:#64748b"><th style="padding:11px 16px;font-weight:500">Frame</th><th style="padding:11px 16px;font-weight:500">Status</th><th style="padding:11px 16px;font-weight:500">Agent</th><th style="padding:11px 16px;font-weight:500;text-align:right">Layers</th><th style="padding:11px 16px;font-weight:500;text-align:right">Contrast</th></tr></thead><tbody><tr style="border-bottom:1px solid rgba(15,23,42,0.06)"><td style="padding:12px 16px;font-weight:500">Checkout Flow</td><td style="padding:12px 16px;color:#047857">Approved</td><td style="padding:12px 16px;color:#475569">Claude Code</td><td style="padding:12px 16px;text-align:right;font-variant-numeric:tabular-nums">84</td><td style="padding:12px 16px;text-align:right;font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums">7.4:1</td></tr><tr style="border-bottom:1px solid rgba(15,23,42,0.06)"><td style="padding:12px 16px;font-weight:500">Analytics Overview</td><td style="padding:12px 16px;color:#1d4ed8">In review</td><td style="padding:12px 16px;color:#475569">Codex</td><td style="padding:12px 16px;text-align:right;font-variant-numeric:tabular-nums">142</td><td style="padding:12px 16px;text-align:right;font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums">6.1:1</td></tr><tr><td style="padding:12px 16px;font-weight:500">Mobile Onboarding</td><td style="padding:12px 16px;color:#047857">Approved</td><td style="padding:12px 16px;color:#475569">OpenCode</td><td style="padding:12px 16px;text-align:right;font-variant-numeric:tabular-nums">56</td><td style="padding:12px 16px;text-align:right;font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums">8.2:1</td></tr></tbody></table></section>"##,
+        dark_html: r##"<section data-b-name="Data table" style="border-radius:14px;background:#14161b;border:1px solid rgba(255,255,255,0.08);overflow:hidden;font-family:Geist,sans-serif;color:#f8fafc"><table style="width:100%;font-size:13px"><thead><tr style="border-bottom:1px solid rgba(255,255,255,0.08);background:#1a1d24;text-align:left;color:#94a3b8"><th style="padding:11px 16px;font-weight:500">Frame</th><th style="padding:11px 16px;font-weight:500">Status</th><th style="padding:11px 16px;font-weight:500">Agent</th><th style="padding:11px 16px;font-weight:500;text-align:right">Layers</th><th style="padding:11px 16px;font-weight:500;text-align:right">Contrast</th></tr></thead><tbody><tr style="border-bottom:1px solid rgba(255,255,255,0.06)"><td style="padding:12px 16px;font-weight:500">Checkout Flow</td><td style="padding:12px 16px;color:#34d399">Approved</td><td style="padding:12px 16px;color:#cbd5e1">Claude Code</td><td style="padding:12px 16px;text-align:right;font-variant-numeric:tabular-nums">84</td><td style="padding:12px 16px;text-align:right;font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums">7.4:1</td></tr><tr style="border-bottom:1px solid rgba(255,255,255,0.06)"><td style="padding:12px 16px;font-weight:500">Analytics Overview</td><td style="padding:12px 16px;color:#60a5fa">In review</td><td style="padding:12px 16px;color:#cbd5e1">Codex</td><td style="padding:12px 16px;text-align:right;font-variant-numeric:tabular-nums">142</td><td style="padding:12px 16px;text-align:right;font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums">6.1:1</td></tr><tr><td style="padding:12px 16px;font-weight:500">Mobile Onboarding</td><td style="padding:12px 16px;color:#34d399">Approved</td><td style="padding:12px 16px;color:#cbd5e1">OpenCode</td><td style="padding:12px 16px;text-align:right;font-variant-numeric:tabular-nums">56</td><td style="padding:12px 16px;text-align:right;font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums">8.2:1</td></tr></tbody></table></section>"##,
+    },
+    PatternDef {
+        id: "aicanvas-editorial-hero",
+        kit_id: "aicanvas-blocks",
+        name: "Editorial SaaS Hero",
+        category: "marketing",
+        summary: "Left-aligned editorial hero pairing Hedvig Letters Serif headline with Geist body and crisp dual CTAs.",
+        w: 1120.0,
+        h: 460.0,
+        tags: &["hero", "landing", "editorial", "aicanvas", "marketing"],
+        light_html: r##"<section data-b-name="Editorial hero" style="display:flex;flex-direction:column;justify-content:center;gap:24px;padding:64px 72px;border-radius:24px;background:#faf9f6;border:1px solid rgba(17,19,21,0.08);font-family:Geist,sans-serif;color:#111315"><span style="align-self:flex-start;padding:5px 12px;border-radius:999px;background:#ffffff;border:1px solid rgba(17,19,21,0.1);font-size:12px;font-weight:500;color:#4b5563">Local-first design canvas Â· v0.1</span><h1 style="margin:0;max-width:16ch;font-family:'Hedvig Letters Serif',serif;font-size:56px;line-height:1.04;font-weight:400;letter-spacing:-0.025em;text-wrap:balance">Design side by side with your coding agents.</h1><p style="margin:0;max-width:52ch;font-size:17px;line-height:1.6;color:#4b5563">Frames hold real HTML and CSS. Inspect computed styles, grab any element into an agent prompt, and mirror live in the browser.</p><div style="display:flex;align-items:center;gap:12px;margin-top:4px"><button style="height:42px;padding:0 20px;border-radius:10px;background:#111315;color:#ffffff;font-size:14px;font-weight:500">Create a project</button><button style="height:42px;padding:0 18px;border-radius:10px;background:#ffffff;border:1px solid rgba(17,19,21,0.12);color:#111315;font-size:14px;font-weight:500">Read the guide</button></div></section>"##,
+        dark_html: r##"<section data-b-name="Editorial hero" style="display:flex;flex-direction:column;justify-content:center;gap:24px;padding:64px 72px;border-radius:24px;background:#0e1014;border:1px solid rgba(255,255,255,0.09);font-family:Geist,sans-serif;color:#f4f4f5"><span style="align-self:flex-start;padding:5px 12px;border-radius:999px;background:#171920;border:1px solid rgba(255,255,255,0.1);font-size:12px;font-weight:500;color:#a1a1aa">Local-first design canvas Â· v0.1</span><h1 style="margin:0;max-width:16ch;font-family:'Hedvig Letters Serif',serif;font-size:56px;line-height:1.04;font-weight:400;letter-spacing:-0.025em;text-wrap:balance">Design side by side with your coding agents.</h1><p style="margin:0;max-width:52ch;font-size:17px;line-height:1.6;color:#a1a1aa">Frames hold real HTML and CSS. Inspect computed styles, grab any element into an agent prompt, and mirror live in the browser.</p><div style="display:flex;align-items:center;gap:12px;margin-top:4px"><button style="height:42px;padding:0 20px;border-radius:10px;background:#f4f4f5;color:#09090b;font-size:14px;font-weight:500">Create a project</button><button style="height:42px;padding:0 18px;border-radius:10px;background:#171920;border:1px solid rgba(255,255,255,0.12);color:#f4f4f5;font-size:14px;font-weight:500">Read the guide</button></div></section>"##,
+    },
+    PatternDef {
+        id: "aicanvas-bento-grid",
+        kit_id: "aicanvas-blocks",
+        name: "Asymmetric Bento Showcase",
+        category: "marketing",
+        summary: "Asymmetric 7/5 bento feature grid with clear focal hierarchy and zero clutter.",
+        w: 980.0,
+        h: 340.0,
+        tags: &["bento", "grid", "features", "aicanvas", "layout"],
+        light_html: r##"<section data-b-name="Bento grid" style="display:grid;grid-template-columns:7fr 5fr;gap:16px;font-family:Geist,sans-serif;color:#0f172a"><article data-b-name="Lead bento" style="display:flex;flex-direction:column;justify-content:space-between;padding:28px;border-radius:20px;background:#f4f6f8;border:1px solid rgba(15,23,42,0.08)"><div><span style="font-size:12px;font-weight:500;color:#475569">01 Â· Real HTML &amp; CSS</span><h3 style="margin:10px 0 8px;font-size:24px;line-height:1.2;font-weight:600;letter-spacing:-0.02em">What you see is what ships</h3><p style="margin:0;max-width:40ch;font-size:14px;line-height:1.55;color:#475569">No translation layer between mockups and code. Every token, grid and flex track renders in WebView2.</p></div><div style="display:flex;gap:8px;margin-top:24px"><span style="padding:6px 10px;border-radius:8px;background:#ffffff;border:1px solid rgba(15,23,42,0.08);font-family:'Geist Mono',monospace;font-size:11.5px">display: grid</span><span style="padding:6px 10px;border-radius:8px;background:#ffffff;border:1px solid rgba(15,23,42,0.08);font-family:'Geist Mono',monospace;font-size:11.5px">gap: 16px</span></div></article><div style="display:flex;flex-direction:column;gap:16px"><article data-b-name="Secondary bento A" style="flex:1;padding:22px;border-radius:20px;background:#ffffff;border:1px solid rgba(15,23,42,0.08)"><h4 style="margin:0 0 6px;font-size:16px;font-weight:600">Design lint built in</h4><p style="margin:0;font-size:13.5px;line-height:1.5;color:#475569">Catches contrast, touch targets and spacing drift before handoff.</p></article><article data-b-name="Secondary bento B" style="flex:1;padding:22px;border-radius:20px;background:#111315;color:#f8fafc"><h4 style="margin:0 0 6px;font-size:16px;font-weight:600">Works offline</h4><p style="margin:0;font-size:13.5px;line-height:1.5;color:#94a3b8">9,500+ bundled icons, OFL typefaces, and zero cloud rendering.</p></article></div></section>"##,
+        dark_html: r##"<section data-b-name="Bento grid" style="display:grid;grid-template-columns:7fr 5fr;gap:16px;font-family:Geist,sans-serif;color:#f8fafc"><article data-b-name="Lead bento" style="display:flex;flex-direction:column;justify-content:space-between;padding:28px;border-radius:20px;background:#161920;border:1px solid rgba(255,255,255,0.09)"><div><span style="font-size:12px;font-weight:500;color:#94a3b8">01 Â· Real HTML &amp; CSS</span><h3 style="margin:10px 0 8px;font-size:24px;line-height:1.2;font-weight:600;letter-spacing:-0.02em">What you see is what ships</h3><p style="margin:0;max-width:40ch;font-size:14px;line-height:1.55;color:#94a3b8">No translation layer between mockups and code. Every token, grid and flex track renders in WebView2.</p></div><div style="display:flex;gap:8px;margin-top:24px"><span style="padding:6px 10px;border-radius:8px;background:#0e1014;border:1px solid rgba(255,255,255,0.09);font-family:'Geist Mono',monospace;font-size:11.5px;color:#cbd5e1">display: grid</span><span style="padding:6px 10px;border-radius:8px;background:#0e1014;border:1px solid rgba(255,255,255,0.09);font-family:'Geist Mono',monospace;font-size:11.5px;color:#cbd5e1">gap: 16px</span></div></article><div style="display:flex;flex-direction:column;gap:16px"><article data-b-name="Secondary bento A" style="flex:1;padding:22px;border-radius:20px;background:#12141a;border:1px solid rgba(255,255,255,0.08)"><h4 style="margin:0 0 6px;font-size:16px;font-weight:600">Design lint built in</h4><p style="margin:0;font-size:13.5px;line-height:1.5;color:#94a3b8">Catches contrast, touch targets and spacing drift before handoff.</p></article><article data-b-name="Secondary bento B" style="flex:1;padding:22px;border-radius:20px;background:#1f2430;border:1px solid rgba(255,255,255,0.11)"><h4 style="margin:0 0 6px;font-size:16px;font-weight:600">Works offline</h4><p style="margin:0;font-size:13.5px;line-height:1.5;color:#cbd5e1">9,500+ bundled icons, OFL typefaces, and zero cloud rendering.</p></article></div></section>"##,
+    },
+    PatternDef {
+        id: "handoff-spec-card",
+        kit_id: "agent-handoff",
+        name: "Agent Handoff Spec Card",
+        category: "handoff",
+        summary: "Structured token and interaction callout card for Agentation / React Grab coding-agent handoffs.",
+        w: 440.0,
+        h: 240.0,
+        tags: &["handoff", "spec", "agentation", "react-grab", "annotation", "tokens"],
+        light_html: r##"<aside data-b-name="Handoff spec" style="display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:14px;background:#ffffff;border:1px solid rgba(15,23,42,0.1);font-family:Geist,sans-serif;color:#0f172a"><div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:13px;font-weight:600">Component Handoff</span><span style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 7px;border-radius:6px;background:#f1f5f9;color:#475569">Ready for code</span></div><div style="display:grid;grid-template-columns:110px 1fr;gap:8px 12px;font-size:12.5px"><span style="color:#64748b">Radius</span><span style="font-family:'Geist Mono',monospace">14px outer / 8px inner</span><span style="color:#64748b">Typography</span><span style="font-family:'Geist Mono',monospace">Geist 500 Â· 14/20px</span><span style="color:#64748b">Motion</span><span style="font-family:'Geist Mono',monospace">180ms cubic-bezier(.22,1,.36,1)</span><span style="color:#64748b">Contrast</span><span style="font-family:'Geist Mono',monospace;color:#047857">AA 7.8:1 verified</span></div></aside>"##,
+        dark_html: r##"<aside data-b-name="Handoff spec" style="display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:14px;background:#14161b;border:1px solid rgba(255,255,255,0.1);font-family:Geist,sans-serif;color:#f8fafc"><div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:13px;font-weight:600">Component Handoff</span><span style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 7px;border-radius:6px;background:#1e2028;color:#cbd5e1">Ready for code</span></div><div style="display:grid;grid-template-columns:110px 1fr;gap:8px 12px;font-size:12.5px"><span style="color:#94a3b8">Radius</span><span style="font-family:'Geist Mono',monospace">14px outer / 8px inner</span><span style="color:#94a3b8">Typography</span><span style="font-family:'Geist Mono',monospace">Geist 500 Â· 14/20px</span><span style="color:#94a3b8">Motion</span><span style="font-family:'Geist Mono',monospace">180ms cubic-bezier(.22,1,.36,1)</span><span style="color:#94a3b8">Contrast</span><span style="font-family:'Geist Mono',monospace;color:#34d399">AA 7.8:1 verified</span></div></aside>"##,
+    },
+];
+
+pub fn all_pattern_metas() -> Vec<DesignPatternMeta> {
+    PATTERNS
+        .iter()
+        .map(|p| DesignPatternMeta {
+            id: p.id.into(),
+            kit_id: p.kit_id.into(),
+            name: p.name.into(),
+            category: p.category.into(),
+            summary: p.summary.into(),
+            default_width: p.w,
+            default_height: p.h,
+            tags: p.tags.iter().map(|t| (*t).into()).collect(),
+        })
+        .collect()
+}
+
+pub fn list_kits_json(category: Option<&str>) -> Value {
+    let filter = category.map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty());
+    let kits: Vec<DesignKit> = all_kits()
+        .into_iter()
+        .filter(|k| {
+            filter.as_deref().is_none_or(|f| {
+                k.category.eq_ignore_ascii_case(f)
+                    || k.id.to_ascii_lowercase().contains(f)
+                    || k.name.to_ascii_lowercase().contains(f)
+            })
+        })
+        .collect();
+    let patterns = all_pattern_metas();
+    json!({
+        "kits": kits,
+        "patterns": patterns,
+        "note": "Call get_design_pattern(id, theme?) to fetch ready-to-insert HTML/CSS blueprints for write_html or create_frame."
+    })
+}
+
+pub fn get_pattern(query_or_id: &str, theme: Option<&str>) -> Result<DesignPatternPayload, String> {
+    let q = query_or_id.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return Err("pass a pattern id or search query; list_design_kits shows all patterns".into());
+    }
+    let dark = theme.is_some_and(|t| t.trim().eq_ignore_ascii_case("dark"));
+    let exact = PATTERNS.iter().find(|p| p.id.eq_ignore_ascii_case(&q));
+    let found = exact.or_else(|| {
+        let words: Vec<&str> = q.split_whitespace().collect();
+        PATTERNS
+            .iter()
+            .filter_map(|p| {
+                let hay = format!("{} {} {} {} {}", p.id, p.kit_id, p.name, p.summary, p.tags.join(" ")).to_ascii_lowercase();
+                let score = words.iter().filter(|w| hay.contains(**w)).count();
+                (score > 0).then_some((score, p))
+            })
+            .max_by_key(|(score, _)| *score)
+            .map(|(_, p)| p)
+    });
+    let Some(p) = found else {
+        let ids: Vec<&str> = PATTERNS.iter().map(|p| p.id).collect();
+        return Err(format!("no pattern matching \"{query_or_id}\"; available: {}", ids.join(", ")));
+    };
+    Ok(DesignPatternPayload {
+        id: p.id.into(),
+        kit_id: p.kit_id.into(),
+        name: p.name.into(),
+        theme: if dark { "dark".into() } else { "light".into() },
+        default_width: p.w,
+        default_height: p.h,
+        html: if dark { p.dark_html.into() } else { p.light_html.into() },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_pattern_passes_sanitizer_with_zero_drops() {
+        for p in PATTERNS {
+            for (label, html) in [("light", p.light_html), ("dark", p.dark_html)] {
+                let parsed = beryl_core::sanitize::parse(html);
+                assert!(
+                    parsed.dropped.is_empty(),
+                    "pattern {} ({label}) had dropped items: {:?}",
+                    p.id,
+                    parsed.dropped
+                );
+                assert!(!parsed.roots.is_empty(), "pattern {} ({label}) parsed empty", p.id);
+            }
+        }
+    }
+
+    #[test]
+    fn kits_reference_valid_patterns_and_query_works() {
+        for kit in all_kits() {
+            assert!(!kit.pattern_ids.is_empty());
+            for pid in &kit.pattern_ids {
+                assert!(get_pattern(pid, Some("light")).is_ok(), "missing pattern {pid}");
+                assert!(get_pattern(pid, Some("dark")).is_ok(), "missing dark pattern {pid}");
+            }
+        }
+        let kpi = get_pattern("dashboard sparkline kpi", Some("dark")).unwrap();
+        assert_eq!(kpi.id, "openui-kpi-strip");
+        assert_eq!(kpi.theme, "dark");
+    }
+}

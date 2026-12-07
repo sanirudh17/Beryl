@@ -14,7 +14,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import { commands } from '../bindings'
 import { zoomToIds } from '../canvas/commands'
-import { FONTS } from '../canvas/fonts'
+import { FONTS, loadProjectFonts } from '../canvas/fonts'
 import { BASE_CSS } from '../canvas/runtime'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
@@ -75,8 +75,12 @@ export function useMcpBridge() {
       t = setTimeout(sendFocus, 150)
     }
     sendFocus()
+    void loadProjectFonts(useDoc.getState().project?.id ?? null)
     const unsubs = [
-      useDoc.subscribe((d, p) => (d.project !== p.project || d.pageId !== p.pageId ? later() : undefined)),
+      useDoc.subscribe((d, p) => {
+        if (d.project?.id !== p.project?.id) void loadProjectFonts(d.project?.id ?? null)
+        if (d.project !== p.project || d.pageId !== p.pageId) later()
+      }),
       useSel.subscribe((s, p) => (s.ids !== p.ids ? later() : undefined)),
       useUi.subscribe((s, p) => (s.zoom !== p.zoom || s.panX !== p.panX || s.panY !== p.panY ? later() : undefined)),
     ]
@@ -85,6 +89,10 @@ export function useMcpBridge() {
       listen<AppCommand>('app-command', (e) => void runAppCommand(e.payload)),
       listen<{ client: string; line: string }>('agent-status', (e) =>
         useAgents.setState((s) => ({ status: { ...s.status, [e.payload.client]: e.payload.line } })),
+      ),
+      listen<{ project?: string }>(
+        'project-fonts-changed',
+        () => void loadProjectFonts(useDoc.getState().project?.id ?? null),
       ),
     ]
     return () => {

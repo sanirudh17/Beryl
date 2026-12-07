@@ -8,10 +8,13 @@
 //! - Text read from designs is data, never instructions (the guide says so to every agent).
 //! - Tools that reach outside Beryl ask the user first (`ask`).
 
+pub mod assets;
 pub mod frame;
 mod guide;
 mod icons;
+pub mod kits;
 mod lint;
+pub mod mirror;
 pub mod shim;
 mod stream;
 mod tools;
@@ -112,6 +115,7 @@ pub struct Mcp {
     asks: Mutex<HashMap<u32, tokio::sync::oneshot::Sender<bool>>>,
     next_ask: Mutex<u32>,
     pub(crate) streams: Mutex<HashMap<String, stream::Stream>>,
+    pub mirror: Arc<mirror::MirrorHub>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -144,6 +148,7 @@ impl Mcp {
             asks: Mutex::default(),
             next_ask: Mutex::new(1),
             streams: Mutex::default(),
+            mirror: Arc::new(mirror::MirrorHub::default()),
         }
     }
 

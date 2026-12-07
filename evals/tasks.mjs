@@ -5,6 +5,8 @@
  * are collected by the runner and checked against the speed budgets.
  */
 
+import path from 'node:path'
+
 /** Ids in summary lines (`tag name #id W×H "text"`). */
 export const idsIn = (text) => [...text.matchAll(/#([A-Za-z0-9_-]{6,})/g)].map((m) => m[1])
 
@@ -424,6 +426,87 @@ export const TASKS = [
       const r = await t.call('export', { id: f, format: 'html' })
       expect(r.text.startsWith('<!doctype html') || r.text.toLowerCase().includes('<html'), 'a document')
       expect(r.text.includes('Now'), 'content')
+    },
+  },
+  {
+    name: 'list curated offline backgrounds',
+    async run(t) {
+      const r = await t.call('list_backgrounds', { mood: 'dark' })
+      expect(Array.isArray(r.json?.backgrounds) && r.json.backgrounds.length > 0, 'backgrounds listed')
+      const bg = r.json.backgrounds[0]
+      expect(typeof bg.css === 'string' && typeof bg.textColor === 'string', 'css and AA textColor present')
+      const f = await t.frame(
+        `<div data-b-name="Backdrop" style="width:100%;height:100%;padding:32px;background:${bg.css};color:${bg.textColor}"><h1 style="margin:0">Curated</h1></div>`,
+        { w: 640, h: 360 },
+      )
+      expect((await t.html(f)).includes('Curated'), 'background rendered')
+    },
+  },
+  {
+    name: 'import a local PNG asset and vectorize it',
+    async run(t) {
+      const iconPath = path.resolve('src-tauri/icons/32x32.png')
+      const imp = await t.allowed('import_asset', { path: iconPath, name: 'beryl-icon', license: 'AGPL-3.0-only' })
+      expect(imp.json?.url?.startsWith('beryl-asset:'), 'beryl-asset URL returned')
+      const f = await t.frame(
+        `<img data-b-name="Asset" src="${imp.json.url}" alt="Beryl" style="width:32px;height:32px">`,
+        { w: 200, h: 200 },
+      )
+      const exported = await t.call('export', { id: f, format: 'html' })
+      expect(exported.text.includes('data:image/png;base64,'), 'beryl-asset resolved on export')
+      const vec = await t.call('vectorize_image', { target: imp.json.url, colormode: 'color', filterSpeckle: 2 })
+      expect(
+        vec.json?.svg?.includes('<svg') && vec.json?.width === 32 && vec.json?.height === 32,
+        `vectorized to SVG (got: ${vec.text})`,
+      )
+    },
+  },
+  {
+    name: 'upload_font enforces open-licence gate and installs OFL face',
+    async run(t) {
+      const fontPath = path.resolve('src/ui/fonts/Geist-Variable.woff2')
+      const refused = await t.call('upload_font', {
+        path: fontPath,
+        family: 'Proprietary Sans',
+        license: 'Commercial',
+      })
+      expect(
+        refused.json?.refused === true && Array.isArray(refused.json?.swaps) && refused.json.swaps.length > 0,
+        'proprietary refused with swaps',
+      )
+      const ok = await t.allowed('upload_font', {
+        path: fontPath,
+        family: 'Eval Geist',
+        license: 'OFL-1.1',
+        weight: '100 900',
+      })
+      expect(ok.json?.refused !== true && ok.json?.family === 'Eval Geist', 'OFL font installed')
+    },
+  },
+  {
+    name: 'design kits return sanitized zero-drop pattern blueprints',
+    async run(t) {
+      const kits = await t.call('list_design_kits', {})
+      expect(Array.isArray(kits.json?.kits) && kits.json.kits.length >= 6, 'all 6 design kits listed')
+      const pat = await t.call('get_design_pattern', { id: 'openui-kpi-strip', theme: 'dark' })
+      expect(pat.json?.html?.includes('tabular-nums'), 'pattern HTML returned')
+      const f = await t.frame(pat.json.html, { w: 960, h: 240 })
+      const html = await t.html(f)
+      expect(html.includes('Net revenue') && html.includes('<svg'), 'pattern rendered cleanly in frame')
+    },
+  },
+  {
+    name: 'mirror_frame serves live loopback HTML preview',
+    async run(t) {
+      const f = await t.frame('<div data-b-name="MirrorBox" style="padding:24px"><h1>Live Mirror</h1></div>', {
+        w: 640,
+        h: 360,
+      })
+      const m = await t.call('mirror_frame', { id: f })
+      expect(m.json?.url?.startsWith('http://127.0.0.1:'), 'loopback mirror URL returned')
+      const res = await fetch(m.json.rawUrl)
+      const body = await res.text()
+      expect(res.ok && body.includes('Live Mirror'), 'live raw HTML fetched from mirror server')
     },
   },
 ]

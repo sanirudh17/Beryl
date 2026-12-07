@@ -1,43 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Settings: a tinted section list beside one quiet pane. Each section opens on a serif heading
- * and a line saying what it holds; rows put the label left and the control right (D-120).
+ * Settings: calm, compact desktop proportions with soft rounded groups (D-126, D-127).
+ * Small, disciplined Hedvig Letters Serif headings, Schibsted Grotesk labels, IBM Plex Mono for
+ * paths/values, single-column shortcuts, and a clean Beryl-only About view.
  */
 
 import * as Dialog from '@radix-ui/react-dialog'
+import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Slider from '@radix-ui/react-slider'
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import mark from '../../assets/brand/beryl-mark.svg'
 import { type AccentPreset, type CanvasBgPreset, commands } from '../bindings'
 import { backend, type RecentItem } from '../doc/backend'
 import { inTauri, useSettings } from '../state/settings'
 import { type SettingsSection, TOOLS, useUi } from '../state/ui'
+import { useWorkspace } from '../state/workspace'
 import { contrast, customAccent } from '../ui/color'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
 import { AgentMark, useAgents } from './agents'
 
-const SECTIONS: { id: SettingsSection; label: string; icon: IconType; lede: string }[] = [
-  { id: 'appearance', label: 'Appearance', icon: I.paint, lede: 'How Beryl looks around your work.' },
-  {
-    id: 'agents',
-    label: 'Agents',
-    icon: I.agent,
-    lede: 'The coding agents that design with you, each signed in as you.',
-  },
-  { id: 'projects', label: 'Projects', icon: I.folder, lede: 'Where your work is saved, and what you opened last.' },
-  { id: 'shortcuts', label: 'Shortcuts', icon: I.keyboard, lede: 'Every key Beryl listens for.' },
-  { id: 'about', label: 'About', icon: I.info, lede: 'The app, its licence and the work it builds on.' },
+const SECTIONS: { id: SettingsSection; label: string; icon: IconType }[] = [
+  { id: 'appearance', label: 'Appearance', icon: I.paint },
+  { id: 'agents', label: 'Agents', icon: I.agent },
+  { id: 'projects', label: 'Projects', icon: I.folder },
+  { id: 'shortcuts', label: 'Shortcuts', icon: I.keyboard },
+  { id: 'about', label: 'About', icon: I.info },
 ]
 
-/** A titled group of rows in one soft card; `bare` leaves the children to bring their own. */
-function Group({ title, children, bare }: { title?: string; children: ReactNode; bare?: boolean }) {
+/** A soft rounded container with subtle hairline definition — never nested. */
+function Section({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="mt-7 first:mt-0">
-      {title && <h3 className="settings-group-title mb-2.5 px-1">{title}</h3>}
-      {bare ? children : <div className="settings-card">{children}</div>}
+    <section className="mt-5 first:mt-0">
+      {(title || action) && (
+        <div className="mb-2 flex items-center justify-between gap-3 px-1">
+          {title ? <h3 className="text-[11.5px] leading-4 font-medium text-ink-3">{title}</h3> : <span />}
+          {action}
+        </div>
+      )}
+      <div className="settings-card divide-y divide-hairline overflow-hidden">{children}</div>
     </section>
   )
 }
@@ -54,15 +57,15 @@ function Row({
   below?: ReactNode
 }) {
   return (
-    <div className="settings-row px-4 py-3.5">
-      <div className="flex min-h-8 items-center gap-6">
+    <div className="px-3.5 py-2.5">
+      <div className="flex min-h-7 items-center gap-5">
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] leading-5 font-medium text-ink">{label}</div>
-          {hint && <p className="mt-0.5 max-w-[50ch] text-[12.5px] leading-[18px] text-ink-2">{hint}</p>}
+          <div className="text-[12.5px] leading-[18px] font-medium text-ink">{label}</div>
+          {hint && <p className="mt-0.5 max-w-[44ch] text-[11.5px] leading-4 text-ink-3">{hint}</p>}
         </div>
         {children && <div className="flex shrink-0 items-center">{children}</div>}
       </div>
-      {below && <div className="mt-3.5">{below}</div>}
+      {below && <div className="mt-2.5">{below}</div>}
     </div>
   )
 }
@@ -75,7 +78,6 @@ const CANVAS_SWATCHES: { id: CanvasBgPreset; label: string; colour?: string }[] 
   { id: 'black', label: 'Black', colour: '#000000' },
 ]
 
-/** A tick that reads on any swatch: white on dark colours, ink on light ones. */
 function tickOn(hex: string) {
   return contrast(hex, '#ffffff') >= contrast(hex, '#111315') ? '#ffffff' : '#111315'
 }
@@ -104,7 +106,7 @@ function Swatch({
       title={label}
       onClick={onClick}
       className={cx(
-        'swatch relative flex size-7 items-center justify-center rounded-full',
+        'swatch relative flex size-5 items-center justify-center rounded-full',
         on ? 'swatch-on' : 'swatch-off',
       )}
       style={{ background: colour }}
@@ -112,8 +114,8 @@ function Swatch({
       {children}
       {on && colour && (
         <I.check
-          size={13}
-          strokeWidth={2.2}
+          size={10}
+          strokeWidth={2.5}
           className="relative"
           style={{ color: colour.startsWith('#') ? tickOn(colour) : 'var(--text)' }}
         />
@@ -122,7 +124,7 @@ function Swatch({
   )
 }
 
-/** A miniature Beryl window, drawn in the colours of a theme and material. */
+/** A compact miniature Beryl window drawn in the colours of a theme and material. */
 function Miniature({ theme, glass }: { theme: 'light' | 'dark' | 'split'; glass?: boolean }) {
   const pal = (t: 'light' | 'dark') =>
     t === 'light'
@@ -181,10 +183,10 @@ function Tiles<T extends string>({
   label: string
   value: T
   onChange: (v: T) => void
-  options: { value: T; label: string; art: ReactNode; disabled?: boolean }[]
+  options: { value: T; label: string; art: ReactNode }[]
 }) {
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="grid grid-cols-3 gap-3">
+    <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="flex flex-wrap gap-2.5">
       {options.map((o) => {
         const on = o.value === value
         return (
@@ -197,22 +199,25 @@ function Tiles<T extends string>({
             aria-label={o.label}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
-            className="group flex min-w-0 flex-col gap-2 text-left outline-none"
+            className="group flex w-[96px] flex-col gap-1.5 text-left outline-none"
           >
             <span
-              className={cx('tile-art relative block aspect-[120/76] overflow-hidden rounded-[10px]', on && 'tile-on')}
+              className={cx(
+                'tile-art relative block aspect-[120/76] w-full overflow-hidden rounded-[7px]',
+                on && 'tile-on',
+              )}
             >
               {o.art}
               {on && (
-                <span className="tile-check absolute top-1.5 right-1.5 flex size-[18px] items-center justify-center rounded-full">
-                  <I.check size={11} strokeWidth={2.4} />
+                <span className="tile-check absolute top-1 right-1 flex size-3.5 items-center justify-center rounded-full">
+                  <I.check size={9} strokeWidth={2.6} />
                 </span>
               )}
             </span>
             <span
               className={cx(
-                'px-0.5 text-[12.5px] leading-4 font-medium transition-colors motion',
-                on ? 'text-ink' : 'text-ink-2 group-hover:text-ink',
+                'px-0.5 text-[11.5px] leading-3.5 font-medium transition-colors motion',
+                on ? 'text-ink' : 'text-ink-3 group-hover:text-ink',
               )}
             >
               {o.label}
@@ -234,86 +239,67 @@ function Appearance() {
 
   return (
     <>
-      <Group title="Theme">
-        <Row
-          label="Colour mode"
-          hint="Beryl follows Windows until you pick one."
-          below={
-            <Tiles
-              label="Theme"
-              value={settings.theme}
-              onChange={(t) => update((s) => ({ ...s, theme: t }))}
-              options={[
-                { value: 'light', label: 'Light', art: <Miniature theme="light" /> },
-                { value: 'dark', label: 'Dark', art: <Miniature theme="dark" /> },
-                { value: 'system', label: 'Match Windows', art: <Miniature theme="split" /> },
-              ]}
-            />
-          }
-        />
-        <Row
-          label="Material"
-          hint={
-            blocker
-              ? GLASS_BLOCKER_NOTE[blocker]
-              : 'Glass lets your desktop show through the panels, blurred. The canvas always stays solid and colour-accurate.'
-          }
-          below={
-            <Tiles
-              label="Material"
-              value={settings.material}
-              onChange={(material) => update((s) => ({ ...s, material }))}
-              options={[
-                { value: 'solid', label: 'Solid', art: <Miniature theme={theme} /> },
-                { value: 'glass', label: 'Glass', art: <Miniature theme={theme} glass /> },
-              ]}
-            />
-          }
-        />
-        {settings.material === 'glass' && !blocker && (
-          <Row
-            label="Transparency"
-            hint="How much of your desktop shows through the panels. Lower is more frosted and easier to read; higher is clearer."
-            below={
-              <div className="flex items-center gap-4">
-                <span className="t-secondary text-ink-3">Frosted</span>
-                <Slider.Root
-                  className="relative flex h-5 flex-1 touch-none items-center"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={[settings.glassTransparency ?? 50]}
-                  onValueChange={([t]) => update((s) => ({ ...s, glassTransparency: t ?? 50 }))}
-                  aria-label="Glass transparency"
-                >
-                  <Slider.Track className="slider-track relative h-1.5 flex-1 rounded-full">
-                    <Slider.Range className="slider-range absolute h-full rounded-full" />
-                  </Slider.Track>
-                  <Slider.Thumb
-                    aria-label="Glass transparency"
-                    className="block size-[18px] rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_2px_6px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
-                  />
-                </Slider.Root>
-                <span className="t-secondary text-ink-3">Clear</span>
-              </div>
-            }
+      <Section title="Theme & material">
+        <Row label="Colour mode">
+          <Tiles
+            label="Theme"
+            value={settings.theme}
+            onChange={(t) => update((s) => ({ ...s, theme: t }))}
+            options={[
+              { value: 'light', label: 'Light', art: <Miniature theme="light" /> },
+              { value: 'dark', label: 'Dark', art: <Miniature theme="dark" /> },
+              { value: 'system', label: 'Match Windows', art: <Miniature theme="split" /> },
+            ]}
           />
+        </Row>
+        <Row label="Material" hint={blocker ? GLASS_BLOCKER_NOTE[blocker] : undefined}>
+          <Tiles
+            label="Material"
+            value={settings.material}
+            onChange={(material) => update((s) => ({ ...s, material }))}
+            options={[
+              { value: 'solid', label: 'Solid', art: <Miniature theme={theme} /> },
+              { value: 'glass', label: 'Glass', art: <Miniature theme={theme} glass /> },
+            ]}
+          />
+        </Row>
+        {settings.material === 'glass' && !blocker && (
+          <Row label="Transparency">
+            <div className="flex w-[210px] items-center gap-3">
+              <Slider.Root
+                className="relative flex h-5 flex-1 touch-none items-center"
+                min={0}
+                max={100}
+                step={1}
+                value={[settings.glassTransparency ?? 50]}
+                onValueChange={([t]) => update((s) => ({ ...s, glassTransparency: t ?? 50 }))}
+                aria-label="Glass transparency"
+              >
+                <Slider.Track className="slider-track relative h-1 flex-1 rounded-full">
+                  <Slider.Range className="slider-range absolute h-full rounded-full" />
+                </Slider.Track>
+                <Slider.Thumb
+                  aria-label="Glass transparency"
+                  className="block size-3.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.16),0_1px_3px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
+                />
+              </Slider.Root>
+              <span className="t-num w-8 text-right text-[11.5px] text-ink-3">{settings.glassTransparency ?? 50}%</span>
+            </div>
+          </Row>
         )}
-      </Group>
+      </Section>
 
-      <Group title="Colour">
+      <Section title="Colour">
         <Row
           label="Accent"
           hint={
-            settings.accent.preset === 'graphite'
-              ? 'Ink for buttons and tabs. Selection on the canvas stays blue so you can always see it.'
-              : settings.accent.preset === 'custom' && !custom.reachable
-                ? 'This hue cannot reach readable contrast in both themes, so Beryl uses the closest readable shade.'
-                : `${ACCENT_LABELS[settings.accent.preset]}. Colours Beryl’s own controls, never your designs.`
+            settings.accent.preset === 'custom' && !custom.reachable
+              ? 'Closest readable shade for contrast.'
+              : ACCENT_LABELS[settings.accent.preset]
           }
           below={
             settings.accent.preset === 'custom' && (
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3">
                 <Slider.Root
                   className="relative flex h-5 flex-1 touch-none items-center"
                   min={0}
@@ -324,7 +310,7 @@ function Appearance() {
                   aria-label="Accent hue"
                 >
                   <Slider.Track
-                    className="relative h-2.5 flex-1 rounded-full"
+                    className="relative h-2 flex-1 rounded-full"
                     style={{
                       background: 'linear-gradient(90deg in oklch longer hue, oklch(0.6 0.15 0), oklch(0.6 0.15 359))',
                     }}
@@ -333,10 +319,10 @@ function Appearance() {
                   </Slider.Track>
                   <Slider.Thumb
                     aria-label="Accent hue"
-                    className="block size-[18px] rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_2px_6px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
+                    className="block size-3.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.16),0_1px_3px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
                   />
                 </Slider.Root>
-                <span className="t-num w-10 text-right text-[12px] text-ink-2">
+                <span className="t-num w-8 text-right text-[11.5px] text-ink-3">
                   {Math.round(settings.accent.customHue ?? 255)}°
                 </span>
               </div>
@@ -378,9 +364,10 @@ function Appearance() {
             </Swatch>
           </div>
         </Row>
-        <Row label="Chrome tone" hint="Leans the greys of panels and the title bar slightly cool or warm.">
+        <Row label="Chrome tone">
           <Segmented
             label="Chrome tone"
+            size="sm"
             value={settings.tone}
             onChange={(tone) => update((s) => ({ ...s, tone }))}
             options={[
@@ -390,16 +377,16 @@ function Appearance() {
             ]}
           />
         </Row>
-      </Group>
+      </Section>
 
-      <Group title="Canvas">
-        <Row label="Background" hint="The default for new pages. Each page can override it in the inspector.">
-          <div className="flex items-center gap-3">
+      <Section title="Canvas">
+        <Row label="Default background">
+          <div className="flex items-center gap-2.5">
             <div
               role="radiogroup"
               aria-label="Canvas background"
               onKeyDown={radioKeys}
-              className="flex items-center gap-2"
+              className="flex items-center gap-1.5"
             >
               {CANVAS_SWATCHES.map((c) => (
                 <Swatch
@@ -411,8 +398,8 @@ function Appearance() {
                 />
               ))}
             </div>
-            <label className="field flex h-8 items-center gap-1.5 rounded-control px-2.5">
-              <span className="t-num text-[12px] text-ink-3">#</span>
+            <label className="field flex h-7 items-center gap-1 rounded-control px-2">
+              <span className="t-num text-[11.5px] text-ink-3">#</span>
               <input
                 aria-label="Custom canvas colour"
                 defaultValue={settings.canvasBg.custom.replace('#', '')}
@@ -423,12 +410,12 @@ function Appearance() {
                   if (/^[0-9a-f]{6}$/i.test(v))
                     update((s) => ({ ...s, canvasBg: { preset: 'custom', custom: `#${v}` } }))
                 }}
-                className="t-num w-[52px] bg-transparent text-[12px] text-ink uppercase outline-none"
+                className="t-num w-[46px] bg-transparent text-[11.5px] text-ink uppercase outline-none"
               />
             </label>
           </div>
         </Row>
-      </Group>
+      </Section>
     </>
   )
 }
@@ -446,10 +433,23 @@ const SHORTCUTS: { title: string; rows: [string, string][] }[] = [
     ],
   },
   {
+    title: 'Editing',
+    rows: [
+      ['Undo', 'Ctrl Z'],
+      ['Redo', 'Ctrl Shift Z'],
+      ['Copy layer or frame', 'Ctrl C'],
+      ['Cut', 'Ctrl X'],
+      ['Paste', 'Ctrl V'],
+      ['Delete selection', 'Del'],
+    ],
+  },
+  {
     title: 'View',
     rows: [
       ['Command palette', 'Ctrl K'],
-      ['Agent', 'Ctrl J'],
+      ['Agent dock', 'Ctrl J'],
+      ['Grab layer for agent', 'Ctrl Shift G'],
+      ['Live browser mirror', 'Shift Space'],
       ['Hide or show panels', 'Ctrl \\'],
       ['Zoom in', 'Ctrl ='],
       ['Zoom out', 'Ctrl -'],
@@ -460,23 +460,58 @@ const SHORTCUTS: { title: string; rows: [string, string][] }[] = [
 ]
 
 function Shortcuts() {
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const filtered = useMemo(() => {
+    if (!q) return SHORTCUTS
+    return SHORTCUTS.map((g) => ({
+      ...g,
+      rows: g.rows.filter(([label, keys]) => label.toLowerCase().includes(q) || keys.toLowerCase().includes(q)),
+    })).filter((g) => g.rows.length > 0)
+  }, [q])
+
   return (
     <>
-      {SHORTCUTS.map((g) => (
-        <Group key={g.title} title={g.title}>
-          {g.rows.map(([label, keys]) => (
-            <div key={label} className="settings-row flex h-11 items-center justify-between px-5">
-              <span className="text-[13px] text-ink">{label}</span>
-              <Kbd>{keys}</Kbd>
-            </div>
-          ))}
-        </Group>
-      ))}
+      <div className="field mb-5 flex h-8 items-center gap-2 rounded-control px-2.5">
+        <I.search size={14} className="text-ink-3" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search shortcuts…"
+          aria-label="Search shortcuts"
+          className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
+        />
+        {query && (
+          <IconButton
+            icon={I.close}
+            label="Clear search"
+            iconSize={12}
+            className="size-5"
+            onClick={() => setQuery('')}
+          />
+        )}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="settings-card px-4 py-6 text-center text-[12.5px] text-ink-3">
+          No shortcuts match “{query}”.
+        </div>
+      ) : (
+        filtered.map((g) => (
+          <Section key={g.title} title={g.title}>
+            {g.rows.map(([label, keys]) => (
+              <div key={label} className="flex h-9 items-center justify-between px-3.5">
+                <span className="text-[12.5px] text-ink">{label}</span>
+                <Kbd>{keys}</Kbd>
+              </div>
+            ))}
+          </Section>
+        ))
+      )}
     </>
   )
 }
 
-/** A value to read and copy: a path or an address, in mono, with a copy button. */
 function CopyField({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -485,14 +520,14 @@ function CopyField({ value, label }: { value: string; label: string }) {
     return () => clearTimeout(t)
   }, [copied])
   return (
-    <div className="field flex h-8 min-w-0 items-center gap-1 rounded-control pr-1 pl-2.5">
-      <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-2" title={value}>
+    <div className="field flex h-7 min-w-0 items-center gap-1 rounded-control pr-0.5 pl-2">
+      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-2" title={value}>
         {value}
       </span>
       <IconButton
         icon={copied ? I.check : I.copy}
         label={copied ? 'Copied' : `Copy ${label}`}
-        iconSize={14}
+        iconSize={13}
         className="size-6"
         onClick={() => {
           void navigator.clipboard.writeText(value).then(() => setCopied(true))
@@ -502,19 +537,11 @@ function CopyField({ value, label }: { value: string; label: string }) {
   )
 }
 
-/** A small live dot and a word: the state of something running. */
-function Status({ on, children }: { on: boolean; children: ReactNode }) {
-  return (
-    <span className="flex items-center gap-2 text-[12.5px] text-ink-2">
-      <span className={cx('status-dot', on && 'status-dot-on')} aria-hidden />
-      {children}
-    </span>
-  )
-}
-
 function Agents() {
+  const { settings, update } = useSettings()
   const { list, chosen, load, choose } = useAgents()
   const [mcp, setMcp] = useState<{ url: string | null; tools: number } | null>(null)
+
   useEffect(() => {
     void load()
     if (!inTauri) return
@@ -530,78 +557,127 @@ function Agents() {
       live = false
     }
   }, [load])
-  const installed = list?.filter((a) => a.path).length ?? 0
+
+  const installed = (list ?? []).filter((a) => a.path)
+  const missing = (list ?? []).filter((a) => !a.path)
+
   return (
     <>
-      <Group title="Agents on this computer" bare>
-        <p className="-mt-1 mb-3 px-1 text-[12.5px] leading-[18px] text-ink-3">
-          {list === null
-            ? 'Looking for installed agents…'
-            : `${installed} of ${list.length} installed. Each signs in with its own login; Beryl never asks for an API key.`}
-        </p>
-        <div
-          role="radiogroup"
-          aria-label="Default agent"
-          onKeyDown={radioKeys}
-          className="settings-card overflow-hidden"
-        >
-          {(list ?? []).map((a) => {
-            const on = a.id === chosen
-            return (
-              // biome-ignore lint/a11y/useSemanticElements: a row acting as a radio; radioKeys moves it
-              <button
-                key={a.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                tabIndex={on ? 0 : -1}
-                disabled={!a.path}
-                onClick={() => choose(a.id)}
-                className="settings-row agent-row flex w-full items-center gap-3 px-4 py-3 text-left"
-              >
-                <AgentMark id={a.id} size={30} dim={!a.path} />
-                <span className="min-w-0 flex-1">
-                  <span className={cx('block text-[13px] leading-5 font-medium', a.path ? 'text-ink' : 'text-ink-2')}>
-                    {a.name}
-                  </span>
-                  <span className="block truncate text-[12px] leading-4 text-ink-3">{a.signIn}</span>
-                </span>
-                {a.path ? (
-                  on ? (
-                    <span className="default-badge">Default</span>
-                  ) : (
-                    <span className="font-mono text-[11px] text-ink-3" title={a.path}>
-                      {a.command}
+      <Section
+        title="Your agents"
+        action={
+          missing.length > 0 ? (
+            <Menu.Root>
+              <Menu.Trigger asChild>
+                <button
+                  type="button"
+                  className="flex items-center gap-1 text-[11.5px] text-ink-2 transition-colors motion hover:text-ink"
+                >
+                  <span>Other agents</span>
+                  <I.chevronDown size={12} className="text-ink-3" />
+                </button>
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-[60] w-64 p-1.5">
+                  <Menu.Label className="menu-label">Not installed on this computer</Menu.Label>
+                  {missing.map((a) => (
+                    <div key={a.id} className="flex items-center gap-2.5 rounded-[7px] px-2 py-1.5">
+                      <AgentMark id={a.id} size={22} dim />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[12px] font-medium text-ink-2">{a.name}</div>
+                        <div className="truncate text-[11px] text-ink-3">{a.signIn}</div>
+                      </div>
+                    </div>
+                  ))}
+                </Menu.Content>
+              </Menu.Portal>
+            </Menu.Root>
+          ) : null
+        }
+      >
+        {installed.length > 0 ? (
+          <div role="radiogroup" aria-label="Default agent" onKeyDown={radioKeys} className="divide-y divide-hairline">
+            {installed.map((a) => {
+              const on = a.id === chosen
+              return (
+                // biome-ignore lint/a11y/useSemanticElements: styled radio row with arrow-key support
+                <button
+                  key={a.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  tabIndex={on ? 0 : -1}
+                  onClick={() => choose(a.id)}
+                  className={cx(
+                    'group flex h-12 w-full items-center gap-3 px-4 text-left outline-none transition-colors motion hover:bg-[var(--hover)]',
+                    on && 'agent-row-on',
+                  )}
+                >
+                  <AgentMark id={a.id} size={28} />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{a.name}</span>
+                  {on ? (
+                    <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] font-medium text-accent">
+                      <span className="size-1.5 rounded-full bg-accent" aria-hidden />
+                      Default
                     </span>
-                  )
-                ) : (
-                  <span className="text-[12px] text-ink-3">Not installed</span>
-                )}
-              </button>
-            )
-          })}
-        </div>
-      </Group>
-      <Group title="Connect from a terminal">
-        <Row
-          label="Beryl’s agent server"
-          hint="An agent you run yourself, or Cursor, VS Code and Zed, reaches the canvas here. It listens on this computer only, and each client gets its own access token."
-        >
-          <Status on={!!mcp?.url}>{mcp?.url ? 'Running' : inTauri ? 'Starting' : 'Off in preview'}</Status>
-        </Row>
-        {mcp?.url && (
-          <Row label="Address" hint={`${mcp.tools} tools for reading and editing designs.`}>
-            <div className="w-[260px]">
-              <CopyField value={mcp.url} label="address" />
-            </div>
-          </Row>
+                  ) : (
+                    <span className="shrink-0 text-[11.5px] text-ink-3 transition-colors motion group-hover:text-ink-2">
+                      Installed
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        ) : list !== null ? (
+          <div className="px-4 py-4 text-[12.5px] leading-[18px] text-ink-2">
+            No supported agents found on PATH. Install Claude Code, Codex, OpenCode, Pi, Grok Build or Antigravity CLI.
+          </div>
+        ) : null}
+      </Section>
+
+      <Section
+        title="Local MCP server"
+        action={
+          <span className="flex items-center gap-1.5 text-[11.5px] text-ink-2">
+            <span className={cx('status-dot', !!mcp?.url && 'status-dot-on')} aria-hidden />
+            {mcp?.url ? 'Running' : inTauri ? 'Starting' : 'Off in preview'}
+          </span>
+        }
+      >
+        {mcp?.url ? (
+          <>
+            <Row label="HTTP endpoint">
+              <div className="w-[228px]">
+                <CopyField value={mcp.url} label="endpoint" />
+              </div>
+            </Row>
+            <Row label="Stdio bridge">
+              <div className="w-[228px]">
+                <CopyField value="beryl mcp --client claude-code" label="command" />
+              </div>
+            </Row>
+          </>
+        ) : (
+          <Row label="Canvas bridge" hint="Listens on 127.0.0.1 only when the desktop app is running." />
         )}
-      </Group>
+        <Row label="Online asset search" hint="Allow Iconify, svgl and Openverse lookups (no accounts or keys).">
+          <Segmented
+            label="Online asset search"
+            size="sm"
+            value={settings.onlineAssets ? 'on' : 'off'}
+            onChange={(v) => update((s) => ({ ...s, onlineAssets: v === 'on' }))}
+            options={[
+              { value: 'on', label: 'On' },
+              { value: 'off', label: 'Off' },
+            ]}
+          />
+        </Row>
+      </Section>
     </>
   )
 }
 
-/** The last two folders of a path: enough to tell projects apart without the whole drive. */
 function shortPath(path: string) {
   const sep = path.includes('\\') ? '\\' : '/'
   const parts = path.split(/[\\/]/).filter(Boolean)
@@ -611,14 +687,18 @@ function shortPath(path: string) {
 function ago(ts: number) {
   const m = Math.round((Date.now() - ts) / 60000)
   if (m < 1) return 'just now'
-  if (m < 60) return `${m} min ago`
+  if (m < 60) return `${m}m ago`
   const h = Math.round(m / 60)
-  if (h < 24) return `${h} h ago`
+  if (h < 24) return `${h}h ago`
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
 function Projects() {
   const { settings, update } = useSettings()
+  const setSettingsOpen = useUi((s) => s.setSettingsOpen)
+  const openProject = useWorkspace((s) => s.openProject)
+  const pinProject = useWorkspace((s) => s.pin)
+  const forgetProject = useWorkspace((s) => s.forget)
   const [dir, setDir] = useState<string | null>(null)
   const [recent, setRecent] = useState<RecentItem[] | null>(null)
   const refresh = () => void backend.recent().then(setRecent)
@@ -627,143 +707,157 @@ function Projects() {
     if (inTauri) void commands.projectDefaultDir().then(setDir)
     refresh()
   }, [])
+
   const where = settings.projectDir ?? dir
   const missing = recent?.filter((r) => !r.exists) ?? []
-  const shown = recent?.slice(0, 6) ?? []
+  const shown = recent?.slice(0, 3) ?? []
+
   return (
     <>
-      <Group title="Storage">
-        <Row
-          label="Save new projects in"
-          hint="Each project is one .beryl folder you can move, back up or put in Git."
-          below={
-            where && (
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <CopyField value={where} label="folder path" />
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={async () => {
-                    const picked = await backend.pickFolder()
-                    if (picked) update((s) => ({ ...s, projectDir: picked }))
-                  }}
-                >
-                  Change…
-                </Button>
-                {settings.projectDir && (
-                  <Button variant="ghost" size="sm" onClick={() => update((s) => ({ ...s, projectDir: null }))}>
-                    Use default
-                  </Button>
-                )}
-              </div>
-            )
-          }
-        />
-        <Row
-          label="Saving"
-          hint="Every change is written as you make it, and version history keeps a point to return to after each burst of work."
-        >
-          <Status on>Automatic</Status>
-        </Row>
-      </Group>
-      <Group title="Recent projects" bare>
-        <div className="settings-card">
-          {recent?.length === 0 && (
-            <div className="settings-row px-4 py-3.5 text-[12.5px] text-ink-2">No projects opened yet.</div>
-          )}
-          {shown.map((r) => (
-            <div key={r.path} className="settings-row flex items-center gap-3 px-4 py-2.5">
-              <span className="recent-thumb home-canvas flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[6px]">
-                {r.thumb ? (
-                  <img src={r.thumb} alt="" className="max-h-[80%] max-w-[84%]" />
-                ) : !r.exists ? (
-                  <I.alert size={14} className="text-ink-3" />
-                ) : null}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span
-                  className={cx(
-                    'flex items-center gap-1.5 text-[13px] leading-5 font-medium',
-                    r.exists ? 'text-ink' : 'text-ink-3',
-                  )}
-                >
-                  <span className="truncate">{r.name}</span>
-                  {r.pinned && <I.pin size={12} className="shrink-0 text-ink-3" aria-label="Pinned" />}
-                </span>
-                <span className="block truncate font-mono text-[11px] leading-4 text-ink-3" title={r.path}>
-                  {r.exists ? shortPath(r.path) : 'Moved or deleted'}
-                </span>
-              </span>
-              <span className="shrink-0 font-mono text-[11px] text-ink-3">{ago(r.openedAt)}</span>
+      <Section title="Storage">
+        <div className="px-3.5 py-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-[12.5px] leading-[18px] font-medium text-ink">Default folder</div>
+              <p className="mt-0.5 text-[11.5px] leading-4 text-ink-3">New .beryl projects are saved here.</p>
             </div>
-          ))}
-          {recent && recent.length > shown.length && (
-            <div className="settings-row px-4 py-2.5 text-[12px] text-ink-3">
-              and {recent.length - shown.length} more on the home screen
+            <div className="flex shrink-0 items-center gap-1.5">
+              {settings.projectDir && (
+                <Button variant="ghost" size="sm" onClick={() => update((s) => ({ ...s, projectDir: null }))}>
+                  Reset
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={async () => {
+                  const picked = await backend.pickFolder()
+                  if (picked) update((s) => ({ ...s, projectDir: picked }))
+                }}
+              >
+                Change…
+              </Button>
+            </div>
+          </div>
+          {where && (
+            <div className="mt-2.5">
+              <CopyField value={where} label="folder path" />
             </div>
           )}
         </div>
-        {missing.length > 0 && (
-          <div className="mt-3 flex items-center gap-3 px-1">
-            <p className="flex-1 text-[12.5px] text-ink-2">
-              {missing.length} {missing.length === 1 ? 'project has' : 'projects have'} moved or been deleted.
-            </p>
-            <Button
-              variant="secondary"
-              size="sm"
+      </Section>
+
+      <Section
+        title="Recent projects"
+        action={
+          missing.length > 0 ? (
+            <button
+              type="button"
               onClick={async () => {
-                for (const m of missing) await backend.forgetProject(m.path)
+                for (const m of missing) await forgetProject(m.path)
                 refresh()
               }}
+              className="text-[11.5px] text-ink-3 transition-colors motion hover:text-ink"
             >
-              Remove from list
-            </Button>
-          </div>
+              Remove missing ({missing.length})
+            </button>
+          ) : null
+        }
+      >
+        {shown.length === 0 ? (
+          <div className="px-3.5 py-5 text-center text-[12.5px] text-ink-3">No projects opened yet.</div>
+        ) : (
+          shown.map((r) => (
+            <div
+              key={r.path}
+              className="group flex items-center gap-3 px-3.5 py-2.5 transition-colors motion hover:bg-[var(--hover)]"
+            >
+              <button
+                type="button"
+                disabled={!r.exists}
+                onClick={() => {
+                  setSettingsOpen(false)
+                  void openProject(r.path)
+                }}
+                className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none disabled:opacity-55"
+              >
+                <span className="recent-thumb home-canvas flex h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px]">
+                  {r.thumb ? (
+                    <img src={r.thumb} alt="" className="max-h-[80%] max-w-[84%]" />
+                  ) : !r.exists ? (
+                    <I.alert size={13} className="text-ink-3" />
+                  ) : (
+                    <span className="h-3.5 w-5 rounded-[2px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--hairline)]" />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span
+                    className={cx(
+                      'flex items-center gap-1.5 text-[12.5px] leading-[18px] font-medium',
+                      r.exists ? 'text-ink' : 'text-ink-3',
+                    )}
+                  >
+                    <span className="truncate">{r.name}</span>
+                    {r.pinned && r.exists && <I.pin size={11} className="shrink-0 text-accent" aria-label="Pinned" />}
+                  </span>
+                  <span className="block truncate font-mono text-[10.5px] leading-3.5 text-ink-3" title={r.path}>
+                    {r.exists ? shortPath(r.path) : 'Moved or deleted'}
+                  </span>
+                </span>
+              </button>
+              {r.exists ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="font-mono text-[10.5px] text-ink-3">{ago(r.openedAt)}</span>
+                  <IconButton
+                    icon={r.pinned ? I.unpin : I.pin}
+                    label={r.pinned ? `Unpin ${r.name}` : `Pin ${r.name}`}
+                    iconSize={13}
+                    className={cx(
+                      'size-6 transition-opacity motion',
+                      r.pinned
+                        ? 'text-accent opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+                    )}
+                    onClick={() => void pinProject(r.path, !r.pinned).then(refresh)}
+                  />
+                </div>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => void forgetProject(r.path).then(refresh)}>
+                  Remove
+                </Button>
+              )}
+            </div>
+          ))
         )}
-      </Group>
+      </Section>
     </>
   )
 }
 
-const CREDITS: [string, string][] = [
-  ['Schibsted Grotesk', 'The interface type. SIL Open Font License 1.1.'],
-  ['Hedvig Letters Serif', 'Headings. SIL Open Font License 1.1.'],
-  ['IBM Plex Mono', 'Paths, numbers, keys and code. SIL Open Font License 1.1.'],
-  ['Hugeicons free set', 'The interface icons. MIT licence.'],
-  ['Lucide, Tabler, Phosphor and Simple Icons', 'The icons and logos agents design with. ISC, MIT and CC0.'],
-]
-
 function About() {
   return (
-    <>
-      <div className="about-card mb-7 flex items-center gap-4 rounded-[12px] px-4 py-4">
-        <img src={mark} alt="" className="size-11" />
-        <div className="min-w-0 flex-1">
-          <div className="font-display text-[22px] leading-7 text-ink">Beryl</div>
-          <div className="text-[12.5px] text-ink-2">A local-first design canvas</div>
-        </div>
-        <span className="text-[12px] text-ink-3 tabular-nums">Version 0.1.0</span>
+    <div className="flex flex-col items-center px-4 pt-10 pb-6 text-center">
+      <div className="flex size-16 items-center justify-center rounded-[18px] bg-[var(--surface-2)] shadow-[inset_0_0_0_1px_var(--hairline)]">
+        <img src={mark} alt="" className="size-10" />
       </div>
-      <Group title="Privacy">
-        <Row
-          label="Everything stays on this computer"
-          hint="No account, no server and no telemetry. Features that reach the internet say so and can be turned off."
-        />
-      </Group>
-      <Group title="Licence">
-        <Row
-          label="GNU Affero General Public License 3.0"
-          hint="Beryl includes work from Doop, Straye, Zeron, Synara, OpenPencil and ibelick/skills, credited in NOTICE."
-        />
-      </Group>
-      <Group title="Type and icons">
-        {CREDITS.map(([label, hint]) => (
-          <Row key={label} label={label} hint={hint} />
+      <div className="mt-4 font-display text-[24px] leading-7 text-ink">Beryl</div>
+      <p className="mt-1.5 max-w-[34ch] text-[12.5px] leading-[18px] text-ink-2">
+        A local-first desktop design canvas where you and your coding agents design together.
+      </p>
+      <div className="settings-card mt-6 grid w-full max-w-[360px] grid-cols-3 divide-x divide-hairline overflow-hidden">
+        {[
+          ['Version', '0.1.0'],
+          ['Licence', 'AGPL-3.0'],
+          ['Storage', 'Local only'],
+        ].map(([k, v]) => (
+          <div key={k} className="px-3 py-2.5">
+            <div className="text-[10.5px] text-ink-3">{k}</div>
+            <div className="mt-0.5 font-mono text-[11.5px] font-medium text-ink">{v}</div>
+          </div>
         ))}
-      </Group>
-    </>
+      </div>
+      <p className="mt-5 text-[11.5px] text-ink-3">No accounts · No telemetry · No cloud rendering</p>
+    </div>
   )
 }
 
@@ -781,16 +875,16 @@ export function SettingsDialog() {
       setSettingsSection: s.setSettingsSection,
     })),
   )
-  // The highlight slides between sections, like the segmented controls.
+
   const nav = useRef<HTMLElement>(null)
   const thumb = useThumb(nav, '[data-on]', `${section}:${settingsOpen}`)
   const pane = useRef<HTMLDivElement>(null)
-  // A new section starts at its top.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll resets when the section changes
   useLayoutEffect(() => {
     pane.current?.scrollTo({ top: 0 })
   }, [section])
   const current = SECTIONS.find((s) => s.id === section)
+
   return (
     <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
       <Dialog.Portal>
@@ -798,22 +892,21 @@ export function SettingsDialog() {
         <Dialog.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {
-            // Focus the panel itself, so no ring lands on a nav item before the keyboard is used.
             e.preventDefault()
             ;(e.currentTarget as HTMLElement).focus()
           }}
-          className="pop dialog glass-pop settings-dialog fixed top-1/2 left-1/2 z-50 flex h-[min(660px,calc(100vh-72px))] w-[min(940px,calc(100vw-72px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-dialog outline-none"
+          className="pop dialog glass-pop settings-dialog fixed top-1/2 left-1/2 z-50 flex h-[min(560px,calc(100vh-64px))] w-[min(780px,calc(100vw-64px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-dialog outline-none"
         >
           <nav
             ref={nav}
             aria-label="Settings sections"
-            className="settings-nav relative flex w-[216px] shrink-0 flex-col gap-0.5 px-2.5 pt-4 pb-3"
+            className="settings-nav relative flex w-[180px] shrink-0 flex-col gap-0.5 px-2 pt-4 pb-3"
           >
-            <Dialog.Title className="px-3 pt-1 pb-4 font-display text-[20px] leading-6 text-ink">Settings</Dialog.Title>
+            <Dialog.Title className="px-2.5 pb-3 font-display text-[16px] leading-5 text-ink">Settings</Dialog.Title>
             {thumb && (
               <span
                 aria-hidden
-                className="nav-on nav-thumb pointer-events-none absolute right-2.5 left-2.5 h-8 rounded-[8px]"
+                className="nav-on nav-thumb pointer-events-none absolute right-2 left-2 h-[30px] rounded-[7px]"
                 data-still={!thumb.slide || undefined}
                 style={{ transform: `translateY(${thumb.y}px)`, top: 0 }}
               />
@@ -828,11 +921,11 @@ export function SettingsDialog() {
                   data-on={on || undefined}
                   onClick={() => setSection(s.id)}
                   className={cx(
-                    'relative z-[1] flex h-8 items-center gap-2.5 rounded-[8px] px-3 text-left text-[13px] transition-colors motion',
+                    'relative z-[1] flex h-[30px] items-center gap-2 rounded-[7px] px-2.5 text-left text-[12.5px] transition-colors motion',
                     on ? 'font-medium text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
                   )}
                 >
-                  <s.icon size={16} className={on ? 'text-accent' : undefined} />
+                  <s.icon size={15} className={on ? 'text-accent' : undefined} />
                   {s.label}
                 </button>
               )
@@ -841,15 +934,14 @@ export function SettingsDialog() {
           <div className="relative flex min-w-0 flex-1 flex-col">
             <div className="absolute top-3 right-3 z-10">
               <Dialog.Close asChild>
-                <IconButton icon={I.close} label="Close settings" />
+                <IconButton icon={I.close} label="Close settings" iconSize={15} className="size-7" />
               </Dialog.Close>
             </div>
             <div ref={pane} className="min-h-0 flex-1 overflow-auto">
-              <div key={section} className="settings-pane mx-auto w-full max-w-[620px] px-10 pt-9 pb-12">
-                <h2 className="font-display text-[30px] leading-9 font-normal tracking-[-0.01em] text-ink">
+              <div key={section} className="settings-pane mx-auto w-full max-w-[520px] px-8 pt-6 pb-8">
+                <h2 className="mb-4 font-display text-[18px] leading-6 font-normal tracking-[-0.01em] text-ink">
                   {current?.label}
                 </h2>
-                <p className="mt-1 mb-7 text-[13px] text-ink-2">{current?.lede}</p>
                 {section === 'appearance' && <Appearance />}
                 {section === 'shortcuts' && <Shortcuts />}
                 {section === 'about' && <About />}

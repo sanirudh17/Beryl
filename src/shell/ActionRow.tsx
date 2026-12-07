@@ -2,13 +2,16 @@
 /** The top action row inside the canvas area (BUILD §12 Layout). */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
-import type { ReactNode } from 'react'
+import * as Popover from '@radix-ui/react-popover'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { clientLabel, useAgents } from '../agents/bridge'
+import { commands, type MirrorInfo } from '../bindings'
+import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
-import { useSettings } from '../state/settings'
+import { inTauri, useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
-import { Button, Kbd, Tip } from '../ui/kit'
+import { Button, IconButton, Kbd, Tip } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
 import { SavePill } from './Versions'
 
@@ -131,6 +134,127 @@ function Presence() {
   )
 }
 
+/** Paper Mirror live loopback browser preview of the selected (or first) frame. */
+function MirrorButton() {
+  const [open, setOpen] = useState(false)
+  const [mirror, setMirror] = useState<MirrorInfo | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const startMirror = useCallback(async () => {
+    setErr(null)
+    const { project, pageId, nodes, children } = useDoc.getState()
+    if (!project || !pageId) {
+      setErr('Open a project page with at least one frame.')
+      return
+    }
+    const sel = useSel.getState().ids[0]
+    const selNode = sel ? nodes.get(sel) : null
+    const frameId = selNode ? (selNode.frame ? selNode.id : selNode.root) : (children.get('') ?? [])[0]
+    if (!frameId) {
+      setErr('Draw or insert a frame first.')
+      return
+    }
+    if (!inTauri) {
+      setErr('Live browser mirror runs in the desktop app.')
+      return
+    }
+    try {
+      const info = await commands.mirrorFrame(project.id, pageId, frameId)
+      setMirror(info)
+    } catch (e) {
+      setErr(String(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    const onToggle = () => {
+      setOpen((prev) => {
+        const next = !prev
+        if (next) void startMirror()
+        return next
+      })
+    }
+    window.addEventListener('beryl:mirror', onToggle)
+    return () => window.removeEventListener('beryl:mirror', onToggle)
+  }, [startMirror])
+
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) void startMirror()
+      }}
+    >
+      <Tip label="Live browser mirror" keys="Shift Space">
+        <Popover.Trigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={I.play}
+            aria-label="Live browser mirror"
+            className="data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
+          />
+        </Popover.Trigger>
+      </Tip>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={8} className="pop glass-pop z-50 w-72 p-3 outline-none">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+              <span className="status-dot status-dot-on" aria-hidden />
+              Live mirror
+            </span>
+            {mirror && (
+              <span className="t-num font-mono text-[11px] text-ink-3">
+                {Math.round(mirror.width ?? 0)}×{Math.round(mirror.height ?? 0)}
+              </span>
+            )}
+          </div>
+          {err ? (
+            <p className="mt-2 text-[12px] leading-4 text-ink-3">{err}</p>
+          ) : mirror ? (
+            <>
+              <p className="mt-1 text-[11.5px] leading-4 text-ink-3">
+                Read-only local preview that refreshes whenever you or an agent edits this frame.
+              </p>
+              <div className="field mt-2.5 flex h-7 items-center gap-1 rounded-control pr-0.5 pl-2">
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-2" title={mirror.url}>
+                  {mirror.url}
+                </span>
+                <IconButton
+                  icon={copied ? I.check : I.copy}
+                  label={copied ? 'Copied' : 'Copy mirror URL'}
+                  iconSize={13}
+                  className="size-6"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(mirror.url).then(() => {
+                      setCopied(true)
+                      setTimeout(() => setCopied(false), 1400)
+                    })
+                  }}
+                />
+              </div>
+              <div className="mt-2.5 flex justify-end">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={I.web}
+                  onClick={() => void commands.openMirrorUrl(mirror.url)}
+                >
+                  Open in browser
+                </Button>
+              </div>
+            </>
+          ) : (
+            <p className="mt-2 text-[12px] text-ink-3">Starting local mirror…</p>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
 export function ActionRow({ left, right, top }: { left: number; right: number; top: number }) {
   const projectName = useDoc((s) => s.project?.name ?? '')
   const pageName = useDoc((s) => s.pages.find((p) => p.id === s.pageId)?.name ?? '')
@@ -189,9 +313,7 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
             </p>
           </div>
         </MenuButton>
-        <Tip label="Play prototype" keys="Shift Space">
-          <Button variant="ghost" size="sm" icon={I.play} aria-label="Play prototype" />
-        </Tip>
+        <MirrorButton />
         <Button
           variant="ink"
           size="sm"

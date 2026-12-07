@@ -108,3 +108,48 @@ Done in step 5:
 ## Uncommitted risks / known gaps
 - Project thumbnails are captured only when a page is opened.
 - The README's Glass + dark title bar is faint when the window isn't focused. This is intentional.
+
+## Agent 2 progress log (`handoff/agent-2`)
+
+### 1. Optical centring (Schibsted Grotesk), Impeccable check, Glint agent SVGs, live ACP/CLI model picker
+- **Done:**
+  - Re-measured cap-to-baseline optical centring across all chrome controls at DPR 1.25 (real WebView2 + Playwright) for Schibsted Grotesk and IBM Plex Mono (D-123). Removed the stale Instrument Sans `pt-[0.5px]` from `Button` (`src/ui/kit.tsx`), bringing buttons, panel tabs, zoom, segmented controls and settings nav to 0.00 dp (keycaps ±0.50 dp).
+  - Ran `impeccable detect` against the dev server: zero font findings on both home and editor; zero findings on Home; only the three intentional floating canvas islands (`nested-cards`, D-121) on Editor. Documented as D-122/D-123.
+  - Replaced two-letter monograms in `AgentMark` with the real SVG marks from Glint (`src/assets/agents/`, using the `#D97757` Claude starburst for Claude Code, with dark-theme inversion for ink marks; credited in `NOTICE` and Settings → About).
+  - Added live ACP and native-protocol model discovery (`agents_models` in `src-tauri/src/agents.rs`) for Claude Code, Codex, OpenCode, Pi, Grok Build and Antigravity CLI (cached-login auth only, zero credentials). Verified live in the running app (Claude Code, Codex and OpenCode return their real model lists).
+  - Rebuilt the AgentDock picker trigger and dropdown (`src/shell/AgentDock.tsx`, `src/shell/agents.tsx`) to show only the agent's real SVG icon and model name beside it, selecting `(agent, model)` directly without redirecting to Settings (D-124).
+  - All gates verified green (`pnpm check`, 36/36 Playwright with `SCREENS=1`, `cargo test --workspace`, `cargo clippy --all-targets`, 34/34 MCP evals).
+- **Left:**
+  - Finish Step 5 (`import_asset`, `upload_font`, Material Symbols, online Iconify/svgl/Openverse/Wikimedia, bundled backgrounds library, `vectorize_image`, `view_website`, evals in CI).
+  - Native integration of the open-source design craft kits & skills (Keyline/Frost UI, Emil's apple-design/Motion, shadcn/ui, HeroUI, OpenUI, OpenDashboards, AI Canvas, Agentation/React Grab/Paper Mirror concepts) into Beryl's canvas and MCP tools.
+  - Step 6 onward: Direct-mode agent harness (vendored trimmed Zeron harness), ACP mode, and wiring AgentDock live sends.
+
+### 2. Settings dialog craft pass (all 5 tabs, Impeccable + Taste)
+- **Done:**
+  - Distilled and resized all five tabs in `src/shell/SettingsDialog.tsx` using Impeccable (`distill`, `quieter`, `typeset`, `operate`) + Taste craft discipline (D-125, D-126): compact 780 × 560 dialog, 184 px nav rail, flat hairline editorial sections (zero boxes-around-boxes, zero badge spam), compact 92 px theme/material tiles, 20 px swatches, 22 px serif headings.
+  - Agents tab: installed agents with real Glint SVG marks (Claude starburst) and an inline model selector dropdown per agent to change the default model in place, a collapsed `Not installed` disclosure, and a minimal Local MCP server section.
+  - Projects tab: Default folder + click-to-open Recent list with hover pin and missing cleanup.
+  - Shortcuts tab: single vertical column from top to bottom with instant search.
+  - About tab: clean open header, Privacy, and Credits.
+  - Verified all five tabs visually in the real running Tauri app and saved updated light/dark × solid/glass screenshots (`SCREENS=1`).
+### 3. Final Settings polish & Step 5 completion (assets, project fonts, vtracer, keyless online search)
+- **Done:**
+  - Simplified Settings → Agents (removed inline model dropdown & Antigravity sign-in hint, keeping clean Glint-style agent rows + `Other agents` menu + `Local MCP server` card + `Online asset search` toggle) and Settings → Projects (removed always-on Automatic saving row, tightened Storage card, capped Recent projects to the 3 most recent; D-127).
+  - Implemented `src-tauri/src/mcp/assets.rs` and wired Step 5 MCP tools (`import_asset`, `upload_font`, `list_backgrounds`, `search_images`, `vectorize_image`, `view_website`) plus online `search_icons` (Iconify / Material Symbols) and `search_logos` (svgl), gated by `settings.onlineAssets` and `mcp.ask` confirmation for URL fetches (D-128).
+  - Wired project-scoped open-licence fonts (`project_fonts` Tauri command, `project-fonts-changed` event, `Project` section in `FontPicker`, live frame font injection, and `@font-face` embedding in off-screen screenshots/exports) and `beryl-asset:` resolution in both live canvas iframes (`project_asset_data`) and exports.
+  - Added Step 5 MCP eval tasks (`list_backgrounds`, `import_asset` + `vectorize_image`, `upload_font` open-licence gate) and CI harness verification in `.github/workflows/ci.yml`. Updated `NOTICE`, `docs/PLAN.md`, and `docs/DECISIONS.md`.
+### 4. Native integration of open-source design kits, element grabber, and live mirror
+- **Done:**
+  - Added `src-tauri/src/mcp/kits.rs` with 6 curated design kits (Keyline/Frost UI, Apple HIG & Emil Kowalski's `apple-design`/Motion, shadcn/ui + HeroUI + Vercel `ui-sdk`, OpenUI & OpenDashboards, AI Canvas, Agentation/React Grab/Paper Mirror) and 12 light+dark zero-JS HTML/CSS blueprints (all 24 variants verified zero-drop against `beryl-core::sanitize`), plus MCP tools `list_design_kits` and `get_design_pattern` and new `canvas_guide` topics (`glass-frost`, `hig`, `dashboards`).
+  - Added `src-tauri/src/mcp/mirror.rs` (Paper Mirror-inspired read-only loopback live preview server on `127.0.0.1:0` with revision-polling auto-refresh), exposed as MCP tool `mirror_frame` and Tauri command `mirror_frame` + `open_mirror_url`.
+  - Built native UI integrations: `src/panels/Assets.tsx` (Left Island `Assets` tab for one-click inserting Design Kit patterns & Curated Backgrounds), `src/canvas/grab.ts` (`Ctrl+Shift+G` / Inspector "Grab for agent" attaching structured `<beryl_element>` chips into `AgentDock` + clipboard), and `MirrorButton` (`Shift+Space`) in `src/shell/ActionRow.tsx`.
+  - Added eval tasks for `list_design_kits`/`get_design_pattern` and `mirror_frame` (39/39 passing); updated `NOTICE` and `docs/DECISIONS.md` (D-129).
+### 5. Step 6 — Direct-mode & ACP in-app agent harness + live AgentDock
+- **Done:**
+  - Built `src-tauri/src/harness/` (`job.rs` Windows Job Objects adapted from Zeron MIT; `adapters.rs` Direct-mode + ACP stream adapters for Claude Code, Codex, OpenCode, Pi, Grok Build, and Antigravity CLI with automatic Beryl MCP injection and cached logins only; `manager.rs` process manager with concurrency cap 4, FIFO wait queue, cancel, stderr secret redaction, and `agent-turn-event` streaming).
+  - Exposed `agent_send`, `agent_cancel`, `agent_sessions_status`, and `agent_sign_in` Tauri commands (bindings regenerated in `src/bindings.ts`).
+  - Built `src/agents/session.ts` and wired live conversation streaming into `src/shell/AgentDock.tsx` (`<beryl_context>` + grabbed `<beryl_element>` chips, Enter to send, Stop to cancel, streamed assistant text, collapsible thoughts, clickable tool-call rows that select/zoom canvas layers, New chat, and one-click sign-in terminal launcher; D-130).
+  - Updated `NOTICE`, `docs/PLAN.md` (Step 6 ticked), and `docs/DECISIONS.md`.
+- **Left:**
+  - Step 7–8 refinements: full ACP Registry resolution, interactive permission cards inside the dock, access/effort pickers, per-turn undo/restore cards, and Design mode (`D`) numbered picks.
+  - Step 9 onward: parallel multi-agent presence/cursors/claims, multiplayer, Design system/Taste boards, Materials, Review layer, Linked repo, and Figma import/export.

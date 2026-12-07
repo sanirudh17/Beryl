@@ -156,6 +156,8 @@ pub struct Settings {
     pub glass_transparency: u8,
     /// Where new projects are saved; none for the default folder in Documents.
     pub project_dir: Option<String>,
+    /// Keyless online asset search (Iconify, svgl, Openverse, Wikimedia). Bundled sets work offline.
+    pub online_assets: bool,
 }
 
 impl Default for Settings {
@@ -169,6 +171,7 @@ impl Default for Settings {
             panels: PanelLayout::default(),
             glass_transparency: 50,
             project_dir: None,
+            online_assets: true,
         }
     }
 }

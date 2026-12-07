@@ -566,19 +566,42 @@
 }
 
 .agent-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   border-radius: 28%;
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  box-sizing: border-box;
   color: var(--text);
-  background: color-mix(in oklab, var(--text) 8%, transparent);
+  background: color-mix(in oklab, var(--text) 5.5%, transparent);
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
-.agent-mark-dim {
-  color: var(--text-3);
+.agent-mark > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+.agent-mark-bare {
   background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.agent-mark-dim {
+  background: transparent;
+}
+.agent-mark-dim > img {
+  opacity: 0.42;
+  filter: grayscale(0.5);
+}
+:root[data-theme="dark"] .agent-logo-ink {
+  filter: invert(1);
+}
+:root[data-theme="dark"] .agent-mark-dim > img.agent-logo-ink {
+  opacity: 0.42;
+  filter: invert(1) grayscale(0.5);
 }
 .agent-chip {
   background: var(--surface-2);
@@ -707,26 +730,17 @@
   background: oklch(0.72 0.17 150);
   box-shadow: 0 0 0 3px color-mix(in oklab, oklch(0.72 0.17 150) 18%, transparent);
 }
-.agent-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 28%;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--text);
-  background: color-mix(in oklab, var(--text) 8%, transparent);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.agent-mark-dim {
-  color: var(--text-3);
-  background: transparent;
-}
 .agent-row {
   transition: background-color var(--dur) var(--ease);
 }
 .agent-row:not(:disabled):hover {
   background: var(--hover);
+}
+.agent-row-on {
+  background: color-mix(in oklab, var(--accent) 5%, transparent);
+}
+.agent-row-on:not(:disabled):hover {
+  background: color-mix(in oklab, var(--accent) 8%, transparent);
 }
 .default-badge {
   height: 20px;

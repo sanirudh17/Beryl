@@ -6,9 +6,11 @@
  */
 
 import { memo, useEffect, useRef } from 'react'
+import { commands } from '../bindings'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
-import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily } from './fonts'
+import { inTauri } from '../state/settings'
+import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily, useProjectFonts } from './fonts'
 import { useLive } from './live'
 import { useMeasure } from './measure'
 import { type FromFrame, frameSrcdoc, type ToFrame } from './runtime'
@@ -16,6 +18,52 @@ import { useSel } from './selection'
 
 const windows = new Map<string, Window>()
 const SRCDOC = frameSrcdoc()
+const assetCache = new Map<string, Promise<string | null>>()
+
+function fetchAssetData(projectId: string, filename: string): Promise<string | null> {
+  const key = `${projectId}/${filename}`
+  let p = assetCache.get(key)
+  if (!p) {
+    p = inTauri ? commands.projectAssetData(projectId, filename).catch(() => null) : Promise.resolve(null)
+    assetCache.set(key, p)
+  }
+  return p
+}
+
+async function resolveNodeAssets(nodes: NodeData[]): Promise<NodeData[]> {
+  const projectId = useDoc.getState().project?.id
+  if (!projectId || !inTauri) return nodes
+  const needs = nodes.some(
+    (n) => n.attrs.some(([, v]) => v.includes('beryl-asset:')) || n.style.some(([, v]) => v.includes('beryl-asset:')),
+  )
+  if (!needs) return nodes
+  const replaceIn = async (val: string): Promise<string> => {
+    if (!val.includes('beryl-asset:')) return val
+    const matches = [...val.matchAll(/beryl-asset:([A-Za-z0-9._/-]+)/g)]
+    let out = val
+    for (const m of matches) {
+      const dataUrl = await fetchAssetData(projectId, m[1] ?? '')
+      if (dataUrl) out = out.replace(m[0], dataUrl)
+    }
+    return out
+  }
+  return Promise.all(
+    nodes.map(async (n) => {
+      const hasAttr = n.attrs.some(([, v]) => v.includes('beryl-asset:'))
+      const hasStyle = n.style.some(([, v]) => v.includes('beryl-asset:'))
+      if (!hasAttr && !hasStyle) return n
+      return {
+        ...n,
+        attrs: hasAttr
+          ? await Promise.all(n.attrs.map(async ([k, v]): Promise<[string, string]> => [k, await replaceIn(v)]))
+          : n.attrs,
+        style: hasStyle
+          ? await Promise.all(n.style.map(async ([k, v]): Promise<[string, string]> => [k, await replaceIn(v)]))
+          : n.style,
+      }
+    }),
+  )
+}
 
 export function sendToFrame(frame: string, msg: ToFrame) {
   windows.get(frame)?.postMessage(msg, '*')
@@ -79,7 +127,9 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
       known.clear()
       for (const n of nodes) known.add(n.id)
       sentFonts.clear()
-      w.postMessage({ t: 'init', frame: id, nodes } satisfies ToFrame, '*')
+      void resolveNodeAssets(nodes).then((resolved) => {
+        windows.get(id)?.postMessage({ t: 'init', frame: id, nodes: resolved } satisfies ToFrame, '*')
+      })
       void sendFonts(nodes)
     }
     const onMessage = (e: MessageEvent) => {
@@ -119,12 +169,20 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
       for (const d of p.del) {
         if (known.delete(d)) del.push(d)
       }
-      if (put.length || del.length) w.postMessage({ t: 'patch', put, del } satisfies ToFrame, '*')
+      if (put.length || del.length) {
+        void resolveNodeAssets(put).then((resolved) => {
+          windows.get(id)?.postMessage({ t: 'patch', put: resolved, del } satisfies ToFrame, '*')
+        })
+      }
       if (put.length) void sendFonts(put)
+    })
+    const offFonts = useProjectFonts.subscribe(() => {
+      void sendFonts(subtreeNodes(id))
     })
     return () => {
       window.removeEventListener('message', onMessage)
       off()
+      offFonts()
       windows.delete(id)
       useMeasure.getState().drop(id)
     }

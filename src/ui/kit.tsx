@@ -116,9 +116,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[background-color,color,box-shadow] motion',
         'disabled:pointer-events-none disabled:opacity-45',
         size === 'md' ? 'h-8 text-[13px]' : 'h-7 text-[12px]',
-        // Instrument Sans at 12–13 px rounds its baseline a device pixel high at 125% scaling:
-        // half a pixel of top padding puts the label on the optical centre (D-117).
-        'pt-[0.5px]',
+        // Schibsted Grotesk centres capitals in 28 px and 32 px boxes at 125 % scaling with zero
+        // padding nudge (D-123); the old pt-[0.5px] from Instrument Sans pushed labels low.
         iconOnly ? (size === 'md' ? 'w-8' : 'w-7') : size === 'md' ? 'px-3' : 'px-2.5',
         // A leading icon carries empty space inside its box: trim the padding on that side so the
         // content looks centred, not just measures centred.

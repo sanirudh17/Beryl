@@ -24,6 +24,13 @@ Hugeicons free icon set (used through @hugeicons/core-free-icons and
   Copyright (c) 2025 Hugeicons
   Licence: MIT
 
+Coding agent marks (src/assets/agents/*.svg)
+  Drawings shared with Glint (https://github.com/sanirudh17/Glint); Pi and Oh My Pi marks from
+  Ember. The marks are trademarks of their owners and are shown only to name each agent.
+
+Schibsted Grotesk, Hedvig Letters Serif and IBM Plex Mono (src/ui/fonts/)
+  Interface, display and mono chrome typefaces. SIL Open Font License 1.1.
+
 -------------------------------------------------------------------------------
 Ported and vendored code
 -------------------------------------------------------------------------------
@@ -59,7 +66,10 @@ Tailwind CSS — https://github.com/tailwindlabs/tailwindcss — MIT
   in assets/TAILWIND-LICENSE; used to compile classes to inline styles.
 
 Zeron — https://github.com/zeronsh/zeron — MIT
-  Nothing vendored yet (step 4: crates/harness and crates/proto).
+  Copyright (c) 2026 Wing
+  Step 6: Windows Job Object process-tree isolation (crates/harness/src/windows_process.rs) and
+  secret-redacting Direct-mode CLI stream adapters (crates/harness/src/{claude,codex,opencode,pi,acp})
+  adapted into src-tauri/src/harness/{job.rs,adapters.rs,manager.rs} with zero provider keys.
 
 OpenPencil — https://github.com/open-pencil/open-pencil — MIT
   Copyright (c) 2026 Danila Poyarkov and OpenPencil contributors.
@@ -77,6 +87,14 @@ Bundled icon sets (src-tauri/assets/icons/, built by scripts/build-icons.mjs), o
   Simple Icons — https://simpleicons.org — CC0-1.0. The logos are trademarks of their owners and
   are offered only for referring to those brands.
 
+Local vectorization and keyless online asset lookup (src-tauri/src/mcp/assets.rs):
+  vtracer — https://github.com/visioncortex/vtracer — MIT. Used as a Rust crate for local
+  raster-to-SVG tracing (`vectorize_image`).
+  Iconify API (https://api.iconify.design), svgl API (https://api.svgl.app), Openverse
+  (https://api.openverse.org), and Wikimedia Commons (https://commons.wikimedia.org) —
+  keyless public endpoints gated by Settings -> Online asset search; all fetched assets record
+  their source, licence and attribution in `<project>/assets/manifest.json`.
+
 Bundled typefaces (SIL Open Font License 1.1), used in designs and the font picker:
   Inter, Manrope, DM Sans, Plus Jakarta Sans, Instrument Sans, Instrument Serif, Onest,
   Space Grotesk, Bricolage Grotesque, Fraunces, Newsreader, JetBrains Mono (via Fontsource),
@@ -86,8 +104,15 @@ Bundled typefaces (SIL Open Font License 1.1), used in designs and the font pick
   (src/ui/fonts/).
 
 Inspiration, no code or text copied (the agent design brief in src-tauri/src/mcp/guide.rs,
-and the taste studies behind the home screen and title bar):
+the curated design kits in src-tauri/src/mcp/kits.rs, the element grabber in src/canvas/grab.ts,
+the live loopback mirror in src-tauri/src/mcp/mirror.rs, and the taste studies behind the home
+screen and title bar):
   Taste Skill (Leonxlnx/taste-skill), Impeccable (pbakaus/impeccable), Uizze, ibelick's
-  extract-taste (ibelick/skills), Emil Kowalski's animation writing, shadcn/ui component
-  anatomy, UI UX Pro Max, Jakub Krehel's skills (jakubkrehel/skills), Hallmark (Nutlope/hallmark),
-  Monocode (hardbeat920/monocode), Paper (paper.design), Zeron.
+  extract-taste (ibelick/skills), Emil Kowalski's apple-design & animation writing
+  (emilkowalski/skills), Motion (motion.dev), Apple Human Interface Guidelines, shadcn/ui,
+  HeroUI (heroui-inc/heroui), Vercel ui-sdk (vercel-labs/ui), Keyline & Frost UI
+  (Mihirmodi27/keyline, ui.modimihir.com), OpenUI & OpenDashboards (thesysdev/openui,
+  thesysdev/opendashboards), AI Canvas (aicanvas-me/aicanvas), Agentation
+  (benjitaylor/agentation), React Grab (aidenybai/react-grab), Paper Mirror
+  (@adrianmg/paper-mirror), UI UX Pro Max, Jakub Krehel's skills (jakubkrehel/skills),
+  Hallmark (Nutlope/hallmark), Monocode (hardbeat920/monocode), Paper (paper.design), Zeron.
