@@ -80,6 +80,26 @@ test('access modes: four rows that do not overlap, each with its own icon, and c
   await expect(trigger).toHaveAttribute('aria-label', 'Access: Supervised')
 })
 
+test('access is per chat: Full access in one chat does not become the next chat’s mode', async ({ page }) => {
+  await page.goto('/?agents')
+  await page.getByRole('button', { name: 'Connect AI' }).click()
+  await fakePermission(page)
+  const trigger = page.getByRole('button', { name: /^Access:/ })
+  await trigger.click()
+  await page.getByRole('menuitemradio').filter({ hasText: 'Full access' }).click()
+  await expect(trigger).toHaveAttribute('aria-label', 'Access: Full access')
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(trigger).toHaveAttribute('aria-label', 'Access: Auto-accept edits')
+  // A reload starts fresh chats at the default too.
+  await page.reload()
+  if ((await page.getByRole('button', { name: 'Connect AI' }).getAttribute('aria-pressed')) !== 'true')
+    await page.getByRole('button', { name: 'Connect AI' }).click()
+  await expect(page.getByRole('button', { name: /^Access:/ })).toHaveAttribute(
+    'aria-label',
+    'Access: Auto-accept edits',
+  )
+})
+
 test('a permission card offers Allow once, Always for this chat (unless Supervised) and Deny', async ({ page }) => {
   await page.goto('/?agents')
   await page.getByRole('button', { name: 'Connect AI' }).click()

@@ -159,7 +159,10 @@ export interface Thread {
   queue: QueuedMessage[]
 }
 
-const ACCESS_KEY = 'beryl.agent.access'
+// Earlier builds kept the last access mode as a global default; it is per chat now (D-148).
+try {
+  localStorage.removeItem('beryl.agent.access')
+} catch {}
 const MAX_IMAGES = 6
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_FILE_BYTES = 200 * 1024
@@ -167,11 +170,11 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript|x-yaml|yaml|toml))/
 const TEXT_EXT = /\.(txt|md|mdx|json|css|scss|html|htm|svg|xml|ya?ml|toml|csv|tsx?|jsx?|mjs|vue|svelte|py|rs)$/i
 
+/**
+ * Access is per chat (BUILD §Access modes): a new canvas chat starts at Auto-accept edits, never at
+ * whatever another chat was last set to, so Full access cannot carry over unnoticed (D-148).
+ */
 function defaultAccess(): AccessMode {
-  try {
-    const v = localStorage.getItem(ACCESS_KEY)
-    if (v && ACCESS_MODES.some((m) => m.id === v)) return v as AccessMode
-  } catch {}
   return 'auto-edits'
 }
 
@@ -335,9 +338,6 @@ export const useAgentSession = create<AgentSessionState>((set, get) => ({
   },
 
   setAccess(mode) {
-    try {
-      localStorage.setItem(ACCESS_KEY, mode)
-    } catch {}
     patch(get().activeId, (t) => ({ ...t, access: mode }))
     persist(get().activeId)
   },
