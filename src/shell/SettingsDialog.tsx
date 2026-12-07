@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Settings: minimal, compact editorial layout on one calm surface (D-125, D-126).
- * No boxes-around-boxes or oversized tiles — restrained desktop proportions with Hedvig Letters
- * Serif headings, Schibsted Grotesk labels and IBM Plex Mono strictly for data and paths.
+ * Settings: calm, compact desktop proportions with soft rounded groups (D-126, D-127).
+ * Small, disciplined Hedvig Letters Serif headings, Schibsted Grotesk labels, IBM Plex Mono for
+ * paths/values, single-column shortcuts, and a clean Beryl-only About view.
  */
 
 import * as Dialog from '@radix-ui/react-dialog'
@@ -30,21 +30,17 @@ const SECTIONS: { id: SettingsSection; label: string; icon: IconType }[] = [
   { id: 'about', label: 'About', icon: I.info },
 ]
 
-/** A flat, compact section separated by space and one quiet hairline. */
+/** A soft rounded container with subtle hairline definition — never nested. */
 function Section({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="mt-6 first:mt-0">
+    <section className="mt-5 first:mt-0">
       {(title || action) && (
-        <div className="mb-0.5 flex items-center justify-between gap-3 border-b border-hairline pb-1.5">
-          {title ? (
-            <h3 className="text-[11px] leading-4 font-medium tracking-[0.02em] text-ink-3">{title}</h3>
-          ) : (
-            <span />
-          )}
+        <div className="mb-2 flex items-center justify-between gap-3 px-1">
+          {title ? <h3 className="text-[11.5px] leading-4 font-medium text-ink-3">{title}</h3> : <span />}
           {action}
         </div>
       )}
-      <div className="divide-y divide-hairline">{children}</div>
+      <div className="settings-card divide-y divide-hairline overflow-hidden">{children}</div>
     </section>
   )
 }
@@ -61,11 +57,11 @@ function Row({
   below?: ReactNode
 }) {
   return (
-    <div className="py-2.5">
+    <div className="px-3.5 py-2.5">
       <div className="flex min-h-7 items-center gap-5">
         <div className="min-w-0 flex-1">
           <div className="text-[12.5px] leading-[18px] font-medium text-ink">{label}</div>
-          {hint && <p className="mt-0.5 max-w-[46ch] text-[11.5px] leading-4 text-ink-3">{hint}</p>}
+          {hint && <p className="mt-0.5 max-w-[44ch] text-[11.5px] leading-4 text-ink-3">{hint}</p>}
         </div>
         {children && <div className="flex shrink-0 items-center">{children}</div>}
       </div>
@@ -128,7 +124,7 @@ function Swatch({
   )
 }
 
-/** A small miniature Beryl window drawn in the colours of a theme and material. */
+/** A compact miniature Beryl window drawn in the colours of a theme and material. */
 function Miniature({ theme, glass }: { theme: 'light' | 'dark' | 'split'; glass?: boolean }) {
   const pal = (t: 'light' | 'dark') =>
     t === 'light'
@@ -178,7 +174,6 @@ function Miniature({ theme, glass }: { theme: 'light' | 'dark' | 'split'; glass?
   )
 }
 
-/** Compact, modestly sized preview tiles (like macOS Settings) rather than oversized cards. */
 function Tiles<T extends string>({
   label,
   value,
@@ -204,7 +199,7 @@ function Tiles<T extends string>({
             aria-label={o.label}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
-            className="group flex w-[92px] flex-col gap-1.5 text-left outline-none"
+            className="group flex w-[96px] flex-col gap-1.5 text-left outline-none"
           >
             <span
               className={cx(
@@ -270,7 +265,7 @@ function Appearance() {
         </Row>
         {settings.material === 'glass' && !blocker && (
           <Row label="Transparency">
-            <div className="flex w-[220px] items-center gap-3">
+            <div className="flex w-[210px] items-center gap-3">
               <Slider.Root
                 className="relative flex h-5 flex-1 touch-none items-center"
                 min={0}
@@ -496,12 +491,14 @@ function Shortcuts() {
       </div>
 
       {filtered.length === 0 ? (
-        <p className="py-6 text-center text-[12.5px] text-ink-3">No shortcuts match “{query}”.</p>
+        <div className="settings-card px-4 py-6 text-center text-[12.5px] text-ink-3">
+          No shortcuts match “{query}”.
+        </div>
       ) : (
         filtered.map((g) => (
           <Section key={g.title} title={g.title}>
             {g.rows.map(([label, keys]) => (
-              <div key={label} className="flex h-8 items-center justify-between">
+              <div key={label} className="flex h-9 items-center justify-between px-3.5">
                 <span className="text-[12.5px] text-ink">{label}</span>
                 <Kbd>{keys}</Kbd>
               </div>
@@ -538,16 +535,6 @@ function CopyField({ value, label }: { value: string; label: string }) {
   )
 }
 
-function Status({ on, children }: { on: boolean; children: ReactNode }) {
-  return (
-    <span className="flex items-center gap-1.5 text-[12px] text-ink-2">
-      <span className={cx('status-dot', on && 'status-dot-on')} aria-hidden />
-      {children}
-    </span>
-  )
-}
-
-/** Quiet inline model picker on each installed agent row. */
 function InlineModelSelect({
   agentId,
   models,
@@ -566,7 +553,7 @@ function InlineModelSelect({
         <button
           type="button"
           onClick={(e) => e.stopPropagation()}
-          className="flex h-7 max-w-[180px] items-center gap-1 rounded-control px-2 text-[12px] text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
+          className="flex h-7 max-w-[175px] items-center gap-1 rounded-[7px] bg-[var(--surface-2)] px-2 text-[12px] text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:text-ink hover:shadow-[inset_0_0_0_1px_var(--border)] data-[state=open]:text-ink"
         >
           <span className="truncate">{current?.label}</span>
           <I.chevronDown size={12} className="shrink-0 text-ink-3" />
@@ -594,7 +581,6 @@ function InlineModelSelect({
 function Agents() {
   const { list, chosen, chosenModel, modelsByAgent, modelsLoading, load, loadModels, choose, chooseModel } = useAgents()
   const [mcp, setMcp] = useState<{ url: string | null; tools: number } | null>(null)
-  const [showMissing, setShowMissing] = useState(false)
 
   useEffect(() => {
     void load()
@@ -618,18 +604,47 @@ function Agents() {
   return (
     <>
       <Section
-        title="Installed agents"
+        title="Your agents"
         action={
-          inTauri && installed.length > 0 ? (
-            <button
-              type="button"
-              disabled={modelsLoading}
-              onClick={() => void loadModels(true)}
-              className="text-[11.5px] text-ink-3 transition-colors motion hover:text-ink disabled:opacity-45"
-            >
-              {modelsLoading ? 'Refreshing…' : 'Refresh'}
-            </button>
-          ) : null
+          <div className="flex items-center gap-3">
+            {inTauri && installed.length > 0 && (
+              <button
+                type="button"
+                disabled={modelsLoading}
+                onClick={() => void loadModels(true)}
+                className="text-[11.5px] text-ink-3 transition-colors motion hover:text-ink disabled:opacity-45"
+              >
+                {modelsLoading ? 'Refreshing…' : 'Refresh'}
+              </button>
+            )}
+            {missing.length > 0 && (
+              <Menu.Root>
+                <Menu.Trigger asChild>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 text-[11.5px] text-ink-2 transition-colors motion hover:text-ink"
+                  >
+                    <span>Other agents</span>
+                    <I.chevronDown size={12} className="text-ink-3" />
+                  </button>
+                </Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-[60] w-64 p-1.5">
+                    <Menu.Label className="menu-label">Not installed on this computer</Menu.Label>
+                    {missing.map((a) => (
+                      <div key={a.id} className="flex items-center gap-2.5 rounded-[7px] px-2 py-1.5">
+                        <AgentMark id={a.id} size={22} dim />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[12px] font-medium text-ink-2">{a.name}</div>
+                          <div className="truncate text-[11px] text-ink-3">{a.signIn}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </Menu.Content>
+                </Menu.Portal>
+              </Menu.Root>
+            )}
+          </div>
         }
       >
         {installed.length > 0 ? (
@@ -643,7 +658,13 @@ function Agents() {
                 models[0]?.id ??
                 ''
               return (
-                <div key={a.id} className="flex items-center gap-3 py-2.5">
+                <div
+                  key={a.id}
+                  className={cx(
+                    'flex h-12 items-center gap-3 px-4 transition-colors motion hover:bg-[var(--hover)]',
+                    on && 'agent-row-on',
+                  )}
+                >
                   {/* biome-ignore lint/a11y/useSemanticElements: radio button inside row so the model menu stays independent */}
                   <button
                     type="button"
@@ -651,76 +672,64 @@ function Agents() {
                     aria-checked={on}
                     tabIndex={on ? 0 : -1}
                     onClick={() => choose(a.id)}
-                    className="group flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none"
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none"
                   >
-                    <AgentMark id={a.id} size={26} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className="text-[12.5px] leading-[18px] font-medium text-ink">{a.name}</span>
-                        {on && <span className="text-[11px] font-medium text-accent">Default</span>}
+                    <AgentMark id={a.id} size={28} />
+                    <span className="truncate text-[13px] font-medium text-ink">{a.name}</span>
+                    {on && (
+                      <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-accent">
+                        <span className="size-1.5 rounded-full bg-accent" aria-hidden />
+                        Default
                       </span>
-                      <span className="block truncate text-[11.5px] leading-4 text-ink-3">
-                        {models.length > 0
-                          ? `${models.length} ${models.length === 1 ? 'model' : 'models'}`
-                          : modelsLoading
-                            ? 'Checking models…'
-                            : a.signIn}
-                      </span>
-                    </span>
+                    )}
                   </button>
-                  {models.length > 0 && (
+                  {models.length > 0 ? (
                     <InlineModelSelect
                       agentId={a.id}
                       models={models}
                       selectedId={activeModelId}
                       onSelect={(modelId) => chooseModel(a.id, modelId)}
                     />
+                  ) : (
+                    <span className="text-[11.5px] text-ink-3">
+                      {modelsLoading ? 'Checking…' : 'Sign in to load models'}
+                    </span>
                   )}
                 </div>
               )
             })}
           </div>
         ) : list !== null ? (
-          <p className="py-4 text-[12.5px] leading-[18px] text-ink-2">
+          <div className="px-4 py-4 text-[12.5px] leading-[18px] text-ink-2">
             No supported agents found on PATH. Install Claude Code, Codex, OpenCode, Pi, Grok Build or Antigravity CLI.
-          </p>
-        ) : null}
-
-        {missing.length > 0 && (
-          <div className="py-2.5">
-            <button
-              type="button"
-              onClick={() => setShowMissing((v) => !v)}
-              className="flex items-center gap-1 text-[11.5px] text-ink-3 transition-colors motion hover:text-ink"
-            >
-              <I.chevronRight size={12} className={cx('transition-transform motion', showMissing && 'rotate-90')} />
-              <span>Not installed ({missing.length})</span>
-            </button>
-            {showMissing && (
-              <div className="mt-2 divide-y divide-hairline">
-                {missing.map((a) => (
-                  <div key={a.id} className="flex items-center gap-2.5 py-2">
-                    <AgentMark id={a.id} size={22} dim />
-                    <span className="text-[12px] text-ink-2">{a.name}</span>
-                    <span className="min-w-0 flex-1 truncate text-right text-[11.5px] text-ink-3">{a.signIn}</span>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
-        )}
+        ) : null}
       </Section>
 
-      <Section title="Local MCP server">
-        <Row label="Status">
-          <Status on={!!mcp?.url}>{mcp?.url ? 'Running' : inTauri ? 'Starting' : 'Off in preview'}</Status>
-        </Row>
-        {mcp?.url && (
-          <Row label="Address">
-            <div className="w-[230px]">
-              <CopyField value={mcp.url} label="address" />
-            </div>
-          </Row>
+      <Section
+        title="Local MCP server"
+        action={
+          <span className="flex items-center gap-1.5 text-[11.5px] text-ink-2">
+            <span className={cx('status-dot', !!mcp?.url && 'status-dot-on')} aria-hidden />
+            {mcp?.url ? 'Running' : inTauri ? 'Starting' : 'Off in preview'}
+          </span>
+        }
+      >
+        {mcp?.url ? (
+          <>
+            <Row label="HTTP endpoint">
+              <div className="w-[228px]">
+                <CopyField value={mcp.url} label="endpoint" />
+              </div>
+            </Row>
+            <Row label="Stdio bridge">
+              <div className="w-[228px]">
+                <CopyField value="beryl mcp --client claude-code" label="command" />
+              </div>
+            </Row>
+          </>
+        ) : (
+          <Row label="Canvas bridge" hint="Listens on 127.0.0.1 only when the desktop app is running." />
         )}
       </Section>
     </>
@@ -736,9 +745,9 @@ function shortPath(path: string) {
 function ago(ts: number) {
   const m = Math.round((Date.now() - ts) / 60000)
   if (m < 1) return 'just now'
-  if (m < 60) return `${m}m`
+  if (m < 60) return `${m}m ago`
   const h = Math.round(m / 60)
-  if (h < 24) return `${h}h`
+  if (h < 24) return `${h}h ago`
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
@@ -763,9 +772,10 @@ function Projects() {
 
   return (
     <>
-      <Section title="Save location">
+      <Section title="Storage">
         <Row
           label="Default folder"
+          hint="New .beryl project folders are created here."
           below={
             where && (
               <div className="flex items-center gap-2">
@@ -791,10 +801,16 @@ function Projects() {
             )
           }
         />
+        <Row label="Automatic saving" hint="Every edit writes straight to SQLite with periodic version checkpoints.">
+          <span className="flex items-center gap-1.5 text-[12px] text-ink-2">
+            <span className="status-dot status-dot-on" aria-hidden />
+            On
+          </span>
+        </Row>
       </Section>
 
       <Section
-        title="Recent"
+        title="Recent projects"
         action={
           missing.length > 0 ? (
             <button
@@ -811,10 +827,13 @@ function Projects() {
         }
       >
         {shown.length === 0 ? (
-          <p className="py-4 text-[12.5px] text-ink-3">No projects opened yet.</p>
+          <div className="px-3.5 py-5 text-center text-[12.5px] text-ink-3">No projects opened yet.</div>
         ) : (
           shown.map((r) => (
-            <div key={r.path} className="group flex items-center gap-3 py-2">
+            <div
+              key={r.path}
+              className="group flex items-center gap-3 px-3.5 py-2.5 transition-colors motion hover:bg-[var(--hover)]"
+            >
               <button
                 type="button"
                 disabled={!r.exists}
@@ -824,21 +843,24 @@ function Projects() {
                 }}
                 className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none disabled:opacity-55"
               >
-                <span className="recent-thumb home-canvas flex h-7 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[5px]">
+                <span className="recent-thumb home-canvas flex h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px]">
                   {r.thumb ? (
                     <img src={r.thumb} alt="" className="max-h-[80%] max-w-[84%]" />
                   ) : !r.exists ? (
                     <I.alert size={13} className="text-ink-3" />
-                  ) : null}
+                  ) : (
+                    <span className="h-3.5 w-5 rounded-[2px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--hairline)]" />
+                  )}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span
                     className={cx(
-                      'block truncate text-[12.5px] leading-[18px] font-medium transition-colors motion',
-                      r.exists ? 'text-ink group-hover:text-accent' : 'text-ink-3',
+                      'flex items-center gap-1.5 text-[12.5px] leading-[18px] font-medium',
+                      r.exists ? 'text-ink' : 'text-ink-3',
                     )}
                   >
-                    {r.name}
+                    <span className="truncate">{r.name}</span>
+                    {r.pinned && r.exists && <I.pin size={11} className="shrink-0 text-accent" aria-label="Pinned" />}
                   </span>
                   <span className="block truncate font-mono text-[10.5px] leading-3.5 text-ink-3" title={r.path}>
                     {r.exists ? shortPath(r.path) : 'Moved or deleted'}
@@ -874,43 +896,30 @@ function Projects() {
   )
 }
 
-const CREDITS: [string, string][] = [
-  ['Schibsted Grotesk', 'OFL-1.1'],
-  ['Hedvig Letters Serif', 'OFL-1.1'],
-  ['IBM Plex Mono', 'OFL-1.1'],
-  ['Hugeicons free set', 'MIT'],
-  ['Coding agent marks (Glint & Ember)', 'CC0'],
-  ['Lucide, Tabler, Phosphor & Simple Icons', 'ISC · MIT · CC0'],
-  ['Doop, Straye, Zeron, Synara, OpenPencil, ibelick/skills', 'AGPL · MIT'],
-]
-
 function About() {
   return (
-    <>
-      <div className="mb-6 flex items-center gap-3">
-        <img src={mark} alt="" className="size-8 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div className="font-display text-[19px] leading-6 text-ink">Beryl</div>
-          <div className="text-[11.5px] text-ink-3">Local-first design canvas · v0.1.0 · AGPL-3.0-only</div>
-        </div>
+    <div className="flex flex-col items-center px-4 pt-10 pb-6 text-center">
+      <div className="flex size-16 items-center justify-center rounded-[18px] bg-[var(--surface-2)] shadow-[inset_0_0_0_1px_var(--hairline)]">
+        <img src={mark} alt="" className="size-10" />
       </div>
-
-      <Section title="Privacy">
-        <Row
-          label="Everything stays on this computer"
-          hint="No accounts, no cloud rendering, no telemetry, and no provider keys."
-        />
-      </Section>
-
-      <Section title="Credits">
-        {CREDITS.map(([name, licence]) => (
-          <div key={name} className="flex h-8 items-center justify-between gap-4">
-            <span className="truncate text-[12.5px] text-ink">{name}</span>
-            <span className="shrink-0 font-mono text-[10.5px] text-ink-3">{licence}</span>
+      <div className="mt-4 font-display text-[24px] leading-7 text-ink">Beryl</div>
+      <p className="mt-1.5 max-w-[34ch] text-[12.5px] leading-[18px] text-ink-2">
+        A local-first desktop design canvas where you and your coding agents design together.
+      </p>
+      <div className="settings-card mt-6 grid w-full max-w-[360px] grid-cols-3 divide-x divide-hairline overflow-hidden">
+        {[
+          ['Version', '0.1.0'],
+          ['Licence', 'AGPL-3.0'],
+          ['Storage', 'Local only'],
+        ].map(([k, v]) => (
+          <div key={k} className="px-3 py-2.5">
+            <div className="text-[10.5px] text-ink-3">{k}</div>
+            <div className="mt-0.5 font-mono text-[11.5px] font-medium text-ink">{v}</div>
           </div>
         ))}
-      </Section>
-    </>
+      </div>
+      <p className="mt-5 text-[11.5px] text-ink-3">No accounts · No telemetry · No cloud rendering</p>
+    </div>
   )
 }
 
@@ -953,9 +962,9 @@ export function SettingsDialog() {
           <nav
             ref={nav}
             aria-label="Settings sections"
-            className="settings-nav relative flex w-[184px] shrink-0 flex-col gap-0.5 px-2 pt-4 pb-3"
+            className="settings-nav relative flex w-[180px] shrink-0 flex-col gap-0.5 px-2 pt-4 pb-3"
           >
-            <Dialog.Title className="px-2.5 pb-3 font-display text-[17px] leading-5 text-ink">Settings</Dialog.Title>
+            <Dialog.Title className="px-2.5 pb-3 font-display text-[16px] leading-5 text-ink">Settings</Dialog.Title>
             {thumb && (
               <span
                 aria-hidden
@@ -991,8 +1000,8 @@ export function SettingsDialog() {
               </Dialog.Close>
             </div>
             <div ref={pane} className="min-h-0 flex-1 overflow-auto">
-              <div key={section} className="settings-pane mx-auto w-full max-w-[520px] px-8 pt-7 pb-9">
-                <h2 className="mb-5 font-display text-[22px] leading-7 font-normal tracking-[-0.015em] text-ink">
+              <div key={section} className="settings-pane mx-auto w-full max-w-[520px] px-8 pt-6 pb-8">
+                <h2 className="mb-4 font-display text-[18px] leading-6 font-normal tracking-[-0.01em] text-ink">
                   {current?.label}
                 </h2>
                 {section === 'appearance' && <Appearance />}
