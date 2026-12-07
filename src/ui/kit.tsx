@@ -244,7 +244,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       onKeyDown={radioKeys}
       className={cx(
-        'seg relative gap-0.5 p-0.5',
+        'seg relative gap-0.5 p-[3px]',
         stretch ? 'flex w-full' : 'inline-flex',
         size === 'md' ? 'h-8' : 'h-7',
       )}
@@ -252,9 +252,9 @@ export function Segmented<T extends string>({
       {thumb && (
         <span
           aria-hidden
-          className="seg-thumb absolute top-0.5 bottom-0.5"
+          className="seg-thumb absolute top-[3px] bottom-[3px]"
           data-still={!thumb.slide || undefined}
-          style={{ width: thumb.w, transform: `translateX(${thumb.x - 2}px)`, left: 2 }}
+          style={{ width: thumb.w, transform: `translateX(${thumb.x}px)`, left: 0 }}
         />
       )}
       {options.map((o) => {

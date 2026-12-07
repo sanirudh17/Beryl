@@ -64,12 +64,17 @@ function Card({ p }: { p: RecentItem }) {
             </div>
           )}
         </div>
-        <div className="flex items-start gap-2 px-0.5 pt-3">
+        <div className="flex items-start gap-2 px-0.5 pt-3.5">
           <div className="min-w-0 flex-1">
-            <p className={cx('t-body truncate font-medium tracking-[-0.1px]', p.exists ? 'text-ink' : 'text-ink-3')}>
+            <p
+              className={cx(
+                'truncate font-display text-[17px] leading-[22px] tracking-[-0.005em]',
+                p.exists ? 'text-ink' : 'text-ink-3',
+              )}
+            >
               {p.name}
             </p>
-            <p className="t-secondary truncate text-ink-3">
+            <p className="mt-0.5 truncate text-[12px] leading-4 text-ink-3">
               {p.exists ? `Opened ${ago(p.openedAt)}` : 'Moved or deleted'}
             </p>
           </div>

@@ -29,11 +29,11 @@ export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; l
   const thumb = useThumb(list, '[data-state="active"]', value)
   return (
     <div className="px-2 pt-2 pb-1.5">
-      <Tabs.List ref={list} className="seg relative flex h-8 p-0.5" aria-label="Panel">
+      <Tabs.List ref={list} className="seg relative flex h-8 p-[3px]" aria-label="Panel">
         {thumb && (
           <span
             aria-hidden
-            className="seg-thumb absolute top-0.5 bottom-0.5 left-0"
+            className="seg-thumb absolute top-[3px] bottom-[3px] left-0"
             data-still={!thumb.slide || undefined}
             style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
           />

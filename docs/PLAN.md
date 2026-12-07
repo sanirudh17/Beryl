@@ -75,6 +75,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [x] Quieter home screen and title bar, from the Monocode, Paper and Zeron taste studies (D-109)
 - [x] App-control tools: pages, show page, selection, zoom, undo/redo, versions, duplicate frames (D-110)
 - [x] One click reaches text inside layout-only wrappers (D-111); palette keycaps centred (D-112)
+- [x] Settings rebuilt: serif section headings, live Agents (MCP server) and Projects (storage) sections; even tab thumbs; serif project titles (D-120, D-121)
 
 ## Step 6 — Agent harness (Direct mode)
 
