@@ -28,7 +28,7 @@ export function FontPicker({ value, onCommit }: { value: string | undefined; onC
         <button
           type="button"
           aria-label={`Font: ${label}`}
-          className="col-span-2 flex h-7 w-full min-w-0 items-center gap-2 rounded-control bg-surface-2 pr-1.5 pl-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] hover:shadow-[inset_0_0_0_1px_var(--border)]"
+          className="col-span-2 flex h-[30px] w-full min-w-0 items-center gap-2 rounded-control bg-surface-2 pr-1.5 pl-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] hover:shadow-[inset_0_0_0_1px_var(--border)]"
         >
           <span className="t-secondary shrink-0 text-ink-3">Font</span>
           <span

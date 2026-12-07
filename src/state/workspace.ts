@@ -26,6 +26,8 @@ interface WorkspaceState {
   activeId: string | null
   recent: RecentItem[]
   ready: boolean
+  /** Tabs animating out; each closes when its animation ends. */
+  closing: string[]
 
   init: () => Promise<void>
   refreshRecent: () => Promise<void>
@@ -35,6 +37,8 @@ interface WorkspaceState {
   /** Ctrl+T: a new page of the current project in a new tab (a new project from home). */
   newTab: () => Promise<void>
   closeTab: (id: string | null) => Promise<void>
+  /** Closes a tab after its leave animation (the tab strip finishes it). */
+  beginClose: (id: string | null) => void
   selectTab: (id: string) => Promise<void>
   selectIndex: (i: number) => void
   cycle: (dir: 1 | -1) => void
@@ -128,6 +132,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     activeId: null,
     recent: [],
     ready: false,
+    closing: [],
 
     async init() {
       await backend.reset()
@@ -211,7 +216,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       await activate([...tabs, t], t.id)
     },
 
+    beginClose(id) {
+      if (!id || get().closing.includes(id) || !get().tabs.some((t) => t.id === id)) return
+      set({ closing: [...get().closing, id] })
+    },
+
     async closeTab(id) {
+      set({ closing: get().closing.filter((c) => c !== id) })
       const before = stash()
       const i = before.findIndex((t) => t.id === id)
       const gone = before[i]

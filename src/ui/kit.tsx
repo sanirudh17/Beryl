@@ -214,7 +214,8 @@ export function Segmented<T extends string>({
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cx(
-              'relative z-[1] flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 font-medium transition-colors motion',
+              'relative z-[1] flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] font-medium transition-colors motion',
+              stretch ? 'min-w-0 px-1.5' : 'px-3',
               size === 'md' ? 'min-w-16 text-[12px]' : 'text-[12px]',
               stretch && 'flex-1',
               on ? 'text-ink' : 'text-ink-2 hover:text-ink',

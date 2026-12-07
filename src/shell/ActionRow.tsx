@@ -42,16 +42,18 @@ function Item({
 function MenuButton({ icon, label, children }: { icon: IconType; label: string; children: ReactNode }) {
   return (
     <Menu.Root>
-      <Menu.Trigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={icon}
-          className="data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
-        >
-          <span className="@max-[740px]:sr-only">{label}</span>
-        </Button>
-      </Menu.Trigger>
+      {/* Icons only, so the bar stays quiet; the name shows on hover and is read out. */}
+      <Tip label={label}>
+        <Menu.Trigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={icon}
+            aria-label={label}
+            className="data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
+          />
+        </Menu.Trigger>
+      </Tip>
       <Menu.Portal>
         <Menu.Content align="end" sideOffset={8} className="pop glass-pop z-50 w-64 p-1.5">
           {children}

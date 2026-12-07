@@ -80,6 +80,9 @@ pub struct Page {
     revs: HashMap<String, u64>,
     node_rev: HashMap<String, u64>,
     undo: HashMap<String, UndoManager<()>>,
+    /// The author of each undo step, oldest first, across authors; and of each undone step.
+    steps: Vec<String>,
+    redos: Vec<String>,
 }
 
 impl Page {
@@ -140,6 +143,8 @@ impl Page {
             revs: HashMap::new(),
             node_rev: HashMap::new(),
             undo: HashMap::new(),
+            steps: Vec::new(),
+            redos: Vec::new(),
         }
     }
 
@@ -162,10 +167,15 @@ impl Page {
     /// Runs `f` in one transaction with `origin`, then updates the index and revisions.
     pub fn write<R>(&mut self, origin: &str, f: impl FnOnce(&mut TransactionMut, &MapRef) -> R) -> (R, Changes) {
         self.track_undo(origin);
+        let author = author_of(origin).to_owned();
+        let before = self.undo.get(&author).map_or(0, |m| m.undo_stack().len());
         let r = {
             let mut txn = self.doc.transact_mut_with(origin);
             f(&mut txn, &self.nodes)
         };
+        if self.undo.get(&author).map_or(0, |m| m.undo_stack().len()) > before {
+            self.steps.push(author);
+        }
         (r, self.refresh())
     }
 
@@ -243,6 +253,30 @@ impl Page {
     pub fn redo(&mut self, author: &str) -> Option<Changes> {
         let done = self.undo.get_mut(author).is_some_and(UndoManager::redo_blocking);
         done.then(|| self.refresh())
+    }
+
+    /// Undoes the most recent step by any author `mine` accepts (the person here and the agents
+    /// working for them), whoever made it. Returns the author and the changes.
+    pub fn undo_latest(&mut self, mine: impl Fn(&str) -> bool) -> Option<(String, Changes)> {
+        // Steps whose author has nothing left to undo (after a restore, say) are dropped.
+        self.steps.retain(|a| self.undo.get(a).is_some_and(UndoManager::can_undo));
+        let i = self.steps.iter().rposition(|a| mine(a))?;
+        let a = self.steps.remove(i);
+        let ch = self.undo(&a)?;
+        self.redos.push(a.clone());
+        Some((a, ch))
+    }
+
+    /// Redoes the most recently undone step (see `undo_latest`).
+    pub fn redo_latest(&mut self) -> Option<(String, Changes)> {
+        while let Some(a) = self.redos.pop() {
+            if self.can_redo(&a) {
+                let ch = self.redo(&a)?;
+                self.steps.push(a.clone());
+                return Some((a, ch));
+            }
+        }
+        None
     }
 
     // ---------- index ----------

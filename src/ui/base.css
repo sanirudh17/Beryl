@@ -412,6 +412,81 @@
     inset 0 1px 0 rgb(255 255 255 / 0.06),
     0 1px 2px rgb(0 0 0 / 0.5);
 }
+/* The minimap shows while the canvas moves (and on hover), then steps back. */
+.minimap-reveal {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity var(--dur-slide) var(--ease) 700ms,
+    transform var(--dur-slide) var(--ease) 700ms;
+}
+:root[data-canvas-moving] .minimap-reveal,
+:root .minimap-reveal:hover,
+:root .minimap-reveal:focus-within {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0ms;
+}
+/* Long tab names fade out instead of ending in a hard cut. */
+.tab-label {
+  text-overflow: clip;
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+}
+/* Tabs: a new tab grows in from nothing while its label rises into place; a closed tab folds
+   away; the active highlight slides between tabs rather than jumping. */
+.tab-pill {
+  transition:
+    transform var(--dur-slide) var(--ease),
+    width var(--dur-slide) var(--ease);
+}
+.tab-enter {
+  overflow: hidden;
+  animation: tab-in 300ms var(--ease) both;
+}
+.tab-enter .tab-part {
+  animation: tab-part-in 380ms var(--ease) both;
+}
+.tab-enter .tab-label {
+  animation-delay: 40ms;
+}
+.tab-leave {
+  overflow: hidden;
+  pointer-events: none;
+  animation: tab-out 200ms var(--ease) forwards;
+}
+@keyframes tab-in {
+  from {
+    max-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    opacity: 0;
+  }
+  to {
+    max-width: 240px;
+    opacity: 1;
+  }
+}
+@keyframes tab-part-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.94);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+@keyframes tab-out {
+  to {
+    max-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    margin-left: -4px;
+    opacity: 0;
+  }
+}
 .search-field {
   background: color-mix(in oklab, var(--text) 4%, transparent);
   box-shadow: inset 0 0 0 1px var(--hairline);
@@ -624,7 +699,7 @@
 .palette-row[data-selected="true"] .palette-icon {
   color: var(--text);
 }
-.palette-keys .kbd {
+:root .palette-keys .kbd {
   background: transparent;
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 10%, transparent);
   color: var(--text-3);

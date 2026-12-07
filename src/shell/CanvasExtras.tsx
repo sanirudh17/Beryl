@@ -85,7 +85,7 @@ export function CanvasExtras() {
   return (
     <div className="pointer-events-none flex flex-col items-end gap-2">
       {minimap && (
-        <div className="pointer-events-auto">
+        <div className="minimap-reveal pointer-events-auto">
           <Minimap />
         </div>
       )}

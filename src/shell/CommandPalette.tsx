@@ -81,7 +81,7 @@ function useActions(): Action[] {
       label: 'Close tab',
       icon: I.close,
       keys: 'Ctrl W',
-      run: () => void ws.closeTab(ws.activeId),
+      run: () => ws.beginClose(ws.activeId),
     },
     { id: 'new-project', group: 'File', label: 'New project', icon: I.folderAdd, run: () => void ws.newProject() },
     ...(inTauri

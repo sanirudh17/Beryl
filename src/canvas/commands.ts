@@ -3,7 +3,7 @@
 
 import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
-import type { Op } from '../doc/types'
+import type { Box, Op } from '../doc/types'
 import { styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
 import { type Rect, union } from './geometry'
@@ -43,7 +43,7 @@ export function zoomToSelection() {
 }
 
 /** Groups element ops by the frame they belong to; frames themselves go through frame commands. */
-function byFrame(ids: string[]) {
+export function byFrame(ids: string[]) {
   const { nodes } = useDoc.getState()
   const frames: string[] = []
   const els = new Map<string, string[]>()
@@ -87,23 +87,39 @@ export async function duplicateSelection() {
     }
   }
   for (const f of frames) {
-    // A frame copy lands to the right of the original.
     const n = doc.nodes.get(f)
     if (!n) continue
     const b = frameBox(n)
-    const id = await doc.createFrame({ ...b, x: b.x + b.w + 80 }, `${n.name ?? 'Frame'} copy`)
-    if (!id) continue
-    made.push(id)
-    const html = await copyChildrenHtml(f)
-    if (html) await doc.ops(id, [{ op: 'insert_html', parent: id, html, position: 'last' }])
-    const style = n.style.filter(([k]) => k !== 'background')
-    const styles = Object.fromEntries([...style, ['background', styleOf(n).background ?? '#ffffff']])
-    await doc.ops(id, [{ op: 'set_styles', id, styles }])
+    // A frame copy lands to the right of the original.
+    const id = await cloneFrame(
+      { name: `${n.name ?? 'Frame'} copy`, style: n.style, html: await copyChildrenHtml(f) },
+      { ...b, x: b.x + b.w + 80 },
+    )
+    if (id) made.push(id)
   }
   if (made.length) sel.set(made)
 }
 
-async function copyChildrenHtml(frame: string): Promise<string> {
+/** A frame's contents, for copies. */
+export interface FrameCopy {
+  name: string
+  style: [string, string][]
+  html: string
+}
+
+/** Makes a new frame at `box` from a copy; returns its id. */
+export async function cloneFrame(src: FrameCopy, box: Box): Promise<string | null> {
+  const doc = useDoc.getState()
+  const id = await doc.createFrame(box, src.name)
+  if (!id) return null
+  if (src.html) await doc.ops(id, [{ op: 'insert_html', parent: id, html: src.html, position: 'last' }])
+  const style = src.style.filter(([k]) => k !== 'background')
+  const bg = src.style.find(([k]) => k === 'background')?.[1] ?? '#ffffff'
+  await doc.ops(id, [{ op: 'set_styles', id, styles: Object.fromEntries([...style, ['background', bg]]) }])
+  return id
+}
+
+export async function copyChildrenHtml(frame: string): Promise<string> {
   const { project, pageId, children } = useDoc.getState()
   if (!project || !pageId) return ''
   const parts = await Promise.all((children.get(frame) ?? []).map((c) => backend.html(project.id, pageId, c, true)))

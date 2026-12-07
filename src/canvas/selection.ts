@@ -3,7 +3,8 @@
  * Selection and hit-testing. Hits are resolved against the measurement cache, never the frames'
  * DOM. Clicking picks at the depth of the current selection (Figma's rule): a frame's direct
  * child first, a sibling of what is selected next, Ctrl for the deepest layer, double-click (or
- * Enter) to go one level in and Shift+Enter to come back out.
+ * Enter) to go one level in and Shift+Enter to come back out. Wrappers that fill their parent are
+ * passed through, and a click on a selected container goes one level in.
  */
 
 import { create } from 'zustand'
@@ -114,8 +115,22 @@ export function pick(path: string[], selected: string[], deep: boolean): string 
     const j = parent ? path.indexOf(parent) : -1
     if (j >= 0 && j + 1 < path.length) best = Math.max(best, j + 1)
   }
-  if (best >= 0) return path[best] ?? null
-  return path[1] ?? path[0] ?? null
+  return passThrough(path, best >= 0 ? best : path.length > 1 ? 1 : 0)
+}
+
+/**
+ * A layer that fills its parent (a full-size <main> or wrapper div) is no place to stop: a click
+ * goes on to what is inside it, so content is one click away however it is wrapped.
+ */
+function passThrough(path: string[], k: number): string | null {
+  let i = k
+  while (i >= 1 && i + 1 < path.length) {
+    const me = worldRect(path[i] as string)
+    const parent = worldRect(path[i - 1] as string)
+    if (!me || !parent || me.w * me.h < 0.92 * parent.w * parent.h) break
+    i++
+  }
+  return path[i] ?? null
 }
 
 /** Double-click: one level deeper along the path than the current pick. */

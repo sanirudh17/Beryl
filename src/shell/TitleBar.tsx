@@ -6,7 +6,7 @@
 
 import * as Popover from '@radix-ui/react-popover'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
@@ -168,16 +168,44 @@ function ProjectSwitcher() {
   )
 }
 
+/** Slides the active tab's highlight to wherever the active tab is, following its size. */
+function useTabPill(list: React.RefObject<HTMLDivElement | null>, activeId: string | null, count: number) {
+  const [pill, setPill] = useState<{ x: number; w: number } | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when tabs come and go
+  useLayoutEffect(() => {
+    const el = list.current?.querySelector<HTMLElement>(`[data-tab="${activeId}"]`)
+    if (!el) return setPill(null)
+    const measure = () => setPill({ x: el.offsetLeft, w: el.offsetWidth })
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [activeId, count, list])
+  return pill
+}
+
 function Tabs() {
-  const { files, activeId } = useWorkspace(useShallow((s) => ({ files: s.tabs, activeId: s.activeId })))
+  const { files, activeId, closing } = useWorkspace(
+    useShallow((s) => ({ files: s.tabs, activeId: s.activeId, closing: s.closing })),
+  )
   const ws = useWorkspace.getState()
   const selectFile = (id: string) => void ws.selectTab(id)
-  const closeFile = (id: string) => void ws.closeTab(id)
+  const closeFile = (id: string) => ws.beginClose(id)
   const newFile = () => void ws.newTab()
   const moveFile = ws.moveTab
   // With tabs from more than one project, each tab names its project too.
   const multi = new Set(files.map((f) => f.project.id)).size > 1
   const drag = useRef<number | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  // Tabs already shown; only tabs opened after that animate in (a restored session just appears).
+  const known = useRef<Set<string> | null>(null)
+  const fresh = new Set<string>()
+  if (known.current === null) known.current = new Set(files.map((f) => f.id))
+  else for (const f of files) if (!known.current.has(f.id)) fresh.add(f.id)
+  useEffect(() => {
+    for (const f of files) known.current?.add(f.id)
+  }, [files])
+  const pill = useTabPill(list, activeId, files.length)
   return (
     <div className="flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>
       <Tip label="All projects">
@@ -194,18 +222,30 @@ function Tabs() {
           <I.home size={15} />
         </button>
       </Tip>
-      <div role="tablist" aria-label="Open files" className="flex min-w-0 items-center gap-1">
+      <div ref={list} role="tablist" aria-label="Open files" className="relative flex min-w-0 items-center gap-1">
+        {pill && (
+          <span
+            aria-hidden
+            className="tab-on tab-pill pointer-events-none absolute top-0 left-0 h-8 rounded-control"
+            style={{ width: pill.w, transform: `translateX(${pill.x}px)` }}
+          />
+        )}
         {files.map((f, i) => {
           const on = f.id === activeId
+          const leaving = closing.includes(f.id)
           return (
             <div
               key={f.id}
+              data-tab={f.id}
               role="tab"
               aria-selected={on}
               aria-keyshortcuts="Control+W"
               tabIndex={on ? 0 : -1}
-              draggable
+              draggable={!leaving}
               title={`${f.project.name} / ${f.title}`}
+              onAnimationEnd={(e) => {
+                if (leaving && e.animationName === 'tab-out') void ws.closeTab(f.id)
+              }}
               onDragStart={() => {
                 drag.current = i
               }}
@@ -220,7 +260,7 @@ function Tabs() {
                   closeFile(f.id)
                 }
               }}
-              onClick={() => selectFile(f.id)}
+              onClick={() => !leaving && selectFile(f.id)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') selectFile(f.id)
                 if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -234,12 +274,15 @@ function Tabs() {
                 }
               }}
               className={cx(
-                'group relative flex h-8 min-w-0 max-w-[240px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
-                on ? 'tab-on text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
+                'tab group relative flex h-8 min-w-0 max-w-[240px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
+                fresh.has(f.id) && 'tab-enter',
+                leaving && 'tab-leave',
+                on ? 'text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
+                on && !pill && 'tab-on',
               )}
             >
-              <I.page size={14} className={on ? 'text-accent' : 'text-ink-3'} />
-              <span className="t-secondary min-w-0 flex-1 truncate font-medium">
+              <I.page size={14} className={cx('tab-part shrink-0', on ? 'text-accent' : 'text-ink-3')} />
+              <span className="tab-part tab-label t-secondary min-w-0 flex-1 truncate font-medium">
                 {multi && <span className="font-normal text-ink-3">{f.project.name} / </span>}
                 {f.title}
               </span>
@@ -252,7 +295,7 @@ function Tabs() {
                   closeFile(f.id)
                 }}
                 className={cx(
-                  'flex size-5 items-center justify-center rounded-[5px] text-ink-3 transition-opacity motion hover:bg-[var(--press)] hover:text-ink',
+                  'tab-part flex size-5 shrink-0 items-center justify-center rounded-[5px] text-ink-3 transition-opacity motion hover:bg-[var(--press)] hover:text-ink',
                   on ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
                 )}
               >

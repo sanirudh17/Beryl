@@ -110,7 +110,11 @@ export function downMove(p: Pt, screen: Pt, mods: { shift: boolean; ctrl: boolea
     screen,
     make: () => startMove(p, useSel.getState().ids, target),
     clickOnly: () => {
-      if (!mods.shift && wasSelected && ids.length > 1) sel.set([target])
+      if (mods.shift || !wasSelected) return
+      if (ids.length > 1) return sel.set([target])
+      // A second click on a selected container picks what is under the pointer inside it.
+      const inner = deeper(path, target)
+      if (inner && !nodes.get(inner)?.locked) sel.set([inner])
     },
   }
 }

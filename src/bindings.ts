@@ -47,7 +47,10 @@ export const commands = {
 	 *  this command opens one.
 	 */
 	projectPickFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("project_pick_folder", undefined, options),
-	/**  Ctrl+Z: undoes the local user's last change, never an agent's. */
+	/**
+	 *  Ctrl+Z: undoes the page's most recent change by the person here or an agent working for
+	 *  them, in the order they were made (D-102).
+	 */
 	docUndo: (project: string, page: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("doc_undo", { project, page }, options),
 	docRedo: (project: string, page: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("doc_redo", { project, page }, options),
 	checkpointCreate: (project: string, page: string, label: string | null, auto: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Checkpoint_Serialize>("checkpoint_create", { project, page, label, auto }, options),

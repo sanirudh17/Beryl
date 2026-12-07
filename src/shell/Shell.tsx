@@ -57,7 +57,7 @@ function useShortcuts() {
           void ws.newTab()
         } else if (e.key.toLowerCase() === 'w' && !e.shiftKey) {
           e.preventDefault()
-          void ws.closeTab(ws.activeId)
+          ws.beginClose(ws.activeId)
         } else if (/^[1-9]$/.test(e.key)) {
           e.preventDefault()
           ws.selectIndex(Number(e.key) - 1)

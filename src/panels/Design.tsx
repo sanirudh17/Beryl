@@ -16,7 +16,7 @@ import { layerName, type NodeData, styleOf } from '../doc/types'
 import { I } from '../ui/icons'
 import { Segmented } from '../ui/kit'
 import { FontPicker } from './FontPicker'
-import { ColorField, NumField, Row, Section, TextField } from './fields'
+import { ColorField, NumField, Prop, Row, Section, TextField } from './fields'
 
 const COMPUTED = [
   'display',
@@ -110,7 +110,7 @@ export function Design() {
 
   return (
     <div className={locked ? 'pointer-events-none opacity-60' : undefined}>
-      <div className="flex h-11 items-center gap-2 border-t border-hairline px-3">
+      <div className="flex h-12 items-center gap-2 border-t border-hairline px-4">
         <span className="t-label min-w-0 flex-1 truncate text-ink">{many ? `${ids.length} layers` : layerName(n)}</span>
         {!many && (
           <span className="t-secondary shrink-0 text-ink-3">
@@ -124,30 +124,34 @@ export function Design() {
 
       {isContainer && !many && (
         <Section title="Layout">
-          <Segmented
-            label="Display"
-            size="sm"
-            stretch
-            value={flex ? 'flex' : grid ? 'grid' : 'block'}
-            onChange={(d) => set('display')(d === 'block' ? null : d)}
-            options={[
-              { value: 'block', label: 'Block' },
-              { value: 'flex', label: 'Flex' },
-              { value: 'grid', label: 'Grid' },
-            ]}
-          />
-          {flex && (
+          <Prop label="Type">
             <Segmented
-              label="Direction"
+              label="Display"
               size="sm"
               stretch
-              value={(v('flex-direction').value ?? 'row').startsWith('column') ? 'column' : 'row'}
-              onChange={(d) => set('flex-direction')(d === 'row' ? null : d)}
+              value={flex ? 'flex' : grid ? 'grid' : 'block'}
+              onChange={(d) => set('display')(d === 'block' ? null : d)}
               options={[
-                { value: 'row', label: 'Row' },
-                { value: 'column', label: 'Column' },
+                { value: 'block', label: 'Block' },
+                { value: 'flex', label: 'Flex' },
+                { value: 'grid', label: 'Grid' },
               ]}
             />
+          </Prop>
+          {flex && (
+            <Prop label="Direction">
+              <Segmented
+                label="Direction"
+                size="sm"
+                stretch
+                value={(v('flex-direction').value ?? 'row').startsWith('column') ? 'column' : 'row'}
+                onChange={(d) => set('flex-direction')(d === 'row' ? null : d)}
+                options={[
+                  { value: 'row', label: 'Row' },
+                  { value: 'column', label: 'Column' },
+                ]}
+              />
+            </Prop>
           )}
           {(flex || grid) && (
             <Row>
@@ -373,16 +377,43 @@ function PaddingFields({
   }
   const prev = (name: string) => (val: string) => preview(ids, [[`padding-${name}`, val]])
   return (
-    <>
-      <Row>
-        <NumField label="Top" min={0} {...sides.top} onPreview={prev('top')} onCommit={commit('top')} />
-        <NumField label="Right" min={0} {...sides.right} onPreview={prev('right')} onCommit={commit('right')} />
-      </Row>
-      <Row>
-        <NumField label="Bottom" min={0} {...sides.bottom} onPreview={prev('bottom')} onCommit={commit('bottom')} />
-        <NumField label="Left" min={0} {...sides.left} onPreview={prev('left')} onCommit={commit('left')} />
-      </Row>
-    </>
+    <div className="space-y-2">
+      <p className="t-secondary text-ink-3">Padding</p>
+      <div className="grid grid-cols-4 gap-1.5">
+        <NumField
+          label="T"
+          ariaLabel="Padding top"
+          min={0}
+          {...sides.top}
+          onPreview={prev('top')}
+          onCommit={commit('top')}
+        />
+        <NumField
+          label="R"
+          ariaLabel="Padding right"
+          min={0}
+          {...sides.right}
+          onPreview={prev('right')}
+          onCommit={commit('right')}
+        />
+        <NumField
+          label="B"
+          ariaLabel="Padding bottom"
+          min={0}
+          {...sides.bottom}
+          onPreview={prev('bottom')}
+          onCommit={commit('bottom')}
+        />
+        <NumField
+          label="L"
+          ariaLabel="Padding left"
+          min={0}
+          {...sides.left}
+          onPreview={prev('left')}
+          onCommit={commit('left')}
+        />
+      </div>
+    </div>
   )
 }
 
@@ -390,7 +421,7 @@ function PaddingFields({
 function Declarations({ ids, node }: { ids: string[]; node: NodeData }) {
   const set = (prop: string) => (val: string | null) => void setStyles(ids, { [prop]: val })
   return (
-    <Section title="Styles">
+    <Section title="Styles" collapsible count={node.style.length}>
       {node.style.length === 0 && <p className="t-secondary text-ink-3">No styles yet.</p>}
       {node.style.map(([k, val]) => (
         <TextField key={k} label={k} value={val} onCommit={set(k)} wide />

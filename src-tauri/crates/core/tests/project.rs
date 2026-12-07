@@ -122,3 +122,31 @@ fn folder_names_are_safe() {
     assert_eq!(folder_name("a/b"), "a-b.beryl");
     assert_eq!(folder_name("  "), "Untitled.beryl");
 }
+
+#[test]
+fn ctrl_z_undoes_the_latest_change_by_user_or_agent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(tmp.path(), "Undo").unwrap();
+    let page = p.pages()[0].id.clone();
+    let frame = p.create_frame(&page, USER, Some("F"), FrameBox { x: 0.0, y: 0.0, w: 400.0, h: 300.0 }).unwrap();
+    p.page(&page).unwrap().stop_capturing(USER);
+    let add = |p: &mut Project, text: &str, who: &str| {
+        let html = format!("<p>{text}</p>");
+        p.apply_ops(&page, &req(&frame, vec![Op::InsertHtml { parent: frame.clone(), html, position: Position::Last }]), who).unwrap();
+    };
+    add(&mut p, "mine", USER);
+    p.page(&page).unwrap().stop_capturing(USER);
+    add(&mut p, "agent one", "agent:claude/turn:1");
+    add(&mut p, "agent two", "agent:claude/turn:2");
+    let html = |p: &mut Project| p.html(&page, &frame, false).unwrap();
+    assert!(p.undo_latest(&page, USER).unwrap());
+    assert!(html(&mut p).contains("agent one") && !html(&mut p).contains("agent two"));
+    assert!(p.undo_latest(&page, USER).unwrap());
+    assert!(!html(&mut p).contains("agent one") && html(&mut p).contains("mine"));
+    assert!(p.undo_latest(&page, USER).unwrap());
+    assert!(!html(&mut p).contains("mine"));
+    assert!(p.redo_latest(&page).unwrap());
+    assert!(html(&mut p).contains("mine") && !html(&mut p).contains("agent one"));
+    assert!(p.redo_latest(&page).unwrap());
+    assert!(html(&mut p).contains("agent one"));
+}

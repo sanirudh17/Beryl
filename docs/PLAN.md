@@ -52,7 +52,8 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 ## Step 5 — MCP server and tool registry
 
 - [x] rmcp Streamable HTTP, per-client tokens, Host/Origin checks (D-095–D-096)
-- [ ] stdio shim (`beryl mcp`); per-session tokens arrive with the harness (step 6)
+- [x] stdio shim `beryl mcp --client <name>` (D-107)
+- [ ] per-session tokens arrive with the harness (step 6)
 - [x] Core tools: orientation, reading, writing (incl. `stream_html`), screenshots, `inspect_frame`, `query_nodes`, memory, presence, `find_tools`/`call_tool`, `canvas_guide` topics, the Verdict rule (D-097–D-101)
 - [ ] Every §7 tool (80+), `canvas_guide` topics (workflow, layout, type, color, components, mobile, review, materials), core-25 default + `find_tools`/`call_tool`, descriptions < 400 chars, the Verdict rule
 - [ ] Keyless assets: bundled Lucide/Tabler/Phosphor/Material Symbols + Simple Icons; online Iconify, svgl, Openverse, Wikimedia (switchable, labelled); Beryl's own backgrounds library; `vectorize_image` via `vtracer`
@@ -60,6 +61,15 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [ ] `inspect_frame`, `lint` (OpenPencil's 18 rules + presets), `analyze`, `query_nodes`
 - [ ] Perf suite at the MCP boundary + ≥ 30 evals (fake agent replaying recorded calls) incl. review and material tasks — in CI
 - [ ] End-to-end check from Claude Code in a terminal
+
+### Feedback fixes (2026-12-07)
+
+- [x] Ctrl+Z / redo cover agent work, newest first (D-102)
+- [x] Copy, cut, paste of layers and frames; paste HTML from other apps (D-103)
+- [x] Clicks pass through full-size wrappers; second click goes one level in (D-104)
+- [x] Tab open/close motion and sliding highlight (D-105)
+- [x] Roomier inspector; quieter action row and minimap (D-106)
+- [ ] A design-quality pass on what agents make (guide topics with a stronger visual brief, reference pieces) — next
 
 ## Step 6 — Agent harness (Direct mode)
 

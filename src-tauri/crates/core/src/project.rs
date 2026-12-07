@@ -492,6 +492,23 @@ impl Project {
         Ok(true)
     }
 
+    /// Ctrl+Z: the page's most recent step by `user` or any agent, whoever made it.
+    pub fn undo_latest(&mut self, page_id: &str, user: &str) -> Result<bool> {
+        let r = self.page(page_id)?.undo_latest(|a| a == user || a.starts_with("agent:"));
+        let Some((author, ch)) = r else { return Ok(false) };
+        self.store.log(page_id, &author, "undo", "{}")?;
+        self.after_write(page_id, &ch, &format!("{author}/undo"))?;
+        Ok(true)
+    }
+
+    pub fn redo_latest(&mut self, page_id: &str) -> Result<bool> {
+        let r = self.page(page_id)?.redo_latest();
+        let Some((author, ch)) = r else { return Ok(false) };
+        self.store.log(page_id, &author, "redo", "{}")?;
+        self.after_write(page_id, &ch, &format!("{author}/redo"))?;
+        Ok(true)
+    }
+
     pub fn redo(&mut self, page_id: &str, author: &str) -> Result<bool> {
         let ch = self.page(page_id)?.redo(author);
         let Some(ch) = ch else { return Ok(false) };

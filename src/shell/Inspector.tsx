@@ -5,6 +5,7 @@ import * as Tabs from '@radix-ui/react-tabs'
 import { useShallow } from 'zustand/react/shallow'
 import { useSel } from '../canvas/selection'
 import { Design } from '../panels/Design'
+import { Prop, Section } from '../panels/fields'
 import { useSettings } from '../state/settings'
 import { type RightTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
@@ -22,30 +23,12 @@ export const RIGHT_MIN = 240
 export const RIGHT_MAX = 400
 export const RIGHT_DEFAULT = 264
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="border-t border-hairline px-3 pt-3 pb-3.5">
-      <h3 className="t-label mb-2.5 text-ink">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex h-7 items-center gap-2">
-      <span className="t-secondary w-16 shrink-0 text-ink-2">{label}</span>
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
-  )
-}
-
 function PageBackground() {
   const settings = useSettings((s) => s.settings)
   const env = useSettings((s) => s.env)
   const canvasPage = chromeVars(settings, resolveTheme(settings, env))['--canvas-page'] ?? '#f0f1f3'
   return (
-    <div className="flex h-7 items-center gap-2 rounded-control bg-surface-2 pr-2 pl-1 shadow-[inset_0_0_0_1px_var(--hairline)]">
+    <div className="flex h-[30px] items-center gap-2 rounded-control bg-surface-2 pr-2 pl-1 shadow-[inset_0_0_0_1px_var(--hairline)]">
       <span
         className="size-5 rounded-[5px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--text)_14%,transparent)]"
         style={{ background: canvasPage }}
@@ -78,34 +61,34 @@ export function Inspector() {
       >
         <IslandTabs tabs={TABS} value={rightTab} />
         <Tabs.Content value="design" className="min-h-0 flex-1 overflow-auto outline-none">
-          <Section title="Page">
-            <div className="space-y-2">
-              <Field label="Fill">
-                <PageBackground />
-              </Field>
-              <Field label="Grid">
-                <Segmented
-                  label="Dot grid"
-                  size="sm"
-                  stretch
-                  value={showGrid ? 'on' : 'off'}
-                  onChange={(v) => v === (showGrid ? 'off' : 'on') && toggleGrid()}
-                  options={[
-                    { value: 'on', label: 'Dots' },
-                    { value: 'off', label: 'None' },
-                  ]}
-                />
-              </Field>
-            </div>
-          </Section>
           {hasSelection ? (
             <Design />
           ) : (
-            <div className="border-t border-hairline">
-              <Empty art={<IconTile icon={I.move} />} title="Nothing selected">
-                Select a layer to edit its layout, fill and type.
-              </Empty>
-            </div>
+            <>
+              <Section title="Page">
+                <Prop label="Fill">
+                  <PageBackground />
+                </Prop>
+                <Prop label="Grid">
+                  <Segmented
+                    label="Dot grid"
+                    size="sm"
+                    stretch
+                    value={showGrid ? 'on' : 'off'}
+                    onChange={(v) => v === (showGrid ? 'off' : 'on') && toggleGrid()}
+                    options={[
+                      { value: 'on', label: 'Dots' },
+                      { value: 'off', label: 'None' },
+                    ]}
+                  />
+                </Prop>
+              </Section>
+              <div className="border-t border-hairline">
+                <Empty art={<IconTile icon={I.move} />} title="Nothing selected">
+                  Select a layer to edit its layout, fill and type.
+                </Empty>
+              </div>
+            </>
           )}
         </Tabs.Content>
         <Tabs.Content value="prototype" className="min-h-0 flex-1 overflow-auto outline-none">

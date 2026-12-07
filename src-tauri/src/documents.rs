@@ -304,17 +304,18 @@ pub fn doc_unsubscribe(ws: Ws<'_>, project: String, id: u32) -> Result<(), Strin
     })
 }
 
-/// Ctrl+Z: undoes the local user's last change, never an agent's.
+/// Ctrl+Z: undoes the page's most recent change by the person here or an agent working for
+/// them, in the order they were made (D-102).
 #[tauri::command]
 #[specta::specta]
 pub fn doc_undo(ws: Ws<'_>, project: String, page: String) -> Result<bool, String> {
-    ws.with(&project, |p| p.undo(&page, LOCAL_USER))
+    ws.with(&project, |p| p.undo_latest(&page, LOCAL_USER))
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn doc_redo(ws: Ws<'_>, project: String, page: String) -> Result<bool, String> {
-    ws.with(&project, |p| p.redo(&page, LOCAL_USER))
+    ws.with(&project, |p| p.redo_latest(&page))
 }
 
 #[tauri::command]

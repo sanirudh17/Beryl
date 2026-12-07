@@ -8,25 +8,63 @@
 import { useEffect, useRef, useState } from 'react'
 
 export function Row({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-2 gap-2">{children}</div>
+  return <div className="grid grid-cols-2 gap-2.5">{children}</div>
+}
+
+/** A labelled line: the name on the left, its control on the right. */
+export function Prop({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[68px_minmax(0,1fr)] items-center gap-3">
+      <span className="t-secondary truncate text-ink-3">{label}</span>
+      <div className="min-w-0">{children}</div>
+    </div>
+  )
 }
 
 export function Section({
   title,
   children,
   action,
+  count,
+  collapsible = false,
 }: {
   title: string
   children: React.ReactNode
   action?: React.ReactNode
+  /** Shown beside the title of a collapsible section. */
+  count?: number
+  /** Starts closed; the title opens it. */
+  collapsible?: boolean
 }) {
+  const [open, setOpen] = useState(!collapsible)
   return (
-    <section className="border-t border-hairline px-3 pt-3 pb-3.5">
-      <div className="mb-2.5 flex h-4 items-center justify-between">
-        <h3 className="t-label text-ink">{title}</h3>
+    <section className="border-t border-hairline px-4 pt-4 pb-5">
+      <div className={`flex h-5 items-center justify-between ${open ? 'mb-3.5' : ''}`}>
+        {collapsible ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="t-label -ml-1 flex items-center gap-1 rounded-[5px] px-1 text-ink hover:bg-[var(--hover)]"
+          >
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden
+              className={`text-ink-3 transition-transform motion ${open ? 'rotate-90' : ''}`}
+            >
+              <path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+            {title}
+            {count !== undefined && <span className="font-normal text-ink-3">{count}</span>}
+          </button>
+        ) : (
+          <h3 className="t-label text-ink">{title}</h3>
+        )}
         {action}
       </div>
-      <div className="space-y-2">{children}</div>
+      {open && <div className="space-y-3">{children}</div>}
     </section>
   )
 }
@@ -56,6 +94,8 @@ const fmt = (n: number) => String(Math.round(n * 100) / 100)
 
 interface NumProps {
   label: string
+  /** The name read out, when the visible label is shorter ("T" for top padding). */
+  ariaLabel?: string
   /** The value as declared or computed (`12px`, `1.4`, `var(--space-2)`, `auto`). */
   value: string | undefined
   /** Unit added to a bare number. */
@@ -72,6 +112,7 @@ interface NumProps {
 
 export function NumField({
   label,
+  ariaLabel,
   value,
   unit = 'px',
   min,
@@ -101,7 +142,7 @@ export function NumField({
   }
 
   return (
-    <div className="field flex h-7 min-w-0 items-center rounded-control bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
+    <div className="field flex h-[30px] min-w-0 items-center rounded-control bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
       <span
         className={`t-secondary min-w-7 shrink-0 select-none pr-1.5 pl-2 text-ink-3 ${parsed ? 'cursor-ew-resize' : ''}`}
         onPointerDown={(e) => {
@@ -135,7 +176,7 @@ export function NumField({
         </div>
       ) : (
         <input
-          aria-label={label}
+          aria-label={ariaLabel ?? label}
           className={`t-num h-full min-w-0 flex-1 bg-transparent pr-2 text-[12px] outline-none ${computed && draft == null ? 'text-ink-3' : 'text-ink'}`}
           value={draft ?? (parsed ? `${fmt(parsed.n)}${parsed.unit === unit ? '' : parsed.unit}` : (value ?? ''))}
           placeholder={placeholder}
@@ -195,7 +236,7 @@ export function ColorField({
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the value changes
   useEffect(() => setDraft(null), [value])
   return (
-    <div className="flex h-7 min-w-0 items-center gap-1.5 rounded-control bg-surface-2 pr-2 pl-1 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
+    <div className="flex h-[30px] min-w-0 items-center gap-1.5 rounded-control bg-surface-2 pr-2 pl-1 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
       <label className="relative size-5 shrink-0 cursor-pointer" title={`${label} colour`}>
         <span
           className="block size-5 rounded-[5px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--text)_14%,transparent)]"
@@ -230,7 +271,7 @@ export function ColorField({
           aria-label={label}
           className={`t-num h-full min-w-0 flex-1 bg-transparent text-[12px] outline-none ${computed ? 'text-ink-3' : 'text-ink'}`}
           value={draft ?? value ?? ''}
-          placeholder="None"
+          placeholder={`No ${label.toLowerCase()}`}
           onChange={(e) => setDraft(e.target.value)}
           onFocus={(e) => e.currentTarget.select()}
           onKeyDown={(e) => {
@@ -265,7 +306,7 @@ export function TextField({
   const [draft, setDraft] = useState<string | null>(null)
   return (
     <label
-      className={`flex h-7 min-w-0 items-center rounded-control bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)] ${wide ? 'col-span-2' : ''}`}
+      className={`flex h-[30px] min-w-0 items-center rounded-control bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)] ${wide ? 'col-span-2' : ''}`}
     >
       <span className="t-secondary shrink-0 pr-1.5 pl-2 text-ink-3">{label}</span>
       <input

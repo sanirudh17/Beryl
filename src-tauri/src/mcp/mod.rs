@@ -10,6 +10,7 @@
 
 pub mod frame;
 mod guide;
+pub mod shim;
 mod stream;
 mod tools;
 
@@ -289,6 +290,12 @@ async fn serve(app: AppHandle) -> Result<(), String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let mcp = app.state::<Arc<Mcp>>().inner().clone();
     *lock(&mcp.port) = Some(port);
+    // Tells `beryl mcp` (the stdio shim) where the server is.
+    if let Some(dir) = mcp.file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+        let url = format!("http://127.0.0.1:{port}/mcp");
+        let _ = std::fs::write(shim::discovery_file(dir), serde_json::json!({ "url": url }).to_string());
+    }
     tracing::info!(port, "MCP server listening");
     let config = StreamableHttpServerConfig::default()
         .with_allowed_hosts(["127.0.0.1", "localhost"].into_iter().flat_map(|h| [h.to_owned(), format!("{h}:{port}")]))

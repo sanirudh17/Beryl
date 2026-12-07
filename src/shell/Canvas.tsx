@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { installClipboard } from '../canvas/clipboard'
 import {
   deleteSelection,
   duplicateSelection,
@@ -96,10 +97,12 @@ function useCanvasKeys() {
       if (e.key === 'Alt') useLive.getState().set({ alt: false })
     }
     const onBlur = () => useLive.getState().set({ alt: false })
+    const stopClipboard = installClipboard()
     window.addEventListener('keydown', onKey)
     window.addEventListener('keyup', onUp)
     window.addEventListener('blur', onBlur)
     return () => {
+      stopClipboard()
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', onBlur)
