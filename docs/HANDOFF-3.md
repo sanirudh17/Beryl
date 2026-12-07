@@ -292,3 +292,11 @@ _(Append an entry per milestone: done / verified how / left / notes for the revi
   - Studied `DeepanshuMishraa/sheet` (user request, MIT) and logged its adoptable patterns in `docs/RESEARCH.md` for Steps 9b, 10, 11 and 14.
 - **Verified how:** Live in real Tauri app over background CDP (`opencode` + 2nd MCP client + new evals); full gates (`pnpm check`, `pnpm vitest run`, `pnpm playwright test`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`).
 - **Left:** Step 9b (multiplayer) milestones 1–8, then Steps 10–15.
+
+### 2. Step 9b Milestones 1 & 2 — Transport-agnostic y-sync engine + XChaCha20-Poly1305 encryption (`beryl-sync`, D-152)
+- **Done:**
+  - Added minimal sync hooks to `beryl-core::Project` (`SyncSink`, `apply_remote_project`, `is_comment_only_project_update`, `project_state_vector`, `page_state_vector`, `page_diff`, `create_blank`, `put_comment_raw`/`comments_raw`) with zero changes to the CRDT doc schema.
+  - Built `src-tauri/crates/sync` (`beryl-sync`): `protocol.rs` (wire framing, roles, awareness, fragment-only `InviteLink`), `crypto.rs` (256-bit `RoomKey`, HKDF-SHA256, XChaCha20-Poly1305 with random 24-byte nonces, AAD headers, 128-packet sliding replay window, epoch key rotation), and `engine.rs` (`SyncEngine` speaking `yrs::sync::SyncMessage` v1 for project + page docs, awareness relay, and host-side View/Comment/Edit enforcement).
+  - Wrote 11 Rust unit, integration and property tests (`crypto::tests` + `tests/sync_engine.rs`) covering round-trip, tampering, wrong key, replay/reordering, key rotation, encrypted handshake + SQLite restart persistence, 40-case concurrent random-op convergence with zero cycles/orphans, cross-peer claims + user-wins, task-board merge race, per-author undo (never undoing remote peers), and host permission enforcement.
+- **Verified how:** `cargo clippy -p beryl-core -p beryl-sync --all-targets -- -D warnings`, `cargo test -p beryl-sync` (11/11 passed), `cargo deny check`, SPDX and no-API-key checks. (In-process engine + crypto tests; live LAN/WebRTC transports and UI arrive in Milestones 3–8.)
+- **Left:** Step 9b Milestones 3–8 (LAN rooms via mDNS + WS, Internet rooms via str0m + `beryl-relay`, Sharing UI, Presence/Follow UI, Shared agents/task board, and 4-appearance screenshots), then Steps 10–15.

@@ -102,6 +102,10 @@ pub struct DocPatch {
 /// A view's patch sink; it returns false once the view is gone, and is then dropped.
 pub type Subscriber = Box<dyn Fn(&DocPatch) -> bool + Send>;
 
+/// A multiplayer sync sink notified with `(doc_id, origin, raw_yrs_v1_update)` on every write.
+/// Returns false once the session ends, and is then dropped.
+pub type SyncSink = Box<dyn Fn(&str, &str, &[u8]) -> bool + Send>;
+
 /// A claim on a subtree (ARCHITECTURE §2.5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -254,6 +258,7 @@ pub struct Project {
     pages: HashMap<String, Page>,
     mutations: HashMap<String, (i64, OpsResult)>,
     subs: HashMap<String, Vec<(u64, Subscriber)>>,
+    sync_sinks: Vec<(u64, SyncSink)>,
     next_sub: u64,
     since_snapshot: HashMap<String, u32>,
 }
@@ -303,6 +308,30 @@ impl Project {
         Ok(p)
     }
 
+    /// Creates an empty guest project folder with zero pages, ready to receive a host's
+    /// project doc and page docs over multiplayer sync without creating a duplicate Page 1.
+    pub fn create_blank(parent: &Path, name: &str, id: &str) -> Result<Project> {
+        let dir = parent.join(folder_name(name));
+        if dir.exists() {
+            return Err(ProjectError::Exists(dir.display().to_string()));
+        }
+        std::fs::create_dir_all(dir.join("assets"))?;
+        std::fs::create_dir_all(dir.join("exports"))?;
+        let file = ProjectFile {
+            format: FORMAT,
+            id: id.to_owned(),
+            name: name.trim().to_owned(),
+            created: now_ms(),
+        };
+        std::fs::write(
+            dir.join("project.json"),
+            serde_json::to_string_pretty(&file)? + "\n",
+        )?;
+        let store = Store::open(&dir.join("beryl.db"))?;
+        store.set_meta("project_id", &file.id)?;
+        Ok(Project::assemble(dir, file, store, ProjectDoc::new()))
+    }
+
     /// Opens an existing project folder.
     pub fn open(dir: &Path) -> Result<Project> {
         let pj = dir.join("project.json");
@@ -338,6 +367,7 @@ impl Project {
             pages: HashMap::new(),
             mutations: HashMap::new(),
             subs: HashMap::new(),
+            sync_sinks: Vec::new(),
             next_sub: 1,
             since_snapshot: HashMap::new(),
         }
@@ -371,7 +401,29 @@ impl Project {
             })
             .collect();
         self.store.append_updates(PROJECT_PAGE, &rows)?;
+        self.notify_sync(PROJECT_PAGE, &rows);
         Ok(())
+    }
+
+    fn notify_sync(&mut self, doc_id: &str, rows: &[(String, Vec<u8>)]) {
+        if self.sync_sinks.is_empty() {
+            return;
+        }
+        for (origin, update) in rows {
+            self.sync_sinks.retain(|(_, f)| f(doc_id, origin, update));
+        }
+    }
+
+    /// Registers a multiplayer sync sink notified on every persisted project or page update.
+    pub fn add_sync_sink(&mut self, f: SyncSink) -> u64 {
+        let id = self.next_sub;
+        self.next_sub += 1;
+        self.sync_sinks.push((id, f));
+        id
+    }
+
+    pub fn remove_sync_sink(&mut self, id: u64) {
+        self.sync_sinks.retain(|(i, _)| *i != id);
     }
 
     // ---------- pages ----------
@@ -487,6 +539,7 @@ impl Project {
                 .collect();
             let n = rows.len() as u32;
             let seq = self.store.append_updates(page_id, &rows)?;
+            self.notify_sync(page_id, &rows);
             let count = self.since_snapshot.entry(page_id.to_owned()).or_insert(0);
             *count += n;
             if *count >= SNAPSHOT_EVERY {
@@ -967,9 +1020,121 @@ impl Project {
         self.put_task(t, origin)
     }
 
-    /// The project doc's state vector and a diff for a peer (sync, step 9).
+    // ---------- comments (raw JSON entries in project doc; full review layer arrives in step 11) ----------
+
+    pub fn put_comment_raw(&mut self, id: &str, json: &str, origin: &str) -> Result<()> {
+        let comments = self.pdoc.doc.get_or_insert_map("comments");
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with(format!("{origin}/comment").as_str());
+            comments.insert(&mut txn, id, Any::from(json));
+        }
+        self.flush_project()
+    }
+
+    pub fn comments_raw(&self) -> Vec<(String, String)> {
+        let comments = self.pdoc.doc.get_or_insert_map("comments");
+        let txn = self.pdoc.doc.transact();
+        let mut out: Vec<(String, String)> = comments
+            .iter(&txn)
+            .filter_map(|(k, v)| match v {
+                Out::Any(Any::String(s)) => Some((k.to_owned(), s.to_string())),
+                _ => None,
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    /// The project doc's state vector (sync, step 9).
+    pub fn project_state_vector(&self) -> StateVector {
+        self.pdoc.doc.transact().state_vector()
+    }
+
+    /// The project doc's diff for a peer (sync, step 9).
     pub fn project_diff(&self, sv: &StateVector) -> Vec<u8> {
         self.pdoc.doc.transact().encode_state_as_update_v1(sv)
+    }
+
+    /// A page doc's state vector (sync, step 9).
+    pub fn page_state_vector(&mut self, page_id: &str) -> Result<StateVector> {
+        Ok(self.page(page_id)?.state_vector())
+    }
+
+    /// A page doc's diff for a peer (sync, step 9).
+    pub fn page_diff(&mut self, page_id: &str, sv: &StateVector) -> Result<Vec<u8>> {
+        Ok(self.page(page_id)?.encode_diff(sv))
+    }
+
+    /// Applies an encoded project-doc update from a remote peer (`remote:<peer>`), persists it,
+    /// and returns which shared project maps changed (e.g. `pages`, `claims`, `tasks`, `comments`).
+    pub fn apply_remote_project(&mut self, update: &[u8], peer: &str) -> Result<Vec<String>> {
+        use yrs::DeepObservable as _;
+        let up = Update::decode_v1(update).map_err(|e| ProjectError::Doc(e.to_string()))?;
+        let touched: Arc<Mutex<Vec<String>>> = Arc::default();
+        let mut keys = Vec::new();
+        for name in PROJECT_MAPS {
+            let map = self.pdoc.doc.get_or_insert_map(*name);
+            let t = touched.clone();
+            let n = (*name).to_owned();
+            let sub_key = format!("beryl-remote-watch-{name}");
+            map.observe_deep(sub_key.clone(), move |_, events| {
+                if events.iter().next().is_some() {
+                    let mut list = t.lock().expect("touched");
+                    if !list.contains(&n) {
+                        list.push(n.clone());
+                    }
+                }
+            });
+            keys.push((*name, sub_key));
+        }
+        let origin = format!("remote:{peer}");
+        let res = {
+            let mut txn = self.pdoc.doc.transact_mut_with(origin.as_str());
+            txn.apply_update(up).map_err(|e| ProjectError::Doc(e.to_string()))
+        };
+        for (name, sub_key) in keys {
+            let map = self.pdoc.doc.get_or_insert_map(name);
+            map.unobserve_deep(sub_key);
+        }
+        res?;
+        self.flush_project()?;
+        let changed = std::mem::take(&mut *touched.lock().expect("touched"));
+        Ok(changed)
+    }
+
+    /// Verifies whether a project-doc update only touches `comments` / `annotations` (for
+    /// comment-only guest enforcement on the host, BUILD §9 & ARCHITECTURE §2.8).
+    pub fn is_comment_only_project_update(&self, update: &[u8]) -> Result<bool> {
+        use yrs::DeepObservable as _;
+        let scratch = ProjectDoc::new();
+        let base = self.project_diff(&StateVector::default());
+        let base_up = Update::decode_v1(&base).map_err(|e| ProjectError::Doc(e.to_string()))?;
+        scratch
+            .doc
+            .transact_mut_with("system:check")
+            .apply_update(base_up)
+            .map_err(|e| ProjectError::Doc(e.to_string()))?;
+
+        let forbidden = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        for name in PROJECT_MAPS {
+            if matches!(*name, "comments" | "annotations") {
+                continue;
+            }
+            let map = scratch.doc.get_or_insert_map(*name);
+            let flag = forbidden.clone();
+            map.observe_deep(format!("check-{name}"), move |_, events| {
+                if events.iter().next().is_some() {
+                    flag.store(true, std::sync::atomic::Ordering::Release);
+                }
+            });
+        }
+        let incoming = Update::decode_v1(update).map_err(|e| ProjectError::Doc(e.to_string()))?;
+        scratch
+            .doc
+            .transact_mut_with("remote:check")
+            .apply_update(incoming)
+            .map_err(|e| ProjectError::Doc(e.to_string()))?;
+        Ok(!forbidden.load(std::sync::atomic::Ordering::Acquire))
     }
 }
 
