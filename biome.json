@@ -11,7 +11,9 @@
       "!src-tauri/gen",
       "!docs",
       "!test-results",
-      "!playwright-report"
+      "!playwright-report",
+      "!.impeccable",
+      "!src-tauri/crates/core/assets/tailwind-theme.css"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },

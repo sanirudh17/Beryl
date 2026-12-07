@@ -29,13 +29,21 @@ const inner = (svg) =>
     .replace(/\s*\/>/g, '/>')
     .trim()
 
-const STROKE = { fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+const STROKE = {
+  fill: 'none',
+  stroke: 'currentColor',
+  'stroke-width': '2',
+  'stroke-linecap': 'round',
+  'stroke-linejoin': 'round',
+}
 
 function write(set) {
   const json = JSON.stringify(set)
   const z = deflateSync(Buffer.from(json), { level: 9 })
   writeFileSync(join(OUT, `${set.id}.json.z`), z)
-  console.log(`${set.id}: ${set.icons.length} icons, ${(json.length / 1024).toFixed(0)} KB → ${(z.length / 1024).toFixed(0)} KB`)
+  console.log(
+    `${set.id}: ${set.icons.length} icons, ${(json.length / 1024).toFixed(0)} KB → ${(z.length / 1024).toFixed(0)} KB`,
+  )
 }
 
 // Lucide (ISC)
@@ -48,7 +56,15 @@ function write(set) {
       const name = f.slice(0, -4)
       return [name, (tags[name] ?? []).join(' '), inner(readFileSync(join(dir, f), 'utf8'))]
     })
-  write({ id: 'lucide', name: 'Lucide', license: 'ISC', url: 'https://lucide.dev', viewBox: '0 0 24 24', attrs: STROKE, icons })
+  write({
+    id: 'lucide',
+    name: 'Lucide',
+    license: 'ISC',
+    url: 'https://lucide.dev',
+    viewBox: '0 0 24 24',
+    attrs: STROKE,
+    icons,
+  })
 }
 
 // Tabler, outline (MIT)
@@ -60,10 +76,21 @@ function write(set) {
     .map((f) => {
       const name = f.slice(0, -4)
       const m = meta[name]
-      const body = inner(readFileSync(join(dir, f), 'utf8')).replace(/<path stroke="none" d="M0 0h24v24H0z" fill="none"\/>/, '')
+      const body = inner(readFileSync(join(dir, f), 'utf8')).replace(
+        /<path stroke="none" d="M0 0h24v24H0z" fill="none"\/>/,
+        '',
+      )
       return [name, [...(m?.tags ?? []), m?.category ?? ''].join(' ').trim(), body]
     })
-  write({ id: 'tabler', name: 'Tabler Icons', license: 'MIT', url: 'https://tabler.io/icons', viewBox: '0 0 24 24', attrs: STROKE, icons })
+  write({
+    id: 'tabler',
+    name: 'Tabler Icons',
+    license: 'MIT',
+    url: 'https://tabler.io/icons',
+    viewBox: '0 0 24 24',
+    attrs: STROKE,
+    icons,
+  })
 }
 
 // Phosphor, regular (MIT)
@@ -75,7 +102,15 @@ function write(set) {
     [...m.tags.filter((t) => !t.startsWith('*')), ...m.categories].join(' '),
     inner(readFileSync(join(dir, `${m.name}.svg`), 'utf8')),
   ])
-  write({ id: 'phosphor', name: 'Phosphor', license: 'MIT', url: 'https://phosphoricons.com', viewBox: '0 0 256 256', attrs: { fill: 'currentColor' }, icons })
+  write({
+    id: 'phosphor',
+    name: 'Phosphor',
+    license: 'MIT',
+    url: 'https://phosphoricons.com',
+    viewBox: '0 0 256 256',
+    attrs: { fill: 'currentColor' },
+    icons,
+  })
 }
 
 // Simple Icons: brand logos (CC0 data; the marks are their owners' trademarks)
@@ -84,5 +119,13 @@ function write(set) {
   const icons = Object.values(si)
     .filter((v) => v && typeof v === 'object' && v.slug && v.path)
     .map((v) => [v.slug, [v.title, ...(v.aliases?.aka ?? [])].join(' | '), v.path, v.hex])
-  write({ id: 'simple-icons', name: 'Simple Icons', license: 'CC0-1.0 (logos are trademarks of their owners)', url: 'https://simpleicons.org', viewBox: '0 0 24 24', attrs: {}, icons })
+  write({
+    id: 'simple-icons',
+    name: 'Simple Icons',
+    license: 'CC0-1.0 (logos are trademarks of their owners)',
+    url: 'https://simpleicons.org',
+    viewBox: '0 0 24 24',
+    attrs: {},
+    icons,
+  })
 }

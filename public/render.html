@@ -5,7 +5,7 @@
   scripts, then reports ready once the design's fonts and images have loaded. It has no access to
   Beryl's commands (no capability names this window).
 -->
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <style>
@@ -22,8 +22,8 @@
         document.body.replaceChildren()
         const f = document.createElement('iframe')
         f.setAttribute('sandbox', 'allow-same-origin')
-        f.style.width = w + 'px'
-        f.style.height = h + 'px'
+        f.style.width = `${w}px`
+        f.style.height = `${h}px`
         f.onload = async () => {
           try {
             const d = f.contentDocument

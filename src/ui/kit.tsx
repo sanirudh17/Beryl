@@ -47,7 +47,10 @@ export function useThumb(ref: { current: HTMLElement | null }, selector: string,
         observed.current = { el: strip, ro }
       }
       const el = strip.querySelector<HTMLElement>(selector)
-      if (!el) return setThumb(null)
+      if (!el) {
+        setThumb(null)
+        return
+      }
       const next = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }
       setThumb((t) =>
         t && t.x === next.x && t.y === next.y && t.w === next.w && t.h === next.h ? t : { ...next, slide: t !== null },
