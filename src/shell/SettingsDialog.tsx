@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Settings: a tinted navigation rail beside one calm, scannable pane (D-120, D-125).
- * Hedvig Letters Serif sets the dialog and section headings; Schibsted Grotesk carries labels and
- * prose; IBM Plex Mono holds paths, model counts, hex values and key hints.
+ * Settings: minimal, compact editorial layout on one calm surface (D-125, D-126).
+ * No boxes-around-boxes or oversized tiles — restrained desktop proportions with Hedvig Letters
+ * Serif headings, Schibsted Grotesk labels and IBM Plex Mono strictly for data and paths.
  */
 
 import * as Dialog from '@radix-ui/react-dialog'
+import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Slider from '@radix-ui/react-slider'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -19,42 +20,31 @@ import { contrast, customAccent } from '../ui/color'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
-import { AgentMark, useAgents } from './agents'
+import { AgentMark, type AgentModel, useAgents } from './agents'
 
-const SECTIONS: { id: SettingsSection; label: string; icon: IconType; lede: string }[] = [
-  { id: 'appearance', label: 'Appearance', icon: I.paint, lede: 'How Beryl looks around your work.' },
-  {
-    id: 'agents',
-    label: 'Agents',
-    icon: I.agent,
-    lede: 'Your installed coding agents, live model catalogs, and local MCP bridge.',
-  },
-  { id: 'projects', label: 'Projects', icon: I.folder, lede: 'Default folder, automatic saving, and recent work.' },
-  { id: 'shortcuts', label: 'Shortcuts', icon: I.keyboard, lede: 'Every key Beryl listens for.' },
-  { id: 'about', label: 'About', icon: I.info, lede: 'Local-first design canvas, licence and open-source credits.' },
+const SECTIONS: { id: SettingsSection; label: string; icon: IconType }[] = [
+  { id: 'appearance', label: 'Appearance', icon: I.paint },
+  { id: 'agents', label: 'Agents', icon: I.agent },
+  { id: 'projects', label: 'Projects', icon: I.folder },
+  { id: 'shortcuts', label: 'Shortcuts', icon: I.keyboard },
+  { id: 'about', label: 'About', icon: I.info },
 ]
 
-/** A titled group of rows in one soft surface; `bare` leaves children to lay out their own grid. */
-function Group({
-  title,
-  action,
-  children,
-  bare,
-}: {
-  title?: string
-  action?: ReactNode
-  children: ReactNode
-  bare?: boolean
-}) {
+/** A flat, compact section separated by space and one quiet hairline. */
+function Section({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="mt-7 first:mt-0">
+    <section className="mt-6 first:mt-0">
       {(title || action) && (
-        <div className="mb-2.5 flex items-center justify-between gap-3 px-1">
-          {title ? <h3 className="settings-group-title">{title}</h3> : <span />}
+        <div className="mb-0.5 flex items-center justify-between gap-3 border-b border-hairline pb-1.5">
+          {title ? (
+            <h3 className="text-[11px] leading-4 font-medium tracking-[0.02em] text-ink-3">{title}</h3>
+          ) : (
+            <span />
+          )}
           {action}
         </div>
       )}
-      {bare ? children : <div className="settings-card overflow-hidden">{children}</div>}
+      <div className="divide-y divide-hairline">{children}</div>
     </section>
   )
 }
@@ -62,29 +52,24 @@ function Group({
 function Row({
   label,
   hint,
-  meta,
   children,
   below,
 }: {
   label: string
   hint?: ReactNode
-  meta?: ReactNode
   children?: ReactNode
   below?: ReactNode
 }) {
   return (
-    <div className="settings-row px-4 py-3.5">
-      <div className="flex min-h-8 items-center gap-6">
+    <div className="py-2.5">
+      <div className="flex min-h-7 items-center gap-5">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="text-[13px] leading-5 font-medium text-ink">{label}</span>
-            {meta}
-          </div>
-          {hint && <p className="mt-0.5 max-w-[52ch] text-[12.5px] leading-[18px] text-ink-2">{hint}</p>}
+          <div className="text-[12.5px] leading-[18px] font-medium text-ink">{label}</div>
+          {hint && <p className="mt-0.5 max-w-[46ch] text-[11.5px] leading-4 text-ink-3">{hint}</p>}
         </div>
         {children && <div className="flex shrink-0 items-center">{children}</div>}
       </div>
-      {below && <div className="mt-3.5">{below}</div>}
+      {below && <div className="mt-2.5">{below}</div>}
     </div>
   )
 }
@@ -125,7 +110,7 @@ function Swatch({
       title={label}
       onClick={onClick}
       className={cx(
-        'swatch relative flex size-7 items-center justify-center rounded-full',
+        'swatch relative flex size-5 items-center justify-center rounded-full',
         on ? 'swatch-on' : 'swatch-off',
       )}
       style={{ background: colour }}
@@ -133,8 +118,8 @@ function Swatch({
       {children}
       {on && colour && (
         <I.check
-          size={13}
-          strokeWidth={2.2}
+          size={10}
+          strokeWidth={2.5}
           className="relative"
           style={{ color: colour.startsWith('#') ? tickOn(colour) : 'var(--text)' }}
         />
@@ -143,7 +128,7 @@ function Swatch({
   )
 }
 
-/** A miniature Beryl window drawn in the colours of a theme and material. */
+/** A small miniature Beryl window drawn in the colours of a theme and material. */
 function Miniature({ theme, glass }: { theme: 'light' | 'dark' | 'split'; glass?: boolean }) {
   const pal = (t: 'light' | 'dark') =>
     t === 'light'
@@ -193,26 +178,20 @@ function Miniature({ theme, glass }: { theme: 'light' | 'dark' | 'split'; glass?
   )
 }
 
+/** Compact, modestly sized preview tiles (like macOS Settings) rather than oversized cards. */
 function Tiles<T extends string>({
   label,
   value,
   onChange,
   options,
-  cols = 3,
 }: {
   label: string
   value: T
   onChange: (v: T) => void
-  options: { value: T; label: string; note?: string; art: ReactNode }[]
-  cols?: 2 | 3
+  options: { value: T; label: string; art: ReactNode }[]
 }) {
   return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      onKeyDown={radioKeys}
-      className={cx('grid gap-3', cols === 2 ? 'grid-cols-2' : 'grid-cols-3')}
-    >
+    <div role="radiogroup" aria-label={label} onKeyDown={radioKeys} className="flex flex-wrap gap-2.5">
       {options.map((o) => {
         const on = o.value === value
         return (
@@ -225,32 +204,28 @@ function Tiles<T extends string>({
             aria-label={o.label}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
-            className="group flex min-w-0 flex-col gap-2 text-left outline-none"
+            className="group flex w-[92px] flex-col gap-1.5 text-left outline-none"
           >
             <span
               className={cx(
-                'tile-art relative block overflow-hidden rounded-[10px]',
-                cols === 2 ? 'aspect-[16/9]' : 'aspect-[120/76]',
+                'tile-art relative block aspect-[120/76] w-full overflow-hidden rounded-[7px]',
                 on && 'tile-on',
               )}
             >
               {o.art}
               {on && (
-                <span className="tile-check absolute top-2 right-2 flex size-[18px] items-center justify-center rounded-full">
-                  <I.check size={11} strokeWidth={2.4} />
+                <span className="tile-check absolute top-1 right-1 flex size-3.5 items-center justify-center rounded-full">
+                  <I.check size={9} strokeWidth={2.6} />
                 </span>
               )}
             </span>
-            <span className="flex items-baseline justify-between gap-2 px-0.5">
-              <span
-                className={cx(
-                  'text-[12.5px] leading-4 font-medium transition-colors motion',
-                  on ? 'text-ink' : 'text-ink-2 group-hover:text-ink',
-                )}
-              >
-                {o.label}
-              </span>
-              {o.note && <span className="text-[11px] leading-4 text-ink-3">{o.note}</span>}
+            <span
+              className={cx(
+                'px-0.5 text-[11.5px] leading-3.5 font-medium transition-colors motion',
+                on ? 'text-ink' : 'text-ink-3 group-hover:text-ink',
+              )}
+            >
+              {o.label}
             </span>
           </button>
         )
@@ -266,112 +241,70 @@ function Appearance() {
   const custom = customAccent(settings.accent.customHue ?? 255)
   const presets = Object.keys(ACCENT_PRESETS) as (keyof typeof ACCENT_PRESETS)[]
   const setAccent = (preset: AccentPreset) => update((s) => ({ ...s, accent: { ...s.accent, preset } }))
-  const activeHex =
-    settings.accent.preset === 'custom'
-      ? custom[theme]
-      : settings.accent.preset === 'graphite'
-        ? theme === 'light'
-          ? '#111315'
-          : '#ededed'
-        : ACCENT_PRESETS[settings.accent.preset][theme]
-  const activeCanvasColour =
-    settings.canvasBg.preset === 'custom'
-      ? settings.canvasBg.custom
-      : (CANVAS_SWATCHES.find((c) => c.id === settings.canvasBg.preset)?.colour ?? 'var(--canvas)')
 
   return (
     <>
-      <Group title="Theme & material">
-        <Row
-          label="Colour mode"
-          hint="Follows Windows automatically until you choose light or dark."
-          below={
-            <Tiles
-              label="Theme"
-              value={settings.theme}
-              onChange={(t) => update((s) => ({ ...s, theme: t }))}
-              options={[
-                { value: 'light', label: 'Light', art: <Miniature theme="light" /> },
-                { value: 'dark', label: 'Dark', art: <Miniature theme="dark" /> },
-                { value: 'system', label: 'Match Windows', art: <Miniature theme="split" /> },
-              ]}
-            />
-          }
-        />
-        <Row
-          label="Window material"
-          hint={
-            blocker
-              ? GLASS_BLOCKER_NOTE[blocker]
-              : 'Glass blurs your desktop behind panels while the canvas stays solid and colour-accurate.'
-          }
-          below={
-            <Tiles
-              label="Material"
-              cols={2}
-              value={settings.material}
-              onChange={(material) => update((s) => ({ ...s, material }))}
-              options={[
-                { value: 'solid', label: 'Solid', note: 'Default', art: <Miniature theme={theme} /> },
-                { value: 'glass', label: 'Glass', note: 'Acrylic blur', art: <Miniature theme={theme} glass /> },
-              ]}
-            />
-          }
-        />
-        {settings.material === 'glass' && !blocker && (
-          <Row
-            label="Glass transparency"
-            meta={
-              <span className="t-num rounded-[5px] bg-[var(--hover)] px-1.5 py-0.5 text-[11px] text-ink-2">
-                {settings.glassTransparency ?? 50}%
-              </span>
-            }
-            hint="Lower is more frosted and easier to read; higher lets more of your desktop through."
-            below={
-              <div className="flex items-center gap-4">
-                <span className="t-secondary text-ink-3">Frosted</span>
-                <Slider.Root
-                  className="relative flex h-5 flex-1 touch-none items-center"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={[settings.glassTransparency ?? 50]}
-                  onValueChange={([t]) => update((s) => ({ ...s, glassTransparency: t ?? 50 }))}
-                  aria-label="Glass transparency"
-                >
-                  <Slider.Track className="slider-track relative h-1.5 flex-1 rounded-full">
-                    <Slider.Range className="slider-range absolute h-full rounded-full" />
-                  </Slider.Track>
-                  <Slider.Thumb
-                    aria-label="Glass transparency"
-                    className="block size-[18px] rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_2px_6px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
-                  />
-                </Slider.Root>
-                <span className="t-secondary text-ink-3">Clear</span>
-              </div>
-            }
+      <Section title="Theme & material">
+        <Row label="Colour mode">
+          <Tiles
+            label="Theme"
+            value={settings.theme}
+            onChange={(t) => update((s) => ({ ...s, theme: t }))}
+            options={[
+              { value: 'light', label: 'Light', art: <Miniature theme="light" /> },
+              { value: 'dark', label: 'Dark', art: <Miniature theme="dark" /> },
+              { value: 'system', label: 'Match Windows', art: <Miniature theme="split" /> },
+            ]}
           />
+        </Row>
+        <Row label="Material" hint={blocker ? GLASS_BLOCKER_NOTE[blocker] : undefined}>
+          <Tiles
+            label="Material"
+            value={settings.material}
+            onChange={(material) => update((s) => ({ ...s, material }))}
+            options={[
+              { value: 'solid', label: 'Solid', art: <Miniature theme={theme} /> },
+              { value: 'glass', label: 'Glass', art: <Miniature theme={theme} glass /> },
+            ]}
+          />
+        </Row>
+        {settings.material === 'glass' && !blocker && (
+          <Row label="Transparency">
+            <div className="flex w-[220px] items-center gap-3">
+              <Slider.Root
+                className="relative flex h-5 flex-1 touch-none items-center"
+                min={0}
+                max={100}
+                step={1}
+                value={[settings.glassTransparency ?? 50]}
+                onValueChange={([t]) => update((s) => ({ ...s, glassTransparency: t ?? 50 }))}
+                aria-label="Glass transparency"
+              >
+                <Slider.Track className="slider-track relative h-1 flex-1 rounded-full">
+                  <Slider.Range className="slider-range absolute h-full rounded-full" />
+                </Slider.Track>
+                <Slider.Thumb
+                  aria-label="Glass transparency"
+                  className="block size-3.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.16),0_1px_3px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
+                />
+              </Slider.Root>
+              <span className="t-num w-8 text-right text-[11.5px] text-ink-3">{settings.glassTransparency ?? 50}%</span>
+            </div>
+          </Row>
         )}
-      </Group>
+      </Section>
 
-      <Group title="Colour">
+      <Section title="Colour">
         <Row
           label="Accent"
-          meta={
-            <span className="t-num rounded-[5px] bg-[var(--hover)] px-1.5 py-0.5 text-[11px] text-ink-2">
-              {ACCENT_LABELS[settings.accent.preset]} · {activeHex.toUpperCase()}
-            </span>
-          }
           hint={
-            settings.accent.preset === 'graphite'
-              ? 'Monochrome chrome. Canvas selection stays blue so outlines always read clearly.'
-              : settings.accent.preset === 'custom' && !custom.reachable
-                ? 'This hue cannot reach readable contrast in both themes, so Beryl uses the closest readable shade.'
-                : 'Colours Beryl’s own selection, focus rings and active states, never your designs.'
+            settings.accent.preset === 'custom' && !custom.reachable
+              ? 'Closest readable shade for contrast.'
+              : ACCENT_LABELS[settings.accent.preset]
           }
           below={
             settings.accent.preset === 'custom' && (
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3">
                 <Slider.Root
                   className="relative flex h-5 flex-1 touch-none items-center"
                   min={0}
@@ -382,7 +315,7 @@ function Appearance() {
                   aria-label="Accent hue"
                 >
                   <Slider.Track
-                    className="relative h-2.5 flex-1 rounded-full"
+                    className="relative h-2 flex-1 rounded-full"
                     style={{
                       background: 'linear-gradient(90deg in oklch longer hue, oklch(0.6 0.15 0), oklch(0.6 0.15 359))',
                     }}
@@ -391,10 +324,10 @@ function Appearance() {
                   </Slider.Track>
                   <Slider.Thumb
                     aria-label="Accent hue"
-                    className="block size-[18px] rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_2px_6px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
+                    className="block size-3.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.16),0_1px_3px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
                   />
                 </Slider.Root>
-                <span className="t-num w-10 text-right text-[12px] text-ink-2">
+                <span className="t-num w-8 text-right text-[11.5px] text-ink-3">
                   {Math.round(settings.accent.customHue ?? 255)}°
                 </span>
               </div>
@@ -436,9 +369,10 @@ function Appearance() {
             </Swatch>
           </div>
         </Row>
-        <Row label="Chrome tone" hint="Subtly shifts panel and title-bar greys cooler or warmer.">
+        <Row label="Chrome tone">
           <Segmented
             label="Chrome tone"
+            size="sm"
             value={settings.tone}
             onChange={(tone) => update((s) => ({ ...s, tone }))}
             options={[
@@ -448,19 +382,16 @@ function Appearance() {
             ]}
           />
         </Row>
-      </Group>
+      </Section>
 
-      <Group title="Canvas">
-        <Row
-          label="Default background"
-          hint="Applied to new pages. Individual pages can override this in the inspector."
-        >
+      <Section title="Canvas">
+        <Row label="Default background">
           <div className="flex items-center gap-2.5">
             <div
               role="radiogroup"
               aria-label="Canvas background"
               onKeyDown={radioKeys}
-              className="flex items-center gap-2"
+              className="flex items-center gap-1.5"
             >
               {CANVAS_SWATCHES.map((c) => (
                 <Swatch
@@ -472,13 +403,8 @@ function Appearance() {
                 />
               ))}
             </div>
-            <label className="field flex h-8 items-center gap-1.5 rounded-control px-2.5">
-              <span
-                aria-hidden
-                className="size-3 shrink-0 rounded-[3px] shadow-[inset_0_0_0_1px_var(--border)]"
-                style={{ background: activeCanvasColour }}
-              />
-              <span className="t-num text-[12px] text-ink-3">#</span>
+            <label className="field flex h-7 items-center gap-1 rounded-control px-2">
+              <span className="t-num text-[11.5px] text-ink-3">#</span>
               <input
                 aria-label="Custom canvas colour"
                 defaultValue={settings.canvasBg.custom.replace('#', '')}
@@ -489,18 +415,18 @@ function Appearance() {
                   if (/^[0-9a-f]{6}$/i.test(v))
                     update((s) => ({ ...s, canvasBg: { preset: 'custom', custom: `#${v}` } }))
                 }}
-                className="t-num w-[52px] bg-transparent text-[12px] text-ink uppercase outline-none"
+                className="t-num w-[46px] bg-transparent text-[11.5px] text-ink uppercase outline-none"
               />
             </label>
           </div>
         </Row>
-      </Group>
+      </Section>
     </>
   )
 }
 
-const SHORTCUTS: { title: string; grid?: boolean; rows: [string, string][] }[] = [
-  { title: 'Tools', grid: true, rows: TOOLS.map((t): [string, string] => [t.label, t.key]) },
+const SHORTCUTS: { title: string; rows: [string, string][] }[] = [
+  { title: 'Tools', rows: TOOLS.map((t): [string, string] => [t.label, t.key]) },
   {
     title: 'Files and projects',
     rows: [
@@ -549,63 +475,44 @@ function Shortcuts() {
 
   return (
     <>
-      <div className="field mb-6 flex h-9 items-center gap-2 rounded-control px-3">
-        <I.search size={15} className="text-ink-3" />
+      <div className="field mb-5 flex h-8 items-center gap-2 rounded-control px-2.5">
+        <I.search size={14} className="text-ink-3" />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter shortcuts…"
-          aria-label="Filter shortcuts"
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3"
+          placeholder="Search shortcuts…"
+          aria-label="Search shortcuts"
+          className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
         />
         {query && (
           <IconButton
             icon={I.close}
             label="Clear search"
-            iconSize={13}
-            className="size-6"
+            iconSize={12}
+            className="size-5"
             onClick={() => setQuery('')}
           />
         )}
       </div>
 
       {filtered.length === 0 ? (
-        <div className="settings-card px-4 py-8 text-center text-[13px] text-ink-3">No shortcuts match “{query}”.</div>
+        <p className="py-6 text-center text-[12.5px] text-ink-3">No shortcuts match “{query}”.</p>
       ) : (
         filtered.map((g) => (
-          <Group key={g.title} title={g.title}>
-            {g.grid && !q ? (
-              <div className="grid grid-cols-3">
-                {g.rows.map(([label, keys], i) => (
-                  <div
-                    key={label}
-                    className={cx(
-                      'flex h-10 items-center justify-between gap-2 px-4',
-                      i >= 3 && 'border-t border-hairline',
-                      i % 3 !== 0 && 'border-l border-hairline',
-                    )}
-                  >
-                    <span className="truncate text-[13px] text-ink">{label}</span>
-                    <Kbd>{keys}</Kbd>
-                  </div>
-                ))}
+          <Section key={g.title} title={g.title}>
+            {g.rows.map(([label, keys]) => (
+              <div key={label} className="flex h-8 items-center justify-between">
+                <span className="text-[12.5px] text-ink">{label}</span>
+                <Kbd>{keys}</Kbd>
               </div>
-            ) : (
-              g.rows.map(([label, keys]) => (
-                <div key={label} className="settings-row flex h-10 items-center justify-between px-4">
-                  <span className="text-[13px] text-ink">{label}</span>
-                  <Kbd>{keys}</Kbd>
-                </div>
-              ))
-            )}
-          </Group>
+            ))}
+          </Section>
         ))
       )}
     </>
   )
 }
 
-/** A value to read and copy: a path, URL or command, in mono, with a copy button. */
 function CopyField({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -614,14 +521,14 @@ function CopyField({ value, label }: { value: string; label: string }) {
     return () => clearTimeout(t)
   }, [copied])
   return (
-    <div className="field flex h-8 min-w-0 items-center gap-1 rounded-control pr-1 pl-2.5">
-      <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-2" title={value}>
+    <div className="field flex h-7 min-w-0 items-center gap-1 rounded-control pr-0.5 pl-2">
+      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-2" title={value}>
         {value}
       </span>
       <IconButton
         icon={copied ? I.check : I.copy}
         label={copied ? 'Copied' : `Copy ${label}`}
-        iconSize={14}
+        iconSize={13}
         className="size-6"
         onClick={() => {
           void navigator.clipboard.writeText(value).then(() => setCopied(true))
@@ -633,16 +540,62 @@ function CopyField({ value, label }: { value: string; label: string }) {
 
 function Status({ on, children }: { on: boolean; children: ReactNode }) {
   return (
-    <span className="flex items-center gap-2 text-[12.5px] text-ink-2">
+    <span className="flex items-center gap-1.5 text-[12px] text-ink-2">
       <span className={cx('status-dot', on && 'status-dot-on')} aria-hidden />
       {children}
     </span>
   )
 }
 
+/** Quiet inline model picker on each installed agent row. */
+function InlineModelSelect({
+  agentId,
+  models,
+  selectedId,
+  onSelect,
+}: {
+  agentId: string
+  models: AgentModel[]
+  selectedId: string
+  onSelect: (modelId: string) => void
+}) {
+  const current = models.find((m) => m.id === selectedId) ?? models[0]
+  return (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <button
+          type="button"
+          onClick={(e) => e.stopPropagation()}
+          className="flex h-7 max-w-[180px] items-center gap-1 rounded-control px-2 text-[12px] text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
+        >
+          <span className="truncate">{current?.label}</span>
+          <I.chevronDown size={12} className="shrink-0 text-ink-3" />
+        </button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-[60] max-h-64 w-60 overflow-y-auto p-1">
+          <Menu.RadioGroup value={current?.id ?? ''} onValueChange={onSelect}>
+            {models.map((m) => (
+              <Menu.RadioItem key={m.id} value={m.id} className="menu-row">
+                <AgentMark id={agentId} size={14} bare />
+                <span className="min-w-0 flex-1 truncate text-[12.5px]">{m.label}</span>
+                <Menu.ItemIndicator>
+                  <I.check size={13} className="text-accent" />
+                </Menu.ItemIndicator>
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+}
+
 function Agents() {
-  const { list, chosen, chosenModel, modelsByAgent, modelsLoading, load, loadModels, choose } = useAgents()
+  const { list, chosen, chosenModel, modelsByAgent, modelsLoading, load, loadModels, choose, chooseModel } = useAgents()
   const [mcp, setMcp] = useState<{ url: string | null; tools: number } | null>(null)
+  const [showMissing, setShowMissing] = useState(false)
+
   useEffect(() => {
     void load()
     if (!inTauri) return
@@ -661,169 +614,115 @@ function Agents() {
 
   const installed = (list ?? []).filter((a) => a.path)
   const missing = (list ?? []).filter((a) => !a.path)
-  const totalModels = installed.reduce((n, a) => n + (modelsByAgent[a.id]?.length ?? 0), 0)
 
   return (
     <>
-      <Group
-        title={
-          list === null
-            ? 'Checking installed agents…'
-            : installed.length > 0
-              ? `Installed on this computer · ${installed.length} of ${list.length}`
-              : 'Installed on this computer'
-        }
+      <Section
+        title="Installed agents"
         action={
           inTauri && installed.length > 0 ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={I.restore}
+            <button
+              type="button"
               disabled={modelsLoading}
               onClick={() => void loadModels(true)}
+              className="text-[11.5px] text-ink-3 transition-colors motion hover:text-ink disabled:opacity-45"
             >
-              {modelsLoading ? 'Probing…' : 'Refresh models'}
-            </Button>
+              {modelsLoading ? 'Refreshing…' : 'Refresh'}
+            </button>
           ) : null
         }
-        bare
       >
         {installed.length > 0 ? (
-          <div
-            role="radiogroup"
-            aria-label="Default agent"
-            onKeyDown={radioKeys}
-            className="settings-card overflow-hidden"
-          >
+          <div role="radiogroup" aria-label="Default agent" onKeyDown={radioKeys} className="divide-y divide-hairline">
             {installed.map((a) => {
               const on = a.id === chosen
               const models = modelsByAgent[a.id] ?? []
-              const activeModel =
-                (on && chosenModel ? models.find((m) => m.id === chosenModel) : null) ??
-                models.find((m) => m.default) ??
-                models[0]
+              const activeModelId =
+                (on && chosenModel && models.some((m) => m.id === chosenModel) ? chosenModel : null) ??
+                models.find((m) => m.default)?.id ??
+                models[0]?.id ??
+                ''
               return (
-                // biome-ignore lint/a11y/useSemanticElements: a row acting as a radio; radioKeys moves it
-                <button
-                  key={a.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  tabIndex={on ? 0 : -1}
-                  onClick={() => choose(a.id)}
-                  className={cx(
-                    'settings-row agent-row flex w-full items-center gap-3.5 px-4 py-3.5 text-left',
-                    on && 'agent-row-on',
-                  )}
-                >
-                  <AgentMark id={a.id} size={34} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="text-[13.5px] leading-5 font-medium text-ink">{a.name}</span>
-                      <span
-                        className="rounded-[5px] bg-[var(--hover)] px-1.5 py-0.5 font-mono text-[10.5px] leading-3 text-ink-3"
-                        title={a.path ?? undefined}
-                      >
-                        {a.command}
+                <div key={a.id} className="flex items-center gap-3 py-2.5">
+                  {/* biome-ignore lint/a11y/useSemanticElements: radio button inside row so the model menu stays independent */}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    tabIndex={on ? 0 : -1}
+                    onClick={() => choose(a.id)}
+                    className="group flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none"
+                  >
+                    <AgentMark id={a.id} size={26} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="text-[12.5px] leading-[18px] font-medium text-ink">{a.name}</span>
+                        {on && <span className="text-[11px] font-medium text-accent">Default</span>}
+                      </span>
+                      <span className="block truncate text-[11.5px] leading-4 text-ink-3">
+                        {models.length > 0
+                          ? `${models.length} ${models.length === 1 ? 'model' : 'models'}`
+                          : modelsLoading
+                            ? 'Checking models…'
+                            : a.signIn}
                       </span>
                     </span>
-                    <span className="mt-0.5 block truncate text-[12px] leading-4 text-ink-2">
-                      {models.length > 0 ? (
-                        <>
-                          {activeModel?.label}
-                          <span className="mx-1.5 text-ink-3">·</span>
-                          <span className="font-mono text-[11px] text-ink-3">
-                            {models.length} {models.length === 1 ? 'model' : 'models'}
-                          </span>
-                        </>
-                      ) : modelsLoading ? (
-                        <span className="text-ink-3">Detecting models over ACP…</span>
-                      ) : (
-                        <span className="text-ink-3">{a.signIn}</span>
-                      )}
-                    </span>
-                  </span>
-                  {on ? (
-                    <span className="default-badge">Default</span>
-                  ) : (
-                    <span className="text-[12px] text-ink-3">Set default</span>
+                  </button>
+                  {models.length > 0 && (
+                    <InlineModelSelect
+                      agentId={a.id}
+                      models={models}
+                      selectedId={activeModelId}
+                      onSelect={(modelId) => chooseModel(a.id, modelId)}
+                    />
                   )}
-                </button>
+                </div>
               )
             })}
           </div>
         ) : list !== null ? (
-          <div className="settings-card px-4 py-5">
-            <p className="text-[13px] font-medium text-ink">No supported coding agents found on PATH</p>
-            <p className="mt-1 text-[12.5px] leading-[18px] text-ink-2">
-              Install Claude Code, Codex, OpenCode, Pi, Grok Build or Antigravity CLI, sign in with its own login, and
-              Beryl picks it up automatically.
-            </p>
-          </div>
-        ) : null}
-        {installed.length > 0 && (
-          <p className="mt-2.5 px-1 text-[12px] leading-4 text-ink-3">
-            Each agent signs in with its own subscription; Beryl never asks for provider keys.
-            {totalModels > 0 && (
-              <>
-                {' '}
-                <span className="font-mono">{totalModels}</span> live models available in the dock picker.
-              </>
-            )}
+          <p className="py-4 text-[12.5px] leading-[18px] text-ink-2">
+            No supported agents found on PATH. Install Claude Code, Codex, OpenCode, Pi, Grok Build or Antigravity CLI.
           </p>
-        )}
-      </Group>
+        ) : null}
 
-      {missing.length > 0 && (
-        <Group title="Not installed" bare>
-          <div className="grid grid-cols-2 gap-2.5">
-            {missing.map((a) => (
-              <div key={a.id} className="settings-card flex items-center gap-3 px-3.5 py-3 opacity-85">
-                <AgentMark id={a.id} size={28} dim />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[13px] leading-4 font-medium text-ink-2">{a.name}</span>
-                    <span className="font-mono text-[10.5px] text-ink-3">{a.command}</span>
+        {missing.length > 0 && (
+          <div className="py-2.5">
+            <button
+              type="button"
+              onClick={() => setShowMissing((v) => !v)}
+              className="flex items-center gap-1 text-[11.5px] text-ink-3 transition-colors motion hover:text-ink"
+            >
+              <I.chevronRight size={12} className={cx('transition-transform motion', showMissing && 'rotate-90')} />
+              <span>Not installed ({missing.length})</span>
+            </button>
+            {showMissing && (
+              <div className="mt-2 divide-y divide-hairline">
+                {missing.map((a) => (
+                  <div key={a.id} className="flex items-center gap-2.5 py-2">
+                    <AgentMark id={a.id} size={22} dim />
+                    <span className="text-[12px] text-ink-2">{a.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-right text-[11.5px] text-ink-3">{a.signIn}</span>
                   </div>
-                  <p className="mt-0.5 truncate text-[11.5px] leading-4 text-ink-3" title={a.signIn}>
-                    {a.signIn}
-                  </p>
-                </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
-        </Group>
-      )}
+        )}
+      </Section>
 
-      <Group title="Local MCP server">
-        <Row
-          label="Canvas bridge"
-          meta={
-            mcp?.url ? (
-              <span className="t-num rounded-[5px] bg-[var(--hover)] px-1.5 py-0.5 text-[11px] text-ink-2">
-                {mcp.tools} tools · localhost
-              </span>
-            ) : null
-          }
-          hint="Reach this canvas from Claude Code, Codex, Cursor, VS Code or Zed in your own terminal. Per-client tokens stay on this computer."
-        >
+      <Section title="Local MCP server">
+        <Row label="Status">
           <Status on={!!mcp?.url}>{mcp?.url ? 'Running' : inTauri ? 'Starting' : 'Off in preview'}</Status>
         </Row>
         {mcp?.url && (
-          <>
-            <Row label="Endpoint">
-              <div className="w-[270px]">
-                <CopyField value={mcp.url} label="endpoint URL" />
-              </div>
-            </Row>
-            <Row label="Stdio bridge" hint="For clients that connect over stdio instead of HTTP.">
-              <div className="w-[270px]">
-                <CopyField value="beryl mcp --client claude-code" label="stdio command" />
-              </div>
-            </Row>
-          </>
+          <Row label="Address">
+            <div className="w-[230px]">
+              <CopyField value={mcp.url} label="address" />
+            </div>
+          </Row>
         )}
-      </Group>
+      </Section>
     </>
   )
 }
@@ -837,9 +736,9 @@ function shortPath(path: string) {
 function ago(ts: number) {
   const m = Math.round((Date.now() - ts) / 60000)
   if (m < 1) return 'just now'
-  if (m < 60) return `${m}m ago`
+  if (m < 60) return `${m}m`
   const h = Math.round(m / 60)
-  if (h < 24) return `${h}h ago`
+  if (h < 24) return `${h}h`
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
@@ -851,7 +750,6 @@ function Projects() {
   const forgetProject = useWorkspace((s) => s.forget)
   const [dir, setDir] = useState<string | null>(null)
   const [recent, setRecent] = useState<RecentItem[] | null>(null)
-  const [filter, setFilter] = useState<'all' | 'pinned' | 'missing'>('all')
   const refresh = () => void backend.recent().then(setRecent)
   // biome-ignore lint/correctness/useExhaustiveDependencies: load once when the section opens
   useEffect(() => {
@@ -860,21 +758,14 @@ function Projects() {
   }, [])
 
   const where = settings.projectDir ?? dir
-  const pinnedCount = recent?.filter((r) => r.pinned && r.exists).length ?? 0
   const missing = recent?.filter((r) => !r.exists) ?? []
-  const filtered = (recent ?? []).filter((r) => {
-    if (filter === 'pinned') return r.pinned && r.exists
-    if (filter === 'missing') return !r.exists
-    return true
-  })
-  const shown = filtered.slice(0, 8)
+  const shown = recent?.slice(0, 8) ?? []
 
   return (
     <>
-      <Group title="Storage">
+      <Section title="Save location">
         <Row
           label="Default folder"
-          hint="Every project is one portable .beryl folder you can back up, sync or put in Git."
           below={
             where && (
               <div className="flex items-center gap-2">
@@ -893,198 +784,132 @@ function Projects() {
                 </Button>
                 {settings.projectDir && (
                   <Button variant="ghost" size="sm" onClick={() => update((s) => ({ ...s, projectDir: null }))}>
-                    Use default
+                    Reset
                   </Button>
                 )}
               </div>
             )
           }
         />
-        <Row
-          label="Automatic saving"
-          meta={
-            recent ? (
-              <span className="t-num rounded-[5px] bg-[var(--hover)] px-1.5 py-0.5 text-[11px] text-ink-2">
-                {recent.length} recent · {pinnedCount} pinned
-              </span>
-            ) : null
-          }
-          hint="Every op writes straight to the project’s SQLite file, with automatic version checkpoints."
-        >
-          <Status on>Active</Status>
-        </Row>
-      </Group>
+      </Section>
 
-      <Group
-        title="Recent projects"
+      <Section
+        title="Recent"
         action={
-          recent && recent.length > 0 ? (
-            <Segmented
-              label="Filter projects"
-              size="sm"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: 'all', label: 'All' },
-                { value: 'pinned', label: 'Pinned' },
-                ...(missing.length > 0 ? [{ value: 'missing' as const, label: `Missing (${missing.length})` }] : []),
-              ]}
-            />
-          ) : null
-        }
-        bare
-      >
-        <div className="settings-card overflow-hidden">
-          {shown.length === 0 ? (
-            <div className="px-4 py-6 text-center text-[12.5px] text-ink-3">
-              {filter === 'pinned'
-                ? 'No pinned projects yet.'
-                : filter === 'missing'
-                  ? 'All recent project folders are in place.'
-                  : 'No projects opened yet.'}
-            </div>
-          ) : (
-            shown.map((r) => (
-              <div key={r.path} className="settings-row group flex items-center gap-3.5 px-4 py-3">
-                <span className="recent-thumb home-canvas flex h-11 w-[68px] shrink-0 items-center justify-center overflow-hidden rounded-[7px]">
-                  {r.thumb ? (
-                    <img src={r.thumb} alt="" className="max-h-[82%] max-w-[86%]" />
-                  ) : !r.exists ? (
-                    <I.alert size={15} className="text-ink-3" />
-                  ) : (
-                    <span className="h-5 w-7 rounded-[3px] bg-[var(--surface)] shadow-[0_0_0_1px_var(--hairline)]" />
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={cx('truncate text-[13px] leading-5 font-medium', r.exists ? 'text-ink' : 'text-ink-3')}
-                    >
-                      {r.name}
-                    </span>
-                    {r.pinned && r.exists && <I.pin size={12} className="shrink-0 text-accent" aria-label="Pinned" />}
-                  </div>
-                  <div className="flex items-center gap-2 font-mono text-[11px] leading-4 text-ink-3">
-                    <span className="truncate" title={r.path}>
-                      {r.exists ? shortPath(r.path) : 'Moved or deleted'}
-                    </span>
-                    <span aria-hidden>·</span>
-                    <span className="shrink-0">{ago(r.openedAt)}</span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  {r.exists ? (
-                    <>
-                      <IconButton
-                        icon={r.pinned ? I.unpin : I.pin}
-                        label={r.pinned ? `Unpin ${r.name}` : `Pin ${r.name}`}
-                        iconSize={14}
-                        className="size-7 opacity-70 hover:opacity-100"
-                        onClick={() => void pinProject(r.path, !r.pinned).then(refresh)}
-                      />
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          setSettingsOpen(false)
-                          void openProject(r.path)
-                        }}
-                      >
-                        Open
-                      </Button>
-                    </>
-                  ) : (
-                    <Button variant="ghost" size="sm" onClick={() => void forgetProject(r.path).then(refresh)}>
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-          {filtered.length > shown.length && (
-            <div className="settings-row px-4 py-2.5 text-[12px] text-ink-3">
-              and {filtered.length - shown.length} more on the home screen
-            </div>
-          )}
-        </div>
-        {missing.length > 0 && (
-          <div className="mt-3 flex items-center gap-3 px-1">
-            <p className="flex-1 text-[12.5px] text-ink-2">
-              {missing.length} {missing.length === 1 ? 'project has' : 'projects have'} moved or been deleted.
-            </p>
-            <Button
-              variant="secondary"
-              size="sm"
+          missing.length > 0 ? (
+            <button
+              type="button"
               onClick={async () => {
                 for (const m of missing) await forgetProject(m.path)
                 refresh()
               }}
+              className="text-[11.5px] text-ink-3 transition-colors motion hover:text-ink"
             >
-              Remove all missing
-            </Button>
-          </div>
+              Remove missing ({missing.length})
+            </button>
+          ) : null
+        }
+      >
+        {shown.length === 0 ? (
+          <p className="py-4 text-[12.5px] text-ink-3">No projects opened yet.</p>
+        ) : (
+          shown.map((r) => (
+            <div key={r.path} className="group flex items-center gap-3 py-2">
+              <button
+                type="button"
+                disabled={!r.exists}
+                onClick={() => {
+                  setSettingsOpen(false)
+                  void openProject(r.path)
+                }}
+                className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none disabled:opacity-55"
+              >
+                <span className="recent-thumb home-canvas flex h-7 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[5px]">
+                  {r.thumb ? (
+                    <img src={r.thumb} alt="" className="max-h-[80%] max-w-[84%]" />
+                  ) : !r.exists ? (
+                    <I.alert size={13} className="text-ink-3" />
+                  ) : null}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span
+                    className={cx(
+                      'block truncate text-[12.5px] leading-[18px] font-medium transition-colors motion',
+                      r.exists ? 'text-ink group-hover:text-accent' : 'text-ink-3',
+                    )}
+                  >
+                    {r.name}
+                  </span>
+                  <span className="block truncate font-mono text-[10.5px] leading-3.5 text-ink-3" title={r.path}>
+                    {r.exists ? shortPath(r.path) : 'Moved or deleted'}
+                  </span>
+                </span>
+              </button>
+              {r.exists ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="font-mono text-[10.5px] text-ink-3">{ago(r.openedAt)}</span>
+                  <IconButton
+                    icon={r.pinned ? I.unpin : I.pin}
+                    label={r.pinned ? `Unpin ${r.name}` : `Pin ${r.name}`}
+                    iconSize={13}
+                    className={cx(
+                      'size-6 transition-opacity motion',
+                      r.pinned
+                        ? 'text-accent opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+                    )}
+                    onClick={() => void pinProject(r.path, !r.pinned).then(refresh)}
+                  />
+                </div>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => void forgetProject(r.path).then(refresh)}>
+                  Remove
+                </Button>
+              )}
+            </div>
+          ))
         )}
-      </Group>
+      </Section>
     </>
   )
 }
 
-const CREDITS: [string, string, string][] = [
-  ['Schibsted Grotesk', 'Interface typography', 'OFL-1.1'],
-  ['Hedvig Letters Serif', 'Display headings', 'OFL-1.1'],
-  ['IBM Plex Mono', 'Paths, values, keys & code', 'OFL-1.1'],
-  ['Hugeicons free set', 'Chrome stroke icons', 'MIT'],
-  ['Coding agent marks', 'Shared with Glint & Ember', 'CC0'],
-  ['Lucide, Tabler, Phosphor & Simple Icons', 'Bundled design asset libraries', 'ISC / MIT / CC0'],
-  ['Doop, Straye, Zeron, Synara, OpenPencil, ibelick/skills', 'Open-source craft credited in NOTICE', 'AGPL / MIT'],
+const CREDITS: [string, string][] = [
+  ['Schibsted Grotesk', 'OFL-1.1'],
+  ['Hedvig Letters Serif', 'OFL-1.1'],
+  ['IBM Plex Mono', 'OFL-1.1'],
+  ['Hugeicons free set', 'MIT'],
+  ['Coding agent marks (Glint & Ember)', 'CC0'],
+  ['Lucide, Tabler, Phosphor & Simple Icons', 'ISC · MIT · CC0'],
+  ['Doop, Straye, Zeron, Synara, OpenPencil, ibelick/skills', 'AGPL · MIT'],
 ]
 
 function About() {
   return (
     <>
-      <div className="about-card mb-7 flex items-center gap-4 rounded-[14px] px-5 py-4">
-        <img src={mark} alt="" className="size-11 shrink-0" />
+      <div className="mb-6 flex items-center gap-3">
+        <img src={mark} alt="" className="size-8 shrink-0" />
         <div className="min-w-0 flex-1">
-          <div className="font-display text-[24px] leading-7 text-ink">Beryl</div>
-          <div className="mt-0.5 text-[12.5px] text-ink-2">
-            Local-first design canvas for you and your coding agents
-          </div>
-        </div>
-        <div className="flex flex-col items-end gap-1">
-          <span className="t-num rounded-[6px] bg-[var(--surface)] px-2 py-0.5 text-[11.5px] font-medium text-ink shadow-[0_0_0_1px_var(--hairline)]">
-            v0.1.0
-          </span>
-          <span className="font-mono text-[10.5px] text-ink-3">AGPL-3.0-only</span>
+          <div className="font-display text-[19px] leading-6 text-ink">Beryl</div>
+          <div className="text-[11.5px] text-ink-3">Local-first design canvas · v0.1.0 · AGPL-3.0-only</div>
         </div>
       </div>
 
-      <Group title="Commitments" bare>
-        <div className="settings-card grid grid-cols-3 divide-x divide-hairline overflow-hidden">
-          {[
-            ['Local-first', 'Projects live in plain .beryl folders on your disk.'],
-            ['No accounts', 'Zero telemetry, zero cloud renderers, zero sign-up.'],
-            ['Your own logins', 'Agents use their cached sessions; never provider keys.'],
-          ].map(([title, body]) => (
-            <div key={title} className="px-4 py-3.5">
-              <div className="text-[13px] leading-5 font-medium text-ink">{title}</div>
-              <p className="mt-1 text-[12px] leading-[17px] text-ink-2">{body}</p>
-            </div>
-          ))}
-        </div>
-      </Group>
+      <Section title="Privacy">
+        <Row
+          label="Everything stays on this computer"
+          hint="No accounts, no cloud rendering, no telemetry, and no provider keys."
+        />
+      </Section>
 
-      <Group title="Type, icons & open source">
-        {CREDITS.map(([name, role, licence]) => (
-          <div key={name} className="settings-row flex items-center gap-4 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-[13px] leading-5 font-medium text-ink">{name}</div>
-              <div className="text-[12px] leading-4 text-ink-2">{role}</div>
-            </div>
-            <span className="shrink-0 font-mono text-[11px] text-ink-3">{licence}</span>
+      <Section title="Credits">
+        {CREDITS.map(([name, licence]) => (
+          <div key={name} className="flex h-8 items-center justify-between gap-4">
+            <span className="truncate text-[12.5px] text-ink">{name}</span>
+            <span className="shrink-0 font-mono text-[10.5px] text-ink-3">{licence}</span>
           </div>
         ))}
-      </Group>
+      </Section>
     </>
   )
 }
@@ -1103,9 +928,6 @@ export function SettingsDialog() {
       setSettingsSection: s.setSettingsSection,
     })),
   )
-  const agentsList = useAgents((s) => s.list)
-  const installedAgents = agentsList?.filter((a) => a.path).length ?? null
-  const recentCount = useWorkspace((s) => s.recent.length)
 
   const nav = useRef<HTMLElement>(null)
   const thumb = useThumb(nav, '[data-on]', `${section}:${settingsOpen}`)
@@ -1115,6 +937,7 @@ export function SettingsDialog() {
     pane.current?.scrollTo({ top: 0 })
   }, [section])
   const current = SECTIONS.find((s) => s.id === section)
+
   return (
     <Dialog.Root open={settingsOpen} onOpenChange={setSettingsOpen}>
       <Dialog.Portal>
@@ -1125,72 +948,53 @@ export function SettingsDialog() {
             e.preventDefault()
             ;(e.currentTarget as HTMLElement).focus()
           }}
-          className="pop dialog glass-pop settings-dialog fixed top-1/2 left-1/2 z-50 flex h-[min(680px,calc(100vh-64px))] w-[min(960px,calc(100vw-64px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-dialog outline-none"
+          className="pop dialog glass-pop settings-dialog fixed top-1/2 left-1/2 z-50 flex h-[min(560px,calc(100vh-64px))] w-[min(780px,calc(100vw-64px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-dialog outline-none"
         >
           <nav
             ref={nav}
             aria-label="Settings sections"
-            className="settings-nav relative flex w-[224px] shrink-0 flex-col px-2.5 pt-4 pb-3"
+            className="settings-nav relative flex w-[184px] shrink-0 flex-col gap-0.5 px-2 pt-4 pb-3"
           >
-            <Dialog.Title className="px-3 pt-1 pb-4 font-display text-[21px] leading-6 text-ink">Settings</Dialog.Title>
+            <Dialog.Title className="px-2.5 pb-3 font-display text-[17px] leading-5 text-ink">Settings</Dialog.Title>
             {thumb && (
               <span
                 aria-hidden
-                className="nav-on nav-thumb pointer-events-none absolute right-2.5 left-2.5 h-8 rounded-[8px]"
+                className="nav-on nav-thumb pointer-events-none absolute right-2 left-2 h-[30px] rounded-[7px]"
                 data-still={!thumb.slide || undefined}
                 style={{ transform: `translateY(${thumb.y}px)`, top: 0 }}
               />
             )}
-            <div className="flex flex-col gap-0.5">
-              {SECTIONS.map((s) => {
-                const on = section === s.id
-                const badge =
-                  s.id === 'agents' && installedAgents !== null && agentsList
-                    ? `${installedAgents}/${agentsList.length}`
-                    : s.id === 'projects' && recentCount > 0
-                      ? String(recentCount)
-                      : null
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    aria-current={on ? 'page' : undefined}
-                    data-on={on || undefined}
-                    onClick={() => setSection(s.id)}
-                    className={cx(
-                      'relative z-[1] flex h-8 items-center gap-2.5 rounded-[8px] px-3 text-left text-[13px] transition-colors motion',
-                      on ? 'font-medium text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
-                    )}
-                  >
-                    <s.icon size={16} className={on ? 'text-accent' : undefined} />
-                    <span className="flex-1 truncate">{s.label}</span>
-                    {badge && (
-                      <span className={cx('t-num text-[11px]', on ? 'text-accent' : 'text-ink-3')}>{badge}</span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-            <div className="flex-1" />
-            <div className="mt-4 flex items-center gap-2 border-t border-hairline px-3 pt-3 text-ink-3">
-              <img src={mark} alt="" className="size-4 opacity-80" />
-              <span className="font-mono text-[11px]">v0.1.0</span>
-              <span className="flex-1" />
-              <span className="font-mono text-[10.5px]">Local</span>
-            </div>
+            {SECTIONS.map((s) => {
+              const on = section === s.id
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-current={on ? 'page' : undefined}
+                  data-on={on || undefined}
+                  onClick={() => setSection(s.id)}
+                  className={cx(
+                    'relative z-[1] flex h-[30px] items-center gap-2 rounded-[7px] px-2.5 text-left text-[12.5px] transition-colors motion',
+                    on ? 'font-medium text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
+                  )}
+                >
+                  <s.icon size={15} className={on ? 'text-accent' : undefined} />
+                  {s.label}
+                </button>
+              )
+            })}
           </nav>
           <div className="relative flex min-w-0 flex-1 flex-col">
-            <div className="absolute top-3.5 right-3.5 z-10">
+            <div className="absolute top-3 right-3 z-10">
               <Dialog.Close asChild>
-                <IconButton icon={I.close} label="Close settings" />
+                <IconButton icon={I.close} label="Close settings" iconSize={15} className="size-7" />
               </Dialog.Close>
             </div>
             <div ref={pane} className="min-h-0 flex-1 overflow-auto">
-              <div key={section} className="settings-pane mx-auto w-full max-w-[640px] px-10 pt-9 pb-12">
-                <h2 className="font-display text-[30px] leading-9 font-normal tracking-[-0.01em] text-ink">
+              <div key={section} className="settings-pane mx-auto w-full max-w-[520px] px-8 pt-7 pb-9">
+                <h2 className="mb-5 font-display text-[22px] leading-7 font-normal tracking-[-0.015em] text-ink">
                   {current?.label}
                 </h2>
-                <p className="mt-1 mb-7 text-[13px] text-ink-2">{current?.lede}</p>
                 {section === 'appearance' && <Appearance />}
                 {section === 'shortcuts' && <Shortcuts />}
                 {section === 'about' && <About />}

@@ -126,8 +126,12 @@ Done in step 5:
 
 ### 2. Settings dialog craft pass (all 5 tabs, Impeccable + Taste)
 - **Done:**
-  - Redesigned all five tabs in `src/shell/SettingsDialog.tsx` using Impeccable Operate + Taste craft discipline (D-125): nav badges + grounded footer; Appearance 2-column Material grid with live transparency `%` & active accent hex readout; Agents split into installed agents (real SVG marks, command chips, live ACP/CLI model counts & default model preview, Refresh models button) + compact 2-column Not installed strip + unified Local MCP card with copyable endpoint & stdio bridge command; Projects with `All / Pinned / Missing` filter and inline Open/Pin/Remove actions; Shortcuts with instant search, Editing group and symmetric 3×3 Tools grid; About with Commitments strip and structured credits table.
-  - Verified all five tabs visually in the real running Tauri app, ran `impeccable detect`, updated all four appearance screenshots (`SCREENS=1 npx playwright test`), and passed all gates (`pnpm check`, Playwright 36/36).
+  - Distilled and resized all five tabs in `src/shell/SettingsDialog.tsx` using Impeccable (`distill`, `quieter`, `typeset`, `operate`) + Taste craft discipline (D-125, D-126): compact 780 × 560 dialog, 184 px nav rail, flat hairline editorial sections (zero boxes-around-boxes, zero badge spam), compact 92 px theme/material tiles, 20 px swatches, 22 px serif headings.
+  - Agents tab: installed agents with real Glint SVG marks (Claude starburst) and an inline model selector dropdown per agent to change the default model in place, a collapsed `Not installed` disclosure, and a minimal Local MCP server section.
+  - Projects tab: Default folder + click-to-open Recent list with hover pin and missing cleanup.
+  - Shortcuts tab: single vertical column from top to bottom with instant search.
+  - About tab: clean open header, Privacy, and Credits.
+  - Verified all five tabs visually in the real running Tauri app and saved updated light/dark × solid/glass screenshots (`SCREENS=1`).
 - **Left:**
   - Finish Step 5 (remaining asset tools & sources + evals in CI).
   - Native integration of the open-source design craft kits & skills into Beryl's canvas and MCP tools.
