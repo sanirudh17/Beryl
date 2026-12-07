@@ -23,6 +23,11 @@ Measured with `extract-taste` on 2026-12-06. Canvases (study only, git-ignored):
 - **Adopt — the agent dock's calm.** One composer, a model and effort line inside it, and a single status pill for background activity ("N agent updates").
 - **Differ.** Zeron's wallpaper carries all the colour. Beryl's canvas must stay colour-accurate, so glass is chrome-only and never sits over frames.
 
+## Monocode (desktop)
+
+- **Adopt — quiet chrome.** Hairlines at ink 7%, no borders around groups, selection as a 10% fill at radius 8; inactive tabs drop to 65% ink. Beryl's title bar takes the unboxed search and the dimmed tabs; the home screen takes the two-line card label (title, then meta in soft ink).
+- **Differ.** Monocode tints its chrome with the wallpaper; Beryl stays neutral so the canvas reads true.
+
 ## Beryl's own line
 
 - **Rhythm:** 4 px grid, rows 28/32, inspector fields 28 tall, islands 8 px apart.

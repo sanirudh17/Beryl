@@ -339,6 +339,24 @@ impl Project {
         self.flush_project()
     }
 
+    /// Removes a page from the project's list. Its history stays in the store, so an older
+    /// version of the project still opens it; the last page can never go.
+    pub fn delete_page(&mut self, id: &str) -> Result<()> {
+        if !self.known_page(id) {
+            return Err(ProjectError::NoPage(id.into()));
+        }
+        if self.pages().len() <= 1 {
+            return Err(ProjectError::Invalid("a project keeps at least one page".into()));
+        }
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with("user:local");
+            self.pdoc.pages.remove(&mut txn, id);
+        }
+        self.flush_project()?;
+        self.pages.remove(id);
+        Ok(())
+    }
+
     fn known_page(&self, id: &str) -> bool {
         self.pages.contains_key(id) || self.pdoc.pages.get(&self.pdoc.doc.transact(), id).is_some()
     }

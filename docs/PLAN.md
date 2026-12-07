@@ -69,7 +69,10 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [x] Clicks pass through full-size wrappers; second click goes one level in (D-104)
 - [x] Tab open/close motion and sliding highlight (D-105)
 - [x] Roomier inspector; quieter action row and minimap (D-106)
-- [ ] A design-quality pass on what agents make (guide topics with a stronger visual brief, reference pieces) — next
+- [x] A design-quality pass on what agents make: `direction`, `polish`, `motion`, `app` guide topics (D-108)
+- [x] Quieter home screen and title bar, from the Monocode, Paper and Zeron taste studies (D-109)
+- [x] App-control tools: pages, show page, selection, zoom, undo/redo, versions, duplicate frames (D-110)
+- [x] One click reaches text inside layout-only wrappers (D-111); palette keycaps centred (D-112)
 
 ## Step 6 — Agent harness (Direct mode)
 

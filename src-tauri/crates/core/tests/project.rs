@@ -150,3 +150,16 @@ fn ctrl_z_undoes_the_latest_change_by_user_or_agent() {
     assert!(p.redo_latest(&page).unwrap());
     assert!(html(&mut p).contains("agent one"));
 }
+
+#[test]
+fn delete_page_keeps_at_least_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = beryl_core::project::Project::create(dir.path(), "Pages").unwrap();
+    let first = p.pages()[0].id.clone();
+    assert!(p.delete_page(&first).is_err(), "the last page stays");
+    let second = p.create_page("Second").unwrap();
+    p.delete_page(&first).unwrap();
+    let left: Vec<String> = p.pages().into_iter().map(|i| i.id).collect();
+    assert_eq!(left, vec![second.id]);
+    assert!(p.delete_page("nope").is_err());
+}

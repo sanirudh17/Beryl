@@ -35,8 +35,9 @@ const layer = (page: Page, name: string | RegExp) => page.getByRole('treeitem', 
 test('clicking picks the frame child, then deeper on double-click; layers follow', async ({ page }) => {
   await open(page)
   const p = await toScreen(page, 200, 300)
+  // Hero only lays its content out, so the click lands on the heading under the pointer.
   await page.mouse.click(p.x, p.y)
-  await expect(layer(page, /^Hero/)).toHaveAttribute('aria-selected', 'true')
+  await expect(layer(page, /^Know the water/)).toHaveAttribute('aria-selected', 'true')
   await page.mouse.dblclick(p.x, p.y)
   await expect(layer(page, /^Know the water/)).toHaveAttribute('aria-selected', 'true')
   await page.waitForTimeout(150)
@@ -148,7 +149,7 @@ test('with a frame selected, clicking inside it selects its child', async ({ pag
   await expect(layer(page, 'Home — Desktop')).toHaveAttribute('aria-selected', 'true')
   const p = await toScreen(page, 200, 300)
   await page.mouse.click(p.x, p.y)
-  await expect(layer(page, 'Hero')).toHaveAttribute('aria-selected', 'true')
+  await expect(layer(page, /^Know the water/)).toHaveAttribute('aria-selected', 'true')
 })
 
 test('Ctrl+C then Ctrl+V pastes a copy after the layer; Ctrl+X cuts', async ({ page, context }) => {
@@ -164,12 +165,22 @@ test('Ctrl+C then Ctrl+V pastes a copy after the layer; Ctrl+X cuts', async ({ p
   await expect(layer(page, /^Stations/)).toHaveCount(2)
 })
 
-test('a second click on a selected container picks the layer inside it', async ({ page }) => {
+test('a click on text inside a layout-only wrapper selects the text directly', async ({ page }) => {
   await open(page)
   const p = await toScreen(page, 200, 300)
   await page.mouse.click(p.x, p.y)
-  await expect(layer(page, /^Hero/)).toHaveAttribute('aria-selected', 'true')
-  await page.mouse.click(p.x, p.y)
+  await expect(page.getByRole('treeitem', { selected: true })).toHaveCount(1)
   await expect(layer(page, /^Hero/)).not.toHaveAttribute('aria-selected', 'true')
+  await expect(layer(page, /^Know the water/)).toHaveAttribute('aria-selected', 'true')
+})
+
+test('a second click on a selected card picks the layer inside it', async ({ page }) => {
+  await open(page)
+  // A card paints a fill, so it is a stop: the first click takes the card, the second its text.
+  const p = await toScreen(page, 110, 620)
+  await page.mouse.click(p.x, p.y)
+  await expect(layer(page, /^Card/).first()).toHaveAttribute('aria-selected', 'true')
+  await page.mouse.click(p.x, p.y)
+  await expect(layer(page, /^Card/).first()).not.toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('treeitem', { selected: true })).toHaveCount(1)
 })

@@ -13,12 +13,14 @@ import { listen } from '@tauri-apps/api/event'
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { commands } from '../bindings'
+import { zoomToIds } from '../canvas/commands'
 import { FONTS } from '../canvas/fonts'
 import { BASE_CSS } from '../canvas/runtime'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
+import { useWorkspace } from '../state/workspace'
 import { Button } from '../ui/kit'
 
 interface Ask {
@@ -80,6 +82,7 @@ export function useMcpBridge() {
     ]
     const stops = [
       listen<Ask>('mcp-ask', (e) => useAgents.setState((s) => ({ asks: [...s.asks, e.payload] }))),
+      listen<AppCommand>('app-command', (e) => void runAppCommand(e.payload)),
       listen<{ client: string; line: string }>('agent-status', (e) =>
         useAgents.setState((s) => ({ status: { ...s.status, [e.payload.client]: e.payload.line } })),
       ),
@@ -90,6 +93,54 @@ export function useMcpBridge() {
       for (const s of stops) void s.then((f) => f())
     }
   }, [])
+}
+
+/** What an agent asks the main window to do in the user's view (`app-command`, from the MCP tools). */
+type AppCommand =
+  | { kind: 'pages'; project: string; removed?: string }
+  | { kind: 'show_page'; project: string; page: string; path: string | null }
+  | { kind: 'select' | 'zoom'; project: string; page: string; ids: string[] }
+
+/** Resolves once `ok()` holds, checking each frame, or after `ms` regardless. */
+function until(ok: () => boolean, ms = 2000): Promise<boolean> {
+  const start = performance.now()
+  return new Promise((done) => {
+    const tick = () => {
+      if (ok()) done(true)
+      else if (performance.now() - start > ms) done(false)
+      else requestAnimationFrame(tick)
+    }
+    tick()
+  })
+}
+
+const onPage = (project: string, page: string) => {
+  const d = useDoc.getState()
+  return d.project?.id === project && d.pageId === page
+}
+
+export async function runAppCommand(c: AppCommand) {
+  const doc = useDoc.getState()
+  if (c.kind === 'pages') {
+    if (doc.project?.id === c.project) await doc.refreshPages()
+    return
+  }
+  if (c.kind === 'show_page') {
+    if (doc.project?.id !== c.project) {
+      if (!c.path) return
+      await useWorkspace.getState().openProject(c.path)
+      if (!(await until(() => useDoc.getState().project?.id === c.project, 5000))) return
+    }
+    if (!useDoc.getState().pages.some((p) => p.id === c.page)) await useDoc.getState().refreshPages()
+    await useDoc.getState().switchPage(c.page)
+    return
+  }
+  // Selecting or zooming acts on the page the user is on; the layers may still be arriving.
+  if (!onPage(c.project, c.page)) return
+  await until(() => c.ids.every((id) => useDoc.getState().nodes.has(id)), 1500)
+  const ids = c.ids.filter((id) => useDoc.getState().nodes.has(id))
+  if (c.kind === 'select') useSel.getState().set(ids)
+  else requestAnimationFrame(() => zoomToIds(ids))
 }
 
 function answer(id: number, allow: boolean) {

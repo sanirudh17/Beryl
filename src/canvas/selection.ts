@@ -118,16 +118,38 @@ export function pick(path: string[], selected: string[], deep: boolean): string 
   return passThrough(path, best >= 0 ? best : path.length > 1 ? 1 : 0)
 }
 
+/** Style that makes a layer visible by itself: a fill, a border, a shadow, an outline. */
+const PAINT =
+  /^(background|background-color|background-image|border|border-(top|right|bottom|left)|border-width|box-shadow|outline|backdrop-filter)$/
+const PAINT_CLASS = /(^|\s)(bg-|border|shadow|ring|outline-|backdrop-)/
+
+/** A layout-only wrapper: no text of its own and nothing painted, so nothing to point at. */
+function plainWrapper(id: string): boolean {
+  const n = useDoc.getState().nodes.get(id)
+  if (n?.kind !== 'el') return false
+  if (n.text.some((r) => r.text.trim())) return false
+  if (n.svg || ['img', 'svg', 'video', 'canvas', 'input', 'button', 'a', 'textarea', 'select'].includes(n.tag))
+    return false
+  for (const [k, v] of n.style) {
+    if (PAINT.test(k) && v && !/^(none|0|0px|transparent)$/.test(v.trim())) return false
+  }
+  const cls = n.attrs.find(([k]) => k === 'class')?.[1] ?? ''
+  return !PAINT_CLASS.test(cls)
+}
+
 /**
- * A layer that fills its parent (a full-size <main> or wrapper div) is no place to stop: a click
- * goes on to what is inside it, so content is one click away however it is wrapped.
+ * Wrappers are no place to stop: a layer that fills its parent (a full-size <main>), or one that
+ * only lays things out (padding, flex, grid) without painting anything, passes the click on to
+ * what is inside it, so the text or card under the pointer is one click away however it is wrapped.
  */
 function passThrough(path: string[], k: number): string | null {
   let i = k
   while (i >= 1 && i + 1 < path.length) {
-    const me = worldRect(path[i] as string)
+    const id = path[i] as string
+    const me = worldRect(id)
     const parent = worldRect(path[i - 1] as string)
-    if (!me || !parent || me.w * me.h < 0.92 * parent.w * parent.h) break
+    const fills = !!me && !!parent && me.w * me.h >= 0.92 * parent.w * parent.h
+    if (!fills && !plainWrapper(id)) break
     i++
   }
   return path[i] ?? null

@@ -3,6 +3,7 @@
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import type { ReactNode } from 'react'
+import { clientLabel, useAgents } from '../agents/bridge'
 import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
@@ -109,18 +110,24 @@ function ThemeMenu() {
   )
 }
 
-/** Who is here. Just you until agents connect (step 4) and rooms open (step 8). */
+/** Who is working here besides you: shown only while agents are, so a solo page stays quiet. */
 function Presence() {
+  const status = useAgents((st) => st.status)
+  const working = Object.entries(status).filter(([, line]) => line)
+  if (!working.length) return null
+  const [first] = working
+  const label =
+    working.length === 1 && first ? `${clientLabel(first[0])}: ${first[1]}` : `${working.length} agents working`
   return (
-    <Tip label="Only you are here. Agents you connect appear beside you.">
-      <div className="flex h-7 items-center gap-2 rounded-full pr-2.5 pl-1 text-ink-2">
-        <span className="presence-you relative grid size-[22px] shrink-0 place-items-center rounded-full">
-          <I.user size={13} />
-          <span className="presence-dot absolute -right-px -bottom-px size-[7px] rounded-full" />
-        </span>
-        <span className="t-secondary whitespace-nowrap leading-none @max-[800px]:hidden">Just you</span>
-      </div>
-    </Tip>
+    <>
+      <Tip label={working.map(([c, l]) => `${clientLabel(c)}: ${l}`).join(' · ')}>
+        <div className="flex h-7 max-w-[260px] items-center gap-2 rounded-full pr-2.5 pl-2 text-ink-2">
+          <span className="presence-dot size-[7px] shrink-0 rounded-full" />
+          <span className="t-secondary truncate leading-none">{label}</span>
+        </div>
+      </Tip>
+      <div className="mx-1 h-5 w-px bg-hairline" />
+    </>
   )
 }
 
@@ -149,7 +156,6 @@ export function ActionRow({ left, right }: { left: number; right: number }) {
 
       <div className="island pointer-events-auto flex h-11 shrink-0 items-center gap-0.5 pr-1.5 pl-1.5">
         <Presence />
-        <div className="mx-1 h-5 w-px bg-hairline" />
         <MenuButton icon={I.import} label="Import">
           <Menu.Label className="menu-label">Bring in</Menu.Label>
           <Item icon={I.figma} disabled hint="Not yet">

@@ -30,6 +30,13 @@ export function zoomToFit() {
   zoomToRect(union((children.get('') ?? []).map((id) => frameBox(nodes.get(id)))))
 }
 
+/** Brings these frames or layers into view (an agent's `zoom_to`); none fits the page. */
+export function zoomToIds(ids: string[]) {
+  const rects = ids.map((id) => worldRect(id)).filter((r): r is Rect => !!r)
+  if (rects.length) zoomToRect(union(rects), 8)
+  else zoomToFit()
+}
+
 export function zoomToSelection() {
   zoomToRect(
     union(

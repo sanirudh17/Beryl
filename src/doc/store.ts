@@ -36,6 +36,8 @@ interface DocState {
   switchPage: (id: string) => Promise<void>
   addPage: () => Promise<void>
   renamePage: (id: string, name: string) => Promise<void>
+  /** Re-reads the page list (an agent added, renamed or removed a page); leaves a removed page. */
+  refreshPages: () => Promise<void>
   applyPatch: (p: DocPatch) => void
   /** Sends ops for one frame; reports refusals as a toast. Returns null when refused. */
   ops: (frame: string, ops: Op[]) => Promise<import('./types').OpsResult | null>
@@ -171,6 +173,15 @@ export const useDoc = create<DocState>((set, get) => {
       if (!project || !name.trim()) return
       await backend.renamePage(project.id, id, name.trim())
       set((s) => ({ pages: s.pages.map((p) => (p.id === id ? { ...p, name: name.trim() } : p)) }))
+    },
+    async refreshPages() {
+      const { project, pageId } = get()
+      if (!project) return
+      const pages = await backend.pages(project.id)
+      if (get().project?.id !== project.id) return
+      set({ pages })
+      const first = pages[0]
+      if (pageId && !pages.some((p) => p.id === pageId) && first) await load(first.id)
     },
     applyPatch(p) {
       set((s) => {

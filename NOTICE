@@ -71,3 +71,9 @@ Bundled typefaces (SIL Open Font License 1.1), used in designs and the font pick
   Inter, Manrope, DM Sans, Plus Jakarta Sans, Instrument Sans, Instrument Serif, Onest,
   Space Grotesk, Bricolage Grotesque, Fraunces, Newsreader, JetBrains Mono (via Fontsource),
   and Geist and Geist Mono (Vercel). Each remains under its own OFL-1.1 licence.
+
+Inspiration, no code or text copied (the agent design brief in src-tauri/src/mcp/guide.rs,
+and the taste studies behind the home screen and title bar):
+  Taste Skill (Leonxlnx/taste-skill), Impeccable (pbakaus/impeccable), Uizze, ibelick's
+  extract-taste (ibelick/skills), Emil Kowalski's animation writing, shadcn/ui component
+  anatomy, UI UX Pro Max, Monocode (hardbeat920/monocode), Paper (paper.design), Zeron.

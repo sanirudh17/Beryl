@@ -161,6 +161,42 @@ fn defs() -> Vec<Def> {
         d("set_status", "presence", true, false,
           "One short line the user sees beside your work, e.g. \"Building the pricing cards\". Empty clears it.",
           schema(json!({"line": s("Status line")}), &["line"], false)),
+        d("create_page", "app", true, false,
+          "Add a page to the project; later calls without `page` write to it. show: true also switches the user's view to it.",
+          schema(json!({"name": s("Page name"), "show": json!({"type": "boolean"})}), &["name"], true)),
+        d("rename_page", "app", false, false,
+          "Rename a page.",
+          schema(json!({"page": s("Page id"), "name": s("New name")}), &["page", "name"], true)),
+        d("delete_page", "app", false, false,
+          "Delete a page (asks the user first). The last page cannot be deleted.",
+          schema(json!({"page": s("Page id")}), &["page"], true)),
+        d("show_page", "app", true, false,
+          "Switch the user's view to a page, opening its project in a tab if needed.",
+          schema(json!({}), &[], true)),
+        d("select_nodes", "app", true, false,
+          "Select frames or layers for the user, so they see what you mean. Empty ids clears the selection.",
+          schema(json!({"ids": json!({"type": "array", "items": {"type": "string"}})}), &["ids"], true)),
+        d("zoom_to", "app", true, false,
+          "Bring frames or layers into the user's view; no ids fits the whole page.",
+          schema(json!({"ids": json!({"type": "array", "items": {"type": "string"}})}), &[], true)),
+        d("undo", "history", true, false,
+          "Undo your own latest change on the page. The user's changes are never undone by you.",
+          schema(json!({}), &[], true)),
+        d("redo", "history", true, false,
+          "Redo your own latest undone change.",
+          schema(json!({}), &[], true)),
+        d("save_version", "history", false, false,
+          "Save a named version of the page the user can go back to.",
+          schema(json!({"name": s("Version name")}), &["name"], true)),
+        d("list_versions", "history", false, true,
+          "The page's saved versions, newest first.",
+          schema(json!({}), &[], true)),
+        d("restore_version", "history", false, false,
+          "Restore the page to a saved version (asks the user first; restoring is itself undoable by restoring again).",
+          schema(json!({"id": s("Version id from list_versions")}), &["id"], true)),
+        d("duplicate_frames", "writing", true, false,
+          "Copy whole frames with their content, each placed to the right of its original. Returns the new ids.",
+          schema(json!({"ids": json!({"type": "array", "items": {"type": "string"}})}), &["ids"], true)),
         d("export", "seeing", false, true,
           "Export a frame as PNG (scale default 2) or as a static HTML document.",
           schema(json!({"id": s("Frame id"), "format": s("png or html"), "scale": n("Scale for png")}), &["id"], true)),
@@ -776,6 +812,136 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(Out::Json(json!({"ok": true})))
         }
 
+        "create_page" => {
+            let (project, _) = ctx.target(a)?;
+            let name = req(a, "name")?;
+            let info = ws.with(&project, |p| p.create_page(&name))?;
+            mcp.set_target(&ctx.client, Target { project: project.clone(), page: Some(info.id.clone()) });
+            app_cmd(ctx, json!({"kind": "pages", "project": project}));
+            if a.get("show").and_then(Value::as_bool).unwrap_or(false) {
+                show(ctx, &project, &info.id);
+            }
+            Ok(Out::Json(json!({"id": info.id, "name": info.name})))
+        }
+
+        "rename_page" => {
+            let (project, _) = ctx.target(a)?;
+            let (page, name) = (req(a, "page")?, req(a, "name")?);
+            ws.with(&project, |p| p.rename_page(&page, &name))?;
+            app_cmd(ctx, json!({"kind": "pages", "project": project}));
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "delete_page" => {
+            let (project, _) = ctx.target(a)?;
+            let page = req(a, "page")?;
+            let name = ws
+                .with(&project, |p| Ok(p.pages().into_iter().find(|i| i.id == page).map(|i| i.name)))?
+                .ok_or_else(|| format!("no page {page}"))?;
+            let ok = mcp
+                .ask(&ctx.app, &ctx.client, format!("Delete the page \"{name}\"?"), "Its frames go with it.".into())
+                .await;
+            if !ok {
+                return Err("the user did not allow deleting the page".into());
+            }
+            ws.with(&project, |p| p.delete_page(&page))?;
+            app_cmd(ctx, json!({"kind": "pages", "project": project, "removed": page}));
+            Ok(Out::Json(json!({"deleted": page})))
+        }
+
+        "show_page" => {
+            let (project, page) = ctx.target(a)?;
+            show(ctx, &project, &page);
+            Ok(Out::Json(json!({"project": project, "page": page})))
+        }
+
+        "select_nodes" => {
+            let (project, page) = ctx.target(a)?;
+            let ids = list(a, "ids");
+            app_cmd(ctx, json!({"kind": "select", "project": project, "page": page, "ids": ids}));
+            Ok(Out::Json(json!({"selected": ids})))
+        }
+
+        "zoom_to" => {
+            let (project, page) = ctx.target(a)?;
+            app_cmd(ctx, json!({"kind": "zoom", "project": project, "page": page, "ids": list(a, "ids")}));
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "undo" | "redo" => {
+            let (project, page) = ctx.target(a)?;
+            let done = ws.with(&project, |p| if name == "undo" { p.undo(&page, &origin) } else { p.redo(&page, &origin) })?;
+            Ok(Out::Json(json!({ if name == "undo" { "undone" } else { "redone" }: done })))
+        }
+
+        "save_version" => {
+            let (project, page) = ctx.target(a)?;
+            let label = req(a, "name")?;
+            let cp = ws.with(&project, |p| p.checkpoint(&page, "manual", Some(&label), Some(&origin)))?;
+            Ok(Out::Json(json!(cp)))
+        }
+
+        "list_versions" => {
+            let (project, page) = ctx.target(a)?;
+            let mut cps = ws.with(&project, |p| p.checkpoints(&page))?;
+            cps.reverse();
+            cps.truncate(50);
+            Ok(Out::Json(json!({ "versions": cps })))
+        }
+
+        "restore_version" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let label = ws
+                .with(&project, |p| Ok(p.checkpoints(&page)?.into_iter().find(|c| c.id == id)))?
+                .ok_or_else(|| format!("no version {id} on this page"))?
+                .label
+                .unwrap_or_else(|| "an earlier version".into());
+            let ok = mcp
+                .ask(&ctx.app, &ctx.client, format!("Restore \"{label}\"?"), "The page goes back to that version. Restoring again undoes it.".into())
+                .await;
+            if !ok {
+                return Err("the user did not allow restoring".into());
+            }
+            ws.with(&project, |p| p.restore(&id))?;
+            Ok(Out::Json(json!({"restored": id})))
+        }
+
+        "duplicate_frames" => {
+            let (project, page) = ctx.target(a)?;
+            let ids = list(a, "ids");
+            let mut made = Vec::new();
+            for id in &ids {
+                let (n, html) = ws.with(&project, |p| {
+                    let pg = p.page(&page)?;
+                    let n = pg.node(id).filter(|n| n.frame.is_some()).ok_or_else(|| beryl_core::project::ProjectError::NoFrame(id.clone()))?;
+                    let kids = pg.child_ids(Some(id));
+                    let mut html = String::new();
+                    for k in kids {
+                        html.push_str(&p.html(&page, &k, true)?);
+                    }
+                    Ok((n, html))
+                })?;
+                let b = n.frame.unwrap_or(FrameBox { x: 0.0, y: 0.0, w: 1440.0, h: 1024.0 });
+                let nb = FrameBox { x: b.x + b.w + 80.0, ..b };
+                let name = format!("{} copy", n.name.as_deref().unwrap_or("Frame"));
+                let new = ws.with(&project, |p| p.create_frame(&page, &origin, Some(&name), nb))?;
+                let mut ops = Vec::new();
+                if !html.is_empty() {
+                    ops.push(Op::InsertHtml { parent: new.clone(), html, position: Position::Last });
+                }
+                if !n.style.is_empty() {
+                    let styles = beryl_core::ops::Entries(n.style.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect());
+                    ops.push(Op::SetStyles { id: new.clone(), styles });
+                }
+                if !ops.is_empty() {
+                    apply(ctx, &project, &page, &new, None, ops, None)?;
+                }
+                made.push(json!({"from": id, "id": new, "x": nb.x, "y": nb.y}));
+            }
+            Ok(Out::Json(json!({ "created": made })))
+        }
+
         "set_status" => {
             let line: String = opt(a, "line").unwrap_or_default().chars().take(120).collect();
             let _ = ctx.app.emit_to("main", "agent-status", AgentStatus { client: ctx.client.clone(), line });
@@ -784,6 +950,16 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         _ => Err(format!("{name} is not available yet")),
     }
+}
+
+/// Asks the main window to do something in the user's view (see `src/agents/bridge.tsx`).
+fn app_cmd(ctx: &Ctx, payload: Value) {
+    let _ = ctx.app.emit_to("main", "app-command", payload);
+}
+
+fn show(ctx: &Ctx, project: &str, page: &str) {
+    let path = ctx.ws().open_projects().into_iter().find(|i| i.id == project).map(|i| i.path);
+    app_cmd(ctx, json!({"kind": "show_page", "project": project, "page": page, "path": path}));
 }
 
 fn merge(into: &mut Value, from: Value) {

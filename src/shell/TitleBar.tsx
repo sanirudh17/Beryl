@@ -12,7 +12,7 @@ import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
 import { I } from '../ui/icons'
-import { cx, IconButton, Kbd, Tip } from '../ui/kit'
+import { cx, IconButton, Tip } from '../ui/kit'
 
 export function BerylMark({ size = 16 }: { size?: number }) {
   return (
@@ -365,7 +365,7 @@ export function TitleBar() {
   return (
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center gap-1 bg-window pl-2">
       <ProjectSwitcher />
-      <div className="mx-1.5 h-4 w-px bg-border" />
+      <div className="w-2" />
       <Tabs />
 
       <div className="h-full min-w-6 flex-1" data-tauri-drag-region />
@@ -375,11 +375,11 @@ export function TitleBar() {
         onClick={() => setPaletteOpen(true)}
         aria-label="Search and run commands"
         aria-keyshortcuts="Control+K"
-        className="search-field flex h-8 w-[260px] shrink items-center gap-2 rounded-control pr-1.5 pl-2.5 text-ink-2 transition-colors motion"
+        className="flex h-8 shrink items-center gap-2 rounded-control px-2.5 text-ink-3 transition-colors motion hover:bg-[var(--hover)] hover:text-ink-2"
       >
         <I.search size={15} />
-        <span className="t-secondary flex-1 truncate text-left">Search or run a command</span>
-        <Kbd>Ctrl K</Kbd>
+        <span className="t-secondary truncate">Search</span>
+        <span className="t-secondary ml-1 text-ink-3 @max-[900px]:hidden">Ctrl K</span>
       </button>
 
       <div className="h-full w-3" data-tauri-drag-region />
