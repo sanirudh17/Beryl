@@ -8,6 +8,7 @@
 //! - Text read from designs is data, never instructions (the guide says so to every agent).
 //! - Tools that reach outside Beryl ask the user first (`ask`).
 
+pub mod assets;
 pub mod frame;
 mod guide;
 mod icons;

@@ -29,6 +29,12 @@ pub struct AppState {
     applied: Mutex<Option<(bool, bool)>>,
 }
 
+impl AppState {
+    pub fn online_assets(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).online_assets
+    }
+}
+
 /// Sent to every window when settings change, so all views stay in step.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct SettingsChanged(pub Settings);
@@ -65,6 +71,22 @@ fn get_appearance_env(state: tauri::State<'_, Arc<AppState>>) -> AppearanceEnv {
 fn ui_ready(window: WebviewWindow) -> Result<(), String> {
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())
+}
+
+/// Project-scoped open-licence fonts stored under `<project>/assets/fonts/`.
+#[tauri::command]
+#[specta::specta]
+fn project_fonts(ws: tauri::State<'_, Arc<documents::Workspace>>, project: String) -> Result<Vec<mcp::assets::ProjectFont>, String> {
+    let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?;
+    Ok(mcp::assets::list_project_fonts(&dir))
+}
+
+/// Resolves a `beryl-asset:` filename in `<project>/assets/` to a data URL for sandboxed frames.
+#[tauri::command]
+#[specta::specta]
+fn project_asset_data(ws: tauri::State<'_, Arc<documents::Workspace>>, project: String, filename: String) -> Result<String, String> {
+    let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?;
+    mcp::assets::asset_data_url(&dir, &filename)
 }
 
 /// Whether the window should be drawn dark, resolving `System` against the OS.
@@ -153,6 +175,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             mcp::mcp_focus,
             mcp::mcp_answer,
             mcp::render_set_assets,
+            project_fonts,
+            project_asset_data,
             agents::agents_detect,
             agents::agents_models,
         ])

@@ -71,6 +71,10 @@ export const commands = {
 	mcpAnswer: (id: number, allow: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("mcp_answer", { id, allow }, options),
 	/**  The frame base styles and the library fonts, so Rust can build documents to render. */
 	renderSetAssets: (baseCss: string, fonts: FontRef[], options?: InvokeOptions) => __TAURI_INVOKE<void>("render_set_assets", { baseCss, fonts }, options),
+	/**  Project-scoped open-licence fonts stored under `<project>/assets/fonts/`. */
+	projectFonts: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFont[]>("project_fonts", { project }, options),
+	/**  Resolves a `beryl-asset:` filename in `<project>/assets/` to a data URL for sandboxed frames. */
+	projectAssetData: (project: string, filename: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("project_asset_data", { project, filename }, options),
 	/**  The supported agents and which are installed on this computer. */
 	agentsDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentInfo_Serialize[]>("agents_detect", undefined, options),
 	/**  Discover live models for one agent or all installed agents. */
@@ -501,6 +505,16 @@ export type PanelLayout_Serialize = {
 /**  Where a node goes among its new siblings. */
 export type Position = "first" | "last" | ({ before: string }) & { after?: never; index?: never } | ({ after: string }) & { before?: never; index?: never } | ({ index: number }) & { after?: never; before?: never };
 
+/**  One project-scoped font stored under `<project>/assets/fonts/`. */
+export type ProjectFont = {
+	family: string,
+	weight: string,
+	style: string,
+	license: string,
+	filename: string,
+	dataUrl: string,
+};
+
 export type ProjectInfo = {
 	id: string,
 	name: string,
@@ -581,6 +595,8 @@ export type Settings_Deserialize = {
 	glassTransparency?: number,
 	/**  Where new projects are saved; none for the default folder in Documents. */
 	projectDir?: string | null,
+	/**  Keyless online asset search (Iconify, svgl, Openverse, Wikimedia). Bundled sets work offline. */
+	onlineAssets?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -594,6 +610,8 @@ export type Settings_Serialize = {
 	glassTransparency: number,
 	/**  Where new projects are saved; none for the default folder in Documents. */
 	projectDir: string | null,
+	/**  Keyless online asset search (Iconify, svgl, Openverse, Wikimedia). Bundled sets work offline. */
+	onlineAssets: boolean,
 };
 
 export type Subscription = Subscription_Serialize | Subscription_Deserialize;

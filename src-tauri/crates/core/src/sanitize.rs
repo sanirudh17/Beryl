@@ -236,8 +236,9 @@ fn img_src_ok(v: &str) -> bool {
     if let Some(id) = v.strip_prefix("beryl-asset:") {
         return !id.is_empty()
             && id.len() <= 80
+            && !id.contains("..")
             && id.as_bytes()[0].is_ascii_alphanumeric()
-            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.');
     }
     if let Some(rest) = v.strip_prefix("data:image/") {
         let Some((kind, data)) = rest.split_once(";base64,") else { return false };

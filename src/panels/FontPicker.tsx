@@ -3,21 +3,23 @@
 
 import * as Popover from '@radix-ui/react-popover'
 import { useEffect, useState } from 'react'
-import { FONTS, type FontCategory, familiesIn, loadInEditor } from '../canvas/fonts'
+import { FONTS, type FontCategory, familiesIn, loadInEditor, useProjectFonts } from '../canvas/fonts'
 import { I } from '../ui/icons'
 
-const ORDER: FontCategory[] = ['Sans', 'Display', 'Serif', 'Mono']
+const ORDER: FontCategory[] = ['Project', 'Sans', 'Display', 'Serif', 'Mono']
 
 export function FontPicker({ value, onCommit }: { value: string | undefined; onCommit: (v: string | null) => void }) {
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
+  const projectFonts = useProjectFonts((s) => s.fonts)
+  const allFonts = projectFonts.length > 0 ? [...projectFonts, ...FONTS] : FONTS
   const current = familiesIn(value ?? '')[0]
   const label = current ?? (value ? value.split(',')[0]?.replace(/["']/g, '').trim() : 'Default (Inter)')
 
   useEffect(() => {
     if (!open) return
-    for (const f of FONTS) void loadInEditor(f.family)
-  }, [open])
+    for (const f of allFonts) void loadInEditor(f.family)
+  }, [open, allFonts])
   useEffect(() => {
     if (current) void loadInEditor(current)
   }, [current])
@@ -48,30 +50,34 @@ export function FontPicker({ value, onCommit }: { value: string | undefined; onC
           className="pop island z-50 flex max-h-[min(520px,70vh)] w-[260px] flex-col overflow-hidden p-1.5"
         >
           <div className="min-h-0 flex-1 overflow-auto">
-            {ORDER.map((cat) => (
-              <div key={cat} className="pb-1">
-                <div className="t-label px-2 pt-2 pb-1 text-ink-3">{cat}</div>
-                {FONTS.filter((f) => f.category === cat).map((f) => {
-                  const on = f.family === current
-                  return (
-                    <button
-                      key={f.family}
-                      type="button"
-                      className={`menu-row flex h-9 w-full items-center gap-2 px-2 text-left ${on ? 'text-ink' : 'text-ink-2'}`}
-                      onClick={() => {
-                        onCommit(f.stack)
-                        setOpen(false)
-                      }}
-                    >
-                      <span className="min-w-0 flex-1 truncate text-[15px]" style={{ fontFamily: `"${f.family}"` }}>
-                        {f.family}
-                      </span>
-                      {on && <I.check size={14} className="shrink-0 text-accent" />}
-                    </button>
-                  )
-                })}
-              </div>
-            ))}
+            {ORDER.map((cat) => {
+              const items = allFonts.filter((f) => f.category === cat)
+              if (items.length === 0) return null
+              return (
+                <div key={cat} className="pb-1">
+                  <div className="t-label px-2 pt-2 pb-1 text-ink-3">{cat}</div>
+                  {items.map((f) => {
+                    const on = f.family === current
+                    return (
+                      <button
+                        key={`${cat}:${f.family}`}
+                        type="button"
+                        className={`menu-row flex h-9 w-full items-center gap-2 px-2 text-left ${on ? 'text-ink' : 'text-ink-2'}`}
+                        onClick={() => {
+                          onCommit(f.stack)
+                          setOpen(false)
+                        }}
+                      >
+                        <span className="min-w-0 flex-1 truncate text-[15px]" style={{ fontFamily: `"${f.family}"` }}>
+                          {f.family}
+                        </span>
+                        {on && <I.check size={14} className="shrink-0 text-accent" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
           </div>
           <form
             className="border-t border-hairline p-1.5"

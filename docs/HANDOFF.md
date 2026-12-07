@@ -132,7 +132,12 @@ Done in step 5:
   - Shortcuts tab: single vertical column from top to bottom with instant search.
   - About tab: clean open header, Privacy, and Credits.
   - Verified all five tabs visually in the real running Tauri app and saved updated light/dark × solid/glass screenshots (`SCREENS=1`).
+### 3. Final Settings polish & Step 5 completion (assets, project fonts, vtracer, keyless online search)
+- **Done:**
+  - Simplified Settings → Agents (removed inline model dropdown & Antigravity sign-in hint, keeping clean Glint-style agent rows + `Other agents` menu + `Local MCP server` card + `Online asset search` toggle) and Settings → Projects (removed always-on Automatic saving row, tightened Storage card, capped Recent projects to the 3 most recent; D-127).
+  - Implemented `src-tauri/src/mcp/assets.rs` and wired Step 5 MCP tools (`import_asset`, `upload_font`, `list_backgrounds`, `search_images`, `vectorize_image`, `view_website`) plus online `search_icons` (Iconify / Material Symbols) and `search_logos` (svgl), gated by `settings.onlineAssets` and `mcp.ask` confirmation for URL fetches (D-128).
+  - Wired project-scoped open-licence fonts (`project_fonts` Tauri command, `project-fonts-changed` event, `Project` section in `FontPicker`, live frame font injection, and `@font-face` embedding in off-screen screenshots/exports) and `beryl-asset:` resolution in both live canvas iframes (`project_asset_data`) and exports.
+  - Added Step 5 MCP eval tasks (`list_backgrounds`, `import_asset` + `vectorize_image`, `upload_font` open-licence gate) and CI harness verification in `.github/workflows/ci.yml`. Updated `NOTICE`, `docs/PLAN.md`, and `docs/DECISIONS.md`.
 - **Left:**
-  - Finish Step 5 (remaining asset tools & sources + evals in CI).
-  - Native integration of the open-source design craft kits & skills into Beryl's canvas and MCP tools.
-  - Step 6 onward: Direct-mode agent harness + ACP mode + live AgentDock sends.
+  - Native integration of the open-source design kits & skills (Keyline/Frost UI, Apple HIG/Emil's `apple-design`, shadcn/HeroUI/ui-sdk, OpenUI/OpenDashboards, AI Canvas, Agentation/React Grab element grabber, Paper Mirror live frame preview) into Beryl's canvas, UI, and MCP tools.
+  - Step 6 onward: Direct-mode agent harness (vendored trimmed Zeron harness), live AgentDock sends, and ACP mode.

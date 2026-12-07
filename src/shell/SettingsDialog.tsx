@@ -20,7 +20,7 @@ import { contrast, customAccent } from '../ui/color'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
-import { AgentMark, type AgentModel, useAgents } from './agents'
+import { AgentMark, useAgents } from './agents'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconType }[] = [
   { id: 'appearance', label: 'Appearance', icon: I.paint },
@@ -535,51 +535,9 @@ function CopyField({ value, label }: { value: string; label: string }) {
   )
 }
 
-function InlineModelSelect({
-  agentId,
-  models,
-  selectedId,
-  onSelect,
-}: {
-  agentId: string
-  models: AgentModel[]
-  selectedId: string
-  onSelect: (modelId: string) => void
-}) {
-  const current = models.find((m) => m.id === selectedId) ?? models[0]
-  return (
-    <Menu.Root>
-      <Menu.Trigger asChild>
-        <button
-          type="button"
-          onClick={(e) => e.stopPropagation()}
-          className="flex h-7 max-w-[175px] items-center gap-1 rounded-[7px] bg-[var(--surface-2)] px-2 text-[12px] text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:text-ink hover:shadow-[inset_0_0_0_1px_var(--border)] data-[state=open]:text-ink"
-        >
-          <span className="truncate">{current?.label}</span>
-          <I.chevronDown size={12} className="shrink-0 text-ink-3" />
-        </button>
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-[60] max-h-64 w-60 overflow-y-auto p-1">
-          <Menu.RadioGroup value={current?.id ?? ''} onValueChange={onSelect}>
-            {models.map((m) => (
-              <Menu.RadioItem key={m.id} value={m.id} className="menu-row">
-                <AgentMark id={agentId} size={14} bare />
-                <span className="min-w-0 flex-1 truncate text-[12.5px]">{m.label}</span>
-                <Menu.ItemIndicator>
-                  <I.check size={13} className="text-accent" />
-                </Menu.ItemIndicator>
-              </Menu.RadioItem>
-            ))}
-          </Menu.RadioGroup>
-        </Menu.Content>
-      </Menu.Portal>
-    </Menu.Root>
-  )
-}
-
 function Agents() {
-  const { list, chosen, chosenModel, modelsByAgent, modelsLoading, load, loadModels, choose, chooseModel } = useAgents()
+  const { settings, update } = useSettings()
+  const { list, chosen, load, choose } = useAgents()
   const [mcp, setMcp] = useState<{ url: string | null; tools: number } | null>(null)
 
   useEffect(() => {
@@ -606,96 +564,66 @@ function Agents() {
       <Section
         title="Your agents"
         action={
-          <div className="flex items-center gap-3">
-            {inTauri && installed.length > 0 && (
-              <button
-                type="button"
-                disabled={modelsLoading}
-                onClick={() => void loadModels(true)}
-                className="text-[11.5px] text-ink-3 transition-colors motion hover:text-ink disabled:opacity-45"
-              >
-                {modelsLoading ? 'Refreshing…' : 'Refresh'}
-              </button>
-            )}
-            {missing.length > 0 && (
-              <Menu.Root>
-                <Menu.Trigger asChild>
-                  <button
-                    type="button"
-                    className="flex items-center gap-1 text-[11.5px] text-ink-2 transition-colors motion hover:text-ink"
-                  >
-                    <span>Other agents</span>
-                    <I.chevronDown size={12} className="text-ink-3" />
-                  </button>
-                </Menu.Trigger>
-                <Menu.Portal>
-                  <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-[60] w-64 p-1.5">
-                    <Menu.Label className="menu-label">Not installed on this computer</Menu.Label>
-                    {missing.map((a) => (
-                      <div key={a.id} className="flex items-center gap-2.5 rounded-[7px] px-2 py-1.5">
-                        <AgentMark id={a.id} size={22} dim />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[12px] font-medium text-ink-2">{a.name}</div>
-                          <div className="truncate text-[11px] text-ink-3">{a.signIn}</div>
-                        </div>
+          missing.length > 0 ? (
+            <Menu.Root>
+              <Menu.Trigger asChild>
+                <button
+                  type="button"
+                  className="flex items-center gap-1 text-[11.5px] text-ink-2 transition-colors motion hover:text-ink"
+                >
+                  <span>Other agents</span>
+                  <I.chevronDown size={12} className="text-ink-3" />
+                </button>
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-[60] w-64 p-1.5">
+                  <Menu.Label className="menu-label">Not installed on this computer</Menu.Label>
+                  {missing.map((a) => (
+                    <div key={a.id} className="flex items-center gap-2.5 rounded-[7px] px-2 py-1.5">
+                      <AgentMark id={a.id} size={22} dim />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[12px] font-medium text-ink-2">{a.name}</div>
+                        <div className="truncate text-[11px] text-ink-3">{a.signIn}</div>
                       </div>
-                    ))}
-                  </Menu.Content>
-                </Menu.Portal>
-              </Menu.Root>
-            )}
-          </div>
+                    </div>
+                  ))}
+                </Menu.Content>
+              </Menu.Portal>
+            </Menu.Root>
+          ) : null
         }
       >
         {installed.length > 0 ? (
           <div role="radiogroup" aria-label="Default agent" onKeyDown={radioKeys} className="divide-y divide-hairline">
             {installed.map((a) => {
               const on = a.id === chosen
-              const models = modelsByAgent[a.id] ?? []
-              const activeModelId =
-                (on && chosenModel && models.some((m) => m.id === chosenModel) ? chosenModel : null) ??
-                models.find((m) => m.default)?.id ??
-                models[0]?.id ??
-                ''
               return (
-                <div
+                // biome-ignore lint/a11y/useSemanticElements: styled radio row with arrow-key support
+                <button
                   key={a.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  tabIndex={on ? 0 : -1}
+                  onClick={() => choose(a.id)}
                   className={cx(
-                    'flex h-12 items-center gap-3 px-4 transition-colors motion hover:bg-[var(--hover)]',
+                    'group flex h-12 w-full items-center gap-3 px-4 text-left outline-none transition-colors motion hover:bg-[var(--hover)]',
                     on && 'agent-row-on',
                   )}
                 >
-                  {/* biome-ignore lint/a11y/useSemanticElements: radio button inside row so the model menu stays independent */}
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    tabIndex={on ? 0 : -1}
-                    onClick={() => choose(a.id)}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none"
-                  >
-                    <AgentMark id={a.id} size={28} />
-                    <span className="truncate text-[13px] font-medium text-ink">{a.name}</span>
-                    {on && (
-                      <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-accent">
-                        <span className="size-1.5 rounded-full bg-accent" aria-hidden />
-                        Default
-                      </span>
-                    )}
-                  </button>
-                  {models.length > 0 ? (
-                    <InlineModelSelect
-                      agentId={a.id}
-                      models={models}
-                      selectedId={activeModelId}
-                      onSelect={(modelId) => chooseModel(a.id, modelId)}
-                    />
+                  <AgentMark id={a.id} size={28} />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{a.name}</span>
+                  {on ? (
+                    <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] font-medium text-accent">
+                      <span className="size-1.5 rounded-full bg-accent" aria-hidden />
+                      Default
+                    </span>
                   ) : (
-                    <span className="text-[11.5px] text-ink-3">
-                      {modelsLoading ? 'Checking…' : 'Sign in to load models'}
+                    <span className="shrink-0 text-[11.5px] text-ink-3 transition-colors motion group-hover:text-ink-2">
+                      Installed
                     </span>
                   )}
-                </div>
+                </button>
               )
             })}
           </div>
@@ -731,6 +659,18 @@ function Agents() {
         ) : (
           <Row label="Canvas bridge" hint="Listens on 127.0.0.1 only when the desktop app is running." />
         )}
+        <Row label="Online asset search" hint="Allow Iconify, svgl and Openverse lookups (no accounts or keys).">
+          <Segmented
+            label="Online asset search"
+            size="sm"
+            value={settings.onlineAssets ? 'on' : 'off'}
+            onChange={(v) => update((s) => ({ ...s, onlineAssets: v === 'on' }))}
+            options={[
+              { value: 'on', label: 'On' },
+              { value: 'off', label: 'Off' },
+            ]}
+          />
+        </Row>
       </Section>
     </>
   )
@@ -768,45 +708,41 @@ function Projects() {
 
   const where = settings.projectDir ?? dir
   const missing = recent?.filter((r) => !r.exists) ?? []
-  const shown = recent?.slice(0, 8) ?? []
+  const shown = recent?.slice(0, 3) ?? []
 
   return (
     <>
       <Section title="Storage">
-        <Row
-          label="Default folder"
-          hint="New .beryl project folders are created here."
-          below={
-            where && (
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <CopyField value={where} label="folder path" />
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={async () => {
-                    const picked = await backend.pickFolder()
-                    if (picked) update((s) => ({ ...s, projectDir: picked }))
-                  }}
-                >
-                  Change…
+        <div className="px-3.5 py-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-[12.5px] leading-[18px] font-medium text-ink">Default folder</div>
+              <p className="mt-0.5 text-[11.5px] leading-4 text-ink-3">New .beryl projects are saved here.</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {settings.projectDir && (
+                <Button variant="ghost" size="sm" onClick={() => update((s) => ({ ...s, projectDir: null }))}>
+                  Reset
                 </Button>
-                {settings.projectDir && (
-                  <Button variant="ghost" size="sm" onClick={() => update((s) => ({ ...s, projectDir: null }))}>
-                    Reset
-                  </Button>
-                )}
-              </div>
-            )
-          }
-        />
-        <Row label="Automatic saving" hint="Every edit writes straight to SQLite with periodic version checkpoints.">
-          <span className="flex items-center gap-1.5 text-[12px] text-ink-2">
-            <span className="status-dot status-dot-on" aria-hidden />
-            On
-          </span>
-        </Row>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={async () => {
+                  const picked = await backend.pickFolder()
+                  if (picked) update((s) => ({ ...s, projectDir: picked }))
+                }}
+              >
+                Change…
+              </Button>
+            </div>
+          </div>
+          {where && (
+            <div className="mt-2.5">
+              <CopyField value={where} label="folder path" />
+            </div>
+          )}
+        </div>
       </Section>
 
       <Section

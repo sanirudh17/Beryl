@@ -84,6 +84,14 @@ Bundled icon sets (src-tauri/assets/icons/, built by scripts/build-icons.mjs), o
   Simple Icons — https://simpleicons.org — CC0-1.0. The logos are trademarks of their owners and
   are offered only for referring to those brands.
 
+Local vectorization and keyless online asset lookup (src-tauri/src/mcp/assets.rs):
+  vtracer — https://github.com/visioncortex/vtracer — MIT. Used as a Rust crate for local
+  raster-to-SVG tracing (`vectorize_image`).
+  Iconify API (https://api.iconify.design), svgl API (https://api.svgl.app), Openverse
+  (https://api.openverse.org), and Wikimedia Commons (https://commons.wikimedia.org) —
+  keyless public endpoints gated by Settings -> Online asset search; all fetched assets record
+  their source, licence and attribution in `<project>/assets/manifest.json`.
+
 Bundled typefaces (SIL Open Font License 1.1), used in designs and the font picker:
   Inter, Manrope, DM Sans, Plus Jakarta Sans, Instrument Sans, Instrument Serif, Onest,
   Space Grotesk, Bricolage Grotesque, Fraunces, Newsreader, JetBrains Mono (via Fontsource),
