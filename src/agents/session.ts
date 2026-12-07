@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Live in-app agent session store for AgentDock (BUILD §6 & §8):
- * - builds `<beryl_context>` with the active project, page, selection and grabbed element chips;
- * - invokes the Rust Direct/ACP agent harness (`agent_send`, `agent_cancel`, `agent_sign_in`);
- * - streams assistant text, collapsible thoughts, tool-call rows and turn completion into the dock.
+ * The agent dock's chats (BUILD §6, step 8):
+ * - threads per project, saved in the project's own database and listed in the dock;
+ * - each thread has its own messages, running turn, queued follow-ups, access mode, "always"
+ *   list and agent sessions to resume, so a chat keeps streaming while another one is open;
+ * - every message carries a `<beryl_context>` block (project, page, selection with sizes, the
+ *   visible area, mentions and design-mode picks), images, text files and links;
+ * - each turn is bracketed by two checkpoints, so its card can list what changed, undo the turn
+ *   or restore the canvas to how it was right after it;
+ * - Rust's `agent-turn-event` stream (Direct and ACP alike) fills messages: text, thoughts,
+ *   tool rows, plans, permission cards and the end of the turn.
  */
 
 import { listen } from '@tauri-apps/api/event'
 import { create } from 'zustand'
-import { commands } from '../bindings'
+import { commands, type ThreadSummary } from '../bindings'
 import { type GrabbedElement, useGrab } from '../canvas/grab'
+import { localRect } from '../canvas/measure'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
+import { toBox } from '../doc/types'
 import { inTauri } from '../state/settings'
+import { useUi } from '../state/ui'
+import { expandSlash } from './commands'
 
 export interface ToolCallItem {
   id: string
@@ -21,25 +31,39 @@ export interface ToolCallItem {
   state: 'running' | 'ok' | 'error'
 }
 
-export interface DockMessage {
+export interface PlanItem {
+  content: string
+  status: string
+}
+
+/** A layer that changed during a turn, grouped the way change review groups it. */
+export interface ChangeItem {
   id: string
-  turnId?: string
-  role: 'user' | 'assistant'
-  agentId?: string
-  modelLabel?: string
+  group: string
+}
+
+/** The two checkpoints around a turn, and what changed between them. */
+export interface TurnCard {
+  project: string
+  page: string
+  before: string
+  after?: string
+  changes?: ChangeItem[]
+  /** `undone` after Undo turn; `restored` after Restore to here. */
+  action?: 'undone' | 'restored'
+}
+
+/** A layer named in a message with `@`. */
+export interface Mention {
+  id: string
+  name: string
+}
+
+/** A text file sent with a message. */
+export interface FileAttachment {
+  id: string
+  name: string
   text: string
-  thought: string
-  statusLine?: string
-  tools: ToolCallItem[]
-  state: 'queued' | 'running' | 'done' | 'cancelled' | 'error'
-  error?: string
-  chips?: GrabbedElement[]
-  /** Images sent with a user message. */
-  images?: ImageAttachment[]
-  /** `acp` or `direct`, once the turn starts. */
-  protocol?: string
-  /** Permission cards waiting for the user. */
-  permissions?: PermissionRequest[]
 }
 
 export interface ImageAttachment {
@@ -63,8 +87,32 @@ export interface PermissionRequest {
   options: PermissionChoice[]
 }
 
-/** The dock's own "Always for this chat" answer, for agents that offer no such option. */
-export const ALWAYS_ID = 'beryl:always'
+export interface DockMessage {
+  id: string
+  turnId?: string
+  role: 'user' | 'assistant'
+  agentId?: string
+  modelLabel?: string
+  text: string
+  thought: string
+  statusLine?: string
+  tools: ToolCallItem[]
+  state: 'queued' | 'running' | 'done' | 'cancelled' | 'error'
+  error?: string
+  chips?: GrabbedElement[]
+  images?: ImageAttachment[]
+  files?: { id: string; name: string }[]
+  mentions?: Mention[]
+  /** The `/` command a user message ran, shown instead of its expansion. */
+  command?: string
+  /** `acp` or `direct`, once the turn starts. */
+  protocol?: string
+  /** The turn's MCP client, so its `set_status` lines show here. */
+  client?: string
+  permissions?: PermissionRequest[]
+  plan?: PlanItem[]
+  card?: TurnCard
+}
 
 /** Access modes (BUILD §6). Canvas chats start on Auto-accept edits. */
 export type AccessMode = 'supervised' | 'auto-edits' | 'auto' | 'full'
@@ -74,17 +122,75 @@ export const ACCESS_MODES: { id: AccessMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'Also reads and searches. Edits and commands ask.' },
   { id: 'full', label: 'Full access', hint: 'Does anything without asking.' },
 ]
+
+/** The dock's own "Always for this chat" answer, for agents that offer no such option. */
+export const ALWAYS_ID = 'beryl:always'
+
+/** What one message sends: the text, where it goes, and how. */
+export interface Outgoing {
+  text: string
+  agentId: string
+  modelId: string | null
+  modelLabel: string
+  effort: string | null
+  /** `direct` to skip ACP for this agent; null for the default. */
+  protocol: 'acp' | 'direct' | null
+}
+
+/** A message with everything that rides along; a follow-up written mid-turn waits as one. */
+export interface QueuedMessage extends Outgoing {
+  id: string
+  chips: GrabbedElement[]
+  images: ImageAttachment[]
+  files: FileAttachment[]
+  mentions: Mention[]
+}
+
+export interface Thread {
+  id: string
+  projectId: string | null
+  title: string
+  updated: number
+  messages: DockMessage[]
+  activeTurnId: string | null
+  resumeByAgent: Record<string, string>
+  access: AccessMode
+  allowedTools: string[]
+  queue: QueuedMessage[]
+}
+
 const ACCESS_KEY = 'beryl.agent.access'
 const MAX_IMAGES = 6
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_FILE_BYTES = 200 * 1024
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript|x-yaml|yaml|toml))/
+const TEXT_EXT = /\.(txt|md|mdx|json|css|scss|html|htm|svg|xml|ya?ml|toml|csv|tsx?|jsx?|mjs|vue|svelte|py|rs)$/i
 
-function readAccess(): AccessMode {
+function defaultAccess(): AccessMode {
   try {
     const v = localStorage.getItem(ACCESS_KEY)
     if (v && ACCESS_MODES.some((m) => m.id === v)) return v as AccessMode
   } catch {}
   return 'auto-edits'
+}
+
+let seq = 1
+const nextId = (p = 'm') => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`
+
+function newThread(projectId: string | null): Thread {
+  return {
+    id: nextId('t'),
+    projectId,
+    title: 'New chat',
+    updated: Date.now(),
+    messages: [],
+    activeTurnId: null,
+    resumeByAgent: {},
+    access: defaultAccess(),
+    allowedTools: [],
+    queue: [],
+  }
 }
 
 /** Reads an image file as an attachment, or says why it cannot be one. */
@@ -94,11 +200,25 @@ export async function toAttachment(file: File): Promise<ImageAttachment | string
   const buf = new Uint8Array(await file.arrayBuffer())
   let bin = ''
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
-  return { id: nextId(), name: file.name || 'Pasted image', mimeType: file.type, data: btoa(bin) }
+  return { id: nextId('i'), name: file.name || 'Pasted image', mimeType: file.type, data: btoa(bin) }
+}
+
+/** Reads a text file (code, markdown, JSON, CSS, SVG…), or says why it cannot be sent. */
+export async function toFile(file: File): Promise<FileAttachment | string> {
+  if (!TEXT_TYPES.test(file.type) && !TEXT_EXT.test(file.name)) return `${file.name} is not a text file.`
+  if (file.size > MAX_FILE_BYTES) return `${file.name} is larger than 200 KB.`
+  return { id: nextId('f'), name: file.name, text: await file.text() }
 }
 
 type TurnEvent =
-  | { kind: 'started'; turnId: string; agentId: string; modelId: string | null; protocol: string }
+  | {
+      kind: 'started'
+      turnId: string
+      agentId: string
+      modelId: string | null
+      protocol: string
+      client: string | null
+    }
   | {
       kind: 'permission'
       turnId: string
@@ -107,6 +227,7 @@ type TurnEvent =
       toolKind: string | null
       options: PermissionChoice[]
     }
+  | { kind: 'plan'; turnId: string; entries: PlanItem[] }
   | { kind: 'sessionId'; turnId: string; sessionId: string }
   | { kind: 'status'; turnId: string; text: string }
   | { kind: 'textDelta'; turnId: string; text: string }
@@ -116,35 +237,370 @@ type TurnEvent =
   | { kind: 'done'; turnId: string; status: string; error: string | null }
 
 interface AgentSessionState {
-  messages: DockMessage[]
-  activeTurnId: string | null
-  resumeByAgent: Record<string, string>
-  access: AccessMode
-  setAccess: (mode: AccessMode) => void
-  /** Tool calls allowed "always" in this chat. */
-  allowedTools: string[]
-  /** Images waiting in the composer. */
+  threads: Record<string, Thread>
+  activeId: string
+  /** The project the dock shows chats for. */
+  projectId: string | null
+  /** This project's saved chats, newest first. */
+  saved: ThreadSummary[]
+  /** Waiting in the composer, for whichever chat is open. */
   attachments: ImageAttachment[]
-  /** Adds image files to the composer; returns a reason for each one that was refused. */
+  files: FileAttachment[]
+  mentions: Mention[]
+
+  setProject: (projectId: string | null) => Promise<void>
+  newChat: () => void
+  openChat: (id: string) => Promise<void>
+  deleteChat: (id: string) => Promise<void>
+  setAccess: (mode: AccessMode) => void
   attach: (files: File[]) => Promise<string[]>
   detach: (id: string) => void
+  mention: (m: Mention) => void
+  unmention: (id: string) => void
   answerPermission: (turnId: string, request: PermissionRequest, choice: PermissionChoice | null) => Promise<void>
-  send: (
-    prompt: string,
-    agentId: string,
-    modelId: string | null,
-    modelLabel: string,
-    effort?: string | null,
-  ) => Promise<void>
+  send: (out: Outgoing) => Promise<void>
+  unqueue: (id: string) => void
   cancel: () => Promise<void>
-  clear: () => void
+  undoTurn: (messageId: string) => Promise<string | null>
+  restoreTurn: (messageId: string) => Promise<string | null>
   signIn: (agentId: string) => Promise<void>
 }
 
-let seq = 1
-const nextId = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`
+const first = newThread(null)
 
-function buildContextPrompt(userPrompt: string, chips: GrabbedElement[]): string {
+export const useAgentSession = create<AgentSessionState>((set, get) => ({
+  threads: { [first.id]: first },
+  activeId: first.id,
+  projectId: null,
+  saved: [],
+  attachments: [],
+  files: [],
+  mentions: [],
+
+  async setProject(projectId) {
+    if (projectId === get().projectId) return
+    set({ projectId, saved: [] })
+    // The newest chat of this project that is still in memory, else a fresh one.
+    const live = Object.values(get().threads)
+      .filter((t) => t.projectId === projectId)
+      .sort((a, b) => b.updated - a.updated)[0]
+    if (live) set({ activeId: live.id })
+    else {
+      const t = newThread(projectId)
+      set((s) => ({ threads: { ...s.threads, [t.id]: t }, activeId: t.id }))
+    }
+    prune()
+    await refreshSaved()
+  },
+
+  newChat() {
+    if (active().messages.length === 0) return
+    const t = newThread(get().projectId)
+    set((s) => ({ threads: { ...s.threads, [t.id]: t }, activeId: t.id }))
+    prune()
+  },
+
+  async openChat(id) {
+    if (get().threads[id]) {
+      set({ activeId: id })
+      prune()
+      return
+    }
+    const project = get().projectId
+    if (!project || !inTauri) return
+    const raw = await commands.threadLoad(project, id).catch(() => null)
+    if (!raw) return void refreshSaved()
+    const t = restoreThread(id, project, raw)
+    if (!t) return
+    set((s) => ({ threads: { ...s.threads, [t.id]: t }, activeId: t.id }))
+    prune()
+  },
+
+  async deleteChat(id) {
+    const t = get().threads[id]
+    if (t?.activeTurnId && t.activeTurnId !== 'pending') await commands.agentCancel(t.activeTurnId).catch(() => {})
+    const project = t?.projectId ?? get().projectId
+    if (project && inTauri) await commands.threadDelete(project, id).catch(() => {})
+    set((s) => {
+      const threads = { ...s.threads }
+      delete threads[id]
+      let activeId = s.activeId
+      if (activeId === id) {
+        const next = newThread(s.projectId)
+        threads[next.id] = next
+        activeId = next.id
+      }
+      return { threads, activeId, saved: s.saved.filter((x) => x.id !== id) }
+    })
+  },
+
+  setAccess(mode) {
+    try {
+      localStorage.setItem(ACCESS_KEY, mode)
+    } catch {}
+    patch(get().activeId, (t) => ({ ...t, access: mode }))
+    persist(get().activeId)
+  },
+
+  async attach(files) {
+    const refused: string[] = []
+    const images: ImageAttachment[] = []
+    const texts: FileAttachment[] = []
+    for (const f of files) {
+      if (f.type.startsWith('image/')) {
+        if (get().attachments.length + images.length >= MAX_IMAGES) {
+          refused.push(`Up to ${MAX_IMAGES} images per message.`)
+          continue
+        }
+        const a = await toAttachment(f)
+        if (typeof a === 'string') refused.push(a)
+        else images.push(a)
+      } else {
+        const a = await toFile(f)
+        if (typeof a === 'string') refused.push(a)
+        else texts.push(a)
+      }
+    }
+    set((s) => ({ attachments: [...s.attachments, ...images], files: [...s.files, ...texts] }))
+    return refused
+  },
+
+  detach(id) {
+    set((s) => ({ attachments: s.attachments.filter((a) => a.id !== id), files: s.files.filter((f) => f.id !== id) }))
+  },
+
+  mention(m) {
+    set((s) => (s.mentions.some((x) => x.id === m.id) ? s : { mentions: [...s.mentions, m] }))
+  },
+
+  unmention(id) {
+    set((s) => ({ mentions: s.mentions.filter((m) => m.id !== id) }))
+  },
+
+  async answerPermission(turnId, request, choice) {
+    const owner = threadOfTurn(turnId)
+    if (owner) {
+      patch(owner.id, (t) => ({
+        ...t,
+        allowedTools:
+          choice?.kind === 'allow_always' && !t.allowedTools.includes(request.title)
+            ? [...t.allowedTools, request.title]
+            : t.allowedTools,
+        messages: t.messages.map((m) =>
+          m.turnId === turnId
+            ? { ...m, permissions: (m.permissions ?? []).filter((p) => p.requestId !== request.requestId) }
+            : m,
+        ),
+      }))
+    }
+    if (inTauri) await commands.agentPermission(turnId, request.requestId, choice?.id ?? null).catch(() => {})
+  },
+
+  async send(out) {
+    if (!out.text.trim()) return
+    const s = get()
+    const chips = useGrab.getState().chips
+    if (chips.length > 0) useGrab.getState().clear()
+    const item: QueuedMessage = {
+      ...out,
+      id: nextId('q'),
+      chips,
+      images: s.attachments,
+      files: s.files,
+      mentions: s.mentions.filter((m) => out.text.includes(`@${m.name}`)),
+    }
+    set({ attachments: [], files: [], mentions: [] })
+    const t = active()
+    if (t.activeTurnId) {
+      // The agent is working: the message waits its turn (BUILD §6, queued follow-ups).
+      patch(t.id, (x) => ({ ...x, queue: [...x.queue, item] }))
+      return
+    }
+    await startTurn(t.id, item)
+  },
+
+  unqueue(id) {
+    patch(get().activeId, (t) => ({ ...t, queue: t.queue.filter((q) => q.id !== id) }))
+  },
+
+  async cancel() {
+    const tid = active().activeTurnId
+    if (!tid || tid === 'pending' || !inTauri) return
+    await commands.agentCancel(tid).catch(() => {})
+  },
+
+  async undoTurn(messageId) {
+    const card = findCard(messageId)
+    if (!card?.after) return 'This turn has nothing to undo.'
+    try {
+      await commands.checkpointRevert(card.project, card.before, card.after)
+    } catch (e) {
+      return `Could not undo: ${e}`
+    }
+    setCard(messageId, { ...card, action: 'undone' })
+    return null
+  },
+
+  async restoreTurn(messageId) {
+    const card = findCard(messageId)
+    if (!card?.after) return 'This turn has no point to restore.'
+    try {
+      await commands.checkpointRestore(card.project, card.after)
+    } catch (e) {
+      return `Could not restore: ${e}`
+    }
+    setCard(messageId, { ...card, action: 'restored' })
+    return null
+  },
+
+  async signIn(agentId) {
+    if (!inTauri) return
+    await commands.agentSignIn(agentId).catch(() => {})
+  },
+}))
+
+/** The open chat. */
+function active(): Thread {
+  const s = useAgentSession.getState()
+  return s.threads[s.activeId] ?? newThread(s.projectId)
+}
+
+const EMPTY = newThread(null)
+
+/** Reads from the open chat, for components. */
+export function useThread<T>(pick: (t: Thread) => T): T {
+  return useAgentSession((s) => pick(s.threads[s.activeId] ?? EMPTY))
+}
+
+function patch(id: string, fn: (t: Thread) => Thread) {
+  useAgentSession.setState((s) => {
+    const t = s.threads[id]
+    return t ? { threads: { ...s.threads, [id]: fn(t) } } : s
+  })
+}
+
+function patchMessage(threadId: string, messageId: string, fn: (m: DockMessage) => DockMessage) {
+  patch(threadId, (t) => ({ ...t, messages: t.messages.map((m) => (m.id === messageId ? fn(m) : m)) }))
+}
+
+function threadOfTurn(turnId: string): Thread | undefined {
+  return Object.values(useAgentSession.getState().threads).find((t) => t.messages.some((m) => m.turnId === turnId))
+}
+
+function findCard(messageId: string): TurnCard | undefined {
+  for (const t of Object.values(useAgentSession.getState().threads)) {
+    const m = t.messages.find((x) => x.id === messageId)
+    if (m) return m.card
+  }
+  return undefined
+}
+
+function setCard(messageId: string, card: TurnCard) {
+  for (const t of Object.values(useAgentSession.getState().threads)) {
+    if (t.messages.some((m) => m.id === messageId)) {
+      patchMessage(t.id, messageId, (m) => ({ ...m, card }))
+      persist(t.id)
+      return
+    }
+  }
+}
+
+/** Keeps memory bounded: idle chats that are not open leave memory (saved ones reload from disk). */
+function prune() {
+  useAgentSession.setState((s) => {
+    const idle = Object.values(s.threads)
+      .filter((t) => t.id !== s.activeId && (!t.activeTurnId || t.activeTurnId === 'pending') && t.queue.length === 0)
+      .filter((t) => !t.activeTurnId)
+      .sort((a, b) => b.updated - a.updated)
+    const drop = idle.slice(6).concat(idle.filter((t) => t.messages.length === 0))
+    if (drop.length === 0) return s
+    const threads = { ...s.threads }
+    for (const t of drop) delete threads[t.id]
+    return { threads }
+  })
+}
+
+async function refreshSaved() {
+  const project = useAgentSession.getState().projectId
+  if (!project || !inTauri) return
+  const saved = await commands.threadList(project).catch(() => [] as ThreadSummary[])
+  if (useAgentSession.getState().projectId === project) useAgentSession.setState({ saved })
+}
+
+/** Saves a chat into its project, a moment after it last changed. */
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
+function persist(threadId: string) {
+  if (!inTauri) return
+  clearTimeout(saveTimers.get(threadId))
+  saveTimers.set(
+    threadId,
+    setTimeout(() => {
+      saveTimers.delete(threadId)
+      const t = useAgentSession.getState().threads[threadId]
+      if (!t?.projectId || t.messages.length === 0) return
+      void commands
+        .threadSave(t.projectId, t.id, t.title, serialize(t))
+        .then(refreshSaved)
+        .catch(() => {})
+    }, 500),
+  )
+}
+
+/** Images larger than this are kept by name only in a saved chat. */
+const KEEP_IMAGE = 400 * 1024
+
+function serialize(t: Thread): string {
+  return JSON.stringify({
+    v: 1,
+    title: t.title,
+    access: t.access,
+    allowedTools: t.allowedTools,
+    resumeByAgent: t.resumeByAgent,
+    messages: t.messages.map((m) => ({
+      ...m,
+      permissions: undefined,
+      images: m.images?.map((i) => (i.data.length > KEEP_IMAGE ? { ...i, data: '' } : i)),
+    })),
+  })
+}
+
+function restoreThread(id: string, projectId: string, raw: string): Thread | null {
+  try {
+    const d = JSON.parse(raw)
+    const t = newThread(projectId)
+    return {
+      ...t,
+      id,
+      title: typeof d.title === 'string' ? d.title : t.title,
+      access: ACCESS_MODES.some((m) => m.id === d.access) ? d.access : t.access,
+      allowedTools: Array.isArray(d.allowedTools) ? d.allowedTools : [],
+      resumeByAgent: d.resumeByAgent && typeof d.resumeByAgent === 'object' ? d.resumeByAgent : {},
+      messages: (Array.isArray(d.messages) ? d.messages : []).map((m: DockMessage) =>
+        // A turn that was running when Beryl closed did not finish.
+        m.state === 'running' || m.state === 'queued' ? { ...m, state: 'cancelled', statusLine: undefined } : m,
+      ),
+    }
+  } catch {
+    return null
+  }
+}
+
+/** The chat's title: its first message, short. */
+function titleFrom(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > 56 ? `${line.slice(0, 55).trimEnd()}…` : line || 'New chat'
+}
+
+/** Size of a layer, as the canvas measures it. */
+function sizeOf(id: string): string | null {
+  const n = useDoc.getState().nodes.get(id)
+  if (!n) return null
+  const r = n.frame ? toBox(n.frame) : localRect(n.root ?? n.id, id)
+  return r ? `${Math.round(r.w)}×${Math.round(r.h)}` : null
+}
+
+/** The `<beryl_context>` block (BUILD §6, context injected every turn). */
+export function buildContext(item: Pick<QueuedMessage, 'mentions'>): string {
   const { project, pages, pageId, nodes, children } = useDoc.getState()
   const pageName = pages.find((p) => p.id === pageId)?.name ?? ''
   const frames = (children.get('') ?? [])
@@ -153,181 +609,162 @@ function buildContextPrompt(userPrompt: string, chips: GrabbedElement[]): string
       return n ? `${n.name ?? 'Frame'} (#${n.id})` : null
     })
     .filter(Boolean)
+  const label = (id: string) => {
+    const n = nodes.get(id)
+    const size = sizeOf(id)
+    return `${n?.name ?? n?.tag ?? 'layer'} (#${id}${size ? `, ${size}` : ''})`
+  }
   const sel = useSel.getState().ids
-  const ctxLines = [
+  const { zoom, panX, panY } = useUi.getState()
+  const view = `x ${Math.round(-panX / zoom)}, y ${Math.round(-panY / zoom)}, ${Math.round(innerWidth / zoom)}×${Math.round(innerHeight / zoom)} at ${Math.round(zoom * 100)}%`
+  return [
     '<beryl_context>',
     project ? `Project: ${project.name} (id: ${project.id}, path: ${project.path})` : 'Project: none open',
     pageId ? `Page: ${pageName} (id: ${pageId})` : null,
     frames.length > 0 ? `Frames: ${frames.join(', ')}` : 'Frames: none yet',
-    sel.length > 0 ? `Selected layers: ${sel.map((i) => `#${i}`).join(', ')}` : null,
-    'Use the Beryl MCP tools (call canvas_guide first if you have not yet) to inspect and edit this canvas directly.',
+    sel.length > 0 ? `Selection: ${sel.slice(0, 20).map(label).join(', ')}` : 'Selection: none',
+    item.mentions.length > 0 ? `Mentioned: ${item.mentions.map((m) => label(m.id)).join(', ')}` : null,
+    `Visible area: ${view}`,
+    'Design system: read it with get_guidelines (tokens, fonts, components, decisions) before styling.',
+    'Call `canvas_guide` once per thread before other canvas tools. Edit by layer ID. Build one visual group per write. Screenshot, write a verdict, fix.',
     '</beryl_context>',
-  ].filter(Boolean)
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
 
-  const parts = [ctxLines.join('\n')]
-  if (chips.length > 0) {
-    parts.push(chips.map((c) => c.markdown).join('\n\n'))
-  }
-  parts.push(userPrompt.trim())
+/** The full prompt: context, design-mode picks, files, links, then the user's words (or command). */
+function buildPrompt(item: QueuedMessage, body: string): string {
+  const parts = [buildContext(item)]
+  if (item.chips.length > 0) parts.push(item.chips.map((c, i) => `Pick ${i + 1}:\n${c.markdown}`).join('\n\n'))
+  for (const f of item.files)
+    parts.push(`<attached_file name="${f.name.replace(/"/g, '')}">\n${f.text}\n</attached_file>`)
+  const links = [...new Set(item.text.match(/https?:\/\/[^\s<>"')]+/g) ?? [])]
+  if (links.length > 0)
+    parts.push(`Links in this message (read one with view_website if it helps): ${links.slice(0, 5).join(' ')}`)
+  parts.push(body)
   return parts.join('\n\n')
 }
 
-export const useAgentSession = create<AgentSessionState>((set, get) => ({
-  messages: [],
-  activeTurnId: null,
-  resumeByAgent: {},
-  access: readAccess(),
-  setAccess(mode) {
-    try {
-      localStorage.setItem(ACCESS_KEY, mode)
-    } catch {}
-    set({ access: mode })
-  },
-  allowedTools: [],
-  attachments: [],
-  async attach(files) {
-    const refused: string[] = []
-    const added: ImageAttachment[] = []
-    for (const f of files) {
-      if (get().attachments.length + added.length >= MAX_IMAGES) {
-        refused.push(`Up to ${MAX_IMAGES} images per message.`)
-        break
-      }
-      const a = await toAttachment(f)
-      if (typeof a === 'string') refused.push(a)
-      else added.push(a)
-    }
-    if (added.length) set((s) => ({ attachments: [...s.attachments, ...added] }))
-    return refused
-  },
-  detach(id) {
-    set((s) => ({ attachments: s.attachments.filter((a) => a.id !== id) }))
-  },
-  async answerPermission(turnId, request, choice) {
-    set((s) => ({
-      allowedTools:
-        choice?.kind === 'allow_always' && !s.allowedTools.includes(request.title)
-          ? [...s.allowedTools, request.title]
-          : s.allowedTools,
-      messages: s.messages.map((m) =>
-        m.turnId === turnId
-          ? { ...m, permissions: (m.permissions ?? []).filter((p) => p.requestId !== request.requestId) }
-          : m,
-      ),
+async function startTurn(threadId: string, item: QueuedMessage) {
+  const { prompt: body, command } = expandSlash(item.text.trim())
+  const userMsg: DockMessage = {
+    id: nextId(),
+    role: 'user',
+    text: item.text.trim(),
+    thought: '',
+    tools: [],
+    state: 'done',
+    command: command ?? undefined,
+    chips: item.chips.length > 0 ? item.chips : undefined,
+    images: item.images.length > 0 ? item.images : undefined,
+    files: item.files.length > 0 ? item.files.map(({ id, name }) => ({ id, name })) : undefined,
+    mentions: item.mentions.length > 0 ? item.mentions : undefined,
+  }
+  const asstId = nextId()
+  const asstMsg: DockMessage = {
+    id: asstId,
+    role: 'assistant',
+    agentId: item.agentId,
+    modelLabel: item.modelLabel,
+    text: '',
+    thought: '',
+    statusLine: 'Starting…',
+    tools: [],
+    state: 'running',
+  }
+  patch(threadId, (t) => ({
+    ...t,
+    title: t.messages.length === 0 ? titleFrom(command ?? item.text) : t.title,
+    updated: Date.now(),
+    messages: [...t.messages, userMsg, asstMsg],
+    // Holds the chat busy until the harness answers with the turn's id.
+    activeTurnId: t.activeTurnId ?? 'pending',
+  }))
+
+  if (!inTauri) {
+    patch(threadId, (t) => ({ ...t, activeTurnId: null }))
+    patchMessage(threadId, asstId, (m) => ({
+      ...m,
+      state: 'error',
+      statusLine: undefined,
+      error: 'In-app agent execution runs inside the Beryl desktop app.',
     }))
-    if (inTauri) await commands.agentPermission(turnId, request.requestId, choice?.id ?? null).catch(() => {})
-  },
+    return
+  }
 
-  async send(prompt, agentId, modelId, modelLabel, effort = null) {
-    const clean = prompt.trim()
-    if (!clean) return
-    const chips = useGrab.getState().chips
-    if (chips.length > 0) useGrab.getState().clear()
-    const images = get().attachments
-    if (images.length > 0) set({ attachments: [] })
+  const thread = useAgentSession.getState().threads[threadId]
+  if (!thread) return
+  const { project, pageId } = useDoc.getState()
+  // The turn card's first bookmark.
+  let card: TurnCard | undefined
+  if (project && pageId) {
+    const cp = await commands.checkpointTurn(project.id, pageId, asstId).catch(() => null)
+    if (cp) card = { project: project.id, page: pageId, before: cp.id }
+  }
+  persist(threadId)
 
-    const userMsg: DockMessage = {
-      id: nextId(),
-      role: 'user',
-      text: clean,
-      thought: '',
-      tools: [],
-      state: 'done',
-      chips: chips.length > 0 ? chips : undefined,
-      images: images.length > 0 ? images : undefined,
-    }
-    const asstId = nextId()
-    const asstMsg: DockMessage = {
-      id: asstId,
-      role: 'assistant',
-      agentId,
-      modelLabel,
-      text: '',
-      thought: '',
-      statusLine: 'Starting…',
-      tools: [],
-      state: 'running',
-    }
+  try {
+    const ack = await commands.agentSend({
+      agentId: item.agentId,
+      modelId: item.modelId,
+      effort: item.effort,
+      prompt: buildPrompt(item, body),
+      projectDir: project?.path ?? null,
+      resumeId: thread.resumeByAgent[item.agentId] ?? null,
+      protocol: item.protocol,
+      access: thread.access,
+      allowedTools: thread.allowedTools,
+      images: item.images.map(({ mimeType, data }) => ({ mimeType, data })),
+    })
+    patch(threadId, (t) => ({ ...t, activeTurnId: ack.turnId }))
+    patchMessage(threadId, asstId, (m) => ({
+      ...m,
+      turnId: ack.turnId,
+      card,
+      state: ack.queued ? 'queued' : 'running',
+      statusLine: ack.queued ? 'Waiting for a free slot…' : 'Working…',
+    }))
+    replayEarly(ack.turnId)
+  } catch (e) {
+    patch(threadId, (t) => ({ ...t, activeTurnId: null }))
+    patchMessage(threadId, asstId, (m) => ({ ...m, state: 'error', statusLine: undefined, error: String(e) }))
+    void drain(threadId)
+  }
+}
 
-    set((s) => ({ messages: [...s.messages, userMsg, asstMsg] }))
-
-    if (!inTauri) {
-      set((s) => ({
-        messages: s.messages.map((m) =>
-          m.id === asstId
-            ? {
-                ...m,
-                state: 'error',
-                statusLine: undefined,
-                error: 'In-app agent execution runs inside the Beryl desktop app.',
-              }
-            : m,
-        ),
-      }))
-      return
-    }
-
-    const fullPrompt = buildContextPrompt(clean, chips)
-    const projectDir = useDoc.getState().project?.path ?? null
-    const resumeId = get().resumeByAgent[agentId] ?? null
-
+/** After a turn: close its card, save the chat, and send the next queued message. */
+async function afterTurn(threadId: string, messageId: string) {
+  const t = useAgentSession.getState().threads[threadId]
+  const msg = t?.messages.find((m) => m.id === messageId)
+  const card = msg?.card
+  if (card) {
     try {
-      const ack = await commands.agentSend({
-        agentId,
-        modelId,
-        effort,
-        prompt: fullPrompt,
-        projectDir,
-        resumeId,
-        protocol: null,
-        access: get().access,
-        allowedTools: get().allowedTools,
-        images: images.map(({ mimeType, data }) => ({ mimeType, data })),
-      })
-      set((s) => ({
-        activeTurnId: ack.turnId,
-        messages: s.messages.map((m) =>
-          m.id === asstId
-            ? {
-                ...m,
-                turnId: ack.turnId,
-                state: ack.queued ? 'queued' : 'running',
-                statusLine: ack.queued ? 'Queued…' : 'Working…',
-              }
-            : m,
-        ),
+      const after = await commands.checkpointTurn(card.project, card.page, messageId)
+      const diff = await commands.checkpointDiff(card.project, card.before, after.id)
+      const seen = new Set<string>()
+      const changes = diff
+        .filter((c) => !seen.has(c.id) && seen.add(c.id))
+        .map((c) => ({ id: c.id, group: String(c.group).toLowerCase() }))
+      patchMessage(threadId, messageId, (m) => ({
+        ...m,
+        card: changes.length > 0 ? { ...card, after: after.id, changes } : undefined,
       }))
-      replayEarly(ack.turnId)
-    } catch (e) {
-      set((s) => ({
-        activeTurnId: null,
-        messages: s.messages.map((m) =>
-          m.id === asstId ? { ...m, state: 'error', statusLine: undefined, error: String(e) } : m,
-        ),
-      }))
+    } catch {
+      patchMessage(threadId, messageId, (m) => ({ ...m, card: undefined }))
     }
-  },
+  }
+  persist(threadId)
+  await drain(threadId)
+}
 
-  async cancel() {
-    const tid = get().activeTurnId
-    if (!tid || !inTauri) return
-    try {
-      await commands.agentCancel(tid)
-    } catch {}
-  },
-
-  clear() {
-    if (get().activeTurnId) void get().cancel()
-    set({ messages: [], activeTurnId: null, resumeByAgent: {}, allowedTools: [], attachments: [] })
-  },
-
-  async signIn(agentId) {
-    if (!inTauri) return
-    try {
-      await commands.agentSignIn(agentId)
-    } catch {}
-  },
-}))
+async function drain(threadId: string) {
+  const t = useAgentSession.getState().threads[threadId]
+  const next = t?.queue[0]
+  if (!t || !next || t.activeTurnId) return
+  patch(threadId, (x) => ({ ...x, queue: x.queue.slice(1) }))
+  await startTurn(threadId, next)
+}
 
 let listenerStarted = false
 
@@ -350,83 +787,99 @@ function replayEarly(turnId: string) {
   for (const ev of evs ?? []) applyTurnEvent(ev)
 }
 
-function applyTurnEvent(ev: TurnEvent) {
-  useAgentSession.setState((s) => {
-    const idx = s.messages.findIndex((m) => m.turnId === ev.turnId)
-    if (idx < 0) {
-      const list = early.get(ev.turnId) ?? []
-      if (list.length < 500) list.push(ev)
-      early.set(ev.turnId, list)
-      if (early.size > 50) early.delete(early.keys().next().value as string)
-      return s
-    }
-    const msg = s.messages[idx]
-    if (!msg) return s
-    const next = [...s.messages]
-    let activeTurnId = s.activeTurnId
-    let resumeByAgent = s.resumeByAgent
-
-    switch (ev.kind) {
-      case 'started':
-        next[idx] = { ...msg, state: 'running', statusLine: 'Thinking…', protocol: ev.protocol }
-        break
-      case 'permission':
-        next[idx] = {
-          ...msg,
-          statusLine: 'Waiting for you…',
-          permissions: [
-            ...(msg.permissions ?? []),
-            { requestId: ev.requestId, title: ev.title, toolKind: ev.toolKind, options: ev.options },
-          ],
-        }
-        break
-      case 'sessionId':
-        if (msg.agentId) resumeByAgent = { ...resumeByAgent, [msg.agentId]: ev.sessionId }
-        break
-      case 'status':
-        next[idx] = { ...msg, statusLine: ev.text }
-        break
-      case 'textDelta':
-        next[idx] = { ...msg, statusLine: undefined, text: msg.text + ev.text }
-        break
-      case 'thoughtDelta':
-        next[idx] = { ...msg, thought: msg.thought + ev.text }
-        break
-      case 'toolUse': {
-        const existing = msg.tools.findIndex((t) => t.id === ev.id)
+/** Applies one harness event to whichever chat owns the turn, open or not. */
+export function applyTurnEvent(ev: TurnEvent) {
+  const thread = threadOfTurn(ev.turnId)
+  const msg = thread?.messages.find((m) => m.turnId === ev.turnId)
+  if (!thread || !msg) {
+    const list = early.get(ev.turnId) ?? []
+    if (list.length < 500) list.push(ev)
+    early.set(ev.turnId, list)
+    if (early.size > 50) early.delete(early.keys().next().value as string)
+    return
+  }
+  const id = msg.id
+  switch (ev.kind) {
+    case 'started':
+      patchMessage(thread.id, id, (m) => ({
+        ...m,
+        state: 'running',
+        statusLine: 'Thinking…',
+        protocol: ev.protocol,
+        client: ev.client ?? undefined,
+      }))
+      break
+    case 'permission':
+      patchMessage(thread.id, id, (m) => ({
+        ...m,
+        statusLine: 'Waiting for you…',
+        permissions: [
+          ...(m.permissions ?? []),
+          { requestId: ev.requestId, title: ev.title, toolKind: ev.toolKind, options: ev.options },
+        ],
+      }))
+      break
+    case 'plan':
+      patchMessage(thread.id, id, (m) => ({ ...m, plan: ev.entries }))
+      break
+    case 'sessionId':
+      if (msg.agentId) {
+        const agent = msg.agentId
+        patch(thread.id, (t) => ({ ...t, resumeByAgent: { ...t.resumeByAgent, [agent]: ev.sessionId } }))
+      }
+      break
+    case 'status':
+      patchMessage(thread.id, id, (m) => ({ ...m, statusLine: ev.text }))
+      break
+    case 'textDelta':
+      patchMessage(thread.id, id, (m) => ({ ...m, statusLine: undefined, text: m.text + ev.text }))
+      break
+    case 'thoughtDelta':
+      patchMessage(thread.id, id, (m) => ({ ...m, thought: m.thought + ev.text }))
+      break
+    case 'toolUse':
+      patchMessage(thread.id, id, (m) => {
+        const name = ev.name.replace(/^(mcp__beryl__|beryl[_:/.])/, '')
+        const at = m.tools.findIndex((t) => t.id === ev.id)
+        const old = at >= 0 ? m.tools[at] : undefined
+        // Later updates refine a row: a real name replaces a placeholder, input fills the summary.
         const item: ToolCallItem = {
           id: ev.id,
-          name: ev.name.replace(/^(mcp__beryl__|beryl[_:/.])/, ''),
-          summary: ev.summary,
-          state: 'running',
+          name: old && old.name !== 'tool' && name !== '' ? old.name : name || old?.name || 'tool',
+          summary: ev.summary || old?.summary || '',
+          state: old?.state ?? 'running',
         }
-        const tools = existing >= 0 ? msg.tools.map((t, i) => (i === existing ? item : t)) : [...msg.tools, item]
-        next[idx] = { ...msg, statusLine: `Running ${item.name}…`, tools }
-        break
-      }
-      case 'toolResult': {
-        const tools = msg.tools.map((t) =>
+        const tools = at >= 0 ? m.tools.map((t, i) => (i === at ? item : t)) : [...m.tools, item]
+        return { ...m, statusLine: item.state === 'running' ? `Running ${item.name}…` : m.statusLine, tools }
+      })
+      break
+    case 'toolResult':
+      patchMessage(thread.id, id, (m) => ({
+        ...m,
+        tools: m.tools.map((t) =>
           t.id === ev.id
             ? { ...t, state: (ev.ok ? 'ok' : 'error') as ToolCallItem['state'], summary: t.summary || ev.summary }
             : t,
-        )
-        next[idx] = { ...msg, tools }
-        break
-      }
-      case 'done': {
-        if (activeTurnId === ev.turnId) activeTurnId = null
-        const state: DockMessage['state'] =
-          ev.status === 'completed' ? 'done' : ev.status === 'cancelled' ? 'cancelled' : 'error'
-        next[idx] = {
-          ...msg,
-          state,
-          statusLine: undefined,
-          permissions: undefined,
-          error: ev.error ?? undefined,
-        }
-        break
-      }
+        ),
+      }))
+      break
+    case 'done': {
+      const state: DockMessage['state'] =
+        ev.status === 'completed' ? 'done' : ev.status === 'cancelled' ? 'cancelled' : 'error'
+      patch(thread.id, (t) => ({
+        ...t,
+        updated: Date.now(),
+        activeTurnId: t.activeTurnId === ev.turnId ? null : t.activeTurnId,
+      }))
+      patchMessage(thread.id, id, (m) => ({
+        ...m,
+        state,
+        statusLine: undefined,
+        permissions: undefined,
+        error: ev.error ?? undefined,
+      }))
+      void afterTurn(thread.id, id)
+      break
     }
-    return { messages: next, activeTurnId, resumeByAgent }
-  })
+  }
 }

@@ -30,8 +30,8 @@ use axum::response::{IntoResponse, Response};
 use beryl_core::model::FrameBox;
 use rand::Rng as _;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, InitializeResult,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    InitializeResult, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -109,6 +109,8 @@ pub struct Mcp {
     tokens: Mutex<HashMap<String, String>>,
     /// Saved tokens of the external clients the user connected.
     file: PathBuf,
+    /// Clients that live for one agent turn: never saved, revoked when the turn ends.
+    sessions: Mutex<std::collections::HashSet<String>>,
     focus: Mutex<Focus>,
     assets: Mutex<RenderAssets>,
     targets: Mutex<HashMap<String, Target>>,
@@ -120,6 +122,24 @@ pub struct Mcp {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A client name the harness made for one turn: `<agent>-<6 hex>`.
+fn is_turn_client(name: &str) -> bool {
+    const AGENTS: [&str; 6] = ["claude", "codex", "opencode", "pi", "grok", "antigravity"];
+    name.rsplit_once('-').is_some_and(|(agent, tail)| {
+        AGENTS.contains(&agent) && tail.len() == 6 && tail.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn turn_clients_are_recognised() {
+    assert!(is_turn_client("opencode-a8d2f2"));
+    assert!(is_turn_client("antigravity-ef0cce"));
+    assert!(!is_turn_client("claude-code"));
+    assert!(!is_turn_client("evals"));
+    assert!(!is_turn_client("cursor-a8d2f2"));
 }
 
 fn new_token() -> String {
@@ -135,6 +155,8 @@ impl Mcp {
             .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
             .unwrap_or_default()
             .into_iter()
+            // Earlier builds saved every turn's token; those are one-turn clients, so drop them.
+            .filter(|(name, _)| !is_turn_client(name))
             .map(|(name, token)| (token, name))
             .collect();
         tokens.insert(new_token(), IN_APP.to_owned());
@@ -142,6 +164,7 @@ impl Mcp {
             port: Mutex::new(None),
             tokens: Mutex::new(tokens),
             file,
+            sessions: Mutex::default(),
             focus: Mutex::default(),
             assets: Mutex::default(),
             targets: Mutex::default(),
@@ -168,6 +191,24 @@ impl Mcp {
         found
     }
 
+    /// A token for one agent turn (BUILD §6: each session token maps to its thread). It is kept
+    /// in memory only and stops working at `end_session`.
+    pub fn session_token(&self, client: &str) -> String {
+        lock(&self.sessions).insert(client.to_owned());
+        let mut tokens = lock(&self.tokens);
+        tokens.retain(|_, c| c != client);
+        let t = new_token();
+        tokens.insert(t.clone(), client.to_owned());
+        t
+    }
+
+    /// Revokes a turn's token when the turn ends.
+    pub fn end_session(&self, client: &str) {
+        if lock(&self.sessions).remove(client) {
+            lock(&self.tokens).retain(|_, c| c != client);
+        }
+    }
+
     /// The token a client connects with, made (and saved, for external clients) on first use.
     pub fn token_for(&self, client: &str) -> Result<String, String> {
         let mut tokens = lock(&self.tokens);
@@ -176,13 +217,20 @@ impl Mcp {
         }
         let t = new_token();
         tokens.insert(t.clone(), client.to_owned());
-        let saved: HashMap<&str, &str> =
-            tokens.iter().filter(|(_, c)| c.as_str() != IN_APP).map(|(t, c)| (c.as_str(), t.as_str())).collect();
+        let sessions = lock(&self.sessions);
+        let saved: HashMap<&str, &str> = tokens
+            .iter()
+            .filter(|(_, c)| c.as_str() != IN_APP && !sessions.contains(c.as_str()))
+            .map(|(t, c)| (c.as_str(), t.as_str()))
+            .collect();
         if let Some(dir) = self.file.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&self.file, serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
+        std::fs::write(
+            &self.file,
+            serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
         Ok(t)
     }
 
@@ -211,7 +259,12 @@ impl Mcp {
             *n
         };
         lock(&self.asks).insert(id, tx);
-        let ask = Ask { id, client: client.to_owned(), title, detail };
+        let ask = Ask {
+            id,
+            client: client.to_owned(),
+            title,
+            detail,
+        };
         if app.emit_to("main", "mcp-ask", &ask).is_err() {
             lock(&self.asks).remove(&id);
             return false;
@@ -230,7 +283,11 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
-    headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+    headers
+        .get(AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
 }
 
 async fn auth(State(mcp): State<Arc<Mcp>>, req: Request, next: Next) -> Response {
@@ -273,7 +330,10 @@ impl ServerHandler for Server {
             .and_then(|t| mcp.client_for(t))
             .unwrap_or_else(|| IN_APP.to_owned());
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
-        let ctx = tools::Ctx { app: self.app.clone(), client };
+        let ctx = tools::Ctx {
+            app: self.app.clone(),
+            client,
+        };
         Ok(match tools::call(&ctx, &request.name, args).await {
             Ok(out) => out.into_result(),
             Err(e) => CallToolResult::error(vec![ContentBlock::text(e)]),
@@ -294,7 +354,9 @@ pub fn start(app: &AppHandle) {
 }
 
 async fn serve(app: AppHandle) -> Result<(), String> {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let mcp = app.state::<Arc<Mcp>>().inner().clone();
     *lock(&mcp.port) = Some(port);
@@ -302,16 +364,31 @@ async fn serve(app: AppHandle) -> Result<(), String> {
     if let Some(dir) = mcp.file.parent() {
         let _ = std::fs::create_dir_all(dir);
         let url = format!("http://127.0.0.1:{port}/mcp");
-        let _ = std::fs::write(shim::discovery_file(dir), serde_json::json!({ "url": url }).to_string());
+        let _ = std::fs::write(
+            shim::discovery_file(dir),
+            serde_json::json!({ "url": url }).to_string(),
+        );
     }
     tracing::info!(port, "MCP server listening");
     let config = StreamableHttpServerConfig::default()
-        .with_allowed_hosts(["127.0.0.1", "localhost"].into_iter().flat_map(|h| [h.to_owned(), format!("{h}:{port}")]))
+        .with_allowed_hosts(
+            ["127.0.0.1", "localhost"]
+                .into_iter()
+                .flat_map(|h| [h.to_owned(), format!("{h}:{port}")]),
+        )
         .enforce_origin_validation();
     let server = Server { app: app.clone() };
-    let service = StreamableHttpService::new(move || Ok(server.clone()), Arc::new(LocalSessionManager::default()), config);
-    let router = axum::Router::new().nest_service("/mcp", service).layer(middleware::from_fn_with_state(mcp, auth));
-    axum::serve(listener, router).await.map_err(|e| e.to_string())
+    let service = StreamableHttpService::new(
+        move || Ok(server.clone()),
+        Arc::new(LocalSessionManager::default()),
+        config,
+    );
+    let router = axum::Router::new()
+        .nest_service("/mcp", service)
+        .layer(middleware::from_fn_with_state(mcp, auth));
+    axum::serve(listener, router)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 type McpState<'a> = tauri::State<'a, Arc<Mcp>>;
@@ -320,7 +397,10 @@ type McpState<'a> = tauri::State<'a, Arc<Mcp>>;
 #[tauri::command]
 #[specta::specta]
 pub fn mcp_info(mcp: McpState<'_>) -> McpInfo {
-    McpInfo { url: mcp.url(), tools: tools::all().len() as u32 }
+    McpInfo {
+        url: mcp.url(),
+        tools: tools::all().len() as u32,
+    }
 }
 
 /// The token for a client the user connects (Claude Code, Codex, Cursor…), kept between launches.

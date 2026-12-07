@@ -8,7 +8,7 @@ use beryl_core::model::{FrameBox, NodeData};
 use beryl_core::ops::{OpsRequest, OpsResult};
 use beryl_core::page::TreeLine;
 use beryl_core::project::{DocPatch, PageInfo, Project, ProjectInfo};
-use beryl_core::store::Checkpoint;
+use beryl_core::store::{Checkpoint, ThreadSummary};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashMap;
@@ -43,15 +43,26 @@ impl Workspace {
 
     fn remember(&self, p: &Project) {
         let info = p.info();
-        if let Err(err) = self.recent.lock().unwrap_or_else(|e| e.into_inner()).touch(&info.path, &info.name) {
+        if let Err(err) = self
+            .recent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .touch(&info.path, &info.name)
+        {
             tracing::warn!(?err, "could not record the recent project");
         }
     }
 
     /// Runs `f` on an open project.
-    pub(crate) fn with<T>(&self, project: &str, f: impl FnOnce(&mut Project) -> beryl_core::project::Result<T>) -> Result<T, String> {
+    pub(crate) fn with<T>(
+        &self,
+        project: &str,
+        f: impl FnOnce(&mut Project) -> beryl_core::project::Result<T>,
+    ) -> Result<T, String> {
         let mut projects = self.projects();
-        let p = projects.get_mut(project).ok_or_else(|| format!("project {project} is not open"))?;
+        let p = projects
+            .get_mut(project)
+            .ok_or_else(|| format!("project {project} is not open"))?;
         f(p).map_err(|e| e.to_string())
     }
 }
@@ -59,7 +70,11 @@ impl Workspace {
 impl Workspace {
     /// Opens a project folder (or returns it if it is open already).
     pub(crate) fn open_path(&self, path: &str) -> Result<ProjectInfo, String> {
-        if let Some(p) = self.projects().values().find(|p| Path::new(&p.info().path) == Path::new(path)) {
+        if let Some(p) = self
+            .projects()
+            .values()
+            .find(|p| Path::new(&p.info().path) == Path::new(path))
+        {
             return Ok(p.info());
         }
         let p = Project::open(Path::new(path)).map_err(|e| e.to_string())?;
@@ -76,7 +91,11 @@ impl Workspace {
 
     /// Recent projects, most recent first.
     pub(crate) fn recent_projects(&self) -> Result<Vec<RecentProject>, String> {
-        self.recent.lock().unwrap_or_else(|e| e.into_inner()).recent(50).map_err(|e| e.to_string())
+        self.recent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .recent(50)
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -91,14 +110,23 @@ pub fn project_default_dir(ws: Ws<'_>) -> String {
 
 #[tauri::command]
 #[specta::specta]
-pub fn project_create(ws: Ws<'_>, parent: Option<String>, name: String) -> Result<ProjectInfo, String> {
-    let parent = parent.map(PathBuf::from).unwrap_or_else(|| ws.default_dir.clone());
+pub fn project_create(
+    ws: Ws<'_>,
+    parent: Option<String>,
+    name: String,
+) -> Result<ProjectInfo, String> {
+    let parent = parent
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ws.default_dir.clone());
     std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
     // "Untitled project" again becomes "Untitled project 2", never an error.
     let base = name.trim().to_owned();
     let mut name = base.clone();
     let mut n = 2;
-    while parent.join(beryl_core::project::folder_name(&name)).exists() {
+    while parent
+        .join(beryl_core::project::folder_name(&name))
+        .exists()
+    {
         name = format!("{base} {n}");
         n += 1;
     }
@@ -141,7 +169,12 @@ const THUMB_MAX_BYTES: usize = 2 * 1024 * 1024;
 #[specta::specta]
 pub fn project_recent(ws: Ws<'_>) -> Result<Vec<RecentEntry>, String> {
     use base64::Engine;
-    let list = ws.recent.lock().unwrap_or_else(|e| e.into_inner()).recent(30).map_err(|e| e.to_string())?;
+    let list = ws
+        .recent
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .recent(30)
+        .map_err(|e| e.to_string())?;
     Ok(list
         .into_iter()
         .map(|project| {
@@ -150,8 +183,17 @@ pub fn project_recent(ws: Ws<'_>) -> Result<Vec<RecentEntry>, String> {
             let thumb = std::fs::read(dir.join(THUMB))
                 .ok()
                 .filter(|b| b.len() <= THUMB_MAX_BYTES)
-                .map(|b| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)));
-            RecentEntry { project, exists, thumb }
+                .map(|b| {
+                    format!(
+                        "data:image/png;base64,{}",
+                        base64::engine::general_purpose::STANDARD.encode(b)
+                    )
+                });
+            RecentEntry {
+                project,
+                exists,
+                thumb,
+            }
         })
         .collect())
 }
@@ -159,14 +201,22 @@ pub fn project_recent(ws: Ws<'_>) -> Result<Vec<RecentEntry>, String> {
 #[tauri::command]
 #[specta::specta]
 pub fn project_pin(ws: Ws<'_>, path: String, pinned: bool) -> Result<(), String> {
-    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).pin(&path, pinned).map_err(|e| e.to_string())
+    ws.recent
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pin(&path, pinned)
+        .map_err(|e| e.to_string())
 }
 
 /// Removes a project from the recent list. The folder on disk is left alone.
 #[tauri::command]
 #[specta::specta]
 pub fn project_forget(ws: Ws<'_>, path: String) -> Result<(), String> {
-    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).forget(&path).map_err(|e| e.to_string())
+    ws.recent
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .forget(&path)
+        .map_err(|e| e.to_string())
 }
 
 /// Saves the project's thumbnail (a PNG the canvas rendered) into its folder.
@@ -178,7 +228,9 @@ pub fn project_set_thumbnail(ws: Ws<'_>, project: String, png: Vec<u8>) -> Resul
     }
     let path = {
         let projects = ws.projects();
-        let p = projects.get(&project).ok_or_else(|| format!("project {project} is not open"))?;
+        let p = projects
+            .get(&project)
+            .ok_or_else(|| format!("project {project} is not open"))?;
         PathBuf::from(p.info().path)
     };
     std::fs::write(path.join(THUMB), png).map_err(|e| e.to_string())
@@ -188,17 +240,29 @@ pub fn project_set_thumbnail(ws: Ws<'_>, project: String, png: Vec<u8>) -> Resul
 /// this command opens one.
 #[tauri::command]
 #[specta::specta]
-pub async fn project_pick_folder(app: tauri::AppHandle, ws: Ws<'_>) -> Result<Option<String>, String> {
+pub async fn project_pick_folder(
+    app: tauri::AppHandle,
+    ws: Ws<'_>,
+) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let start = ws.default_dir.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog().file().set_title("Open a Beryl project").set_directory(start).blocking_pick_folder()
+        app.dialog()
+            .file()
+            .set_title("Open a Beryl project")
+            .set_directory(start)
+            .blocking_pick_folder()
     })
     .await
     .map_err(|e| e.to_string())?;
-    let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
     if !path.join("project.json").is_file() {
-        return Err(format!("{} is not a Beryl project (it has no project.json)", path.display()));
+        return Err(format!(
+            "{} is not a Beryl project (it has no project.json)",
+            path.display()
+        ));
     }
     Ok(Some(path.display().to_string()))
 }
@@ -223,38 +287,83 @@ pub fn page_rename(ws: Ws<'_>, project: String, page: String, name: String) -> R
 
 #[tauri::command]
 #[specta::specta]
-pub fn frame_create(ws: Ws<'_>, project: String, page: String, name: Option<String>, frame: FrameBox) -> Result<String, String> {
-    ws.with(&project, |p| p.create_frame(&page, LOCAL_USER, name.as_deref(), frame))
+pub fn frame_create(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+    name: Option<String>,
+    frame: FrameBox,
+) -> Result<String, String> {
+    ws.with(&project, |p| {
+        p.create_frame(&page, LOCAL_USER, name.as_deref(), frame)
+    })
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn frame_update(ws: Ws<'_>, project: String, page: String, id: String, frame: FrameBox, name: Option<String>) -> Result<(), String> {
-    ws.with(&project, |p| p.update_frame(&page, LOCAL_USER, &id, frame, name.as_ref().map(|n| Some(n.as_str()))))
+pub fn frame_update(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+    id: String,
+    frame: FrameBox,
+    name: Option<String>,
+) -> Result<(), String> {
+    ws.with(&project, |p| {
+        p.update_frame(
+            &page,
+            LOCAL_USER,
+            &id,
+            frame,
+            name.as_ref().map(|n| Some(n.as_str())),
+        )
+    })
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn frames_delete(ws: Ws<'_>, project: String, page: String, ids: Vec<String>) -> Result<(), String> {
+pub fn frames_delete(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+    ids: Vec<String>,
+) -> Result<(), String> {
     ws.with(&project, |p| p.delete_frames(&page, LOCAL_USER, &ids))
 }
 
 /// The user's edits, as ops (a drag commits once on release; previews never reach here).
 #[tauri::command]
 #[specta::specta]
-pub fn doc_apply_ops(ws: Ws<'_>, project: String, page: String, request: OpsRequest) -> Result<OpsResult, String> {
+pub fn doc_apply_ops(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+    request: OpsRequest,
+) -> Result<OpsResult, String> {
     ws.with(&project, |p| p.apply_ops(&page, &request, LOCAL_USER))
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn doc_html(ws: Ws<'_>, project: String, page: String, id: String, meta: bool) -> Result<String, String> {
+pub fn doc_html(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+    id: String,
+    meta: bool,
+) -> Result<String, String> {
     ws.with(&project, |p| p.html(&page, &id, meta))
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn doc_tree(ws: Ws<'_>, project: String, page: String, id: String, depth: u32) -> Result<Vec<TreeLine>, String> {
+pub fn doc_tree(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+    id: String,
+    depth: u32,
+) -> Result<Vec<TreeLine>, String> {
     ws.with(&project, |p| p.tree(&page, &id, depth))
 }
 
@@ -269,16 +378,30 @@ pub struct Subscription {
 /// Opens a view on a page: its nodes now, and every change after on `on_patch`.
 #[tauri::command]
 #[specta::specta]
-pub fn doc_subscribe(ws: Ws<'_>, webview: tauri::Webview, project: String, page: String, on_patch: Channel<DocPatch>) -> Result<Subscription, String> {
+pub fn doc_subscribe(
+    ws: Ws<'_>,
+    webview: tauri::Webview,
+    project: String,
+    page: String,
+    on_patch: Channel<DocPatch>,
+) -> Result<Subscription, String> {
     let sub = ws.with(&project, |p| {
         let (id, nodes) = p.subscribe(
             &page,
             // A view that reloaded or closed stops receiving; it is dropped on the first failure.
             Box::new(move |patch| on_patch.send(patch.clone()).is_ok()),
         )?;
-        Ok(Subscription { id: id as u32, nodes })
+        Ok(Subscription {
+            id: id as u32,
+            nodes,
+        })
     })?;
-    ws.views.lock().unwrap_or_else(|e| e.into_inner()).entry(webview.label().to_owned()).or_default().push((project, u64::from(sub.id)));
+    ws.views
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(webview.label().to_owned())
+        .or_default()
+        .push((project, u64::from(sub.id)));
     Ok(sub)
 }
 
@@ -286,7 +409,12 @@ pub fn doc_subscribe(ws: Ws<'_>, webview: tauri::Webview, project: String, page:
 #[tauri::command]
 #[specta::specta]
 pub fn doc_views_reset(ws: Ws<'_>, webview: tauri::Webview) {
-    let old = ws.views.lock().unwrap_or_else(|e| e.into_inner()).remove(webview.label()).unwrap_or_default();
+    let old = ws
+        .views
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(webview.label())
+        .unwrap_or_default();
     let mut projects = ws.projects();
     for (project, id) in old {
         if let Some(p) = projects.get_mut(&project) {
@@ -320,15 +448,48 @@ pub fn doc_redo(ws: Ws<'_>, project: String, page: String) -> Result<bool, Strin
 
 #[tauri::command]
 #[specta::specta]
-pub fn checkpoint_create(ws: Ws<'_>, project: String, page: String, label: Option<String>, auto: bool) -> Result<Checkpoint, String> {
+pub fn checkpoint_create(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+    label: Option<String>,
+    auto: bool,
+) -> Result<Checkpoint, String> {
     // "manual" versions are named by the user; "auto" ones are taken while they work.
     let kind = if auto { "auto" } else { "manual" };
-    ws.with(&project, |p| p.checkpoint(&page, kind, label.as_deref(), Some(LOCAL_USER)))
+    ws.with(&project, |p| {
+        p.checkpoint(&page, kind, label.as_deref(), Some(LOCAL_USER))
+    })
+}
+
+/// A turn card's bookmark (BUILD §6): taken before and after an agent turn, kind `turn`, so
+/// "Undo turn" and "Restore to here" have both ends. Version history leaves these out.
+#[tauri::command]
+#[specta::specta]
+pub fn checkpoint_turn(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+    turn_id: String,
+) -> Result<Checkpoint, String> {
+    let turn: String = turn_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(64)
+        .collect();
+    let origin = format!("{LOCAL_USER}/turn:{turn}");
+    ws.with(&project, |p| {
+        p.checkpoint(&page, "turn", None, Some(&origin))
+    })
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn checkpoint_list(ws: Ws<'_>, project: String, page: String) -> Result<Vec<Checkpoint>, String> {
+pub fn checkpoint_list(
+    ws: Ws<'_>,
+    project: String,
+    page: String,
+) -> Result<Vec<Checkpoint>, String> {
     ws.with(&project, |p| p.checkpoints(&page))
 }
 
@@ -342,13 +503,59 @@ pub fn checkpoint_restore(ws: Ws<'_>, project: String, id: String) -> Result<(),
 /// Undo a turn or revert a comment: reverts what changed between two checkpoints.
 #[tauri::command]
 #[specta::specta]
-pub fn checkpoint_revert(ws: Ws<'_>, project: String, before: String, after: String) -> Result<(), String> {
+pub fn checkpoint_revert(
+    ws: Ws<'_>,
+    project: String,
+    before: String,
+    after: String,
+) -> Result<(), String> {
     ws.with(&project, |p| p.revert(&before, &after))
 }
 
 /// Change review: field-level changes between two checkpoints, grouped.
 #[tauri::command]
 #[specta::specta]
-pub fn checkpoint_diff(ws: Ws<'_>, project: String, before: String, after: String) -> Result<Vec<NodeChange>, String> {
+pub fn checkpoint_diff(
+    ws: Ws<'_>,
+    project: String,
+    before: String,
+    after: String,
+) -> Result<Vec<NodeChange>, String> {
     ws.with(&project, |p| p.diff(&before, &after))
+}
+
+/// The project's agent chats, newest first (BUILD §6: threads live with the project).
+#[tauri::command]
+#[specta::specta]
+pub fn thread_list(ws: Ws<'_>, project: String) -> Result<Vec<ThreadSummary>, String> {
+    ws.with(&project, |p| p.threads())
+}
+
+/// One chat's saved state (the dock's own JSON), or nothing if it was deleted.
+#[tauri::command]
+#[specta::specta]
+pub fn thread_load(ws: Ws<'_>, project: String, id: String) -> Result<Option<String>, String> {
+    ws.with(&project, |p| p.thread(&id))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn thread_save(
+    ws: Ws<'_>,
+    project: String,
+    id: String,
+    title: String,
+    data: String,
+) -> Result<(), String> {
+    // A chat is text and small images; anything far larger is a bug, not a chat.
+    if data.len() > 32 * 1024 * 1024 {
+        return Err("this chat is too large to save".into());
+    }
+    ws.with(&project, |p| p.put_thread(&id, &title, &data))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn thread_delete(ws: Ws<'_>, project: String, id: String) -> Result<(), String> {
+    ws.with(&project, |p| p.delete_thread(&id))
 }

@@ -31,6 +31,7 @@ import {
   type Pt,
   up,
 } from '../canvas/gestures'
+import { pickSelection } from '../canvas/grab'
 import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
 import { Rulers } from '../canvas/Rulers'
@@ -270,7 +271,7 @@ export function Canvas({
         e.currentTarget.setPointerCapture(e.pointerId)
         const p = world(e)
         if (tool === 'move' || tool === 'design')
-          downMove(p, local(e), { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey })
+          downMove(p, local(e), { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, design: tool === 'design' })
         else if (drawing) downDraw(p, local(e), tool)
       }}
       onPointerMove={(e) => {
@@ -292,7 +293,10 @@ export function Canvas({
           pan.current = null
           return
         }
-        void up(world(e))
+        void up(world(e)).then(() => {
+          // Design mode: what was just picked goes to the dock as numbered picks.
+          if (tool === 'design') void pickSelection()
+        })
       }}
       onPointerLeave={() => useSel.getState().setHover(null)}
       onDoubleClick={(e) => {

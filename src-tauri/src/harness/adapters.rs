@@ -54,7 +54,56 @@ pub enum ParsedEvent {
         ok: bool,
         summary: String,
     },
+    /// The agent's plan, whole each time (BUILD §6: plans as checklists).
+    Plan(Vec<PlanEntry>),
     Error(String),
+}
+
+/// One step of an agent's plan.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanEntry {
+    pub content: String,
+    /// `pending`, `in_progress` or `completed`.
+    pub status: String,
+}
+
+/// A plan from a todo list in any of the shapes agents use: ACP `entries` (`content`, `status`),
+/// Claude and OpenCode todo tools (`todos`: `content`, `status`), Codex `items` (`text`, `completed`).
+fn plan_from(list: &Value) -> Option<Vec<PlanEntry>> {
+    let items = list.as_array()?;
+    let plan: Vec<PlanEntry> = items
+        .iter()
+        .filter_map(|e| {
+            let content = e
+                .get("content")
+                .or_else(|| e.get("text"))
+                .and_then(Value::as_str)?
+                .trim();
+            let status = match (
+                e.get("status").and_then(Value::as_str),
+                e.get("completed").and_then(Value::as_bool),
+            ) {
+                (Some("completed" | "done"), _) | (None, Some(true)) => "completed",
+                (Some("in_progress" | "active"), _) => "in_progress",
+                _ => "pending",
+            };
+            (!content.is_empty()).then(|| PlanEntry {
+                content: content.chars().take(200).collect(),
+                status: status.into(),
+            })
+        })
+        .take(30)
+        .collect();
+    (!plan.is_empty()).then_some(plan)
+}
+
+/// A todo tool's input carries the whole plan; agents name it `TodoWrite` or `todowrite`.
+fn plan_from_tool(name: &str, input: Option<&Value>) -> Option<Vec<PlanEntry>> {
+    if !name.eq_ignore_ascii_case("todowrite") {
+        return None;
+    }
+    plan_from(input?.get("todos")?)
 }
 
 /// Resolves the command line, environment, and temp MCP config for running one turn.
@@ -156,7 +205,11 @@ pub fn build_launch(
         "codex" => {
             // The design changes through Beryl's tools, so every mode but Full access keeps the
             // file system read-only; `codex exec` never stops to ask.
-            let sandbox = if access == "full" { "danger-full-access" } else { "read-only" };
+            let sandbox = if access == "full" {
+                "danger-full-access"
+            } else {
+                "read-only"
+            };
             let mut args = vec![
                 "exec".into(),
                 "--json".into(),
@@ -227,7 +280,10 @@ pub fn build_launch(
                 });
                 env.push(("OPENCODE_CONFIG_CONTENT".into(), cfg.to_string()));
             } else {
-                env.push(("OPENCODE_CONFIG_CONTENT".into(), json!({ "permission": permission }).to_string()));
+                env.push((
+                    "OPENCODE_CONFIG_CONTENT".into(),
+                    json!({ "permission": permission }).to_string(),
+                ));
             }
             Ok(LaunchSpec {
                 program: exe_path.to_owned(),
@@ -388,7 +444,13 @@ pub fn configure_command(spec: &LaunchSpec, cwd: &std::path::Path) -> Result<Com
 
 /// Parses one NDJSON stdout line from a Direct-mode CLI into normalized events.
 /// An ACP launch: the agent speaks ACP; model and effort are chosen as session options.
-pub fn acp_spec(program: String, args: Vec<String>, model: Option<&str>, effort: Option<&str>, prompt: &str) -> LaunchSpec {
+pub fn acp_spec(
+    program: String,
+    args: Vec<String>,
+    model: Option<&str>,
+    effort: Option<&str>,
+    prompt: &str,
+) -> LaunchSpec {
     let mut acp_config = Vec::new();
     if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
         acp_config.push(("model".to_owned(), m.to_owned()));
@@ -407,12 +469,40 @@ pub fn acp_spec(program: String, args: Vec<String>, model: Option<&str>, effort:
     }
 }
 
-/// A tool call's name: its title, unless that is only its kind (`execute`, `other` …).
+/// A tool call's name: the `name` the agent gave (OpenCode: `shell`, `glob`), else its title,
+/// unless that is only its kind (`execute`, `other` …).
 fn acp_tool_name(upd: &Value) -> Option<String> {
+    if let Some(name) = upd
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        return Some(name.to_owned());
+    }
     let title = upd.get("title").and_then(Value::as_str)?.trim();
     let kind = upd.get("kind").and_then(Value::as_str).unwrap_or("");
-    let generic = ["execute", "other", "read", "edit", "search", "fetch", "think", "tool"];
+    let generic = [
+        "execute", "other", "read", "edit", "search", "fetch", "think", "tool",
+    ];
     (!title.is_empty() && title != kind && !generic.contains(&title)).then(|| title.to_owned())
+}
+
+/// A title that says more than the tool's name (`echo hi` for `shell`), as a fallback summary.
+fn acp_title_summary(upd: &Value) -> String {
+    let title = upd
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let name = upd.get("name").and_then(Value::as_str).unwrap_or("");
+    let generic = [
+        "execute", "other", "read", "edit", "search", "fetch", "think", "tool",
+    ];
+    if title.is_empty() || title == name || generic.contains(&title) {
+        return String::new();
+    }
+    title.chars().take(140).collect()
 }
 
 /// A one-line summary of a tool call's input (`id=… name=…`), so a click can select the layer.
@@ -432,9 +522,20 @@ fn acp_tool_summary(upd: &Value) -> String {
                 .filter(|s| !s.is_empty())
         })
     };
-    if let Some(s) = words(&["toolSummary", "description", "summary"])
-        .or_else(|| words(&["command", "commandLine", "cmd", "path", "file_path", "filePath", "url", "query", "pattern"]))
-    {
+    if let Some(s) = words(&["toolSummary", "description", "summary"]).or_else(|| {
+        words(&[
+            "command",
+            "commandLine",
+            "cmd",
+            "path",
+            "file_path",
+            "filePath",
+            "url",
+            "query",
+            "pattern",
+            "code",
+        ])
+    }) {
         return s.chars().take(140).collect();
     }
     let mut parts = Vec::new();
@@ -529,11 +630,13 @@ fn parse_claude(v: &Value) -> Vec<ParsedEvent> {
                         .and_then(Value::as_str)
                         .unwrap_or("tool")
                         .to_owned();
-                    out.push(ParsedEvent::ToolUse {
-                        id,
-                        name,
-                        summary: String::new(),
-                    });
+                    if !name.eq_ignore_ascii_case("todowrite") {
+                        out.push(ParsedEvent::ToolUse {
+                            id,
+                            name,
+                            summary: String::new(),
+                        });
+                    }
                 }
             }
         }
@@ -551,6 +654,10 @@ fn parse_claude(v: &Value) -> Vec<ParsedEvent> {
                             .and_then(Value::as_str)
                             .unwrap_or("tool")
                             .to_owned();
+                        if let Some(plan) = plan_from_tool(&name, b.get("input")) {
+                            out.push(ParsedEvent::Plan(plan));
+                            continue;
+                        }
                         let summary = summarize_input(b.get("input").unwrap_or(&Value::Null));
                         out.push(ParsedEvent::ToolUse { id, name, summary });
                     }
@@ -616,6 +723,11 @@ fn parse_codex(v: &Value) -> Vec<ParsedEvent> {
                     "reasoning" if kind == "item.completed" => {
                         if let Some(text) = item.get("text").and_then(Value::as_str) {
                             out.push(ParsedEvent::ThoughtDelta(text.to_owned()));
+                        }
+                    }
+                    "todo_list" => {
+                        if let Some(plan) = item.get("items").and_then(plan_from) {
+                            out.push(ParsedEvent::Plan(plan));
                         }
                     }
                     "mcp_tool_call" | "command_execution" => {
@@ -691,6 +803,10 @@ fn parse_opencode(v: &Value) -> Vec<ParsedEvent> {
                 .and_then(Value::as_str)
                 .unwrap_or("tool")
                 .to_owned();
+            if let Some(plan) = plan_from_tool(&name, v.pointer("/part/state/input")) {
+                out.push(ParsedEvent::Plan(plan));
+                return out;
+            }
             let summary = summarize_input(v.pointer("/part/state/input").unwrap_or(&Value::Null));
             out.push(ParsedEvent::ToolUse {
                 id: id.clone(),
@@ -793,16 +909,31 @@ fn parse_acp(v: &Value) -> Vec<ParsedEvent> {
                 out.push(ParsedEvent::ThoughtDelta(t.to_owned()));
             }
         }
+        "plan" => {
+            if let Some(plan) = upd.get("entries").and_then(plan_from) {
+                out.push(ParsedEvent::Plan(plan));
+            }
+        }
         "tool_call" => {
             let id = upd
                 .get("toolCallId")
                 .and_then(Value::as_str)
                 .unwrap_or("tool")
                 .to_owned();
+            let kind = upd
+                .get("kind")
+                .and_then(Value::as_str)
+                .filter(|k| *k != "other");
+            let mut summary = acp_tool_summary(upd);
+            if summary.is_empty() {
+                summary = acp_title_summary(upd);
+            }
             out.push(ParsedEvent::ToolUse {
                 id,
-                name: acp_tool_name(upd).unwrap_or_else(|| "tool".into()),
-                summary: acp_tool_summary(upd),
+                name: acp_tool_name(upd)
+                    .or_else(|| kind.map(str::to_owned))
+                    .unwrap_or_else(|| "tool".into()),
+                summary,
             });
         }
         "tool_call_update" => {
@@ -811,9 +942,19 @@ fn parse_acp(v: &Value) -> Vec<ParsedEvent> {
                 .and_then(Value::as_str)
                 .unwrap_or("tool")
                 .to_owned();
-            // Agents often name the tool and fill its input only in a later update.
-            if let Some(name) = acp_tool_name(upd) {
-                out.push(ParsedEvent::ToolUse { id: id.clone(), name, summary: acp_tool_summary(upd) });
+            // Agents often name the tool and fill its input only in a later update. An empty name
+            // keeps the one the row already has; the dock merges the two.
+            let mut summary = acp_tool_summary(upd);
+            if summary.is_empty() {
+                summary = acp_title_summary(upd);
+            }
+            let name = acp_tool_name(upd);
+            if name.is_some() || !summary.is_empty() {
+                out.push(ParsedEvent::ToolUse {
+                    id: id.clone(),
+                    name: name.unwrap_or_default(),
+                    summary,
+                });
             }
             if let Some(status) = upd.get("status").and_then(Value::as_str)
                 && matches!(status, "completed" | "failed")
@@ -887,17 +1028,84 @@ pub fn launch_sign_in_terminal(agent_id: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn plans_from_every_agent_shape() {
+        let acp = parse_acp(
+            &serde_json::json!({"method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[{"content":"Hero","status":"completed","priority":"high"},{"content":"Cards","status":"in_progress"}]}}}),
+        );
+        assert_eq!(
+            acp,
+            vec![ParsedEvent::Plan(vec![
+                PlanEntry {
+                    content: "Hero".into(),
+                    status: "completed".into()
+                },
+                PlanEntry {
+                    content: "Cards".into(),
+                    status: "in_progress".into()
+                },
+            ])]
+        );
+        let claude = parse_claude(
+            &serde_json::json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"TodoWrite","input":{"todos":[{"content":"Nav","status":"pending","activeForm":"Building nav"}]}}]}}),
+        );
+        assert_eq!(
+            claude,
+            vec![ParsedEvent::Plan(vec![PlanEntry {
+                content: "Nav".into(),
+                status: "pending".into()
+            }])]
+        );
+        let codex = parse_codex(
+            &serde_json::json!({"type":"item.updated","item":{"id":"i","type":"todo_list","items":[{"text":"Footer","completed":true}]}}),
+        );
+        assert_eq!(
+            codex,
+            vec![ParsedEvent::Plan(vec![PlanEntry {
+                content: "Footer".into(),
+                status: "completed".into()
+            }])]
+        );
+    }
+
     /// Direct mode follows the thread's access mode in each CLI's own terms.
     #[test]
     fn direct_access_modes() {
-        let args = |agent: &str, access: &str| build_launch(agent, "x", None, None, "hi", None, None, access).unwrap();
+        let args = |agent: &str, access: &str| {
+            build_launch(agent, "x", None, None, "hi", None, None, access).unwrap()
+        };
         let claude = args("claude", "auto-edits").args.join(" ");
         assert!(claude.contains("--allowedTools mcp__beryl --disallowedTools Bash"));
-        assert!(args("claude", "auto").args.join(" ").contains("mcp__beryl,Read,Grep"));
-        assert!(args("claude", "full").args.join(" ").contains("--permission-mode bypassPermissions"));
-        assert!(!args("claude", "full").args.join(" ").contains("--disallowedTools"));
-        assert!(args("codex", "supervised").args.join(" ").contains("--sandbox read-only"));
-        assert!(args("codex", "full").args.join(" ").contains("--sandbox danger-full-access"));
+        assert!(
+            args("claude", "auto")
+                .args
+                .join(" ")
+                .contains("mcp__beryl,Read,Grep")
+        );
+        assert!(
+            args("claude", "full")
+                .args
+                .join(" ")
+                .contains("--permission-mode bypassPermissions")
+        );
+        assert!(
+            !args("claude", "full")
+                .args
+                .join(" ")
+                .contains("--disallowedTools")
+        );
+        assert!(
+            args("codex", "supervised")
+                .args
+                .join(" ")
+                .contains("--sandbox read-only")
+        );
+        assert!(
+            args("codex", "full")
+                .args
+                .join(" ")
+                .contains("--sandbox danger-full-access")
+        );
         let oc = |access: &str| args("opencode", access).env[0].1.clone();
         assert!(oc("supervised").contains(r#""bash":"deny""#));
         assert!(oc("auto").contains(r#""webfetch":"allow""#));
@@ -961,7 +1169,11 @@ mod tests {
         let (prog, lead) = super::resolve_shim(&exe_shim).unwrap();
         assert!(prog.ends_with("tool.exe") && lead.is_empty());
         let js_shim = dir.join("cli.cmd");
-        std::fs::write(&js_shim, "endLocal & title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\pkg\\bin\\cli.js\" %*\r\n").unwrap();
+        std::fs::write(
+            &js_shim,
+            "endLocal & title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\pkg\\bin\\cli.js\" %*\r\n",
+        )
+        .unwrap();
         let (_, lead) = super::resolve_shim(&js_shim).unwrap();
         assert!(lead[0].ends_with("cli.js"));
         assert!(!super::cmd_safe("make it \"bold\" & fast"));
@@ -973,5 +1185,36 @@ mod tests {
     fn redacts_tokens_from_stderr() {
         let clean = redact_secrets("Authorization: Bearer abc123secret failed");
         assert_eq!(clean, "Authorization: Bearer [REDACTED] failed");
+    }
+
+    #[test]
+    fn acp_tool_rows_from_opencode_updates() {
+        let line =
+            |u: Value| json!({ "method": "session/update", "params": { "update": u } }).to_string();
+        let first = parse_line(
+            StreamMode::AcpRpc,
+            &line(
+                json!({ "sessionUpdate": "tool_call", "toolCallId": "t1", "name": "shell", "title": "shell", "kind": "execute", "rawInput": {} }),
+            ),
+        );
+        assert!(matches!(&first[..], [ParsedEvent::ToolUse { name, .. }] if name == "shell"));
+        let later = parse_line(
+            StreamMode::AcpRpc,
+            &line(
+                json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "in_progress", "kind": "execute", "title": "echo hi", "rawInput": { "command": "echo hi" } }),
+            ),
+        );
+        assert!(
+            matches!(&later[..], [ParsedEvent::ToolUse { summary, .. }] if summary == "echo hi")
+        );
+        let code = parse_line(
+            StreamMode::AcpRpc,
+            &line(
+                json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t2", "title": "execute", "kind": "other", "rawInput": { "code": "await search(\"todo\")" } }),
+            ),
+        );
+        assert!(
+            matches!(&code[..], [ParsedEvent::ToolUse { name, summary, .. }] if name.is_empty() && summary.contains("search"))
+        );
     }
 }

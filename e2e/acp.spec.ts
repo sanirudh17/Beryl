@@ -22,8 +22,14 @@ async function shot(page: Page, name: string) {
 /** Puts a waiting permission card in the dock, as an ACP `session/request_permission` would. */
 async function fakePermission(page: Page) {
   await page.evaluate(() => {
-    const m = (window as unknown as { __beryl: { useAgentSession: { setState: (s: object) => void } } }).__beryl
-    m.useAgentSession.setState({
+    const m = (
+      window as unknown as {
+        __beryl: { useAgentSession: { getState: () => unknown; setState: (s: object) => void } }
+      }
+    ).__beryl
+    const st = m.useAgentSession.getState() as { activeId: string; threads: Record<string, object> }
+    const thread = {
+      ...st.threads[st.activeId],
       messages: [
         { id: 'u1', role: 'user', text: 'List the files in this project.', thought: '', tools: [], state: 'done' },
         {
@@ -51,7 +57,8 @@ async function fakePermission(page: Page) {
         },
       ],
       activeTurnId: 't1',
-    })
+    }
+    m.useAgentSession.setState({ threads: { ...st.threads, [st.activeId]: thread } })
   })
 }
 
@@ -88,8 +95,7 @@ test('a permission card offers Allow once, Always for this chat (unless Supervis
 test('the title bar highlight slides between home and a tab', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('tab').first()).toBeVisible()
-  const pillX = () =>
-    page.evaluate(() => document.querySelector('.tab-pill')?.getBoundingClientRect().x ?? Number.NaN)
+  const pillX = () => page.evaluate(() => document.querySelector('.tab-pill')?.getBoundingClientRect().x ?? Number.NaN)
   await page.getByRole('button', { name: 'All projects' }).first().click()
   await page.waitForTimeout(400)
   const homeX = await pillX()
@@ -109,7 +115,9 @@ test('screens: access menu and permission card in all four appearances', async (
   test.skip(!process.env.SCREENS, 'screens only')
   for (const [theme, material] of COMBOS) {
     await page.goto(`/?agents&theme=${theme}&material=${material}`)
-    await page.getByRole('button', { name: 'Connect AI' }).click()
+    // Connect AI toggles, and the dock stays open across these reloads.
+    const connect = page.getByRole('button', { name: 'Connect AI' })
+    if ((await connect.getAttribute('aria-pressed')) !== 'true') await connect.click()
     await fakePermission(page)
     await page.waitForTimeout(250)
     await shot(page, `permission-${theme}-${material}.png`)

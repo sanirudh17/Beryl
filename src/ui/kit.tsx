@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react'
 import type { IconType } from './icons'
+import { snapToPixels } from './pixelSnap'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -108,16 +109,24 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const iconOnly = Icon && !children
+  const own = useRef<HTMLButtonElement | null>(null)
+  // A text label is centred to the device pixel only on the pixel grid (D-146).
+  useLayoutEffect(() => (own.current && !Icon ? snapToPixels(own.current) : undefined), [Icon])
   return (
     <button
-      ref={ref}
+      ref={(el) => {
+        own.current = el
+        if (typeof ref === 'function') ref(el)
+        else if (ref) ref.current = el
+      }}
       type={type}
       className={cx(
         'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[background-color,color,box-shadow] motion',
         'disabled:pointer-events-none disabled:opacity-45',
         size === 'md' ? 'h-8 text-[13px]' : 'h-7 text-[12px]',
-        // Schibsted Grotesk centres capitals in 28 px and 32 px boxes at 125 % scaling with zero
-        // padding nudge (D-123); the old pt-[0.5px] from Instrument Sans pushed labels low.
+        // On the pixel grid (D-146), 1 px of top padding centres a Schibsted Grotesk label exactly,
+        // measured in device pixels at 125 % on buttons and segmented labels alike.
+        !Icon && 'pt-[var(--label-nudge)]',
         iconOnly ? (size === 'md' ? 'w-8' : 'w-7') : size === 'md' ? 'px-3' : 'px-2.5',
         // A leading icon carries empty space inside its box: trim the padding on that side so the
         // content looks centred, not just measures centred.
@@ -236,6 +245,7 @@ export function Segmented<T extends string>({
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const thumb = useThumb(wrap, '[aria-checked="true"]', value)
+  useLayoutEffect(() => (wrap.current ? snapToPixels(wrap.current) : undefined), [])
   return (
     <div
       ref={wrap}
@@ -243,7 +253,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       onKeyDown={radioKeys}
       className={cx(
-        'seg relative gap-0.5 p-[3px]',
+        'seg relative gap-0.5 p-[var(--seg-inset)]',
         stretch ? 'flex w-full' : 'inline-flex',
         size === 'md' ? 'h-8' : 'h-7',
       )}
@@ -251,7 +261,7 @@ export function Segmented<T extends string>({
       {thumb && (
         <span
           aria-hidden
-          className="seg-thumb absolute top-[3px] bottom-[3px]"
+          className="seg-thumb absolute top-[var(--seg-inset)] bottom-[var(--seg-inset)]"
           data-still={!thumb.slide || undefined}
           style={{ width: thumb.w, transform: `translateX(${thumb.x}px)`, left: 0 }}
         />
@@ -272,6 +282,8 @@ export function Segmented<T extends string>({
               stretch ? 'min-w-0 px-1.5' : 'px-3',
               size === 'md' ? 'min-w-16 text-[12px]' : 'text-[12px]',
               stretch && 'flex-1',
+              // Text labels only; an icon is centred by its own box.
+              !o.icon && 'pt-[var(--label-nudge)]',
               on ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}
           >

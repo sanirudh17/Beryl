@@ -61,6 +61,17 @@ export const commands = {
 	checkpointRevert: (project: string, before: string, after: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("checkpoint_revert", { project, before, after }, options),
 	/**  Change review: field-level changes between two checkpoints, grouped. */
 	checkpointDiff: (project: string, before: string, after: string, options?: InvokeOptions) => __TAURI_INVOKE<NodeChange[]>("checkpoint_diff", { project, before, after }, options),
+	/**
+	 *  A turn card's bookmark (BUILD §6): taken before and after an agent turn, kind `turn`, so
+	 *  "Undo turn" and "Restore to here" have both ends. Version history leaves these out.
+	 */
+	checkpointTurn: (project: string, page: string, turnId: string, options?: InvokeOptions) => __TAURI_INVOKE<Checkpoint_Serialize>("checkpoint_turn", { project, page, turnId }, options),
+	/**  The project's agent chats, newest first (BUILD §6: threads live with the project). */
+	threadList: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<ThreadSummary[]>("thread_list", { project }, options),
+	/**  One chat's saved state (the dock's own JSON), or nothing if it was deleted. */
+	threadLoad: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("thread_load", { project, id }, options),
+	threadSave: (project: string, id: string, title: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("thread_save", { project, id, title, data }, options),
+	threadDelete: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("thread_delete", { project, id }, options),
 	/**  The server's address and size, for Connect AI and the dock. */
 	mcpInfo: (options?: InvokeOptions) => __TAURI_INVOKE<McpInfo_Serialize>("mcp_info", undefined, options),
 	/**  The token for a client the user connects (Claude Code, Codex, Cursor…), kept between launches. */
@@ -797,6 +808,13 @@ export type Subscription_Serialize = {
 };
 
 export type ThemePref = "system" | "light" | "dark";
+
+/**  An agent chat as the dock lists it (BUILD §6, threads). */
+export type ThreadSummary = {
+	id: string,
+	title: string,
+	updated: number | null,
+};
 
 export type Tone = "neutral" | "cool" | "warm";
 

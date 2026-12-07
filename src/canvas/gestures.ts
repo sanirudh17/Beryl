@@ -69,11 +69,26 @@ function threshold() {
 
 // ---- Starting gestures --------------------------------------------------------------------
 
-/** Pointer down on the canvas (not on a handle or a frame label), move tool. */
-export function downMove(p: Pt, screen: Pt, mods: { shift: boolean; ctrl: boolean }) {
+/**
+ * Pointer down on the canvas (not on a handle or a frame label), move tool. In design mode
+ * (BUILD §6, Gui's pattern) nothing moves: a click picks the innermost layer under the pointer
+ * and a drag boxes layers in; the canvas then hands the selection to the dock as picks.
+ */
+export function downMove(p: Pt, screen: Pt, mods: { shift: boolean; ctrl: boolean; design?: boolean }) {
   const sel = useSel.getState()
   const { nodes } = useDoc.getState()
   const path = hitPath(p.x, p.y)
+  if (mods.design) {
+    const frame = (path[0] as string | undefined) ?? null
+    const inner = (path[path.length - 1] as string | undefined) ?? null
+    pending = {
+      start: p,
+      screen,
+      make: () => ({ kind: 'marquee', start: p, scope: frame, base: mods.shift ? sel.ids : [] }),
+      clickOnly: () => (inner ? (mods.shift ? sel.toggle(inner) : sel.set([inner])) : sel.set([])),
+    }
+    return
+  }
   if (!path.length) {
     pending = {
       start: p,

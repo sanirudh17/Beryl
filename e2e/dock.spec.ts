@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Step 8: the agent dock against the browser preview (`?agents` fakes installed agents): `/`
+ * commands and `@` layers in the composer, design-mode picks, queued follow-ups, plans, turn
+ * cards and the chat menu. Screens go to docs/screens/08-dock/ when SCREENS=1.
+ */
+
+import { expect, type Page, test } from '@playwright/test'
+
+const STEP = '08-dock'
+const COMBOS = [
+  ['light', 'solid'],
+  ['dark', 'solid'],
+  ['light', 'glass'],
+  ['dark', 'glass'],
+] as const
+
+async function shot(page: Page, name: string) {
+  if (process.env.SCREENS) await page.screenshot({ path: `docs/screens/${STEP}/${name}` })
+}
+
+async function openDock(page: Page, query = '') {
+  await page.goto(`/?agents${query}`)
+  await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
+  // Connect AI toggles, and the dock's open state persists across reloads.
+  const connect = page.getByRole('button', { name: 'Connect AI' })
+  if ((await connect.getAttribute('aria-pressed')) !== 'true') await connect.click()
+  await expect(page.getByRole('textbox', { name: 'Message the agent' })).toBeVisible()
+}
+
+/** Fills the open chat with a finished turn (with its card) and a running one (with a plan and a queued follow-up). */
+async function seedConversation(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __beryl: {
+        useAgentSession: { getState: () => Record<string, never>; setState: (s: object) => void }
+        useDoc: {
+          getState: () => {
+            project: { id: string } | null
+            nodes: Map<string, { name?: string }>
+            children: Map<string, string[]>
+          }
+        }
+      }
+    }
+    const doc = w.__beryl.useDoc.getState()
+    const hero = [...doc.nodes.entries()].find(([, n]) => n.name === 'Hero')?.[0] ?? 'x'
+    const ids: [string][] = [[hero], [doc.children.get(hero)?.[0] ?? 'y']]
+    const st = w.__beryl.useAgentSession.getState() as unknown as {
+      activeId: string
+      threads: Record<string, object>
+    }
+    const t = st.threads[st.activeId]
+    w.__beryl.useAgentSession.setState({
+      threads: {
+        ...st.threads,
+        [st.activeId]: {
+          ...t,
+          title: 'Tighten the hero',
+          messages: [
+            {
+              id: 'u1',
+              role: 'user',
+              text: 'Tighten @Hero and make the heading bolder.',
+              thought: '',
+              tools: [],
+              state: 'done',
+              mentions: [{ id: ids[0]?.[0] ?? 'x', name: 'Hero' }],
+            },
+            {
+              id: 'a1',
+              turnId: 't1',
+              role: 'assistant',
+              agentId: 'claude',
+              modelLabel: 'Opus 5.5',
+              text: 'Tightened the hero padding to 48 px and set the heading to 700. Verdict: balanced, nothing to fix.',
+              thought: '',
+              tools: [
+                { id: 'x1', name: 'get_tree_summary', summary: 'Home — Desktop', state: 'ok' },
+                { id: 'x2', name: 'apply_ops', summary: 'set_styles id=hero', state: 'ok' },
+              ],
+              state: 'done',
+              card: {
+                project: doc.project?.id ?? '',
+                page: 'p',
+                before: 'c1',
+                after: 'c2',
+                changes: ids.map(([id], i) => ({ id, group: i ? 'text' : 'layout' })),
+              },
+            },
+            { id: 'u2', role: 'user', text: '/critique', command: '/critique', thought: '', tools: [], state: 'done' },
+            {
+              id: 'a2',
+              turnId: 't2',
+              role: 'assistant',
+              agentId: 'claude',
+              modelLabel: 'Opus 5.5',
+              text: '',
+              thought: '',
+              statusLine: 'Running lint…',
+              tools: [{ id: 'x3', name: 'lint', summary: 'Home — Desktop', state: 'running' }],
+              state: 'running',
+              plan: [
+                { content: 'Inspect the frame and run lint', status: 'completed' },
+                { content: 'Look at a screenshot', status: 'in_progress' },
+                { content: 'List the issues by severity', status: 'pending' },
+              ],
+            },
+          ],
+          activeTurnId: 't2',
+          queue: [
+            {
+              id: 'q1',
+              text: 'Then fix the contrast issues it finds.',
+              agentId: 'claude',
+              modelId: null,
+              modelLabel: 'Opus 5.5',
+              effort: null,
+              protocol: null,
+              chips: [],
+              images: [],
+              files: [],
+              mentions: [],
+            },
+          ],
+        },
+      },
+    })
+  })
+}
+
+test('`/` lists commands and Enter completes one; `@` lists layers and adds a mention', async ({ page }) => {
+  await openDock(page)
+  const box = page.getByRole('textbox', { name: 'Message the agent' })
+  await box.pressSequentially('/va')
+  const commands = page.getByRole('listbox', { name: 'Commands' })
+  await expect(commands).toContainText('/variants')
+  // On screen, just above the composer, not clipped by the dock.
+  const listBox = await commands.boundingBox()
+  const composerBox = await page.locator('[aria-label="Message composer"]').boundingBox()
+  expect(listBox && composerBox && listBox.y + listBox.height <= composerBox.y + 1).toBeTruthy()
+  expect(listBox && listBox.y > 0).toBeTruthy()
+  const hit = await page.evaluate(
+    ([x, y]: [number, number]) => !!document.elementFromPoint(x, y)?.closest('[role=listbox]'),
+    [(listBox?.x ?? 0) + 20, (listBox?.y ?? 0) + 12] as [number, number],
+  )
+  expect(hit).toBe(true)
+  await box.press('Enter')
+  await expect(commands).toBeHidden()
+  await expect(box).toHaveValue('/variants 3 ')
+  await box.fill('')
+  await box.pressSequentially('Tighten @He')
+  const layers = page.getByRole('listbox', { name: 'Layers' })
+  await expect(layers.getByRole('option').first()).toContainText('Hero')
+  await box.press('Enter')
+  await expect(box).toHaveValue('Tighten @Hero ')
+  await expect(page.getByRole('button', { name: 'Remove @Hero' })).toBeVisible()
+  // Escape closes the list without clearing the draft.
+  await box.pressSequentially('@')
+  await expect(layers).toBeVisible()
+  await box.press('Escape')
+  await expect(layers).toBeHidden()
+  await expect(box).toHaveValue('Tighten @Hero @')
+})
+
+test('design mode: a click picks the layer under the pointer as numbered pick 1, without moving it', async ({
+  page,
+}) => {
+  await openDock(page)
+  await page.getByRole('button', { name: /^Design mode: pick layers/ }).click()
+  const hero = page.getByRole('treeitem', { name: /^Know the water/ })
+  const canvas = page.locator('[aria-label="Canvas"]')
+  const before = await page.evaluate(() => {
+    const w = window as unknown as { __beryl: { useDoc: { getState: () => { nodes: Map<string, unknown> } } } }
+    return JSON.stringify([...w.__beryl.useDoc.getState().nodes.values()])
+  })
+  const p = await canvas.evaluate((c) => {
+    const world = document.querySelector<HTMLElement>('.canvas-world')
+    const m = new DOMMatrix(getComputedStyle(world as HTMLElement).transform)
+    const r = c.getBoundingClientRect()
+    return { x: r.left + m.e + 200 * m.a, y: r.top + m.f + 300 * m.a }
+  })
+  await page.mouse.click(p.x, p.y)
+  await expect(hero).toHaveAttribute('aria-selected', 'true')
+  const pick = page.locator('[aria-label="Message composer"]').getByRole('button', { name: /^1 "Know the water/ })
+  await expect(pick).toContainText('1')
+  const after = await page.evaluate(() => {
+    const w = window as unknown as { __beryl: { useDoc: { getState: () => { nodes: Map<string, unknown> } } } }
+    return JSON.stringify([...w.__beryl.useDoc.getState().nodes.values()])
+  })
+  expect(after).toBe(before)
+})
+
+test('a running turn shows its plan; follow-ups queue and can be removed; a finished turn has its card', async ({
+  page,
+}) => {
+  await openDock(page)
+  await seedConversation(page)
+  const dock = page.getByRole('region', { name: 'Agent' })
+  await expect(dock.getByRole('region', { name: 'Plan' })).toContainText('1 of 3')
+  await expect(dock.getByRole('region', { name: 'Plan' })).toContainText('Look at a screenshot')
+  const card = dock.getByRole('region', { name: 'Turn changes' })
+  await expect(card).toContainText('2 layers changed')
+  await expect(card.getByRole('button', { name: 'Undo turn' })).toBeEnabled()
+  await expect(card.getByRole('button', { name: 'Restore to here' })).toBeEnabled()
+  await card.getByRole('button', { name: /layers changed/ }).click()
+  await expect(page.getByRole('treeitem', { name: /^Hero/ })).toHaveAttribute('aria-selected', 'true')
+  // The command shows as typed, not as its expansion.
+  await expect(dock.getByText('/critique', { exact: true })).toBeVisible()
+  // While a turn runs, Enter queues.
+  const box = page.getByRole('textbox', { name: 'Message the agent' })
+  await expect(box).toHaveAttribute('placeholder', 'Queue a follow-up…')
+  await box.fill('And check the mobile frame.')
+  await expect(page.getByRole('button', { name: 'Queue message' })).toBeVisible()
+  await box.press('Enter')
+  const queue = page.getByRole('list', { name: 'Queued messages' })
+  await expect(queue.getByRole('listitem')).toHaveCount(2)
+  await queue.getByRole('button', { name: 'Remove queued message' }).first().click()
+  await expect(queue.getByRole('listitem')).toHaveCount(1)
+  await expect(queue).toContainText('And check the mobile frame.')
+})
+
+test('the chat menu lists this project’s chats and starts a new one', async ({ page }) => {
+  await openDock(page)
+  await seedConversation(page)
+  const trigger = page.getByRole('button', { name: /^Chats:/ })
+  await expect(trigger).toHaveAttribute('aria-label', 'Chats: Tighten the hero')
+  await trigger.click()
+  const menu = page.getByRole('dialog', { name: 'Chats' })
+  await expect(menu).toContainText('Tighten the hero')
+  await expect(menu.getByRole('img', { name: 'Working' })).toBeVisible()
+  await menu.getByRole('button', { name: 'New chat' }).click()
+  await expect(trigger).toHaveAttribute('aria-label', 'Chats: New chat')
+  await trigger.click()
+  await menu.getByText('Tighten the hero').click()
+  await expect(page.getByRole('region', { name: 'Plan' })).toBeVisible()
+})
+
+test('screens: the dock in all four appearances', async ({ page }) => {
+  test.skip(!process.env.SCREENS, 'screens only')
+  for (const [theme, material] of COMBOS) {
+    await openDock(page, `&theme=${theme}&material=${material}`)
+    await seedConversation(page)
+    await page.waitForTimeout(300)
+    await shot(page, `conversation-${theme}-${material}.png`)
+    const box = page.getByRole('textbox', { name: 'Message the agent' })
+    await box.pressSequentially('/')
+    await page.waitForTimeout(200)
+    await shot(page, `commands-${theme}-${material}.png`)
+    await box.fill('')
+    await box.pressSequentially('Make @')
+    await page.waitForTimeout(200)
+    await shot(page, `mentions-${theme}-${material}.png`)
+    await box.press('Escape')
+    await page.getByRole('button', { name: /^Chats:/ }).click()
+    await page.waitForTimeout(250)
+    await shot(page, `chats-${theme}-${material}.png`)
+    await page.keyboard.press('Escape')
+  }
+})

@@ -23,6 +23,8 @@ export interface GrabbedElement {
   styles: string
   text: string
   markdown: string
+  /** A cropped screenshot of the layer, PNG base64 (design-mode picks, desktop only). */
+  crop?: string
 }
 
 interface GrabState {
@@ -148,4 +150,69 @@ export function grabSelection(): GrabbedElement[] {
       )
   }
   return grabbed
+}
+
+/** The longest side of a pick's cropped screenshot, in pixels. */
+const CROP_MAX = 320
+
+/**
+ * Design mode (BUILD §6, Gui): the selection becomes numbered picks in the dock, each with its
+ * id, name, path, box, key styles, a compact HTML excerpt and a cropped screenshot, and the dock
+ * opens. Crops are rendered once per frame in the hidden render window.
+ */
+export async function pickSelection(): Promise<void> {
+  const ids = useSel.getState().ids
+  if (ids.length === 0) return
+  const picked: GrabbedElement[] = []
+  for (const id of ids.slice(0, 12)) {
+    const el = captureElement(id)
+    if (el) {
+      useGrab.getState().add(el)
+      picked.push(el)
+    }
+  }
+  if (picked.length === 0) return
+  const { useSettings } = await import('../state/settings')
+  useSettings.getState().update((st) => ({
+    ...st,
+    panels: { ...st.panels, dock: { ...st.panels.dock, open: true } },
+  }))
+  const { inTauri } = await import('../state/settings')
+  if (!inTauri) return
+  const { backend } = await import('../doc/backend')
+  const { renderFrame } = await import('./render')
+  const { project, pageId } = useDoc.getState()
+  const shots = new Map<string, Promise<ImageBitmap | null>>()
+  for (const el of picked) {
+    if (!shots.has(el.frameId))
+      shots.set(
+        el.frameId,
+        renderFrame(el.frameId, 1)
+          .then((b) => createImageBitmap(b))
+          .catch(() => null),
+      )
+  }
+  await Promise.all(
+    picked.map(async (el) => {
+      let html = ''
+      if (project && pageId) html = await backend.html(project.id, pageId, el.id, false).catch(() => '')
+      const excerpt = html.replace(/\s+/g, ' ').trim().slice(0, 600)
+      const bmp = await shots.get(el.frameId)
+      const node = useDoc.getState().nodes.get(el.id)
+      const r = node?.frame ? { x: 0, y: 0, w: bmp?.width ?? 0, h: bmp?.height ?? 0 } : localRect(el.frameId, el.id)
+      let crop: string | undefined
+      if (bmp && r && r.w >= 1 && r.h >= 1) {
+        const k = Math.min(1, CROP_MAX / Math.max(r.w, r.h))
+        const c = document.createElement('canvas')
+        c.width = Math.max(1, Math.round(r.w * k))
+        c.height = Math.max(1, Math.round(r.h * k))
+        c.getContext('2d')?.drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height)
+        crop = c.toDataURL('image/png').split(',')[1]
+      }
+      const markdown = excerpt
+        ? el.markdown.replace('</beryl_element>', `HTML: ${excerpt}${html.length > 600 ? '…' : ''}\n</beryl_element>`)
+        : el.markdown
+      useGrab.setState((st) => ({ chips: st.chips.map((c) => (c.id === el.id ? { ...c, crop, markdown } : c)) }))
+    }),
+  )
 }

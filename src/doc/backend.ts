@@ -87,12 +87,15 @@ const tauriBackend: DocBackend = {
   setThumbnail: (project, png) => commands.projectSetThumbnail(project, [...png]),
   pickFolder: () => commands.projectPickFolder(),
   versions: async (project, page) =>
-    (await commands.checkpointList(project, page)).map((c) => ({
-      id: c.id,
-      kind: c.kind,
-      ts: c.ts ?? 0,
-      label: c.label ?? null,
-    })),
+    // Turn cards keep their own bookmarks (kind `turn`); history shows saved and autosaved versions.
+    (await commands.checkpointList(project, page))
+      .filter((c) => c.kind !== 'turn')
+      .map((c) => ({
+        id: c.id,
+        kind: c.kind,
+        ts: c.ts ?? 0,
+        label: c.label ?? null,
+      })),
   saveVersion: async (project, page, label, auto) => {
     const c = await commands.checkpointCreate(project, page, label, auto)
     return { id: c.id, kind: c.kind, ts: c.ts ?? 0, label: c.label ?? null }

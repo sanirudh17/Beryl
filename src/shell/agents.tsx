@@ -94,6 +94,27 @@ interface AgentsState {
   /** Effort chosen per `agent:model`; absent means the model's own default. */
   efforts: Record<string, string>
   setEffort: (agentId: string, modelId: string, level: string | null) => void
+  /** Which agents speak ACP here (natively or through an installed adapter). */
+  acp: Record<string, boolean>
+  /** Agents the user switched to Direct mode; the rest use ACP where they can (BUILD §6). */
+  protocols: Record<string, 'direct'>
+  setProtocol: (agentId: string, protocol: 'acp' | 'direct') => void
+}
+
+const PROTOCOL_KEY = 'beryl.agentProtocols'
+
+/**
+ * Agents that have both modes here. Antigravity's headless mode cannot take Beryl's tools per
+ * turn (its `--settings` has no MCP servers), so it runs over ACP only (D-141).
+ */
+export function hasBothModes(s: Pick<AgentsState, 'acp'>, agentId: string): boolean {
+  return agentId !== 'antigravity' && !!s.acp[agentId]
+}
+
+/** The mode a turn uses: Direct when chosen (or ACP is unavailable), else ACP. */
+export function protocolFor(s: Pick<AgentsState, 'acp' | 'protocols'>, agentId: string): 'acp' | 'direct' | null {
+  if (!hasBothModes(s, agentId)) return null
+  return s.protocols[agentId] === 'direct' ? 'direct' : null
 }
 
 const EFFORT_KEY = 'beryl.agentEfforts'
@@ -138,6 +159,21 @@ export const useAgents = create<AgentsState>((set, get) => ({
       return {}
     }
   })(),
+  acp: {},
+  protocols: (() => {
+    try {
+      return JSON.parse(readStorage(PROTOCOL_KEY) ?? '{}') as Record<string, 'direct'>
+    } catch {
+      return {}
+    }
+  })(),
+  setProtocol: (agentId, protocol) => {
+    const protocols = { ...get().protocols }
+    if (protocol === 'direct') protocols[agentId] = 'direct'
+    else delete protocols[agentId]
+    writeStorage(PROTOCOL_KEY, JSON.stringify(protocols))
+    set({ protocols })
+  },
   setEffort: (agentId, modelId, level) => {
     const efforts = { ...get().efforts }
     if (level) efforts[effortKey(agentId, modelId)] = level
@@ -150,6 +186,12 @@ export const useAgents = create<AgentsState>((set, get) => ({
       ? await commands.agentsDetect()
       : PREVIEW.map((a) => (previewInstalled && a.id in PREVIEW_MODELS ? { ...a, path: a.command } : a))
     set({ list })
+    if (inTauri)
+      void commands
+        .acpSupport()
+        .then((rows) => set({ acp: Object.fromEntries(rows.map((r) => [r.agentId, r.native || !!r.installed])) }))
+        .catch(() => {})
+    else if (previewInstalled) set({ acp: { claude: true, codex: true, opencode: true } })
     const cur = get().chosen
     const curInstalled = cur ? list.some((a) => a.id === cur && a.path) : false
     if (!curInstalled) {

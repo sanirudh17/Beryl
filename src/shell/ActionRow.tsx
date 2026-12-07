@@ -259,12 +259,21 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
   const projectName = useDoc((s) => s.project?.name ?? '')
   const pageName = useDoc((s) => s.pages.find((p) => p.id === s.pageId)?.name ?? '')
   const update = useSettings((s) => s.update)
+  const dockOpen = useSettings((s) => s.settings.panels.dock.open)
+  // Opens the agent docked; pressed again while it is open, closes it (like Ctrl+J).
   const openAgent = () =>
-    update((s) => ({ ...s, panels: { ...s.panels, dock: { ...s.panels.dock, open: true, mode: 'docked' } } }))
+    update((s) => {
+      const d = s.panels.dock
+      const shown = d.open && d.mode !== 'bubble'
+      return {
+        ...s,
+        panels: { ...s.panels, dock: shown ? { ...d, open: false } : { ...d, open: true, mode: 'docked' } },
+      }
+    })
 
   return (
     <div
-      className="@container pointer-events-none absolute z-20 flex h-9 items-center gap-2"
+      className="action-row @container pointer-events-none absolute z-20 flex h-9 items-center gap-2"
       style={{ left, right, top }}
     >
       <div className="island pointer-events-auto flex h-9 min-w-[96px] shrink items-center @max-[420px]:hidden gap-1.5 pr-1.5 pl-3">
@@ -321,6 +330,7 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
           className="mx-0.5"
           onClick={openAgent}
           aria-label="Connect AI"
+          aria-pressed={dockOpen}
         >
           <span className="@max-[520px]:hidden">Connect AI</span>
         </Button>

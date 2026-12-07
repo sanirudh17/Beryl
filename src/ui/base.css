@@ -326,6 +326,28 @@
   box-shadow: none;
 }
 
+/* Segmented control track and sliding thumb. The thumb's inset is a whole number of device
+   pixels, so its top and bottom gaps round alike at fractional display scales (3px is 3.75
+   device pixels at 125 %, which left the thumb a pixel low). */
+:root {
+  --seg-inset: 3px;
+  --label-nudge: 1px;
+}
+@media (resolution: 1.25dppx) {
+  :root {
+    --seg-inset: 3.2px;
+  }
+}
+@media (resolution: 1.5dppx) {
+  :root {
+    --seg-inset: 3.3334px;
+  }
+}
+@media (resolution: 1.75dppx) {
+  :root {
+    --seg-inset: 2.8572px;
+  }
+}
 /* Segmented control track and sliding thumb. */
 .seg {
   background: var(--surface-3);
@@ -1154,4 +1176,53 @@
 /* A composer with files dragged over it. */
 .composer.composer-drop {
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 55%, transparent);
+}
+
+/* The docked agent opening and closing (D-147): its slot grows or shrinks while the dock inside
+   keeps its own size, eases in from the edge and fades; the canvas edge and the action row follow,
+   only while it moves, so dragging the dock's edge stays live. */
+.dock-presence > * {
+  flex-shrink: 0;
+  transition:
+    opacity var(--dur-slide) var(--ease-slide),
+    translate var(--dur-slide) var(--ease-slide);
+}
+.dock-float-presence > * {
+  transition:
+    opacity var(--dur) var(--ease),
+    scale var(--dur) var(--ease);
+  transform-origin: top left;
+}
+.dock-presence[data-moving] {
+  transition:
+    width var(--dur-slide) var(--ease-slide),
+    height var(--dur-slide) var(--ease-slide),
+    margin var(--dur-slide) var(--ease-slide);
+}
+.dock-float-presence:not([data-shown]) > * {
+  opacity: 0;
+  scale: 0.96;
+}
+.dock-presence:not([data-shown]) > * {
+  opacity: 0;
+  translate: 24px 0;
+}
+.dock-presence[data-side="bottom"]:not([data-shown]) > * {
+  translate: 0 24px;
+}
+.workspace[data-dock-moving] .canvas-sheet,
+.workspace[data-dock-moving] .action-row {
+  transition:
+    left var(--dur-slide) var(--ease-slide),
+    right var(--dur-slide) var(--ease-slide),
+    bottom var(--dur-slide) var(--ease-slide);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-presence[data-moving],
+  .dock-presence > *,
+  .workspace[data-dock-moving] .canvas-sheet,
+  .workspace[data-dock-moving] .action-row,
+  .dock-float-presence > * {
+    transition: none;
+  }
 }

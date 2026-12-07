@@ -32,7 +32,10 @@ pub struct AppState {
 
 impl AppState {
     pub fn online_assets(&self) -> bool {
-        self.settings.lock().unwrap_or_else(|e| e.into_inner()).online_assets
+        self.settings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .online_assets
     }
 }
 
@@ -47,16 +50,26 @@ pub struct AppearanceEnvChanged(pub AppearanceEnv);
 #[tauri::command]
 #[specta::specta]
 fn get_settings(state: tauri::State<'_, Arc<AppState>>) -> Settings {
-    state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    state
+        .settings
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 #[tauri::command]
 #[specta::specta]
-fn update_settings(app: AppHandle, state: tauri::State<'_, Arc<AppState>>, settings: Settings) -> Result<Settings, String> {
+fn update_settings(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+    settings: Settings,
+) -> Result<Settings, String> {
     state.store.save(&settings).map_err(|e| e.to_string())?;
     *state.settings.lock().unwrap_or_else(|e| e.into_inner()) = settings.clone();
     apply_material(&app, &state);
-    SettingsChanged(settings.clone()).emit(&app).map_err(|e| e.to_string())?;
+    SettingsChanged(settings.clone())
+        .emit(&app)
+        .map_err(|e| e.to_string())?;
     Ok(settings)
 }
 
@@ -77,7 +90,10 @@ fn ui_ready(window: WebviewWindow) -> Result<(), String> {
 /// Project-scoped open-licence fonts stored under `<project>/assets/fonts/`.
 #[tauri::command]
 #[specta::specta]
-fn project_fonts(ws: tauri::State<'_, Arc<documents::Workspace>>, project: String) -> Result<Vec<mcp::assets::ProjectFont>, String> {
+fn project_fonts(
+    ws: tauri::State<'_, Arc<documents::Workspace>>,
+    project: String,
+) -> Result<Vec<mcp::assets::ProjectFont>, String> {
     let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?;
     Ok(mcp::assets::list_project_fonts(&dir))
 }
@@ -85,7 +101,11 @@ fn project_fonts(ws: tauri::State<'_, Arc<documents::Workspace>>, project: Strin
 /// Resolves a `beryl-asset:` filename in `<project>/assets/` to a data URL for sandboxed frames.
 #[tauri::command]
 #[specta::specta]
-fn project_asset_data(ws: tauri::State<'_, Arc<documents::Workspace>>, project: String, filename: String) -> Result<String, String> {
+fn project_asset_data(
+    ws: tauri::State<'_, Arc<documents::Workspace>>,
+    project: String,
+    filename: String,
+) -> Result<String, String> {
     let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?;
     mcp::assets::asset_data_url(&dir, &filename)
 }
@@ -104,7 +124,10 @@ fn design_patterns_list() -> Vec<mcp::kits::DesignPatternMeta> {
 
 #[tauri::command]
 #[specta::specta]
-fn design_pattern_html(id: String, theme: Option<String>) -> Result<mcp::kits::DesignPatternPayload, String> {
+fn design_pattern_html(
+    id: String,
+    theme: Option<String>,
+) -> Result<mcp::kits::DesignPatternPayload, String> {
     mcp::kits::get_pattern(&id, theme.as_deref())
 }
 
@@ -123,7 +146,10 @@ async fn mirror_frame(
     page: String,
     frame: String,
 ) -> Result<mcp::mirror::MirrorInfo, String> {
-    mcp_state.mirror.ensure_mirror(&app, project, page, frame).await
+    mcp_state
+        .mirror
+        .ensure_mirror(&app, project, page, frame)
+        .await
 }
 
 /// Opens a loopback Beryl live-mirror URL in the default browser (refuses non-loopback URLs).
@@ -161,7 +187,11 @@ fn resolved_dark(settings: &Settings, env: &AppearanceEnv) -> bool {
 
 /// Puts Mica behind the window in Glass (where allowed) and removes it in Solid.
 fn apply_material(app: &AppHandle, state: &AppState) {
-    let settings = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let settings = state
+        .settings
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     let env = state.env.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let glass = settings.material == Material::Glass && env.glass_allowed();
     let dark = resolved_dark(&settings, &env);
@@ -173,15 +203,27 @@ fn apply_material(app: &AppHandle, state: &AppState) {
         *applied = Some((glass, dark));
     }
     // Only the editor window wears the material; the hidden render window stays plain.
-    for window in app.webview_windows().values().filter(|w| w.label() == "main") {
+    for window in app
+        .webview_windows()
+        .values()
+        .filter(|w| w.label() == "main")
+    {
         #[cfg(windows)]
         {
             // Acrylic blurs whatever sits behind the window (D-061), the way Glint does; the
             // theme decides whether Windows draws it light or dark.
-            let _ = window.set_theme(Some(if dark { tauri::Theme::Dark } else { tauri::Theme::Light }));
+            let _ = window.set_theme(Some(if dark {
+                tauri::Theme::Dark
+            } else {
+                tauri::Theme::Light
+            }));
             let _ = window_vibrancy::clear_mica(window);
             let result = if glass {
-                let tint = if dark { (12, 12, 12, 140) } else { (246, 246, 246, 150) };
+                let tint = if dark {
+                    (12, 12, 12, 140)
+                } else {
+                    (246, 246, 246, 150)
+                };
                 window_vibrancy::apply_acrylic(window, Some(tint))
             } else {
                 window_vibrancy::clear_acrylic(window)
@@ -231,6 +273,11 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::checkpoint_restore,
             documents::checkpoint_revert,
             documents::checkpoint_diff,
+            documents::checkpoint_turn,
+            documents::thread_list,
+            documents::thread_load,
+            documents::thread_save,
+            documents::thread_delete,
             mcp::mcp_info,
             mcp::mcp_client_token,
             mcp::mcp_focus,
@@ -254,7 +301,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             harness::agent_sessions_status,
             harness::agent_sign_in,
         ])
-        .events(tauri_specta::collect_events![SettingsChanged, AppearanceEnvChanged])
+        .events(tauri_specta::collect_events![
+            SettingsChanged,
+            AppearanceEnvChanged
+        ])
 }
 
 /// Writes `src/bindings.ts`. Run by `cargo test` (and on every debug launch).
@@ -271,7 +321,9 @@ pub fn export_bindings(path: &str) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
         .init();
 
     let builder = specta_builder();
@@ -287,12 +339,23 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let store = SettingsStore::open(&dir.join("app.db"))?;
             let settings = store.load()?;
-            let state = Arc::new(AppState { store, settings: Mutex::new(settings), env: Mutex::new(appearance::probe()), applied: Mutex::new(None) });
+            let state = Arc::new(AppState {
+                store,
+                settings: Mutex::new(settings),
+                env: Mutex::new(appearance::probe()),
+                applied: Mutex::new(None),
+            });
             app.manage(state.clone());
-            let projects_dir = app.path().document_dir().map(|d| d.join("Beryl")).unwrap_or_else(|_| dir.join("Projects"));
+            let projects_dir = app
+                .path()
+                .document_dir()
+                .map(|d| d.join("Beryl"))
+                .unwrap_or_else(|_| dir.join("Projects"));
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
             app.manage(Arc::new(workspace));
-            app.manage(Arc::new(mcp::Mcp::new(app.path().app_config_dir().unwrap_or_else(|_| dir.clone()))));
+            app.manage(Arc::new(mcp::Mcp::new(
+                app.path().app_config_dir().unwrap_or_else(|_| dir.clone()),
+            )));
             app.manage(Arc::new(harness::AgentManager::new()));
             mcp::start(app.handle());
             apply_material(app.handle(), &state);

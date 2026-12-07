@@ -5,7 +5,7 @@
  */
 
 import * as RTooltip from '@radix-ui/react-tooltip'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AskDialog, useMcpBridge } from '../agents/bridge'
 import { grabSelection } from '../canvas/grab'
 import { useDoc } from '../doc/store'
@@ -157,9 +157,12 @@ export function Shell() {
   const panels = useSettings((s) => s.settings.panels)
   const glass = useSettings((s) => effectiveMaterial(s.settings, s.env) === 'glass')
   const { dock } = useDock()
-  const dockedRight = dock.open && dock.mode === 'docked' && dock.side === 'right'
-  const dockedBottom = dock.open && dock.mode === 'docked' && dock.side === 'bottom'
-  const floating = dock.mode === 'bubble' || (dock.open && dock.mode === 'floating')
+  const right$ = usePresence(dock.open && dock.mode === 'docked' && dock.side === 'right')
+  const bottom$ = usePresence(dock.open && dock.mode === 'docked' && dock.side === 'bottom')
+  const float$ = usePresence(dock.mode === 'bubble' || (dock.open && dock.mode === 'floating'))
+  // The canvas edge follows the dock as it opens and closes, and only then, so resizing stays live.
+  const dockMoving = right$.moving || bottom$.moving
+  const dockedRight = right$.shown
 
   const left = GAP + (panels.leftOpen ? panels.leftWidth + GAP : 0) + RAIL + GAP
   const right = GAP + (panels.rightOpen ? panels.rightWidth + GAP : 0) + (dockedRight ? dock.width + GAP : 0)
@@ -170,6 +173,7 @@ export function Shell() {
         <TitleBar />
         <main
           ref={main}
+          data-dock-moving={dockMoving || undefined}
           className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]"
         >
           {home ? (
@@ -203,15 +207,26 @@ export function Shell() {
                       <CanvasExtras />
                     </div>
                   </div>
-                  {dockedBottom && (
-                    <div className="pointer-events-auto">
+                  {bottom$.mounted && (
+                    <div
+                      className="dock-presence pointer-events-auto overflow-hidden"
+                      data-side="bottom"
+                      data-moving={bottom$.moving || undefined}
+                      data-shown={bottom$.shown || undefined}
+                      style={{ height: bottom$.shown ? dock.height : 0, marginTop: bottom$.shown ? 0 : -8 }}
+                    >
                       <DockedDock />
                     </div>
                   )}
                 </div>
 
-                {dockedRight && (
-                  <div className="pointer-events-auto flex">
+                {right$.mounted && (
+                  <div
+                    className="dock-presence pointer-events-auto flex justify-end overflow-hidden"
+                    data-moving={right$.moving || undefined}
+                    data-shown={right$.shown || undefined}
+                    style={{ width: right$.shown ? dock.width : 0, marginLeft: right$.shown ? 0 : -8 }}
+                  >
                     <DockedDock />
                   </div>
                 )}
@@ -222,7 +237,11 @@ export function Shell() {
                 )}
               </div>
 
-              {floating && <FloatingDock />}
+              {float$.mounted && (
+                <div className="dock-float-presence" data-shown={float$.shown || undefined}>
+                  <FloatingDock />
+                </div>
+              )}
             </>
           )}
         </main>
@@ -232,4 +251,41 @@ export function Shell() {
       </div>
     </RTooltip.Provider>
   )
+}
+
+/** How long the dock takes to open or close; matches `--dur-slide`. */
+const DOCK_MS = 280
+
+/**
+ * Keeps something mounted while it animates out, and gives it one frame at its closed size before
+ * it animates in. `shown` is the target size; `moving` is true only during the animation.
+ */
+function usePresence(want: boolean) {
+  const [phase, setPhase] = useState<'closed' | 'pre' | 'enter' | 'open' | 'exit'>(want ? 'open' : 'closed')
+  useLayoutEffect(() => {
+    if (want && (phase === 'closed' || phase === 'exit')) setPhase('pre')
+    else if (!want && (phase === 'open' || phase === 'enter' || phase === 'pre')) setPhase('exit')
+  }, [want, phase])
+  useEffect(() => {
+    if (phase === 'pre') {
+      // Paint once at the closed size, then grow: two frames so the start is committed.
+      let r2 = 0
+      const r1 = requestAnimationFrame(() => {
+        r2 = requestAnimationFrame(() => setPhase('enter'))
+      })
+      return () => {
+        cancelAnimationFrame(r1)
+        cancelAnimationFrame(r2)
+      }
+    }
+    if (phase === 'enter' || phase === 'exit') {
+      const t = setTimeout(() => setPhase(phase === 'enter' ? 'open' : 'closed'), DOCK_MS + 20)
+      return () => clearTimeout(t)
+    }
+  }, [phase])
+  return {
+    mounted: phase !== 'closed',
+    shown: phase === 'enter' || phase === 'open',
+    moving: phase === 'pre' || phase === 'enter' || phase === 'exit',
+  }
 }

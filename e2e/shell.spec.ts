@@ -192,11 +192,36 @@ test('the project switcher lists projects and makes new ones', async ({ page }) 
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(2)
 })
 
-test('Connect AI opens the agent', async ({ page }) => {
+test('Connect AI opens the agent with a slide, and closes it when pressed again', async ({ page }) => {
   await open(page, '?theme=dark')
-  await page.getByRole('button', { name: 'Connect AI' }).click()
-  await expect(page.getByRole('region', { name: 'Agent' })).toBeVisible()
+  const button = page.getByRole('button', { name: 'Connect AI' })
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  const agent = page.getByRole('region', { name: 'Agent' })
+  await expect(agent).toBeVisible()
+  // Mid-way the dock's slot is part open: it grows rather than appearing at full width.
+  const widths = await page.evaluate(
+    () =>
+      new Promise<number[]>((done) => {
+        const out: number[] = []
+        const t0 = performance.now()
+        const tick = () => {
+          out.push(document.querySelector('.dock-presence')?.getBoundingClientRect().width ?? -1)
+          if (performance.now() - t0 < 120) requestAnimationFrame(tick)
+          else done(out)
+        }
+        tick()
+      }),
+  )
+  await page.waitForTimeout(400)
   await shot(page, 'agent-docked-dark-solid.png')
+  const full = await page.locator('.dock-presence').evaluate((e) => e.getBoundingClientRect().width)
+  expect(widths.some((w) => w > 0 && w < full - 1)).toBe(true)
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  // Still there while it slides away, then gone.
+  await expect(agent).toBeVisible()
+  await expect(agent).toBeHidden()
 })
 
 for (const scale of [1.25, 1.5]) {

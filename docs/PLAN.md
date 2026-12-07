@@ -53,7 +53,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 - [x] rmcp Streamable HTTP, per-client tokens, Host/Origin checks (D-095–D-096)
 - [x] stdio shim `beryl mcp --client <name>` (D-107)
-- [ ] per-session tokens arrive with the harness (step 6)
+- [x] per-session tokens: one in-memory token per turn, revoked when it ends (D-141)
 - [x] Core tools: orientation, reading, writing (incl. `stream_html`), screenshots, `inspect_frame`, `query_nodes`, memory, presence, `find_tools`/`call_tool`, `canvas_guide` topics, the Verdict rule (D-097–D-101)
 - [ ] Every §7 tool (80+), `canvas_guide` topics (workflow, layout, type, color, components, mobile, review, materials), core-25 default + `find_tools`/`call_tool`, descriptions < 400 chars, the Verdict rule
 - [x] Bundled icons and logos: Lucide, Tabler, Phosphor (9,500+ icons) and Simple Icons (3,400+ logos), offline, as `search_icons` / `search_logos` (zlib indexes built by `scripts/build-icons.mjs`, warmed off the request path)
@@ -93,7 +93,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 8 — Agent dock and context
 
-- [ ] Threads, composer (`@layer`, images, files, URLs, `/` commands, queued follow-ups), agent/mode/access/model/effort pickers, `set_status` lines, streamed messages, collapsible thoughts, tool-call rows that select touched layers, plans, turn cards (Undo turn, Restore to here), `<beryl_context>` injection, design mode (D, numbered picks with crops)
+- [x] Threads, composer (`@layer`, images, files, URLs, `/` commands, queued follow-ups), agent/mode/access/model/effort pickers, `set_status` lines, streamed messages, collapsible thoughts, tool-call rows that select touched layers, plans, turn cards (Undo turn, Restore to here), `<beryl_context>` injection, design mode (D, numbered picks with crops), dock slide and Connect AI toggle (D-140–D-147; e2e/dock.spec.ts; screens in docs/screens/08-dock/)
 
 ## Step 9 — Parallel work
 
@@ -105,6 +105,8 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [ ] Tokens with modes, OKLCH picker with add-as-token, typography tokens, theme copy between projects
 - [ ] Components: variants, properties, slots, states, working controls, assets panel, cross-project libraries with update diffs, code-backed components
 - [ ] Design memory: pinned references, decisions, style guides, rule distiller
+- [ ] Project brief (Design Studio, D-145): `brief.md` in the project (goals, audience, assumptions, decisions, open questions), a Brief panel, `get_brief`/`update_brief`, a line of it in `<beryl_context>`
+- [ ] Screens (Design Studio, D-145): the design system declares widths (Phone 390, Tablet 834, Desktop 1440 by default); new frames pick one; frames record theirs
 - [ ] Taste boards: in-app measuring (port of `measure.mjs` to the render window + Rust image palette), board pieces, values → token set, rules → context, `apply_taste`, `DESIGN.md` export
 - [ ] Evals: extract three tastes, build a screen in each, check rule adherence
 
@@ -112,6 +114,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 - [ ] Flex/grid controls with on-canvas gap/padding handles, constraints, pen tool + SVG path editing, booleans, rich text, gradients/filters/blend modes, breakpoints, prototyping + simple animation, frame approval
 - [ ] **Materials** (ARCHITECTURE §6): Frosted, Liquid glass (SDF displacement maps in a Worker, SVG filter chain, dispersion, rim, frost, tint), Tinted, Grain; presets as tokens; auto-contrast layer; shader layers in Beryl's WebGL2 (D-030) with static fallbacks; **glass perf test: 8 visible glass layers, p95 ≤ 16.7 ms while dragging**
+- [ ] **From Design Studio (D-145):** Dials: `add_dials` binds a frame's values (CSS variables, styles) to a floating panel of sliders, colours, toggles and selects; Save writes them as one undoable step, Reset returns to the saved values, Remove keeps the tuned values; Ctrl+Shift+; hides the panel · States of a screen (default, empty, loading, error…) grouped under one frame with a switcher in its label, `add_state` · "Show at every screen": live mirrors of a frame at each declared width, side by side, not copies · `create_diagram` from Mermaid (flowchart, sequence, state, journey) to editable frames, text and connectors · Still frames: unselected frames hold animations, timers and media 1 s after they settle; selecting one plays it (idle CPU ≈ 0 on a canvas of animated frames)
 - [ ] **Review layer** (ARCHITECTURE §7): node/point/region/annotation anchors that survive edits; drawn annotations (pen, arrow, box, marker, callout); captured context; @agent and Ctrl+Enter scoped turns; per-comment checkpoints, before/after slider (< 100 ms open), Accept / Revert via scoped undo; batch send (sequential or fan-out with claims); status flow; review panel (J/K, Enter); `ask_user`; hand-off notes; per-turn change-review diff (side by side, slider, onion skin; grouped; per-change reject)
 
 ## Step 12 — Linked repo
@@ -122,6 +125,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 - [ ] **Figma**: vendored decoder (D-020); clipboard `(figmeta)`/`(figma)` parsing; mapper per BUILD §11 table with per-node `exact/approximated/rasterized/failed`; honest import report (click → select); missing-font dialog; `.pen` and `.sketch` readers; Rust encoder port for Copy for Figma and `.fig` export
 - [ ] **Fidelity corpus** `evals/figma/` ≥ 20 files with Figma reference exports (D-021: needs the user's files or exports); pixel diff < 1%, ≥ 95% exact nodes; paste of a 1,000-node frame < 1.5 s — in CI
+- [ ] Share as one HTML file (Design Studio, D-145): a page or the whole project with frames, states and prototype links, openable offline in any browser
 - [ ] HTML paste, website import (ask first), PPTX, Storybook stories, PNG/JPG/WebP/AVIF 1–3× and custom, vector + combined PDF (glass regions rasterized if needed), SVG, JSX + Tailwind, semantic HTML (with glass `@supports` fallback)
 
 ## Step 14 — Connect AI and onboarding

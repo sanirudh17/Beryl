@@ -78,7 +78,11 @@ pub struct AgentManagerStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "kind")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind"
+)]
 pub enum AgentTurnEvent {
     Started {
         turn_id: String,
@@ -86,6 +90,13 @@ pub enum AgentTurnEvent {
         model_id: Option<String>,
         /// `acp` or `direct`.
         protocol: String,
+        /// The MCP client name of this turn, so `set_status` lines reach its message.
+        client: Option<String>,
+    },
+    /// The agent's plan, whole each time it changes.
+    Plan {
+        turn_id: String,
+        entries: Vec<adapters::PlanEntry>,
     },
     /// The agent asks to do something the thread's access mode does not allow by itself.
     Permission {
@@ -210,12 +221,26 @@ impl AgentManager {
     }
 
     /// Delivers the user's answer to a waiting permission card.
-    pub fn answer_permission(&self, turn_id: &str, request_id: &str, option_id: Option<String>) -> bool {
-        let handle = self.turns.lock().unwrap_or_else(|e| e.into_inner()).get(turn_id).cloned();
+    pub fn answer_permission(
+        &self,
+        turn_id: &str,
+        request_id: &str,
+        option_id: Option<String>,
+    ) -> bool {
+        let handle = self
+            .turns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(turn_id)
+            .cloned();
         let Some(h) = handle else {
             return false;
         };
-        let tx = h.permissions.lock().unwrap_or_else(|e| e.into_inner()).remove(request_id);
+        let tx = h
+            .permissions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(request_id);
         tx.is_some_and(|tx| tx.send(option_id).is_ok())
     }
 
@@ -303,15 +328,19 @@ impl AgentManager {
         let mcp_inj = {
             let mcp = app.state::<Arc<Mcp>>();
             let client_name = format!("{}-{}", req.agent_id, &turn_id[..6]);
-            match (mcp.url(), mcp.token_for(&client_name)) {
-                (Some(url), Ok(bearer_token)) => Some(McpInjection {
-                    url,
-                    bearer_token,
-                    client_name,
-                }),
-                _ => None,
-            }
+            mcp.url().map(|url| McpInjection {
+                url,
+                bearer_token: mcp.session_token(&client_name),
+                client_name,
+            })
         };
+        // The turn's token stops working however the turn ends.
+        let _session = mcp_inj.as_ref().map(|m| {
+            SessionGuard(
+                app.state::<Arc<Mcp>>().inner().clone(),
+                m.client_name.clone(),
+            )
+        });
 
         let cwd = req
             .project_dir
@@ -325,12 +354,17 @@ impl AgentManager {
         let acp_launch = (req.protocol.as_deref() != Some("direct"))
             .then(|| super::acp::launch(&app, &req.agent_id, &exe_path))
             .flatten();
-        let protocol = if acp_launch.is_some() || req.agent_id == "antigravity" { "acp" } else { "direct" };
+        let protocol = if acp_launch.is_some() || req.agent_id == "antigravity" {
+            "acp"
+        } else {
+            "direct"
+        };
         emit(AgentTurnEvent::Started {
             turn_id: turn_id.clone(),
             agent_id: req.agent_id.clone(),
             model_id: req.model_id.clone(),
             protocol: protocol.into(),
+            client: mcp_inj.as_ref().map(|m| m.client_name.clone()),
         });
         let built = match acp_launch {
             Some((program, args)) => Ok(adapters::acp_spec(
@@ -341,15 +375,15 @@ impl AgentManager {
                 &req.prompt,
             )),
             None => adapters::build_launch(
-            &req.agent_id,
-            &exe_path,
-            req.model_id.as_deref(),
-            req.effort.as_deref(),
-            &req.prompt,
-            req.resume_id.as_deref(),
-            mcp_inj.as_ref(),
-            req.access.as_deref().unwrap_or("auto-edits"),
-        ),
+                &req.agent_id,
+                &exe_path,
+                req.model_id.as_deref(),
+                req.effort.as_deref(),
+                &req.prompt,
+                req.resume_id.as_deref(),
+                mcp_inj.as_ref(),
+                req.access.as_deref().unwrap_or("auto-edits"),
+            ),
         };
         let spec = match built {
             Ok(s) => s,
@@ -370,7 +404,16 @@ impl AgentManager {
                 images: &images,
                 resume: req.resume_id.as_deref(),
             };
-            run_acp_turn(&spec, &cwd, mcp_inj.as_ref(), &turn, &turn_id, &handle, &emit).await
+            run_acp_turn(
+                &spec,
+                &cwd,
+                mcp_inj.as_ref(),
+                &turn,
+                &turn_id,
+                &handle,
+                &emit,
+            )
+            .await
         } else {
             run_direct_turn(&spec, &cwd, &turn_id, &handle, &emit).await
         };
@@ -535,7 +578,16 @@ async fn run_acp_turn(
 
     let mut stdin = child.stdin.take().ok_or("ACP stdin unavailable")?;
     let mut lines = BufReader::new(child.stdout.take().ok_or("ACP stdout unavailable")?).lines();
-    let mut rpc = Rpc { lines: &mut lines, stdin: &mut stdin, turn, turn_id, handle, emit, next: 1, allowed_now: Vec::new() };
+    let mut rpc = Rpc {
+        lines: &mut lines,
+        stdin: &mut stdin,
+        turn,
+        turn_id,
+        handle,
+        emit,
+        next: 1,
+        allowed_now: Vec::new(),
+    };
 
     let init = rpc
         .call(
@@ -549,11 +601,19 @@ async fn run_acp_turn(
         )
         .await?;
     let init = ok_result(init)?;
-    let caps = init.get("agentCapabilities").cloned().unwrap_or(Value::Null);
-    let http = caps.pointer("/mcpCapabilities/http").and_then(Value::as_bool) == Some(true);
-    let takes_images = caps.pointer("/promptCapabilities/image").and_then(Value::as_bool) == Some(true);
+    let caps = init
+        .get("agentCapabilities")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let http = caps
+        .pointer("/mcpCapabilities/http")
+        .and_then(Value::as_bool)
+        == Some(true);
+    let takes_images = caps
+        .pointer("/promptCapabilities/image")
+        .and_then(Value::as_bool)
+        == Some(true);
     let can_load = caps.get("loadSession").and_then(Value::as_bool) == Some(true);
-
 
     let mcp_servers = match mcp {
         Some(m) if http => json!([{
@@ -599,7 +659,9 @@ async fn run_acp_turn(
             // interactive login or a key; otherwise the user signs in with the agent's own tool.
             if res.get("error").is_some() {
                 for method_id in agents::cached_auth_methods(&init) {
-                    let auth = rpc.call("authenticate", json!({ "methodId": method_id }), false).await?;
+                    let auth = rpc
+                        .call("authenticate", json!({ "methodId": method_id }), false)
+                        .await?;
                     if auth.get("error").is_none() {
                         res = rpc.call("session/new", new_params.clone(), false).await?;
                         break;
@@ -614,7 +676,10 @@ async fn run_acp_turn(
                 .to_owned()
         }
     };
-    emit(AgentTurnEvent::SessionId { turn_id: turn_id.to_owned(), session_id: session_id.clone() });
+    emit(AgentTurnEvent::SessionId {
+        turn_id: turn_id.to_owned(),
+        session_id: session_id.clone(),
+    });
 
     // Model and effort through the agent's own settings; one it refuses keeps its default.
     for (category, value) in &spec.acp_config {
@@ -639,8 +704,12 @@ async fn run_acp_turn(
                 .await?
             }
             None if category == "model" && session.get("models").is_some() => {
-                rpc.call("session/set_model", json!({ "sessionId": session_id, "modelId": value }), false)
-                    .await?
+                rpc.call(
+                    "session/set_model",
+                    json!({ "sessionId": session_id, "modelId": value }),
+                    false,
+                )
+                .await?
             }
             None => continue,
         };
@@ -658,16 +727,28 @@ async fn run_acp_turn(
         .flatten()
         .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_owned))
         .collect();
-    let current = session.pointer("/modes/currentModeId").and_then(Value::as_str);
-    if let Some(mode) = super::acp::session_mode(turn.access, &offered).filter(|m| Some(m.as_str()) != current) {
-        let _ = rpc.call("session/set_mode", json!({ "sessionId": session_id, "modeId": mode }), false).await?;
+    let current = session
+        .pointer("/modes/currentModeId")
+        .and_then(Value::as_str);
+    if let Some(mode) =
+        super::acp::session_mode(turn.access, &offered).filter(|m| Some(m.as_str()) != current)
+    {
+        let _ = rpc
+            .call(
+                "session/set_mode",
+                json!({ "sessionId": session_id, "modeId": mode }),
+                false,
+            )
+            .await?;
     }
 
-    let mut prompt = vec![json!({ "type": "text", "text": spec.stdin_prompt.as_deref().unwrap_or("") })];
+    let mut prompt =
+        vec![json!({ "type": "text", "text": spec.stdin_prompt.as_deref().unwrap_or("") })];
     if !turn.images.is_empty() {
         if takes_images {
             for img in turn.images {
-                prompt.push(json!({ "type": "image", "mimeType": img.mime_type, "data": img.data }));
+                prompt
+                    .push(json!({ "type": "image", "mimeType": img.mime_type, "data": img.data }));
             }
         } else {
             emit(AgentTurnEvent::Status {
@@ -676,7 +757,13 @@ async fn run_acp_turn(
             });
         }
     }
-    let res = rpc.call("session/prompt", json!({ "sessionId": session_id, "prompt": prompt }), false).await?;
+    let res = rpc
+        .call(
+            "session/prompt",
+            json!({ "sessionId": session_id, "prompt": prompt }),
+            false,
+        )
+        .await?;
     let _ = child.kill().await;
     ok_result(res).map(|_| ())
 }
@@ -685,6 +772,15 @@ fn ok_result(v: Value) -> Result<Value, String> {
     match rpc_error(&v) {
         Some(e) => Err(e),
         None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+    }
+}
+
+/// Revokes a turn's MCP session token when dropped.
+struct SessionGuard(Arc<Mcp>, String);
+
+impl Drop for SessionGuard {
+    fn drop(&mut self) {
+        self.0.end_session(&self.1);
     }
 }
 
@@ -712,7 +808,11 @@ impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
         let id = self.next;
         self.next += 1;
         tracing::info!(turn = self.turn_id, method, "ACP request");
-        send_rpc(self.stdin, json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).await?;
+        send_rpc(
+            self.stdin,
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+        )
+        .await?;
         let mut saw_text = false;
         let mut saw_error = None;
         loop {
@@ -735,7 +835,12 @@ impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
                 continue;
             }
             if v.get("id").and_then(Value::as_i64) == Some(id) {
-                tracing::info!(turn = self.turn_id, method, error = v.get("error").is_some(), "ACP reply");
+                tracing::info!(
+                    turn = self.turn_id,
+                    method,
+                    error = v.get("error").is_some(),
+                    "ACP reply"
+                );
                 return Ok(v);
             }
             if !quiet {
@@ -748,9 +853,16 @@ impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
 
     /// Beryl's answer to a request from the agent. Canvas chats offer no file system or
     /// terminal; a permission request is settled by the access mode, or by the user on a card.
-    async fn answer(&mut self, method: &str, id: &Value, params: Option<&Value>) -> Result<Value, String> {
+    async fn answer(
+        &mut self,
+        method: &str,
+        id: &Value,
+        params: Option<&Value>,
+    ) -> Result<Value, String> {
         if method != "session/request_permission" {
-            return Ok(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("{method} is not offered in canvas chats") } }));
+            return Ok(
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("{method} is not offered in canvas chats") } }),
+            );
         }
         let call = params.and_then(|p| p.get("toolCall"));
         let title = call
@@ -758,7 +870,10 @@ impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
             .and_then(Value::as_str)
             .unwrap_or("A tool")
             .to_owned();
-        let kind = call.and_then(|c| c.get("kind")).and_then(Value::as_str).map(str::to_owned);
+        let kind = call
+            .and_then(|c| c.get("kind"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let options: Vec<PermissionChoice> = params
             .and_then(|p| p.get("options"))
             .and_then(Value::as_array)
@@ -767,13 +882,32 @@ impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
             .filter_map(|o| {
                 Some(PermissionChoice {
                     id: o.get("optionId")?.as_str()?.to_owned(),
-                    name: o.get("name").and_then(Value::as_str).unwrap_or("").to_owned(),
-                    kind: o.get("kind").and_then(Value::as_str).unwrap_or("").to_owned(),
+                    name: o
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    kind: o
+                        .get("kind")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
                 })
             })
             .collect();
-        let pick = |prefix: &str| options.iter().find(|o| o.kind.starts_with(prefix)).map(|o| o.id.clone());
-        let allowed: Vec<String> = self.turn.allowed.iter().chain(&self.allowed_now).cloned().collect();
+        let pick = |prefix: &str| {
+            options
+                .iter()
+                .find(|o| o.kind.starts_with(prefix))
+                .map(|o| o.id.clone())
+        };
+        let allowed: Vec<String> = self
+            .turn
+            .allowed
+            .iter()
+            .chain(&self.allowed_now)
+            .cloned()
+            .collect();
         let chosen = match super::acp::decide(self.turn.access, &allowed, &title, kind.as_deref()) {
             super::acp::Decision::Allow => pick("allow_once").or_else(|| pick("allow")),
             super::acp::Decision::Ask => {
@@ -798,12 +932,18 @@ impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
                     a = rx => a.ok().flatten(),
                     _ = self.handle.cancel.notified() => None,
                 };
-                self.handle.permissions.lock().unwrap_or_else(|e| e.into_inner()).remove(&request_id);
+                self.handle
+                    .permissions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&request_id);
                 // `beryl:always`: the agent offers no "always" option, so Beryl remembers the
                 // title for this thread and answers this request with "allow once".
                 if answer.as_deref() == Some(ALWAYS) {
                     self.allowed_now.push(title.clone());
-                    pick("allow_always").or_else(|| pick("allow_once")).or_else(|| pick("allow"))
+                    pick("allow_always")
+                        .or_else(|| pick("allow_once"))
+                        .or_else(|| pick("allow"))
                 } else {
                     answer.filter(|a| options.iter().any(|o| &o.id == a))
                 }
@@ -875,6 +1015,10 @@ fn dispatch_parsed(
                 summary,
             });
         }
+        ParsedEvent::Plan(entries) => emit(AgentTurnEvent::Plan {
+            turn_id: turn_id.to_owned(),
+            entries,
+        }),
         ParsedEvent::Error(e) => *saw_error = Some(e),
     }
 }
@@ -896,7 +1040,14 @@ mod event_shape {
     /// The dock reads `turnId`, `requestId` …: fields inside each event are camelCase too.
     #[test]
     fn events_serialize_camel_case_fields() {
-        let v = serde_json::to_value(super::AgentTurnEvent::TextDelta { turn_id: "t".into(), text: "x".into() }).unwrap();
-        assert_eq!(v, serde_json::json!({ "kind": "textDelta", "turnId": "t", "text": "x" }));
+        let v = serde_json::to_value(super::AgentTurnEvent::TextDelta {
+            turn_id: "t".into(),
+            text: "x".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({ "kind": "textDelta", "turnId": "t", "text": "x" })
+        );
     }
 }

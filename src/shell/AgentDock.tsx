@@ -9,6 +9,8 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { useAgents as useBridge } from '../agents/bridge'
+import { matchSlash } from '../agents/commands'
 import {
   ACCESS_MODES,
   type AccessMode,
@@ -17,6 +19,7 @@ import {
   ensureAgentSessionListener,
   type PermissionRequest,
   useAgentSession,
+  useThread,
 } from '../agents/session'
 import { zoomToIds } from '../canvas/commands'
 import { useGrab } from '../canvas/grab'
@@ -27,7 +30,18 @@ import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Tip, useThumb } from '../ui/kit'
 import type { Settings } from '../ui/theme'
-import { AgentMark, type AgentModel, effortFor, useAgents } from './agents'
+import { AgentMark, type AgentModel, effortFor, protocolFor, useAgents } from './agents'
+import {
+  ChatMenu,
+  ConnectionSwitch,
+  matchLayers,
+  PickChips,
+  PlanList,
+  QueueList,
+  type Suggestion,
+  SuggestList,
+  TurnCardView,
+} from './DockParts'
 
 type Dock = Settings['panels']['dock']
 
@@ -350,6 +364,7 @@ function AgentPicker() {
                 )}
               </div>
               <div className="border-t border-hairline">
+                {currentAgent && <ConnectionSwitch agentId={currentAgent.id} />}
                 {currentAgent && <EffortControl agentId={currentAgent.id} model={currentModel} />}
               </div>
             </>
@@ -376,9 +391,9 @@ const ACCESS_ICON: Record<AccessMode, (p: { size?: number; className?: string })
 }
 
 function AccessPicker({ agentId }: { agentId?: string }) {
-  const access = useAgentSession((s) => s.access)
+  const access = useThread((t) => t.access)
   const setAccess = useAgentSession((s) => s.setAccess)
-  const busy = useAgentSession((s) => s.activeTurnId !== null)
+  const busy = useThread((t) => t.activeTurnId !== null)
   const Icon = ACCESS_ICON[access]
   return (
     <Menu.Root>
@@ -457,7 +472,7 @@ function PermissionCard({ turnId, req }: { turnId: string; req: PermissionReques
   const once = find('allow_once') ?? find('allow')
   // Supervised asks every time, so it offers no "always". Agents without an "always" option
   // get Beryl's own, which the runner remembers for this chat (`beryl:always`).
-  const access = useAgentSession((s) => s.access)
+  const access = useThread((t) => t.access)
   const always =
     access === 'supervised'
       ? undefined
@@ -493,10 +508,24 @@ function PermissionCard({ turnId, req }: { turnId: string; req: PermissionReques
 
 /** Images waiting in the composer, as small thumbnails with a remove button. */
 function AttachmentStrip() {
-  const { attachments, detach } = useAgentSession(useShallow((s) => ({ attachments: s.attachments, detach: s.detach })))
-  if (attachments.length === 0) return null
+  const { attachments, files, mentions, detach, unmention } = useAgentSession(
+    useShallow((s) => ({
+      attachments: s.attachments,
+      files: s.files,
+      mentions: s.mentions,
+      detach: s.detach,
+      unmention: s.unmention,
+    })),
+  )
+  if (attachments.length === 0 && files.length === 0 && mentions.length === 0) return null
   return (
-    <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+    <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2.5">
+      {mentions.map((m) => (
+        <Chip key={m.id} icon={I.layers} label={`@${m.name}`} onRemove={() => unmention(m.id)} />
+      ))}
+      {files.map((f) => (
+        <Chip key={f.id} icon={I.page} label={f.name} onRemove={() => detach(f.id)} />
+      ))}
       {attachments.map((a) => (
         <span
           key={a.id}
@@ -517,18 +546,94 @@ function AttachmentStrip() {
   )
 }
 
+/** A small removable chip for a mention or a text file. */
+function Chip({
+  icon: Icon,
+  label,
+  onRemove,
+}: {
+  icon: (p: { size?: number; className?: string }) => React.ReactNode
+  label: string
+  onRemove?: () => void
+}) {
+  return (
+    <span className="inline-flex h-6 max-w-[180px] items-center gap-1 rounded-[7px] bg-surface-2 pr-1 pl-1.5 text-[11px] text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)]">
+      <Icon size={12} className="text-ink-3" />
+      <span className="min-w-0 truncate font-medium">{label}</span>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={`Remove ${label}`}
+          onClick={onRemove}
+          className="flex size-4 shrink-0 items-center justify-center rounded-[4px] text-ink-3 hover:bg-[var(--hover)] hover:text-ink"
+        >
+          <I.close size={10} />
+        </button>
+      )}
+    </span>
+  )
+}
+
+/** The `@` or `/` word the caret is in, if any. */
+function tokenAt(text: string, caret: number): { kind: '@' | '/'; query: string; start: number } | null {
+  const before = text.slice(0, caret)
+  const at = before.match(/(^|\s)@([^\s@]*)$/)
+  if (at) return { kind: '@', query: at[2] ?? '', start: caret - (at[2]?.length ?? 0) - 1 }
+  const slash = before.match(/^\/([a-z-]*)$/)
+  if (slash) return { kind: '/', query: slash[1] ?? '', start: 0 }
+  return null
+}
+
 /** The composer, after Zeron and Synara: one calm field, grabbed chips, the model picker and a live send/stop disc. */
 function Composer() {
   const { draft, setDraft } = useUi(useShallow((s) => ({ draft: s.draft, setDraft: s.setDraft })))
-  const { chips, remove } = useGrab(useShallow((s) => ({ chips: s.chips, remove: s.remove })))
-  const { list, chosen, chosenModel, modelsByAgent, efforts } = useAgents()
-  const { activeTurnId, send, cancel, attach } = useAgentSession(
-    useShallow((s) => ({ activeTurnId: s.activeTurnId, send: s.send, cancel: s.cancel, attach: s.attach })),
+  const chips = useGrab((s) => s.chips)
+  const { list, chosen, chosenModel, modelsByAgent, efforts, acp, protocols } = useAgents()
+  const activeTurnId = useThread((t) => t.activeTurnId)
+  const { send, cancel, attach, mention } = useAgentSession(
+    useShallow((s) => ({ send: s.send, cancel: s.cancel, attach: s.attach, mention: s.mention })),
   )
   const input = useRef<HTMLTextAreaElement>(null)
   const filePick = useRef<HTMLInputElement>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [dropping, setDropping] = useState(false)
+  const [caret, setCaret] = useState(0)
+  const [pickIndex, setPickIndex] = useState(0)
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const token = tokenAt(draft, caret)
+  const tokenKey = token ? `${token.kind}${token.start}` : null
+  const suggestions: Suggestion[] =
+    !token || dismissed === tokenKey
+      ? []
+      : token.kind === '/'
+        ? matchSlash(token.query).map((cmd) => ({ kind: 'slash', cmd }))
+        : matchLayers(token.query)
+  const pickSuggestion = (sug: Suggestion) => {
+    if (!token) return
+    const insert = sug.kind === 'slash' ? `/${sug.cmd.name} ${sug.cmd.args ?? ''}`.trimEnd() : `@${sug.name}`
+    if (sug.kind === 'layer') mention({ id: sug.id, name: sug.name })
+    const next = `${draft.slice(0, token.start)}${insert} ${draft.slice(caret)}`
+    const at = token.start + insert.length + 1
+    setDraft(next)
+    setCaret(at)
+    setPickIndex(0)
+    requestAnimationFrame(() => input.current?.setSelectionRange(at, at))
+  }
+  /** Ctrl+L: the selection becomes mentions in the message. */
+  const mentionSelection = () => {
+    const { nodes } = useDoc.getState()
+    const names: string[] = []
+    for (const id of useSel.getState().ids.slice(0, 12)) {
+      const n = nodes.get(id)
+      if (!n) continue
+      const name = n.name ?? n.tag
+      mention({ id, name })
+      names.push(`@${name}`)
+    }
+    if (names.length === 0) return
+    const sep = draft && !/\s$/.test(draft) ? ' ' : ''
+    setDraft(`${draft}${sep}${names.join(' ')} `)
+  }
   const addFiles = async (files: File[]) => {
     if (files.length === 0) return
     const refused = await attach(files)
@@ -543,25 +648,27 @@ function Composer() {
   const currentAgent = list?.find((a) => a.id === chosen && a.path) ?? installed[0]
   const currentModels = currentAgent ? (modelsByAgent[currentAgent.id] ?? []) : []
   const currentModel = currentModels.find((m) => m.id === chosenModel) ?? currentModels[0]
-  const canSend = !activeTurnId && !!currentAgent && draft.trim().length > 0
+  // While the agent works, a message joins the queue instead.
+  const canSend = !!currentAgent && draft.trim().length > 0
 
   const submit = () => {
     if (!canSend || !currentAgent) return
-    const prompt = draft
+    const text = draft
     setDraft('')
-    void send(
-      prompt,
-      currentAgent.id,
-      currentModel?.id ?? null,
-      currentModel?.label ?? currentAgent.name,
-      effortFor({ efforts }, currentAgent.id, currentModel),
-    )
+    void send({
+      text,
+      agentId: currentAgent.id,
+      modelId: currentModel?.id ?? null,
+      modelLabel: currentModel?.label ?? currentAgent.name,
+      effort: effortFor({ efforts }, currentAgent.id, currentModel),
+      protocol: protocolFor({ acp, protocols }, currentAgent.id),
+    })
   }
 
   return (
     <section
       aria-label="Message composer"
-      className={cx('composer agent-composer rounded-[16px]', dropping && 'composer-drop')}
+      className={cx('composer agent-composer relative rounded-[16px]', dropping && 'composer-drop')}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
@@ -577,54 +684,66 @@ function Composer() {
         void addFiles([...e.dataTransfer.files])
       }}
     >
+      <SuggestList items={suggestions} index={Math.min(pickIndex, suggestions.length - 1)} onPick={pickSuggestion} />
+      <QueueList />
+      <PickChips />
       <AttachmentStrip />
-      {chips.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
-          {chips.map((c) => (
-            <span
-              key={c.id}
-              className="inline-flex max-w-full items-center gap-1 rounded-[7px] bg-surface-2 py-0.5 pr-1 pl-2 text-[11px] text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)]"
-              title={c.path}
-            >
-              <button
-                type="button"
-                onClick={() => useSel.getState().set([c.id])}
-                className="flex min-w-0 items-center gap-1 text-left hover:text-ink"
-              >
-                <span className="font-mono text-[10px] text-accent">#{c.id.slice(0, 6)}</span>
-                <span className="max-w-[140px] truncate font-medium">{c.name}</span>
-              </button>
-              <button
-                type="button"
-                aria-label={`Remove ${c.name}`}
-                onClick={() => remove(c.id)}
-                className="flex size-4 items-center justify-center rounded-[4px] text-ink-3 hover:bg-[var(--hover)] hover:text-ink"
-              >
-                <I.close size={10} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
       <textarea
         ref={input}
         rows={2}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          setDraft(e.target.value)
+          setCaret(e.target.selectionStart)
+          setPickIndex(0)
+          setDismissed(null)
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onKeyDown={(e) => {
+          if (suggestions.length > 0) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              const d = e.key === 'ArrowDown' ? 1 : -1
+              setPickIndex((i) => (i + d + suggestions.length) % suggestions.length)
+              return
+            }
+            if (e.key === 'Enter' || e.key === 'Tab') {
+              e.preventDefault()
+              const sug = suggestions[Math.min(pickIndex, suggestions.length - 1)]
+              if (sug) pickSuggestion(sug)
+              return
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              setDismissed(tokenKey)
+              return
+            }
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+            e.preventDefault()
+            mentionSelection()
+            return
+          }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault()
             submit()
           }
         }}
         onPaste={(e) => {
-          const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+          const files = [...e.clipboardData.files]
           if (files.length === 0) return
           e.preventDefault()
           void addFiles(files)
         }}
         aria-label="Message the agent"
-        placeholder={currentAgent ? 'Design anything…' : 'Install or connect an agent to start'}
+        placeholder={
+          !currentAgent
+            ? 'Install or connect an agent to start'
+            : activeTurnId
+              ? 'Queue a follow-up…'
+              : 'Design anything. @ a layer, / for commands'
+        }
         className="block max-h-40 min-h-14 w-full resize-none bg-transparent px-3.5 pt-3 text-[13.5px] leading-5 text-ink outline-none placeholder:text-ink-3"
       />
       {refusal && (
@@ -636,7 +755,7 @@ function Composer() {
         <input
           ref={filePick}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif"
+          accept="image/png,image/jpeg,image/webp,image/gif,text/*,.md,.mdx,.json,.css,.scss,.html,.svg,.xml,.yaml,.yml,.toml,.csv,.ts,.tsx,.js,.jsx,.vue,.svelte"
           multiple
           hidden
           onChange={(e) => {
@@ -644,10 +763,10 @@ function Composer() {
             e.target.value = ''
           }}
         />
-        <Tip label="Attach images (or paste or drop them)" side="top">
+        <Tip label="Attach images or text files (or paste or drop them)" side="top">
           <button
             type="button"
-            aria-label="Attach images"
+            aria-label="Attach files"
             onClick={() => filePick.current?.click()}
             className="flex size-7 shrink-0 items-center justify-center rounded-control text-ink-3 transition-colors motion hover:bg-[var(--hover)] hover:text-ink"
           >
@@ -657,7 +776,7 @@ function Composer() {
         <AccessPicker agentId={currentAgent?.id} />
         <div className="flex-1" />
         <AgentPicker />
-        {activeTurnId ? (
+        {activeTurnId && !draft.trim() ? (
           <Tip label="Stop agent">
             <button
               type="button"
@@ -669,10 +788,10 @@ function Composer() {
             </button>
           </Tip>
         ) : (
-          <Tip label={currentAgent ? 'Send (Enter)' : 'No installed agent'}>
+          <Tip label={!currentAgent ? 'No installed agent' : activeTurnId ? 'Queue (Enter)' : 'Send (Enter)'}>
             <button
               type="button"
-              aria-label="Send message"
+              aria-label={activeTurnId ? 'Queue message' : 'Send message'}
               disabled={!canSend}
               onClick={submit}
               className={cx(
@@ -698,20 +817,72 @@ function selectIdFromSummary(summary: string) {
   }
 }
 
+/** A user message with its `@layer` mentions as links that select the layer. */
+function MentionText({ text, mentions }: { text: string; mentions?: { id: string; name: string }[] }) {
+  if (!mentions?.length) return <>{text}</>
+  const names = [...mentions].sort((a, b) => b.name.length - a.name.length)
+  const re = new RegExp(`@(${names.map((m) => m.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'g')
+  const out: React.ReactNode[] = []
+  let last = 0
+  for (const m of text.matchAll(re)) {
+    const at = m.index ?? 0
+    out.push(text.slice(last, at))
+    const hit = mentions.find((x) => x.name === m[1])
+    out.push(
+      <button
+        key={at}
+        type="button"
+        onClick={() => hit && selectId(hit.id)}
+        className="rounded-[4px] bg-[var(--hover)] px-0.5 font-medium text-ink hover:underline"
+      >
+        {m[0]}
+      </button>,
+    )
+    last = at + m[0].length
+  }
+  out.push(text.slice(last))
+  return <>{out}</>
+}
+
+function selectId(id: string) {
+  if (!useDoc.getState().nodes.has(id)) return
+  useSel.getState().set([id])
+  zoomToIds([id])
+}
+
 function MessageRow({ msg }: { msg: DockMessage }) {
   const signIn = useAgentSession((s) => s.signIn)
+  // The status line the agent set over MCP (`set_status`) while this turn runs.
+  const mcpStatus = useBridge((s) => (msg.client && msg.state === 'running' ? s.status[msg.client] : undefined))
   if (msg.role === 'user') {
     return (
       <div className="flex flex-col items-end gap-1">
         {msg.chips && msg.chips.length > 0 && (
           <div className="flex flex-wrap justify-end gap-1">
-            {msg.chips.map((c) => (
-              <span
+            {msg.chips.map((c, i) => (
+              <button
                 key={c.id}
-                className="rounded-[6px] bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)]"
+                type="button"
+                onClick={() => selectId(c.id)}
+                className="inline-flex items-center gap-1.5 rounded-[7px] bg-surface-2 py-0.5 pr-1.5 pl-0.5 text-[11px] text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)] hover:text-ink"
               >
-                #{c.id.slice(0, 6)} {c.name}
-              </span>
+                {c.crop ? (
+                  <img
+                    src={`data:image/png;base64,${c.crop}`}
+                    alt=""
+                    className="size-5 rounded-[5px] bg-[var(--canvas)] object-contain"
+                  />
+                ) : null}
+                <span className="font-medium tabular-nums text-ink-3">{i + 1}</span>
+                <span className="max-w-[120px] truncate">{c.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {((msg.mentions?.length ?? 0) > 0 || (msg.files?.length ?? 0) > 0) && (
+          <div className="flex flex-wrap justify-end gap-1">
+            {msg.files?.map((f) => (
+              <Chip key={f.id} icon={I.page} label={f.name} />
             ))}
           </div>
         )}
@@ -728,12 +899,21 @@ function MessageRow({ msg }: { msg: DockMessage }) {
           </div>
         )}
         <div className="max-w-[90%] rounded-[13px] bg-surface-2 px-3 py-2 text-[12.5px] leading-[18px] whitespace-pre-wrap text-ink shadow-[inset_0_0_0_1px_var(--hairline)]">
-          {msg.text}
+          {msg.command ? (
+            <span className="font-mono text-[12px]">{msg.text}</span>
+          ) : (
+            <MentionText text={msg.text} mentions={msg.mentions} />
+          )}
         </div>
       </div>
     )
   }
 
+  // Claude Code's Remote Control banner (a user setting) is not part of the answer.
+  const reply = msg.text.replace(
+    /^\s*>\s*\*\*Remote Control connected:?\*\*[\s\S]*?remote-control off to disconnect\.?\s*/i,
+    '',
+  )
   const needsLogin = !!msg.error && /auth|login|sign in|unauthorized|credential/i.test(msg.error)
 
   return (
@@ -741,7 +921,7 @@ function MessageRow({ msg }: { msg: DockMessage }) {
       <div className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
         {msg.agentId && <AgentMark id={msg.agentId} size={14} bare />}
         <span className="font-medium text-ink-2">{msg.modelLabel ?? 'Agent'}</span>
-        {msg.statusLine && <span className="truncate text-ink-3">· {msg.statusLine}</span>}
+        {(mcpStatus ?? msg.statusLine) && <span className="truncate text-ink-3">· {mcpStatus ?? msg.statusLine}</span>}
       </div>
 
       {msg.thought && (
@@ -750,6 +930,8 @@ function MessageRow({ msg }: { msg: DockMessage }) {
           <p className="mt-1.5 leading-4 whitespace-pre-wrap text-ink-3">{msg.thought}</p>
         </details>
       )}
+
+      {msg.plan && msg.plan.length > 0 && <PlanList plan={msg.plan} />}
 
       {msg.tools.length > 0 && (
         <div className="flex flex-col gap-1">
@@ -777,9 +959,11 @@ function MessageRow({ msg }: { msg: DockMessage }) {
       {msg.turnId &&
         msg.permissions?.map((p) => <PermissionCard key={p.requestId} turnId={msg.turnId ?? ''} req={p} />)}
 
-      {msg.text && <div className="text-[12.5px] leading-[19px] whitespace-pre-wrap text-ink">{msg.text}</div>}
+      {reply && <div className="text-[12.5px] leading-[19px] whitespace-pre-wrap text-ink">{reply}</div>}
 
       {msg.state === 'cancelled' && <p className="text-[11.5px] text-ink-3">Stopped.</p>}
+
+      {msg.state !== 'running' && msg.state !== 'queued' && <TurnCardView msg={msg} />}
 
       {msg.error && (
         <div className="rounded-[9px] bg-surface-2 p-2.5 text-[12px] leading-4 text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)]">
@@ -798,7 +982,12 @@ function MessageRow({ msg }: { msg: DockMessage }) {
 function DockBody() {
   const openSettings = useUi((s) => s.openSettings)
   const { list, chosen, chosenModel, modelsByAgent, load } = useAgents()
-  const messages = useAgentSession((s) => s.messages)
+  const messages = useThread((t) => t.messages)
+  const projectId = useDoc((s) => s.project?.id ?? null)
+  const setProject = useAgentSession((s) => s.setProject)
+  useEffect(() => {
+    void setProject(projectId)
+  }, [projectId, setProject])
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ensureAgentSessionListener()
@@ -830,7 +1019,7 @@ function DockBody() {
               <AgentMark id={current.id} size={36} />
               <p className="t-body font-medium text-ink">{currentModel?.label ?? current.name}</p>
               <p className="t-secondary max-w-[26ch] text-ink-3">
-                Ask to design a screen, grab a layer with Ctrl+Shift+G, or edit live over MCP.
+                Ask for a screen, type @ to name a layer, or press D and pick layers on the canvas.
               </p>
             </div>
           ) : (
@@ -884,16 +1073,28 @@ function LayoutMenu() {
 
 function DockHeader({ onDrag }: { onDrag?: (e: React.PointerEvent) => void }) {
   const { set } = useDock()
-  const { hasMessages, clear } = useAgentSession(
-    useShallow((s) => ({ hasMessages: s.messages.length > 0, clear: s.clear })),
-  )
+  const hasMessages = useThread((t) => t.messages.length > 0)
+  const newChat = useAgentSession((s) => s.newChat)
+  const tool = useUi((s) => s.tool)
+  const setTool = useUi((s) => s.setTool)
   return (
     <div
       onPointerDown={onDrag}
-      className={cx('flex h-11 shrink-0 items-center gap-0.5 pr-1.5 pl-3.5', onDrag && 'cursor-grab')}
+      className={cx('flex h-11 shrink-0 items-center gap-0.5 pr-1.5 pl-2', onDrag && 'cursor-grab')}
     >
-      <h2 className="t-panel-title flex-1 text-ink">Agent</h2>
-      {hasMessages && <IconButton icon={I.plus} label="New chat" className="size-7" onClick={clear} />}
+      <h2 className="sr-only">Agent</h2>
+      <div className="flex min-w-0 flex-1">
+        <ChatMenu />
+      </div>
+      <IconButton
+        icon={I.design}
+        label="Design mode: pick layers for the agent"
+        keys="D"
+        active={tool === 'design'}
+        className="size-7"
+        onClick={() => setTool(tool === 'design' ? 'move' : 'design')}
+      />
+      {hasMessages && <IconButton icon={I.plus} label="New chat" className="size-7" onClick={newChat} />}
       <LayoutMenu />
       <IconButton icon={I.close} label="Close" keys="Ctrl J" className="size-7" onClick={() => set({ open: false })} />
     </div>

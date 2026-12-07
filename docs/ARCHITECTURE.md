@@ -1,6 +1,6 @@
 # Beryl architecture
 
-Status: steps 1–7 built (shell, document engine in `src-tauri/crates/core`, canvas & editing, projects & tabs, MCP server + assets + design kits + live mirror, Direct agent harness & live AgentDock, ACP mode with registry adapters, permission cards and access modes). Kept current at the end of every step. Decisions referenced as D-nnn live in `DECISIONS.md`.
+Status: steps 1–8 built (shell, document engine in `src-tauri/crates/core`, canvas & editing, projects & tabs, MCP server + assets + design kits + live mirror, Direct agent harness & live AgentDock, ACP mode with registry adapters, permission cards and access modes, the agent dock with threads, queued follow-ups, plans, turn cards and design-mode picks). Kept current at the end of every step. Decisions referenced as D-nnn live in `DECISIONS.md`.
 
 ## 1. Shape of the system
 
@@ -93,6 +93,7 @@ doc_updates(page_id, seq, update BLOB, origin TEXT, author TEXT, turn_id, commen
 doc_snapshots(page_id, upto_seq, state BLOB, ts)         compacted every N=500 updates / on close
 ops_log(seq, page_id, author, turn_id, kind, summary JSON, ts)   human-readable index for the activity feed
 checkpoints(id, kind: turn|comment|manual|version, page_id, state_vector BLOB, upto_seq, ts, label)
+threads(id, title, updated, data JSON)                   the dock's chats in this project (D-140)
 ```
 
 Load = latest snapshot + replay of the updates after it. Write path = append the update in the same SQLite transaction as `ops_log`; WAL, `synchronous=NORMAL`, batched commits every 16 ms while streaming.
@@ -134,6 +135,7 @@ Budgets (§7 of BUILD): ≤20 ops or a 4 KB write in p50 < 30 ms / p95 < 100 ms 
 - **Built so far (step 5)**: `src-tauri/src/mcp/` — `mod.rs` (server, tokens, focus, ask-first questions), `tools.rs` (registry and handlers), `guide.rs`, `frame.rs` (frame documents and render-window reads), `stream.rs`, `lint.rs` (lint, fix_lint and analyze scripts run in the render window), `icons.rs` (bundled icon and logo indexes from `src-tauri/assets/icons/`, built by `scripts/build-icons.mjs`). App-control tools (pages, view, history, versions) reach the webview as `app-command` events handled by `runAppCommand` in the bridge. `evals/run.mjs` runs `evals/tasks.mjs` against a running app and checks the speed budgets. Chrome type: Instrument Sans (`--font-sans`) and Hedvig Letters Serif (`--font-display`), bundled in `src/ui/fonts/`. Sliding highlights share `useThumb` in `src/ui/kit.tsx`. The webview side is `src/agents/bridge.tsx` (focus reports, render assets, the ask dialog, status lines). `evals/mcp-client.mjs` is a minimal client for checks and evals.
 - **Tool registry**: one Rust registry shared by ACP, Direct and external MCP. About 25 core tools are listed by default, and the rest are reached through `find_tools` / `call_tool`. Descriptions stay under 400 chars; rules live in `canvas_guide(topic)`.
 - **Harness**: vendored Zeron `crates/harness` trimmed to claude, codex, opencode, pi (+ MCP bridge), acp (grok, antigravity, plus the registry adapters for claude-acp, codex-acp, pi-acp). The ACP client is a hand-written JSON-RPC loop in `harness/manager.rs` (D-134); `harness/acp.rs` resolves which command speaks ACP (native, or a registry adapter installed into Beryl's data folder) and settles permission requests per access mode (D-136). All events are normalized to one `AgentTurnEvent` stream, camelCase on the wire (D-137).
+- **Agent dock** (`src/agents/session.ts`, `src/shell/AgentDock.tsx`, `src/shell/DockParts.tsx`): chats are threads per project, held in a zustand store keyed by thread id. Each thread keeps its own messages, running turn, queue, access mode, "always" list and per-agent resume ids, so a chat in the background keeps streaming; harness events are routed to whichever thread owns the turn. Idle threads leave memory (at most six), and every thread is saved, debounced, to the project's `threads` table and reloaded on demand. A turn is bracketed by two `kind = turn` checkpoints (`checkpoint_turn`); their diff becomes the turn card, whose Undo turn and Restore to here call `checkpoint_revert` / `checkpoint_restore` (D-140). Each message carries `<beryl_context>` (project, page, frames, selection with sizes, mentions, visible area, the design-system hint and the Beryl rules line), design-mode picks (`Pick N` blocks with HTML; crops go as images), attached text files and links. `/` commands expand in `src/agents/commands.ts` (D-143). Each turn gets an in-memory MCP session token, revoked when the turn ends (D-141).
 - **Process manager**: concurrency cap (default 4), queue, cancel and restart, crash monitor, Windows Job Objects so agents die with Beryl.
 
 ## 6. Materials and liquid glass
