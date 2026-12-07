@@ -35,7 +35,7 @@ const WORKFLOW: &str = r#"# Working on the Beryl canvas
 2. Direction before pixels. For anything new, read `canvas_guide("direction")` and write the brief it asks for in your reply (or `save_decision`) before the first write. Existing designs: read their type, colour and spacing with `get_computed_styles` and keep them.
 3. Every layer has a stable id (`#id` in summaries). Edits name ids, never positions or names.
 4. Write in small visible steps: one visual group per call (about 12 elements or 1–1.5 KB of HTML). The user watches the design form, and a bad write stays small.
-   - `write_html(parent, html, position?)` adds HTML (inline styles or Tailwind classes) under a layer.
+   - `write_html(parent, html, position?)` adds HTML (inline styles or Tailwind classes) under a layer. Name layers as you write them: `<div data-b-name="Pricing card">`. Inline tags inside text (span, strong, a, em) are styled runs of that text layer, not layers: they take styles but no name or id.
    - `apply_ops(frame, ops)` changes existing layers in one atomic batch: set_styles, set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, apply_token.
    - `stream_html` streams one large new section; elements land as each one completes.
 5. Nothing is dropped silently: read `dropped` and `warnings` in every write result and fix what they name. Scripts, iframes and event handlers are always removed: designs are static.

@@ -525,10 +525,21 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let within = opt(a, "frame");
             let lines = ws.with(&project, |p| {
                 let pg = p.page(&page)?;
-                let mut hits: Vec<(String, String)> = pg
-                    .snapshot()
-                    .into_values()
-                    .filter(|n| within.as_ref().is_none_or(|f| n.root.as_ref() == Some(f) || &n.id == f))
+                // Inside one frame, read only its layers; the page-wide search reads them all.
+                let nodes: Vec<beryl_core::model::NodeData> = match &within {
+                    Some(f) => {
+                        let mut out = Vec::new();
+                        let mut stack = vec![f.clone()];
+                        while let Some(id) = stack.pop() {
+                            stack.extend(pg.child_ids(Some(&id)));
+                            out.extend(pg.node(&id));
+                        }
+                        out
+                    }
+                    None => pg.snapshot().into_values().collect(),
+                };
+                let mut hits: Vec<(String, String)> = nodes
+                    .into_iter()
                     .filter(|n| text.as_ref().is_none_or(|t| runs_text(&n.text).to_lowercase().contains(t)))
                     .filter(|n| nm.as_ref().is_none_or(|t| n.name.as_deref().unwrap_or("").to_lowercase().contains(t)))
                     .filter(|n| role.as_ref().is_none_or(|t| n.role.as_deref().unwrap_or("").to_lowercase() == *t))

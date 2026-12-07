@@ -109,6 +109,8 @@ const idOf = (el) => el.getAttribute('data-b-id');
 const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
 const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
 const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = parse(win.getComputedStyle(e).backgroundColor); if (c && c.a > 0.5) return c; if (win.getComputedStyle(e).backgroundImage !== 'none') return null; } return { r: 255, g: 255, b: 255, a: 1 }; };
+// Text a layer owns: its text nodes and those in inline runs (spans, links), not in child layers.
+const ownText = (el) => [...el.childNodes].some((n) => (n.nodeType === 3 && n.textContent.trim()) || (n.nodeType === 1 && !n.getAttribute('data-b-id') && ownText(n)));
 const els = [...frame.querySelectorAll('[data-b-id]')];
 for (const el of els) {
   const cs = win.getComputedStyle(el);
@@ -118,7 +120,7 @@ for (const el of els) {
   if (r.width > 0 && r.height > 0 && (r.right > fr.right + 1 || r.bottom > fr.bottom + 1 || r.left < fr.left - 1 || r.top < fr.top - 1)) {
     problems.push({ kind: 'overflow', id, detail: `extends past the frame (${Math.round(r.x - fr.x)},${Math.round(r.y - fr.y)} ${Math.round(r.width)}×${Math.round(r.height)} in a ${Math.round(fr.width)}×${Math.round(fr.height)} frame)` });
   }
-  const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+  const hasText = ownText(el);
   if (hasText) {
     bump(fonts, cs.fontFamily.split(',')[0].replace(/["']/g, '').trim());
     bump(sizes, `${cs.fontSize}/${cs.lineHeight} ${cs.fontWeight}`);

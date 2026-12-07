@@ -383,6 +383,19 @@ export const TASKS = [
     },
   },
   {
+    name: 'rich text rows are not empty; type details are kept',
+    async run(t) {
+      const f = await t.frame(
+        '<div data-b-name="Price row" style="display:flex;gap:8px;align-items:baseline"><span style="font-size:40px;font-variant-numeric:tabular-nums">$24</span><span>per seat / month</span></div>' +
+          '<h2 data-b-name="Headline" style="text-wrap:balance">Everything a small team needs</h2>',
+      )
+      const r = await t.call('lint', { id: f })
+      expect(!r.json.findings.some((x) => x.rule === 'no-empty-frames'), 'row with runs is not empty')
+      const html = await t.html(f)
+      expect(html.includes('font-variant-numeric') && html.includes('text-wrap'), 'type details kept')
+    },
+  },
+  {
     name: 'export static HTML',
     async run(t) {
       const f = await t.frame(CARD('Export me', 'Out', 'Now'))

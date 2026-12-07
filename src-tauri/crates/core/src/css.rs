@@ -172,7 +172,8 @@ fn check(name: &str, value: &str) -> Result<String, Refusal> {
     }
     let id = PropertyId::from(name);
     if matches!(id, PropertyId::Custom(_)) {
-        return Err(Refusal::UnknownProperty);
+        // Real properties the parser does not know yet: accepted with plain-token values.
+        return if UNPARSED_KNOWN.contains(&name) && plain_tokens(value) { Ok(normalized) } else { Err(Refusal::UnknownProperty) };
     }
     let uses_var = value.contains("var(") || value.contains("env(");
     match Property::parse_string(id, value, ParserOptions::default()) {
@@ -181,6 +182,43 @@ fn check(name: &str, value: &str) -> Result<String, Refusal> {
         Ok(_) => Ok(normalized),
         Err(_) => Err(Refusal::InvalidValue),
     }
+}
+
+/// Standard (or widely shipped) properties lightningcss does not model, so `PropertyId` calls them
+/// custom. Designs use them for type and media details agents are told to get right.
+const UNPARSED_KNOWN: &[&str] = &[
+    "font-variant-numeric",
+    "font-variant-ligatures",
+    "font-feature-settings",
+    "font-variation-settings",
+    "font-optical-sizing",
+    "font-synthesis",
+    "text-wrap",
+    "text-wrap-mode",
+    "text-wrap-style",
+    "text-box",
+    "text-box-trim",
+    "text-box-edge",
+    "text-underline-offset",
+    "white-space-collapse",
+    "isolation",
+    "object-fit",
+    "scrollbar-width",
+    "line-clamp",
+    "-webkit-line-clamp",
+    "-webkit-box-orient",
+    "-webkit-font-smoothing",
+    "field-sizing",
+    "interpolate-size",
+];
+
+/// Identifiers, numbers, quoted feature tags, commas, slashes and simple functions; nothing that
+/// could close the declaration or reach outside.
+fn plain_tokens(v: &str) -> bool {
+    v.len() <= 200
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || " -_.,%/()\"'#+".contains(c))
+        && !v.to_ascii_lowercase().contains("url(")
+        && !v.to_ascii_lowercase().contains("expression")
 }
 
 /// Parses a style attribute: the valid declarations in order (a repeated property keeps its
@@ -244,5 +282,27 @@ mod tests {
     fn numbers_inside_names_are_left_alone() {
         assert_eq!(normalize_value("h1.50 1.50em"), "h1.50 1.5em");
         assert_eq!(normalize_value("\"1.50\""), "\"1.50\"");
+    }
+}
+
+#[cfg(test)]
+mod unparsed_known {
+    use super::validate;
+
+    #[test]
+    fn accepts_real_properties_the_parser_lacks() {
+        assert!(validate("font-variant-numeric", "tabular-nums").is_ok());
+        assert!(validate("text-wrap", "balance").is_ok());
+        assert!(validate("object-fit", "cover").is_ok());
+        assert!(validate("font-feature-settings", "\"ss01\" 1, \"tnum\"").is_ok());
+        assert!(validate("-webkit-line-clamp", "3").is_ok());
+    }
+
+    #[test]
+    fn still_refuses_made_up_properties_and_unsafe_values() {
+        assert!(validate("font-variantt-numeric", "tabular-nums").is_err());
+        assert!(validate("object-fit", "cover; background: red").is_err());
+        assert!(validate("object-fit", "url(x)").is_err());
+        assert!(validate("text-wrap", "}<script>").is_err());
     }
 }

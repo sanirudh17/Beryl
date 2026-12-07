@@ -61,7 +61,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [x] `inspect_frame`, `lint` (OpenPencil's 18 rules + presets), `fix_lint`, `analyze`, `query_nodes` (D-113)
 - [x] Perf suite at the MCP boundary + 32 evals (`pnpm evals`), incl. a material task; all budgets met in a dev build (D-114)
 - [ ] Evals in CI (needs a headless app launch with a test token) and the review-layer tasks (once comments exist, step 9)
-- [ ] End-to-end check from Claude Code in a terminal
+- [x] End-to-end check from Claude Code in a terminal (D-115)
 
 ### Feedback fixes (2026-12-07)
 

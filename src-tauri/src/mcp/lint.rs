@@ -66,7 +66,8 @@ const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const s = win.
 const SPACE = [0, 1, 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64, 80, 96, 128];
 const RADII = [0, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32];
 const nearest = (v, list) => list.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b), list[0]);
-const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+// Text a layer owns: its text nodes and those in inline runs (spans, links), not in child layers.
+const ownText = (el) => [...el.childNodes].some((n) => (n.nodeType === 3 && n.textContent.trim()) || (n.nodeType === 1 && !n.getAttribute('data-b-id') && ownText(n)));
 const paints = (s) => (parse(s.backgroundColor)?.a ?? 0) > 0 || s.backgroundImage !== 'none' || px(s.borderTopWidth) + px(s.borderRightWidth) + px(s.borderBottomWidth) + px(s.borderLeftWidth) > 0 || s.boxShadow !== 'none';
 const MEDIA = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS', 'INPUT', 'TEXTAREA', 'SELECT', 'HR', 'BR', 'IFRAME']);
 const INTERACTIVE = 'button, a[href], a, input, select, textarea, [role=button], [role=link], [role=tab], [role=checkbox], [role=switch], [role=menuitem], [role=radio]';
@@ -148,7 +149,8 @@ const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return nul
 const hex = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('') + (c.a < 1 ? Math.round(c.a * 255).toString(16).padStart(2, '0') : '');
 const count = (m, k, id) => { if (!k) return; const e = m.get(k) || { value: k, uses: 0, ids: [] }; e.uses++; if (e.ids.length < 5) e.ids.push(id); m.set(k, e); };
 const list = (m, n = 24) => [...m.values()].sort((a, b) => b.uses - a.uses).slice(0, n);
-const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+// Text a layer owns: its text nodes and those in inline runs (spans, links), not in child layers.
+const ownText = (el) => [...el.childNodes].some((n) => (n.nodeType === 3 && n.textContent.trim()) || (n.nodeType === 1 && !n.getAttribute('data-b-id') && ownText(n)));
 const out = {};
 const colors = { text: new Map(), fill: new Map(), border: new Map() };
 const type = new Map(), families = new Map(), space = new Map(), shapes = new Map();
