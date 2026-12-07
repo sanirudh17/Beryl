@@ -882,13 +882,11 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, _) = ctx.target(a)?;
             let dir = ctx.project_dir(&project)?;
             let source = opt(a, "url").or_else(|| opt(a, "path")).ok_or("pass path or url")?;
-            if assets::is_http_url(&source) {
-                let ok = mcp
-                    .ask(&ctx.app, &ctx.client, "Import asset from URL?".into(), source.clone())
-                    .await;
-                if !ok {
-                    return Err("the user did not allow downloading that URL".into());
-                }
+            // Ask first for a file on this computer too: an agent steered by text in a design must
+            // not copy the user's files into a project unseen.
+            let title = if assets::is_http_url(&source) { "Import asset from URL?" } else { "Import a file from this computer?" };
+            if !mcp.ask(&ctx.app, &ctx.client, title.into(), source.clone()).await {
+                return Err("the user did not allow importing that asset".into());
             }
             let lic = opt(a, "license");
             let attr = opt(a, "attribution");
@@ -907,16 +905,13 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let family = req(a, "family")?;
             let license = req(a, "license")?;
             let source = opt(a, "url").or_else(|| opt(a, "path")).ok_or("pass path or url")?;
-            if assets::is_http_url(&source) {
-                if let Err(refusal) = assets::check_font_license(&license) {
-                    return Ok(Out::Json(refusal));
-                }
-                let ok = mcp
-                    .ask(&ctx.app, &ctx.client, format!("Download font \"{family}\" ({license})?"), source.clone())
-                    .await;
-                if !ok {
-                    return Err("the user did not allow downloading that font URL".into());
-                }
+            if let Err(refusal) = assets::check_font_license(&license) {
+                return Ok(Out::Json(refusal));
+            }
+            let verb = if assets::is_http_url(&source) { "Download" } else { "Add" };
+            let title = format!("{verb} font \"{family}\" ({license})?");
+            if !mcp.ask(&ctx.app, &ctx.client, title, source.clone()).await {
+                return Err("the user did not allow adding that font".into());
             }
             let weight = opt(a, "weight");
             let style = opt(a, "style");

@@ -446,7 +446,7 @@ export const TASKS = [
     name: 'import a local PNG asset and vectorize it',
     async run(t) {
       const iconPath = path.resolve('src-tauri/icons/32x32.png')
-      const imp = await t.call('import_asset', { path: iconPath, name: 'beryl-icon', license: 'AGPL-3.0-only' })
+      const imp = await t.allowed('import_asset', { path: iconPath, name: 'beryl-icon', license: 'AGPL-3.0-only' })
       expect(imp.json?.url?.startsWith('beryl-asset:'), 'beryl-asset URL returned')
       const f = await t.frame(
         `<img data-b-name="Asset" src="${imp.json.url}" alt="Beryl" style="width:32px;height:32px">`,
@@ -474,7 +474,7 @@ export const TASKS = [
         refused.json?.refused === true && Array.isArray(refused.json?.swaps) && refused.json.swaps.length > 0,
         'proprietary refused with swaps',
       )
-      const ok = await t.call('upload_font', {
+      const ok = await t.allowed('upload_font', {
         path: fontPath,
         family: 'Eval Geist',
         license: 'OFL-1.1',

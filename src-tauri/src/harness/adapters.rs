@@ -67,8 +67,14 @@ pub fn build_launch(
                 "--output-format".into(),
                 "stream-json".into(),
                 "--include-partial-messages".into(),
+                // A canvas chat edits the design through Beryl's tools only: those are allowed,
+                // and the file system and shell are not (BUILD §6, fs and terminal: none).
                 "--permission-mode".into(),
-                "acceptEdits".into(),
+                "default".into(),
+                "--allowedTools".into(),
+                "mcp__beryl".into(),
+                "--disallowedTools".into(),
+                "Bash,Edit,Write,MultiEdit,NotebookEdit".into(),
             ];
             let mut temp_files = Vec::new();
             if let Some(m) = mcp {
@@ -108,12 +114,17 @@ pub fn build_launch(
         }
 
         "codex" => {
-            let mut args = vec!["exec".into(), "--json".into(), "--skip-git-repo-check".into()];
+            // Read-only sandbox: the design changes through Beryl's tools, not the file system.
+            let mut args =
+                vec!["exec".into(), "--json".into(), "--skip-git-repo-check".into(), "--sandbox".into(), "read-only".into()];
+            let mut env = Vec::new();
             if let Some(m) = mcp {
                 args.push("-c".into());
-                args.push(format!("mcp_servers.beryl.url=\"{}\"", m.url));
+                args.push(format!("mcp_servers.beryl.url={}", m.url));
+                // The token travels in the environment, not on the command line other processes can read.
                 args.push("-c".into());
-                args.push(format!("mcp_servers.beryl.http_headers.Authorization=\"Bearer {}\"", m.bearer_token));
+                args.push("mcp_servers.beryl.bearer_token_env_var=BERYL_MCP_TOKEN".into());
+                env.push(("BERYL_MCP_TOKEN".into(), m.bearer_token.clone()));
             }
             if let Some(m) = model {
                 args.push("--model".into());
@@ -123,7 +134,7 @@ pub fn build_launch(
             Ok(LaunchSpec {
                 program: exe_path.to_owned(),
                 args,
-                env: vec![],
+                env,
                 stdin_prompt: Some(prompt.to_owned()),
                 temp_files: vec![],
                 mode: StreamMode::CodexJsonl,
@@ -213,14 +224,57 @@ pub fn build_launch(
     }
 }
 
-/// Applies Windows cmd-wrapper handling so `.cmd`/`.bat` shims spawn reliably without flashing a console.
-pub fn configure_command(spec: &LaunchSpec, cwd: &std::path::Path) -> Command {
-    let mut cmd = if cfg!(windows)
-        && (spec.program.to_ascii_lowercase().ends_with(".cmd") || spec.program.to_ascii_lowercase().ends_with(".bat"))
-    {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(&spec.program).args(&spec.args);
-        c
+/// Where an npm `.cmd` shim really points: its bundled `.exe`, or `node` plus a script. Running
+/// that directly keeps prompts away from `cmd.exe`, which would read `"`, `&`, `|` and `%` in
+/// them as shell syntax.
+fn resolve_shim(shim: &std::path::Path) -> Option<(PathBuf, Vec<String>)> {
+    let text = std::fs::read_to_string(shim).ok()?;
+    let dir = shim.parent()?;
+    let line = text.lines().rev().find(|l| l.contains("%dp0%") && l.contains("%*"))?;
+    let quoted: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
+    let expand = |q: &str| {
+        let rel = q.replace("%dp0%", "").replace("%~dp0", "");
+        dir.join(rel.trim_start_matches(['\\', '/']))
+    };
+    match quoted.as_slice() {
+        // A script shim: "%_prog%" "%dp0%\node_modules\pkg\bin\cli.js" %*
+        [prog, script, ..] if prog.contains("_prog") => {
+            let local = dir.join("node.exe");
+            let node = if local.is_file() { local } else { PathBuf::from("node") };
+            let script = expand(script);
+            script.is_file().then(|| (node, vec![script.display().to_string()]))
+        }
+        // A binary shim: "%dp0%\node_modules\pkg\bin\cli.exe" %*
+        [exe, ..] if exe.contains("dp0") => {
+            let exe = expand(exe);
+            exe.is_file().then(|| (exe, Vec::new()))
+        }
+        _ => None,
+    }
+}
+
+/// Characters `cmd.exe` treats as syntax even inside quotes.
+fn cmd_safe(arg: &str) -> bool {
+    !arg.chars().any(|c| matches!(c, '"' | '%' | '!' | '^' | '&' | '|' | '<' | '>' | '\r' | '\n'))
+}
+
+/// Builds the command for one launch. A `.cmd`/`.bat` shim is resolved to the program it wraps;
+/// only when that fails does it go through `cmd /C`, and then only with arguments `cmd` cannot
+/// misread.
+pub fn configure_command(spec: &LaunchSpec, cwd: &std::path::Path) -> Result<Command, String> {
+    let lower = spec.program.to_ascii_lowercase();
+    let mut cmd = if cfg!(windows) && (lower.ends_with(".cmd") || lower.ends_with(".bat")) {
+        if let Some((program, lead)) = resolve_shim(std::path::Path::new(&spec.program)) {
+            let mut c = Command::new(program);
+            c.args(lead).args(&spec.args);
+            c
+        } else if spec.args.iter().all(|a| cmd_safe(a)) {
+            let mut c = Command::new("cmd");
+            c.arg("/C").arg(&spec.program).args(&spec.args);
+            c
+        } else {
+            return Err(format!("{} could not be started safely: reinstall the agent so Beryl can find its program", spec.program));
+        }
     } else {
         let mut c = Command::new(&spec.program);
         c.args(&spec.args);
@@ -234,7 +288,7 @@ pub fn configure_command(spec: &LaunchSpec, cwd: &std::path::Path) -> Command {
     {
         cmd.creation_flags(0x0800_0000);
     }
-    cmd
+    Ok(cmd)
 }
 
 /// Parses one NDJSON stdout line from a Direct-mode CLI into normalized events.
@@ -600,6 +654,26 @@ mod tests {
 
         let acp_msg = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi"}}}}"#;
         assert_eq!(parse_line(StreamMode::AcpRpc, acp_msg), vec![ParsedEvent::TextDelta("Hi".into())]);
+    }
+
+    #[test]
+    fn resolves_npm_shims_instead_of_using_cmd() {
+        let dir = std::env::temp_dir().join(format!("beryl-shim-{}", std::process::id()));
+        let bin = dir.join("node_modules").join("pkg").join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("tool.exe"), "").unwrap();
+        std::fs::write(bin.join("cli.js"), "").unwrap();
+        let exe_shim = dir.join("tool.cmd");
+        std::fs::write(&exe_shim, "@ECHO off\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\pkg\\bin\\tool.exe\"   %*\r\n").unwrap();
+        let (prog, lead) = super::resolve_shim(&exe_shim).unwrap();
+        assert!(prog.ends_with("tool.exe") && lead.is_empty());
+        let js_shim = dir.join("cli.cmd");
+        std::fs::write(&js_shim, "endLocal & title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\pkg\\bin\\cli.js\" %*\r\n").unwrap();
+        let (_, lead) = super::resolve_shim(&js_shim).unwrap();
+        assert!(lead[0].ends_with("cli.js"));
+        assert!(!super::cmd_safe("make it \"bold\" & fast"));
+        assert!(super::cmd_safe("--model"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -298,7 +298,7 @@ async fn run_direct_turn(
     handle: &Arc<TurnHandle>,
     emit: &impl Fn(AgentTurnEvent),
 ) -> Result<(), String> {
-    let mut cmd = adapters::configure_command(spec, cwd);
+    let mut cmd = adapters::configure_command(spec, cwd)?;
     cmd.stdin(if spec.stdin_prompt.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -385,7 +385,7 @@ async fn run_acp_turn(
     handle: &Arc<TurnHandle>,
     emit: &impl Fn(AgentTurnEvent),
 ) -> Result<(), String> {
-    let mut cmd = adapters::configure_command(spec, cwd);
+    let mut cmd = adapters::configure_command(spec, cwd)?;
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = cmd.spawn().map_err(|e| format!("failed to start ACP agent: {e}"))?;
     attach_job(&child, handle);
@@ -398,11 +398,11 @@ async fn run_acp_turn(
         &mut stdin,
         json!({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": { "protocolVersion": 1, "clientCapabilities": {}, "clientInfo": { "name": "beryl", "version": "0.1.0" } }
+            "params": { "protocolVersion": 1, "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false }, "clientInfo": { "name": "beryl", "version": "0.1.0" } }
         }),
     )
     .await?;
-    let init_resp = read_rpc_response(&mut lines, 1, turn_id, handle, emit).await?;
+    let init_resp = read_rpc_response(&mut lines, &mut stdin, 1, turn_id, handle, emit).await?;
     if let Some(err) = rpc_error(&init_resp) {
         let _ = child.kill().await;
         return Err(err);
@@ -426,7 +426,7 @@ async fn run_acp_turn(
         }),
     )
     .await?;
-    let sess_resp = read_rpc_response(&mut lines, 2, turn_id, handle, emit).await?;
+    let sess_resp = read_rpc_response(&mut lines, &mut stdin, 2, turn_id, handle, emit).await?;
     if let Some(err) = rpc_error(&sess_resp) {
         let _ = child.kill().await;
         return Err(err);
@@ -448,7 +448,7 @@ async fn run_acp_turn(
         }),
     )
     .await?;
-    let prompt_resp = read_rpc_response(&mut lines, 3, turn_id, handle, emit).await?;
+    let prompt_resp = read_rpc_response(&mut lines, &mut stdin, 3, turn_id, handle, emit).await?;
     let _ = child.kill().await;
     if let Some(err) = rpc_error(&prompt_resp) {
         return Err(err);
@@ -465,6 +465,7 @@ async fn send_rpc(stdin: &mut tokio::process::ChildStdin, msg: Value) -> Result<
 
 async fn read_rpc_response(
     lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    stdin: &mut tokio::process::ChildStdin,
     expect_id: i64,
     turn_id: &str,
     handle: &Arc<TurnHandle>,
@@ -482,6 +483,12 @@ async fn read_rpc_response(
                     Err(e) => return Err(format!("ACP read: {e}")),
                 };
                 if let Ok(v) = serde_json::from_str::<Value>(line.trim()) {
+                    // The agent's own requests carry ids too: only a message without a method
+                    // is the reply we are waiting for.
+                    if let (Some(method), Some(id)) = (v.get("method").and_then(Value::as_str), v.get("id")) {
+                        send_rpc(stdin, answer_agent_request(method, id, v.get("params"))).await?;
+                        continue;
+                    }
                     if v.get("id").and_then(Value::as_i64) == Some(expect_id) {
                         return Ok(v);
                     }
@@ -492,6 +499,24 @@ async fn read_rpc_response(
             }
         }
     }
+}
+
+/// Beryl's answer to a request from the agent. Canvas chats offer no file system or terminal,
+/// and there is no permission card yet, so anything that asks for permission is declined: the
+/// agent's work on the canvas goes through Beryl's MCP tools, which need none.
+fn answer_agent_request(method: &str, id: &Value, params: Option<&Value>) -> Value {
+    if method == "session/request_permission" {
+        let options = params.and_then(|p| p.get("options")).and_then(Value::as_array);
+        let reject = options.and_then(|o| {
+            o.iter().find(|x| x.get("kind").and_then(Value::as_str).is_some_and(|k| k.starts_with("reject")))
+        });
+        let outcome = match reject.and_then(|r| r.get("optionId")) {
+            Some(option_id) => json!({ "outcome": "selected", "optionId": option_id }),
+            None => json!({ "outcome": "cancelled" }),
+        };
+        return json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": outcome } });
+    }
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("{method} is not offered in canvas chats") } })
 }
 
 fn rpc_error(v: &Value) -> Option<String> {

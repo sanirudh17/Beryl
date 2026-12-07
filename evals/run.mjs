@@ -67,6 +67,25 @@ function ctx() {
       expect(!r.isError, `apply_ops: ${r.text}`)
       return r.json
     },
+    /**
+     * Calls an ask-first tool and answers its prompt in the app like a user would: clicks Allow
+     * over CDP (the app must run with --remote-debugging-port=9333, as `tauri dev` does here).
+     */
+    async allowed(name, args) {
+      const { chromium } = await import('@playwright/test')
+      const b = await chromium.connectOverCDP('http://127.0.0.1:9333')
+      const pg = b
+        .contexts()[0]
+        .pages()
+        .find((p) => !p.url().includes('render.html'))
+      const call = t.call(name, args)
+      const allow = pg.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true })
+      const click = allow.click({ timeout: 10000 }).catch(() => {})
+      const r = await call
+      await click
+      await b.close()
+      return r
+    },
     budget(name, ms, max, { soft = false } = {}) {
       budgets.push({ name, ms, max, soft })
     },
