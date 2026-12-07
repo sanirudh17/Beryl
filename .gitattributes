@@ -1,0 +1,5 @@
+# Text files keep LF on every platform, as the formatter expects.
+* text=auto eol=lf
+*.png binary
+*.woff2 binary
+*.z binary
