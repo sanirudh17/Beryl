@@ -4,6 +4,7 @@
 
 pub mod agents;
 pub mod appearance;
+pub mod board;
 pub mod documents;
 pub mod harness;
 pub mod mcp;
@@ -66,6 +67,7 @@ fn update_settings(
 ) -> Result<Settings, String> {
     state.store.save(&settings).map_err(|e| e.to_string())?;
     *state.settings.lock().unwrap_or_else(|e| e.into_inner()) = settings.clone();
+    app.state::<Arc<harness::AgentManager>>().set_limit(settings.agent_limit);
     apply_material(&app, &state);
     SettingsChanged(settings.clone())
         .emit(&app)
@@ -278,6 +280,14 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::thread_load,
             documents::thread_save,
             documents::thread_delete,
+            board::tasks_list,
+            board::task_put,
+            board::task_remove,
+            board::task_retry,
+            board::task_place,
+            board::task_assign,
+            board::task_settle,
+            board::claims_list,
             mcp::mcp_info,
             mcp::mcp_client_token,
             mcp::mcp_focus,
@@ -356,7 +366,9 @@ pub fn run() {
             app.manage(Arc::new(mcp::Mcp::new(
                 app.path().app_config_dir().unwrap_or_else(|_| dir.clone()),
             )));
-            app.manage(Arc::new(harness::AgentManager::new()));
+            let manager = Arc::new(harness::AgentManager::new());
+            manager.set_limit(state.settings.lock().unwrap_or_else(|e| e.into_inner()).agent_limit);
+            app.manage(manager);
             mcp::start(app.handle());
             apply_material(app.handle(), &state);
             watch_environment(app.handle().clone(), state);

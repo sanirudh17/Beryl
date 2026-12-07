@@ -5,17 +5,18 @@
  * ACP/Direct switch, and design-mode picks.
  */
 
+import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { SlashCommand } from '../agents/commands'
-import { type DockMessage, type PlanItem, useAgentSession, useThread } from '../agents/session'
+import { type DockMessage, type PlanItem, ROLES, type RoleId, useAgentSession, useThread } from '../agents/session'
 import { zoomToIds } from '../canvas/commands'
 import { useGrab } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { I } from '../ui/icons'
-import { Button, cx, Segmented } from '../ui/kit'
+import { Button, cx, IconButton, Segmented } from '../ui/kit'
 import { hasBothModes, useAgents } from './agents'
 
 /** "just now", "5 min", "3 h", "Mon", "12 Mar". */
@@ -32,29 +33,45 @@ function ago(ms: number): string {
 
 /** The dock's title: the open chat, with every chat of the project one click away. */
 export function ChatMenu() {
-  const { threads, activeId, saved, projectId, newChat, openChat, deleteChat } = useAgentSession(
-    useShallow((s) => ({
-      threads: s.threads,
-      activeId: s.activeId,
-      saved: s.saved,
-      projectId: s.projectId,
-      newChat: s.newChat,
-      openChat: s.openChat,
-      deleteChat: s.deleteChat,
-    })),
-  )
+  const { threads, activeId, saved, projectId, newChat, sideChat, openChat, deleteChat, pinned, togglePin } =
+    useAgentSession(
+      useShallow((s) => ({
+        threads: s.threads,
+        activeId: s.activeId,
+        saved: s.saved,
+        projectId: s.projectId,
+        newChat: s.newChat,
+        sideChat: s.sideChat,
+        openChat: s.openChat,
+        deleteChat: s.deleteChat,
+        pinned: s.pinned,
+        togglePin: s.togglePin,
+      })),
+    )
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
   const title = threads[activeId]?.title ?? 'New chat'
-  // Chats in memory (running ones first), then saved ones not in memory.
+  const canSide = (threads[activeId]?.messages.length ?? 0) > 0
+  // Chats in memory, then saved ones not in memory: pinned first, then working, then newest.
   const live = Object.values(threads).filter((t) => t.projectId === projectId && t.messages.length > 0)
-  const rows = [
+  const all = [
     ...live.map((t) => ({ id: t.id, title: t.title, updated: t.updated, busy: !!t.activeTurnId })),
     ...saved
       .filter((x) => !threads[x.id])
       .map((x) => ({ id: x.id, title: x.title, updated: x.updated ?? 0, busy: false })),
-  ].sort((a, b) => Number(b.busy) - Number(a.busy) || b.updated - a.updated)
+  ]
+    .map((r) => ({ ...r, pinned: pinned.includes(r.id) }))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.busy) - Number(a.busy) || b.updated - a.updated)
+  const q = query.trim().toLowerCase()
+  const rows = q ? all.filter((r) => r.title.toLowerCase().includes(q)) : all
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setQuery('')
+      }}
+    >
       <Popover.Trigger asChild>
         <button
           type="button"
@@ -83,7 +100,33 @@ export function ChatMenu() {
             <I.plus size={15} className="text-ink-2" />
             <span className="flex-1">New chat</span>
           </button>
+          {canSide && (
+            <button
+              type="button"
+              className="menu-row w-full text-left hover:bg-[var(--hover)]"
+              onClick={() => {
+                sideChat()
+                setOpen(false)
+              }}
+            >
+              <I.comment size={15} className="text-ink-2" />
+              <span className="flex-1">Side chat from this one</span>
+            </button>
+          )}
+          {all.length > 5 && (
+            <div className="field mx-0.5 my-1 flex h-8 items-center gap-1.5 px-2">
+              <I.search size={13} className="shrink-0 text-ink-3" />
+              <input
+                aria-label="Search chats"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search chats"
+                className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none"
+              />
+            </div>
+          )}
           {rows.length > 0 && <div className="menu-label">Chats in this project</div>}
+          {q && rows.length === 0 && <p className="px-2 py-3 text-[12px] text-ink-3">No chat matches “{query}”.</p>}
           <div className="max-h-[300px] overflow-y-auto">
             {rows.map((r) => (
               <div
@@ -101,7 +144,9 @@ export function ChatMenu() {
                     setOpen(false)
                   }}
                 >
-                  {r.busy ? (
+                  {r.pinned && !r.busy ? (
+                    <I.pin size={13} className="shrink-0 text-ink-3" />
+                  ) : r.busy ? (
                     <span
                       role="img"
                       aria-label="Working"
@@ -114,6 +159,15 @@ export function ChatMenu() {
                   <span className="shrink-0 text-[11px] text-ink-3 tabular-nums group-hover:hidden">
                     {ago(r.updated)}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={r.pinned ? `Unpin ${r.title}` : `Pin ${r.title}`}
+                  aria-pressed={r.pinned}
+                  onClick={() => togglePin(r.id)}
+                  className="hidden size-6 shrink-0 items-center justify-center rounded-[6px] text-ink-3 hover:bg-[var(--press)] hover:text-ink group-hover:flex focus-visible:flex"
+                >
+                  {r.pinned ? <I.unpin size={13} /> : <I.pin size={13} />}
                 </button>
                 <button
                   type="button"
@@ -441,5 +495,36 @@ export function PickChips() {
         </span>
       ))}
     </div>
+  )
+}
+
+/** The role this chat's agent plays (BUILD §9): Designer, Critic, Systems, Copy or Layout. */
+export function RoleMenu() {
+  const role = useThread((t) => t.role)
+  const setRole = useAgentSession((s) => s.setRole)
+  return (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <IconButton icon={I.people} label={role ? `Role: ${role}` : 'Role: none'} active={!!role} className="size-7" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-50 w-64 p-1.5">
+          <Menu.Label className="menu-label">The agent’s role in this chat</Menu.Label>
+          <Menu.RadioGroup value={role ?? 'none'} onValueChange={(v) => setRole(v === 'none' ? null : (v as RoleId))}>
+            {[...ROLES, { id: 'none', hint: 'No role brief.' }].map((r) => (
+              <Menu.RadioItem key={r.id} value={r.id} className="menu-row menu-row-tall items-start">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span>{r.id === 'none' ? 'No role' : r.id}</span>
+                  <span className="text-[11px] text-ink-3">{r.hint}</span>
+                </span>
+                <Menu.ItemIndicator>
+                  <I.check size={14} className="mt-0.5 text-accent" />
+                </Menu.ItemIndicator>
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }

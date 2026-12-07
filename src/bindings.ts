@@ -72,6 +72,20 @@ export const commands = {
 	threadLoad: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("thread_load", { project, id }, options),
 	threadSave: (project: string, id: string, title: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("thread_save", { project, id, title, data }, options),
 	threadDelete: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("thread_delete", { project, id }, options),
+	tasksList: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize[]>("tasks_list", { project }, options),
+	/**  Adds or edits a card as the user. */
+	taskPut: (project: string, task: Task_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("task_put", { project, task }, options),
+	taskRemove: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("task_remove", { project, id }, options),
+	/**  A failed or finished card goes back in the queue. */
+	taskRetry: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("task_retry", { project, id }, options),
+	/**  Before an agent starts on a card: pins its page and reserves the ghost frame where it will land. */
+	taskPlace: (project: string, id: string, page: string, w: number | null, h: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("task_place", { project, id, page, w, h }, options),
+	/**  Hands a card to the agent turn that will do it (`agent:<client>`), as `claim_task` would. */
+	taskAssign: (project: string, id: string, owner: string, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("task_assign", { project, id, owner }, options),
+	/**  When an agent's turn ends without `complete_task`: done if it changed the canvas, else failed. */
+	taskSettle: (project: string, id: string, owner: string, failed: boolean, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize | null>("task_settle", { project, id, owner, failed, note }, options),
+	/**  Claims still in force, for the canvas outlines. */
+	claimsList: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Claim[]>("claims_list", { project }, options),
 	/**  The server's address and size, for Connect AI and the dock. */
 	mcpInfo: (options?: InvokeOptions) => __TAURI_INVOKE<McpInfo_Serialize>("mcp_info", undefined, options),
 	/**  The token for a client the user connects (Claude Code, Codex, Cursor…), kept between launches. */
@@ -362,6 +376,13 @@ export type Checkpoint_Serialize = {
 	label: string | null,
 	turnId: string | null,
 	commentId: string | null,
+};
+
+/**  A claim on a subtree (ARCHITECTURE §2.5). */
+export type Claim = {
+	node: string,
+	owner: string,
+	until: number | null,
 };
 
 export type Conflict = {
@@ -776,6 +797,8 @@ export type Settings_Deserialize = {
 	projectDir?: string | null,
 	/**  Keyless online asset search (Iconify, svgl, Openverse, Wikimedia). Bundled sets work offline. */
 	onlineAssets?: boolean,
+	/**  How many agent turns run at once (BUILD §9 process manager); 1–8, default 4. More wait their turn. */
+	agentLimit?: number,
 };
 
 export type Settings_Serialize = {
@@ -791,6 +814,8 @@ export type Settings_Serialize = {
 	projectDir: string | null,
 	/**  Keyless online asset search (Iconify, svgl, Openverse, Wikimedia). Bundled sets work offline. */
 	onlineAssets: boolean,
+	/**  How many agent turns run at once (BUILD §9 process manager); 1–8, default 4. More wait their turn. */
+	agentLimit: number,
 };
 
 export type Subscription = Subscription_Serialize | Subscription_Deserialize;
@@ -805,6 +830,74 @@ export type Subscription_Serialize = {
 	id: number,
 	/**  Every node on the page when the view subscribed; patches follow on the channel. */
 	nodes: NodeData_Serialize[],
+};
+
+export type Task = Task_Serialize | Task_Deserialize;
+
+export type TaskStatus = 
+/**  Waiting for an agent. */
+"queued" | 
+/**  An agent has claimed it and is working. */
+"running" | "done" | 
+/**  The agent stopped without finishing; the card waits for a retry. */
+"failed";
+
+export type Task_Deserialize = {
+	id: string,
+	title: string,
+	/**  More detail for the agent than the title carries. */
+	brief?: string,
+	status: TaskStatus,
+	/**  The page the result belongs on; none for the page the board was opened on. */
+	page?: string | null,
+	/**  Which agent should take it (`claude`, `codex`, …); none for whichever is chosen in the dock. */
+	agent?: string | null,
+	/**  Designer, Critic, Systems, Copy or Layout (BUILD §9 roles). */
+	role?: string | null,
+	/**  Variants of one brief share a group and sit side by side. */
+	group?: string | null,
+	/**  The writer that claimed it (`agent:<client>`). */
+	assignee?: string | null,
+	/**  Who queued it, for rooms ("Anirudh"). */
+	owner?: string | null,
+	/**  Where the result will land: the ghost frame on the canvas. */
+	slot?: FrameBox | null,
+	/**  The frames the agent made. */
+	result?: string[],
+	/**  The agent's closing note, or why it failed. */
+	note?: string | null,
+	attempts?: number,
+	created: number | null,
+	updated: number | null,
+};
+
+export type Task_Serialize = {
+	id: string,
+	title: string,
+	/**  More detail for the agent than the title carries. */
+	brief: string,
+	status: TaskStatus,
+	/**  The page the result belongs on; none for the page the board was opened on. */
+	page: string | null,
+	/**  Which agent should take it (`claude`, `codex`, …); none for whichever is chosen in the dock. */
+	agent: string | null,
+	/**  Designer, Critic, Systems, Copy or Layout (BUILD §9 roles). */
+	role: string | null,
+	/**  Variants of one brief share a group and sit side by side. */
+	group: string | null,
+	/**  The writer that claimed it (`agent:<client>`). */
+	assignee: string | null,
+	/**  Who queued it, for rooms ("Anirudh"). */
+	owner: string | null,
+	/**  Where the result will land: the ghost frame on the canvas. */
+	slot: FrameBox | null,
+	/**  The frames the agent made. */
+	result: string[],
+	/**  The agent's closing note, or why it failed. */
+	note: string | null,
+	attempts: number,
+	created: number | null,
+	updated: number | null,
 };
 
 export type ThemePref = "system" | "light" | "dark";

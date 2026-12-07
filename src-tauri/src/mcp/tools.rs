@@ -23,6 +23,35 @@ use crate::documents::Workspace;
 pub struct Ctx {
     pub app: AppHandle,
     pub client: String,
+    /// Layers this call wrote, for the presence cursor and the activity feed.
+    touched: std::sync::Mutex<Touched>,
+}
+
+#[derive(Default)]
+struct Touched {
+    created: Vec<String>,
+    changed: Vec<String>,
+    deleted: Vec<String>,
+}
+
+/// One agent tool call as the canvas shows it (BUILD §9): where its cursor goes, and the feed line.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentActivity {
+    pub client: String,
+    pub project: String,
+    pub page: String,
+    pub tool: String,
+    pub write: bool,
+    pub ok: bool,
+    /// The layers the call looked at or claimed.
+    pub ids: Vec<String>,
+    pub created: Vec<String>,
+    pub changed: Vec<String>,
+    pub deleted: Vec<String>,
+    /// A frame or task name, when the call had one.
+    pub name: Option<String>,
+    pub at: f64,
 }
 
 pub enum Out {
@@ -201,6 +230,15 @@ fn defs() -> Vec<Def> {
         d("save_decision", "memory", true, false,
           "Record a design decision the user made, so later threads follow it.",
           schema(json!({"what": s("The decision"), "why": s("The reason")}), &["what"], true)),
+        d("list_tasks", "tasks", true, true,
+          "The project's task board: cards the user queued, with status (queued, running, done, failed), role, the page and the slot (x, y, w, h) where the result should land.",
+          schema(json!({"status": s("Only cards with this status")}), &[], true)),
+        d("claim_task", "tasks", true, false,
+          "Take a queued card so no other agent starts it. Build the result inside its slot on its page.",
+          schema(json!({"id": s("Task id")}), &["id"], true)),
+        d("complete_task", "tasks", true, false,
+          "Finish a card you claimed: list the frames you made and a one-line note. failed: true hands it back for a retry, with the reason as the note.",
+          schema(json!({"id": s("Task id"), "frames": ids("Frame ids you made"), "note": s("One line for the board"), "failed": json!({"type": "boolean"})}), &["id"], true)),
         d("set_status", "presence", true, false,
           "One short line the user sees beside your work, e.g. \"Building the pricing cards\". Empty clears it.",
           schema(json!({"line": s("Status line")}), &["line"], false)),
@@ -298,6 +336,16 @@ fn list(a: &Value, k: &str) -> Vec<String> {
 }
 
 impl Ctx {
+    pub fn new(app: AppHandle, client: String) -> Ctx {
+        Ctx { app, client, touched: Default::default() }
+    }
+
+    fn touch(&self, r: &OpsResult) {
+        let mut t = self.touched.lock().unwrap_or_else(|e| e.into_inner());
+        t.created.extend(r.created.iter().cloned());
+        t.changed.extend(r.changed.iter().cloned());
+        t.deleted.extend(r.deleted.iter().cloned());
+    }
     fn ws(&self) -> Arc<Workspace> {
         self.app.state::<Arc<Workspace>>().inner().clone()
     }
@@ -401,9 +449,64 @@ fn ops_out(r: &OpsResult) -> Value {
 /// Calls a tool by name.
 pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     let start = Instant::now();
+    // What the presence layer needs, taken before the arguments move (`call_tool` unwraps).
+    let (tool, inner) = match name {
+        "call_tool" => (opt(&a, "name").unwrap_or_default(), a.get("arguments").cloned().unwrap_or(json!({}))),
+        _ => (name.to_owned(), Value::Null),
+    };
+    let args = if inner.is_null() { &a } else { &inner };
+    let probe = json!({
+        "project": args.get("project"), "page": args.get("page"),
+        "id": args.get("id"), "ids": args.get("ids"), "parent": args.get("parent"),
+        "name": args.get("name").or(args.get("title")),
+    });
     let out = dispatch(ctx, name, a).await;
     tracing::debug!(tool = name, client = %ctx.client, ms = start.elapsed().as_secs_f64() * 1000.0, ok = out.is_ok(), "tool call");
+    activity(ctx, &tool, &probe, &out);
     out
+}
+
+/// Tools too general to place a cursor or fill the feed.
+const QUIET: &[&str] = &["find_tools", "call_tool", "canvas_guide", "list_projects", "list_pages", "get_selection", "set_status", "get_guidelines", "list_design_kits", "get_design_pattern", "list_backgrounds", "search_icons", "search_logos", "search_images", "list_versions", "list_tasks"];
+
+/// Tells the views where an agent is working (`agent-activity`), and refreshes claims and the board.
+fn activity(ctx: &Ctx, tool: &str, probe: &Value, out: &Result<Out, String>) {
+    if QUIET.contains(&tool) || ctx.client == super::IN_APP {
+        return;
+    }
+    let Some(def) = all().iter().find(|d| d.name == tool) else { return };
+    let Ok((project, page)) = ctx.target(probe) else { return };
+    let t = std::mem::take(&mut *ctx.touched.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut ids: Vec<String> = ["id", "parent"].iter().filter_map(|k| probe.get(*k).and_then(|v| v.as_str()).map(str::to_owned)).collect();
+    ids.extend(probe.get("ids").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)));
+    let mut created = t.created;
+    if tool == "create_frame"
+        && let Ok(Out::Json(v)) = out
+        && let Some(id) = v.get("id").and_then(|v| v.as_str())
+    {
+        created.insert(0, id.to_owned());
+    }
+    let write = !def.read_only;
+    if !write && ids.is_empty() {
+        return;
+    }
+    if matches!(tool, "claim_nodes" | "release_nodes" | "claim_task" | "complete_task") {
+        crate::board::changed(&ctx.app, &project);
+    }
+    let _ = ctx.app.emit_to("main", "agent-activity", AgentActivity {
+        client: ctx.client.clone(),
+        project,
+        page,
+        tool: tool.to_owned(),
+        write,
+        ok: out.is_ok(),
+        ids,
+        created,
+        changed: t.changed,
+        deleted: t.deleted,
+        name: probe.get("name").and_then(|v| v.as_str()).map(|s| s.chars().take(80).collect()),
+        at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0),
+    });
 }
 
 async fn dispatch(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
@@ -1206,6 +1309,42 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(Out::Json(json!({ "created": made })))
         }
 
+        "list_tasks" => {
+            let (project, _) = ctx.target(a)?;
+            let want = opt(a, "status");
+            let tasks: Vec<Value> = ws.with(&project, |p| Ok(p.tasks()))?
+                .into_iter()
+                .filter(|t| want.as_deref().is_none_or(|w| beryl_core::tasks::status_name(t.status) == w))
+                .map(|t| {
+                    let mut v = json!({"id": t.id, "title": t.title, "status": beryl_core::tasks::status_name(t.status)});
+                    let o = v.as_object_mut().expect("object");
+                    for (k, x) in [("brief", (!t.brief.is_empty()).then(|| json!(t.brief))), ("role", t.role.map(|r| json!(r))), ("page", t.page.map(|p| json!(p))), ("slot", t.slot.map(|b| json!(b))), ("assignee", t.assignee.map(|a| json!(a))), ("result", (!t.result.is_empty()).then(|| json!(t.result))), ("note", t.note.map(|n| json!(n)))] {
+                        if let Some(x) = x {
+                            o.insert(k.into(), x);
+                        }
+                    }
+                    v
+                })
+                .collect();
+            Ok(Out::Json(json!({ "tasks": tasks })))
+        }
+
+        "claim_task" => {
+            let (project, _) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let t = ws.with(&project, |p| p.move_task(&id, &origin, |t, now| beryl_core::tasks::claim(t, &origin, now)))?;
+            Ok(Out::Json(json!({"id": t.id, "title": t.title, "brief": t.brief, "page": t.page, "slot": t.slot, "role": t.role})))
+        }
+
+        "complete_task" => {
+            let (project, _) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let failed = a.get("failed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let note = opt(a, "note").map(|n| n.chars().take(200).collect());
+            let t = ws.with(&project, |p| p.move_task(&id, &origin, |t, now| beryl_core::tasks::complete(t, &origin, list(a, "frames"), note, failed, now)))?;
+            Ok(Out::Json(json!({"id": t.id, "status": beryl_core::tasks::status_name(t.status)})))
+        }
+
         "set_status" => {
             let line: String = opt(a, "line").unwrap_or_default().chars().take(120).collect();
             let _ = ctx.app.emit_to("main", "agent-status", AgentStatus { client: ctx.client.clone(), line });
@@ -1242,7 +1381,9 @@ fn apply(
     mutation_id: Option<String>,
 ) -> Result<OpsResult, String> {
     let req = OpsRequest { frame: frame.to_owned(), rev, ops, mutation_id };
-    ctx.ws().with(project, |p| p.apply_ops(page, &req, &ctx.origin()))
+    let r = ctx.ws().with(project, |p| p.apply_ops(page, &req, &ctx.origin()))?;
+    ctx.touch(&r);
+    Ok(r)
 }
 
 /// The long edge of a default screenshot, in pixels (BUILD §7 rule 7).

@@ -7,6 +7,7 @@
 import * as RTooltip from '@radix-ui/react-tooltip'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AskDialog, useMcpBridge } from '../agents/bridge'
+import { ensureTaskRunner } from '../agents/taskRunner'
 import { grabSelection } from '../canvas/grab'
 import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
@@ -106,6 +107,8 @@ export function Shell() {
   useMcpBridge()
   useEffect(() => {
     void useWorkspace.getState().init()
+    // Agents on the canvas and the task board run whether or not the dock is open (BUILD §9).
+    ensureTaskRunner()
   }, [])
   const home = useWorkspace((s) => s.ready && s.activeId === null)
   const activeId = useWorkspace((s) => s.activeId)

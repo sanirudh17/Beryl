@@ -23,7 +23,10 @@ use super::job::ProcessJob;
 use crate::agents;
 use crate::mcp::Mcp;
 
+/// The default number of turns at once (BUILD §9).
 pub const MAX_CONCURRENT: usize = 4;
+/// The most Settings allows.
+pub const LIMIT_MAX: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -176,6 +179,8 @@ impl TurnHandle {
 
 pub struct AgentManager {
     permits: Arc<Semaphore>,
+    /// The cap in force; the semaphore holds `MAX_CONCURRENT` permits, the rest are parked here.
+    limit: Mutex<usize>,
     turns: Mutex<HashMap<String, Arc<TurnHandle>>>,
     running: std::sync::atomic::AtomicU32,
     queued: std::sync::atomic::AtomicU32,
@@ -191,6 +196,7 @@ impl AgentManager {
     pub fn new() -> Self {
         Self {
             permits: Arc::new(Semaphore::new(MAX_CONCURRENT)),
+            limit: Mutex::new(MAX_CONCURRENT),
             turns: Mutex::new(HashMap::new()),
             running: std::sync::atomic::AtomicU32::new(0),
             queued: std::sync::atomic::AtomicU32::new(0),
@@ -201,8 +207,27 @@ impl AgentManager {
         AgentManagerStatus {
             running: self.running.load(std::sync::atomic::Ordering::Acquire),
             queued: self.queued.load(std::sync::atomic::Ordering::Acquire),
-            max_concurrent: MAX_CONCURRENT as u32,
+            max_concurrent: *self.limit.lock().unwrap_or_else(|e| e.into_inner()) as u32,
         }
+    }
+
+    /// Sets how many turns run at once (Settings → Agents), 1 to `LIMIT_MAX`. Raising it frees
+    /// waiting turns now; lowering it takes slots back as running turns finish, never cancelling one.
+    pub fn set_limit(&self, n: u8) {
+        let n = (n as usize).clamp(1, LIMIT_MAX);
+        let mut cur = self.limit.lock().unwrap_or_else(|e| e.into_inner());
+        if n > *cur {
+            self.permits.add_permits(n - *cur);
+        } else if n < *cur {
+            let take = (*cur - n) as u32;
+            let permits = self.permits.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(p) = permits.acquire_many_owned(take).await {
+                    p.forget();
+                }
+            });
+        }
+        *cur = n;
     }
 
     pub fn cancel(&self, turn_id: &str) -> bool {

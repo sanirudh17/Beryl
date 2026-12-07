@@ -5,6 +5,7 @@
  */
 
 import { create } from 'zustand'
+import type { Outgoing } from '../agents/session'
 import antigravitySvg from '../assets/agents/antigravity.svg'
 import claudeDesktopSvg from '../assets/agents/claude-desktop.svg'
 import codexSvg from '../assets/agents/codex.svg'
@@ -115,6 +116,30 @@ export function hasBothModes(s: Pick<AgentsState, 'acp'>, agentId: string): bool
 export function protocolFor(s: Pick<AgentsState, 'acp' | 'protocols'>, agentId: string): 'acp' | 'direct' | null {
   if (!hasBothModes(s, agentId)) return null
   return s.protocols[agentId] === 'direct' ? 'direct' : null
+}
+
+/**
+ * How a turn for `agentId` would go out from the dock right now: its chosen model (or the
+ * agent's default), effort and mode. No agent named: the one chosen in the dock. Null when that
+ * agent is not installed. Task-board cards use this (BUILD §9).
+ */
+export function outgoingFor(agentId?: string | null): Omit<Outgoing, 'text'> | null {
+  const s = useAgents.getState()
+  const installed = (s.list ?? []).filter((a) => a.path)
+  const agent = installed.find((a) => a.id === (agentId ?? s.chosen)) ?? (agentId ? undefined : installed[0])
+  if (!agent) return null
+  const models = s.modelsByAgent[agent.id] ?? []
+  const model =
+    (agent.id === s.chosen ? models.find((m) => m.id === s.chosenModel) : undefined) ??
+    models.find((m) => m.default) ??
+    models[0]
+  return {
+    agentId: agent.id,
+    modelId: model?.id ?? null,
+    modelLabel: model?.label ?? agent.name,
+    effort: effortFor(s, agent.id, model),
+    protocol: protocolFor(s, agent.id),
+  }
 }
 
 const EFFORT_KEY = 'beryl.agentEfforts'

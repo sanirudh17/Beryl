@@ -118,6 +118,37 @@ fn claims_block_other_agents() {
 }
 
 #[test]
+fn tasks_and_claims_are_listed_and_survive_reopening() {
+    use beryl_core::tasks::{self, Task, TaskStatus};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = {
+        let mut p = Project::create(tmp.path(), "P").unwrap();
+        let page = p.pages()[0].id.clone();
+        let frame = p.create_frame(&page, USER, None, FrameBox::default()).unwrap();
+        p.claim(std::slice::from_ref(&frame), "agent:a", 60_000).unwrap();
+        assert_eq!(p.claims().iter().map(|c| (c.node.as_str(), c.owner.as_str())).collect::<Vec<_>>(), vec![(frame.as_str(), "agent:a")]);
+        let t = Task {
+            id: "t1".into(), title: "3 hero variants".into(), brief: String::new(), status: TaskStatus::Queued,
+            page: Some(page), agent: None, role: Some("Designer".into()), group: None, assignee: None, owner: None,
+            slot: None, result: vec![], note: None, attempts: 0, created: 0, updated: 0,
+        };
+        assert!(p.put_task(Task { title: " ".into(), ..t.clone() }, USER).is_err());
+        let saved = p.put_task(t, USER).unwrap();
+        assert!(saved.created > 0);
+        p.move_task("t1", "agent:a", |t, now| tasks::claim(t, "agent:a", now)).unwrap();
+        assert!(p.move_task("t1", "agent:b", |t, now| tasks::claim(t, "agent:b", now)).is_err());
+        assert!(p.move_task("nope", USER, |t, _| Ok(t)).is_err());
+        p.dir.clone()
+    };
+    let mut p = Project::open(&dir).unwrap();
+    let t = &p.tasks()[0];
+    assert_eq!((t.status, t.assignee.as_deref()), (TaskStatus::Running, Some("agent:a")));
+    assert_eq!(p.claims().len(), 1);
+    p.remove_task("t1", USER).unwrap();
+    assert!(p.tasks().is_empty());
+}
+
+#[test]
 fn folder_names_are_safe() {
     assert_eq!(folder_name("a/b"), "a-b.beryl");
     assert_eq!(folder_name("  "), "Untitled.beryl");

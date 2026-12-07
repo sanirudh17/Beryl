@@ -2,11 +2,14 @@
 
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
+import { applyActivity, board, refreshBoard, usePresence } from './agents/presence'
 import { useAgentSession } from './agents/session'
+import { useRunner } from './agents/taskRunner'
 import { commands } from './bindings'
 import { useDoc } from './doc/store'
 import { Shell } from './shell/Shell'
 import { inTauri, lastSave, useSettings } from './state/settings'
+import { useUi } from './state/ui'
 import { applyAppearance, effectiveMaterial } from './ui/theme'
 import './ui/base.css'
 
@@ -116,7 +119,16 @@ window.addEventListener(
 if (!inTauri) {
   document.documentElement.dataset.preview = ''
   // Tests drive the preview's document directly (perf and stream simulations); never in the app.
-  ;(window as unknown as { __beryl: unknown }).__beryl = { useDoc, useAgentSession }
+  ;(window as unknown as { __beryl: unknown }).__beryl = {
+    useDoc,
+    useAgentSession,
+    usePresence,
+    applyActivity,
+    board,
+    refreshBoard,
+    useRunner,
+    useUi,
+  }
 }
 
 const rootEl = document.getElementById('root')

@@ -330,10 +330,7 @@ impl ServerHandler for Server {
             .and_then(|t| mcp.client_for(t))
             .unwrap_or_else(|| IN_APP.to_owned());
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
-        let ctx = tools::Ctx {
-            app: self.app.clone(),
-            client,
-        };
+        let ctx = tools::Ctx::new(self.app.clone(), client);
         Ok(match tools::call(&ctx, &request.name, args).await {
             Ok(out) => out.into_result(),
             Err(e) => CallToolResult::error(vec![ContentBlock::text(e)]),

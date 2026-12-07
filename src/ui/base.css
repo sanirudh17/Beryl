@@ -1226,3 +1226,35 @@
     transition: none;
   }
 }
+
+/* Agents on the canvas (D-149): ghost frames where task-board cards will land, and named cursors
+   that glide to whatever each agent touches next. */
+.ghost-frame {
+  border: 1.5px dashed color-mix(in oklab, var(--agent) 70%, transparent);
+  background: color-mix(in oklab, var(--agent) 5%, transparent);
+}
+.ghost-frame[data-running] {
+  border-style: solid;
+  border-color: color-mix(in oklab, var(--agent) 55%, transparent);
+  animation: ghost-breathe 1.8s var(--ease) infinite alternate;
+}
+@keyframes ghost-breathe {
+  from {
+    background: color-mix(in oklab, var(--agent) 3%, transparent);
+  }
+  to {
+    background: color-mix(in oklab, var(--agent) 9%, transparent);
+  }
+}
+.agent-cursor {
+  transition: transform 450ms var(--ease-slide);
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ghost-frame[data-running] {
+    animation: none;
+  }
+  .agent-cursor {
+    transition: none;
+  }
+}

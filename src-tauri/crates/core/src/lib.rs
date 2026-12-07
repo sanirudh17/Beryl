@@ -15,6 +15,7 @@ pub mod project;
 pub mod sanitize;
 pub mod store;
 pub mod tailwind;
+pub mod tasks;
 
 /// The engine lives behind a Mutex in the app and moves between IPC threads.
 #[cfg(test)]

@@ -38,6 +38,7 @@ import {
   PickChips,
   PlanList,
   QueueList,
+  RoleMenu,
   type Suggestion,
   SuggestList,
   TurnCardView,
@@ -1086,6 +1087,7 @@ function DockHeader({ onDrag }: { onDrag?: (e: React.PointerEvent) => void }) {
       <div className="flex min-w-0 flex-1">
         <ChatMenu />
       </div>
+      <RoleMenu />
       <IconButton
         icon={I.design}
         label="Design mode: pick layers for the agent"

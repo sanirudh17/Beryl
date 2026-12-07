@@ -158,6 +158,8 @@ pub struct Settings {
     pub project_dir: Option<String>,
     /// Keyless online asset search (Iconify, svgl, Openverse, Wikimedia). Bundled sets work offline.
     pub online_assets: bool,
+    /// How many agent turns run at once (BUILD §9 process manager); 1–8, default 4. More wait their turn.
+    pub agent_limit: u8,
 }
 
 impl Default for Settings {
@@ -172,6 +174,7 @@ impl Default for Settings {
             glass_transparency: 50,
             project_dir: None,
             online_assets: true,
+            agent_limit: 4,
         }
     }
 }

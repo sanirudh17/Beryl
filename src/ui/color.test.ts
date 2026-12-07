@@ -13,6 +13,7 @@ const base: Settings = {
   glassTransparency: 50,
   projectDir: null,
   onlineAssets: true,
+  agentLimit: 4,
   panels: {
     leftWidth: 248,
     rightWidth: 264,

@@ -8,6 +8,7 @@ import * as Popover from '@radix-ui/react-popover'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { useAgentSession } from '../agents/session'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
@@ -36,7 +37,22 @@ export function ProjectTile({ size = 22 }: { size?: number }) {
   )
 }
 
+/** How many agent turns are running per project (BUILD §9: the switcher and tabs show it). */
+function useRunning(): Record<string, number> {
+  const key = useAgentSession((s) =>
+    Object.values(s.threads)
+      .filter((t) => t.activeTurnId && t.projectId)
+      .map((t) => t.projectId)
+      .sort()
+      .join(','),
+  )
+  const out: Record<string, number> = {}
+  for (const id of key ? key.split(',') : []) out[id] = (out[id] ?? 0) + 1
+  return out
+}
+
 function ProjectSwitcher() {
+  const running = useRunning()
   const { tabs, activeId, recent } = useWorkspace(
     useShallow((s) => ({ tabs: s.tabs, activeId: s.activeId, recent: s.recent })),
   )
@@ -115,6 +131,7 @@ function ProjectSwitcher() {
             {list.map((p) => {
               const count = tabs.filter((t) => t.project.path === p.path).length
               const on = current?.path === p.path
+              const busy = running[tabs.find((t) => t.project.path === p.path)?.project.id ?? ''] ?? 0
               return (
                 <button
                   key={p.path}
@@ -125,6 +142,12 @@ function ProjectSwitcher() {
                   <ProjectTile size={20} />
                   <span className="flex-1 truncate">{p.name}</span>
                   {p.pinned && <I.pin size={13} className="text-ink-3" aria-label="Pinned" />}
+                  {busy > 0 && (
+                    <span className="flex items-center gap-1 text-[11.5px] text-accent tabular-nums">
+                      <span className="size-1.5 animate-pulse rounded-full bg-accent" aria-hidden />
+                      {busy} {busy === 1 ? 'agent' : 'agents'}
+                    </span>
+                  )}
                   {count > 0 && (
                     <span className="t-secondary text-ink-3 tabular-nums">
                       {count} {count === 1 ? 'tab' : 'tabs'}
@@ -186,6 +209,7 @@ function useTabPill(list: React.RefObject<HTMLDivElement | null>, activeId: stri
 }
 
 function Tabs() {
+  const running = useRunning()
   const { files, activeId, closing } = useWorkspace(
     useShallow((s) => ({ files: s.tabs, activeId: s.activeId, closing: s.closing })),
   )
@@ -290,6 +314,14 @@ function Tabs() {
                 {multi && <span className="font-normal text-ink-3">{f.project.name} / </span>}
                 {f.title}
               </span>
+              {/* Agents keep working in background tabs; a quiet dot says so (BUILD §9). */}
+              {!on && (running[f.project.id] ?? 0) > 0 && (
+                <span
+                  role="img"
+                  aria-label={`${running[f.project.id]} agents working`}
+                  className="tab-part size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+                />
+              )}
               {/* Like browser tabs: the close mark is a mouse affordance; the keyboard closes with Ctrl+W. */}
               <span
                 aria-hidden

@@ -34,6 +34,7 @@ import {
 import { pickSelection } from '../canvas/grab'
 import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
+import { PresenceLayer } from '../canvas/PresenceLayer'
 import { Rulers } from '../canvas/Rulers'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
@@ -338,6 +339,7 @@ export function Canvas({
           downHandle(world(e), local(e), h)
         }}
       />
+      <PresenceLayer />
       {showRulers && (
         <Rulers left={viewport.left} right={viewport.right} top={viewport.top} width={size.w} height={size.h} />
       )}

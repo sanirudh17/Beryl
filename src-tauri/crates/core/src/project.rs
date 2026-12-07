@@ -11,6 +11,7 @@ use crate::html::SerializeOpts;
 use crate::model::{FrameBox, NodeData};
 use crate::ops::{self, Claims, OpsError, OpsRequest, OpsResult};
 use crate::page::{Changes, Page, TreeLine, author_of, is_beryl_origin};
+use crate::tasks::Task;
 use crate::store::{Checkpoint, LogEntry, Store, StoreError, ThreadSummary, now_ms};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -138,6 +139,7 @@ pub struct ProjectDoc {
     doc: Doc,
     pages: MapRef,
     claims: MapRef,
+    tasks: MapRef,
     pending: PendingUpdates,
 }
 
@@ -168,6 +170,7 @@ impl ProjectDoc {
         }
         let pages = doc.get_or_insert_map("pages");
         let claims = doc.get_or_insert_map("claims");
+        let tasks = doc.get_or_insert_map("tasks");
         let pending: PendingUpdates = Arc::default();
         let p = pending.clone();
         doc.observe_update_v1("beryl-store", move |txn, e| {
@@ -181,6 +184,7 @@ impl ProjectDoc {
             doc,
             pages,
             claims,
+            tasks,
             pending,
         }
     }
@@ -887,6 +891,80 @@ impl Project {
 
     pub fn claim_of(&self, id: &str) -> Option<Claim> {
         self.pdoc.claim(id, now_ms())
+    }
+
+    /// Every claim still in force, for the canvas's outlines.
+    pub fn claims(&self) -> Vec<Claim> {
+        let now = now_ms();
+        let ids: Vec<String> = {
+            let txn = self.pdoc.doc.transact();
+            self.pdoc.claims.keys(&txn).map(str::to_owned).collect()
+        };
+        ids.iter().filter_map(|id| self.pdoc.claim(id, now)).collect()
+    }
+
+    // ---------- tasks ----------
+
+    /// The task board, oldest first.
+    pub fn tasks(&self) -> Vec<Task> {
+        let txn = self.pdoc.doc.transact();
+        let mut v: Vec<Task> = self
+            .pdoc
+            .tasks
+            .iter(&txn)
+            .filter_map(|(_, v)| match v {
+                Out::Any(Any::String(s)) => serde_json::from_str(&s).ok(),
+                _ => None,
+            })
+            .collect();
+        v.sort_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id)));
+        v
+    }
+
+    pub fn task(&self, id: &str) -> Option<Task> {
+        let txn = self.pdoc.doc.transact();
+        match self.pdoc.tasks.get(&txn, id) {
+            Some(Out::Any(Any::String(s))) => serde_json::from_str(&s).ok(),
+            _ => None,
+        }
+    }
+
+    /// Adds or replaces a card, stamping `updated`.
+    pub fn put_task(&mut self, mut t: Task, origin: &str) -> Result<Task> {
+        if t.title.trim().is_empty() {
+            return Err(ProjectError::Invalid("a task needs a title".into()));
+        }
+        t.updated = now_ms();
+        if t.created == 0 {
+            t.created = t.updated;
+        }
+        let json = serde_json::to_string(&t).map_err(|e| ProjectError::Invalid(e.to_string()))?;
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with(format!("{origin}/task").as_str());
+            self.pdoc.tasks.insert(&mut txn, t.id.as_str(), Any::from(json));
+        }
+        self.flush_project()?;
+        Ok(t)
+    }
+
+    pub fn remove_task(&mut self, id: &str, origin: &str) -> Result<()> {
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with(format!("{origin}/task").as_str());
+            self.pdoc.tasks.remove(&mut txn, id);
+        }
+        self.flush_project()
+    }
+
+    /// Moves a task through `f` (claim, complete, retry) and saves it.
+    pub fn move_task(
+        &mut self,
+        id: &str,
+        origin: &str,
+        f: impl FnOnce(Task, i64) -> std::result::Result<Task, crate::tasks::TaskError>,
+    ) -> Result<Task> {
+        let t = self.task(id).ok_or_else(|| ProjectError::Invalid(format!("no task {id}")))?;
+        let t = f(t, now_ms()).map_err(|e| ProjectError::Invalid(e.to_string()))?;
+        self.put_task(t, origin)
     }
 
     /// The project doc's state vector and a diff for a peer (sync, step 9).

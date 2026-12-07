@@ -97,7 +97,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 9 — Parallel work
 
-- [ ] Several agents per canvas with colours, cursors, claim outlines; ghost frames; activity feed; task board; background-tab agents; variants (N directions); roles (Designer, Critic, Systems, Copy, Layout)
+- [x] Several agents per canvas with colours, cursors, claim outlines; ghost frames; activity feed; task board; background-tab agents; variants (N directions); roles (Designer, Critic, Systems, Copy, Layout). Also: agents-at-once setting (1–8, default 4), running counts in tabs and the switcher, chat search, pins and side chats (D-149). Live check with real agents pending: the app window was closed during the step; covered by browser e2e and Rust tests.
 - [ ] Multiplayer on the step-2 model: y-sync transport, mDNS LAN rooms, WebRTC (str0m) + `beryl-relay`, E2E encryption (D-060), invite links with view/comment/edit, revocation, presence + follow mode, owner-labelled agents, shared task board and comments
 
 ## Step 10 — Design system and taste

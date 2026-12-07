@@ -713,6 +713,21 @@ function Agents() {
 
       <AgentProtocols agents={installed} />
 
+      <Section title="Parallel work">
+        <Row
+          label="Agents at once"
+          hint="How many agent turns run together, from chats and the task board. More wait their turn."
+        >
+          <Segmented
+            label="Agents at once"
+            size="sm"
+            value={String(settings.agentLimit || 4)}
+            onChange={(v) => update((s) => ({ ...s, agentLimit: Number(v) }))}
+            options={['1', '2', '4', '6', '8'].map((v) => ({ value: v, label: v }))}
+          />
+        </Row>
+      </Section>
+
       <Section
         title="Local MCP server"
         action={

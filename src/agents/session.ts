@@ -144,6 +144,49 @@ export interface QueuedMessage extends Outgoing {
   images: ImageAttachment[]
   files: FileAttachment[]
   mentions: Mention[]
+  /** The page the turn works on, when it is not the one in view (task-board cards). */
+  page?: string
+}
+
+/** Roles (BUILD §9): a short brief that shapes how the agent works in a chat or on a card. */
+export const ROLES = [
+  {
+    id: 'Designer',
+    hint: 'Builds new screens and sections.',
+    brief: 'You are the Designer: build what is asked as finished, polished frames, following the design system.',
+  },
+  {
+    id: 'Critic',
+    hint: 'Reviews and reports; changes nothing.',
+    brief:
+      'You are the Critic: review the frames in question and list the problems by severity with layer ids. Do not edit the canvas; read and screenshot only.',
+  },
+  {
+    id: 'Systems',
+    hint: 'Tokens, components and consistency.',
+    brief:
+      'You are Systems: make the work consistent. Turn repeated values into tokens, repeated parts into components, and fix drift from the design system. Change structure, not the look.',
+  },
+  {
+    id: 'Copy',
+    hint: 'Writes and tightens the words.',
+    brief:
+      'You are Copy: write and tighten the text only (headings, labels, body, buttons) in the product’s voice. Keep layout and styles as they are.',
+  },
+  {
+    id: 'Layout',
+    hint: 'Spacing, alignment and responsiveness.',
+    brief: 'You are Layout: fix spacing, alignment, grids and responsiveness. Keep the words and colours as they are.',
+  },
+] as const
+export type RoleId = (typeof ROLES)[number]['id']
+
+/** Called when any chat's turn has settled (its card, if any, is final). */
+type TurnEndHook = (thread: Thread, message: DockMessage) => void
+const turnEndHooks = new Set<TurnEndHook>()
+export function onTurnEnd(f: TurnEndHook): () => void {
+  turnEndHooks.add(f)
+  return () => turnEndHooks.delete(f)
 }
 
 export interface Thread {
@@ -157,6 +200,12 @@ export interface Thread {
   access: AccessMode
   allowedTools: string[]
   queue: QueuedMessage[]
+  /** The role this chat's agent plays (BUILD §9); none for no role brief. */
+  role: RoleId | null
+  /** The task-board card this chat works on. */
+  taskId?: string
+  /** A side chat's parent: it began from that chat's last reply. */
+  parentId?: string
 }
 
 // Earlier builds kept the last access mode as a global default; it is per chat now (D-148).
@@ -193,6 +242,7 @@ function newThread(projectId: string | null): Thread {
     access: defaultAccess(),
     allowedTools: [],
     queue: [],
+    role: null,
   }
 }
 
@@ -256,6 +306,20 @@ interface AgentSessionState {
   openChat: (id: string) => Promise<void>
   deleteChat: (id: string) => Promise<void>
   setAccess: (mode: AccessMode) => void
+  setRole: (role: RoleId | null) => void
+  /** Starts a chat that runs in the background (task-board cards); returns its id. */
+  runInBackground: (o: {
+    title: string
+    role: RoleId | null
+    taskId?: string
+    page?: string
+    out: Outgoing
+  }) => Promise<string>
+  /** A new chat that starts from the open one's latest reply, without its history. */
+  sideChat: () => void
+  /** This project's pinned chats, shown first in the chat menu. */
+  pinned: string[]
+  togglePin: (id: string) => void
   attach: (files: File[]) => Promise<string[]>
   detach: (id: string) => void
   mention: (m: Mention) => void
@@ -282,7 +346,11 @@ export const useAgentSession = create<AgentSessionState>((set, get) => ({
 
   async setProject(projectId) {
     if (projectId === get().projectId) return
-    set({ projectId, saved: [] })
+    let pinned: unknown = []
+    try {
+      pinned = JSON.parse(localStorage.getItem(`beryl.pinnedChats.${projectId}`) ?? '[]')
+    } catch {}
+    set({ projectId, saved: [], pinned: Array.isArray(pinned) ? pinned : [] })
     // The newest chat of this project that is still in memory, else a fresh one.
     const live = Object.values(get().threads)
       .filter((t) => t.projectId === projectId)
@@ -340,6 +408,54 @@ export const useAgentSession = create<AgentSessionState>((set, get) => ({
   setAccess(mode) {
     patch(get().activeId, (t) => ({ ...t, access: mode }))
     persist(get().activeId)
+  },
+
+  setRole(role) {
+    patch(get().activeId, (t) => ({ ...t, role }))
+    persist(get().activeId)
+  },
+
+  async runInBackground({ title, role, taskId, page, out }) {
+    const t = { ...newThread(get().projectId), title, role, taskId }
+    set((s) => ({ threads: { ...s.threads, [t.id]: t } }))
+    await startTurn(t.id, { ...out, id: nextId('q'), chips: [], images: [], files: [], mentions: [], page })
+    return t.id
+  },
+
+  sideChat() {
+    const from = active()
+    const last = [...from.messages].reverse().find((m) => m.role === 'assistant' && m.text.trim())
+    const t: Thread = {
+      ...newThread(get().projectId),
+      title: `Side: ${from.title}`,
+      role: from.role,
+      access: from.access,
+      parentId: from.id,
+    }
+    if (last) {
+      // The side chat starts from the parent's latest reply, quoted, so follow-ups have context.
+      t.messages = [
+        {
+          id: nextId(),
+          role: 'user',
+          text: `From “${from.title}”:\n\n> ${last.text.trim().slice(0, 1200).replace(/\n/g, '\n> ')}`,
+          thought: '',
+          tools: [],
+          state: 'done',
+        },
+      ]
+    }
+    set((s) => ({ threads: { ...s.threads, [t.id]: t }, activeId: t.id }))
+  },
+
+  pinned: [],
+  togglePin(id) {
+    const project = get().projectId
+    const pinned = get().pinned.includes(id) ? get().pinned.filter((x) => x !== id) : [id, ...get().pinned]
+    set({ pinned })
+    try {
+      if (project) localStorage.setItem(`beryl.pinnedChats.${project}`, JSON.stringify(pinned))
+    } catch {}
   },
 
   async attach(files) {
@@ -510,7 +626,7 @@ function prune() {
   useAgentSession.setState((s) => {
     const idle = Object.values(s.threads)
       .filter((t) => t.id !== s.activeId && (!t.activeTurnId || t.activeTurnId === 'pending') && t.queue.length === 0)
-      .filter((t) => !t.activeTurnId)
+      .filter((t) => !t.activeTurnId && !s.pinned.includes(t.id))
       .sort((a, b) => b.updated - a.updated)
     const drop = idle.slice(6).concat(idle.filter((t) => t.messages.length === 0))
     if (drop.length === 0) return s
@@ -554,6 +670,9 @@ function serialize(t: Thread): string {
     v: 1,
     title: t.title,
     access: t.access,
+    role: t.role,
+    taskId: t.taskId,
+    parentId: t.parentId,
     allowedTools: t.allowedTools,
     resumeByAgent: t.resumeByAgent,
     messages: t.messages.map((m) => ({
@@ -573,6 +692,9 @@ function restoreThread(id: string, projectId: string, raw: string): Thread | nul
       id,
       title: typeof d.title === 'string' ? d.title : t.title,
       access: ACCESS_MODES.some((m) => m.id === d.access) ? d.access : t.access,
+      role: ROLES.some((r) => r.id === d.role) ? d.role : null,
+      taskId: typeof d.taskId === 'string' ? d.taskId : undefined,
+      parentId: typeof d.parentId === 'string' ? d.parentId : undefined,
       allowedTools: Array.isArray(d.allowedTools) ? d.allowedTools : [],
       resumeByAgent: d.resumeByAgent && typeof d.resumeByAgent === 'object' ? d.resumeByAgent : {},
       messages: (Array.isArray(d.messages) ? d.messages : []).map((m: DockMessage) =>
@@ -634,8 +756,10 @@ export function buildContext(item: Pick<QueuedMessage, 'mentions'>): string {
 }
 
 /** The full prompt: context, design-mode picks, files, links, then the user's words (or command). */
-function buildPrompt(item: QueuedMessage, body: string): string {
+function buildPrompt(item: QueuedMessage, body: string, role: RoleId | null = null): string {
   const parts = [buildContext(item)]
+  const brief = ROLES.find((r) => r.id === role)?.brief
+  if (brief) parts.push(`<role>${brief}</role>`)
   if (item.chips.length > 0) parts.push(item.chips.map((c, i) => `Pick ${i + 1}:\n${c.markdown}`).join('\n\n'))
   for (const f of item.files)
     parts.push(`<attached_file name="${f.name.replace(/"/g, '')}">\n${f.text}\n</attached_file>`)
@@ -695,7 +819,8 @@ async function startTurn(threadId: string, item: QueuedMessage) {
 
   const thread = useAgentSession.getState().threads[threadId]
   if (!thread) return
-  const { project, pageId } = useDoc.getState()
+  const { project } = useDoc.getState()
+  const pageId = item.page ?? useDoc.getState().pageId
   // The turn card's first bookmark.
   let card: TurnCard | undefined
   if (project && pageId) {
@@ -709,7 +834,7 @@ async function startTurn(threadId: string, item: QueuedMessage) {
       agentId: item.agentId,
       modelId: item.modelId,
       effort: item.effort,
-      prompt: buildPrompt(item, body),
+      prompt: buildPrompt(item, body, thread.role),
       projectDir: project?.path ?? null,
       resumeId: thread.resumeByAgent[item.agentId] ?? null,
       protocol: item.protocol,
@@ -755,6 +880,9 @@ async function afterTurn(threadId: string, messageId: string) {
     }
   }
   persist(threadId)
+  const settled = useAgentSession.getState().threads[threadId]
+  const final = settled?.messages.find((m) => m.id === messageId)
+  if (settled && final) for (const f of turnEndHooks) f(settled, final)
   await drain(threadId)
 }
 
