@@ -37,6 +37,7 @@ import { Overlay } from '../canvas/Overlay'
 import { PresenceLayer } from '../canvas/PresenceLayer'
 import { Rulers } from '../canvas/Rulers'
 import { useSel } from '../canvas/selection'
+import { useAgentReveal } from '../canvas/useAgentReveal'
 import { useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { firstVisit } from '../state/workspace'
@@ -150,6 +151,7 @@ export function Canvas({
   const [size, setSize] = useState({ w: 0, h: 0 })
   useCanvasKeys()
   useEditing()
+  useAgentReveal(ref)
 
   // Islands overlap the canvas; the free area between them is what fitting and rulers use.
   const offset = inset?.left ?? 0

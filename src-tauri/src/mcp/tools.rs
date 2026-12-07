@@ -151,7 +151,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"selector": s("CSS selector"), "frame": s("Frame id (default: every frame on the page, up to 10)"), "limit": n("Max results (default 50)")}), &["selector"], true)),
         d("create_frame", "writing", true, false,
           "Create a frame (a screen or artboard), optionally with starting HTML. Placed right of the page's frames unless x/y are given.",
-          schema(json!({"name": s("Frame name"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default 1440)"), "h": n("Height (default 1024)"), "html": s("HTML to put inside")}), &[], true)),
+          schema(json!({"name": s("Frame name"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default 1440)"), "h": n("Height (default 1024)"), "html": s("HTML to put inside"), "verdict": s("One-line review verdict after your last screenshot")}), &[], true)),
         d("update_frame", "writing", true, false,
           "Move, resize or rename a frame.",
           schema(json!({"id": s("Frame id"), "x": n("x"), "y": n("y"), "w": n("Width"), "h": n("Height"), "name": s("New name")}), &["id"], true)),
@@ -160,13 +160,13 @@ fn defs() -> Vec<Def> {
           schema(json!({"ids": ids("Frame ids")}), &["ids"], true)),
         d("write_html", "writing", true, false,
           "Add HTML (inline CSS or Tailwind classes) under a layer. One visual group per call (~12 elements). Returns createdIds, idMap, dropped and warnings: fix anything dropped.",
-          schema(json!({"parent": s("Parent layer or frame id"), "html": s("HTML"), "position": pos.clone(), "rev": n("Frame revision you read")}), &["parent", "html"], true)),
+          schema(json!({"parent": s("Parent layer or frame id"), "html": s("HTML"), "position": pos.clone(), "rev": n("Frame revision you read"), "verdict": s("One-line review verdict after your last screenshot")}), &["parent", "html"], true)),
         d("stream_html", "writing", true, false,
           "Stream one large new section in chunks; each element lands as soon as it is complete. Pass start: true with the parent on the first chunk and done: true on the last.",
-          schema(json!({"parent": s("Parent id (first chunk)"), "chunk": s("Next piece of HTML"), "start": json!({"type": "boolean"}), "done": json!({"type": "boolean"})}), &["chunk"], true)),
+          schema(json!({"parent": s("Parent id (first chunk)"), "chunk": s("Next piece of HTML"), "start": json!({"type": "boolean"}), "done": json!({"type": "boolean"}), "verdict": s("One-line review verdict after your last screenshot")}), &["chunk"], true)),
         d("apply_ops", "writing", true, false,
           "Atomic batch of edits by id: set_styles, set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material. Returns only deltas and conflicts.",
-          schema(json!({"ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key")}), &["ops"], true)),
+          schema(json!({"ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key"), "verdict": s("One-line review verdict after your last screenshot")}), &["ops"], true)),
         d("claim_nodes", "writing", true, false,
           "Hold layers while you edit them; others see your outline. Claims expire (default 5 minutes).",
           schema(json!({"ids": ids("Layer ids"), "ttlMs": n("Milliseconds")}), &["ids"], true)),
@@ -460,9 +460,48 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
         "id": args.get("id"), "ids": args.get("ids"), "parent": args.get("parent"),
         "name": args.get("name").or(args.get("title")),
     });
+    let has_verdict = opt(args, "verdict").is_some_and(|v| !v.trim().is_empty());
     let out = dispatch(ctx, name, a).await;
+    let out = apply_verdict_gate(ctx, &tool, has_verdict, out);
     tracing::debug!(tool = name, client = %ctx.client, ms = start.elapsed().as_secs_f64() * 1000.0, ok = out.is_ok(), "tool call");
     activity(ctx, &tool, &probe, &out);
+    out
+}
+
+/// Synara Design verdict discipline (BUILD §7 rule 7): a `get_screenshot` marks a review owed for
+/// this client; the next canvas write clears it when a `verdict` line is sent, or attaches a
+/// non-blocking `reviewNotice` reminding the agent to critique its screenshot before continuing.
+fn apply_verdict_gate(
+    ctx: &Ctx,
+    tool: &str,
+    has_verdict: bool,
+    mut out: Result<Out, String>,
+) -> Result<Out, String> {
+    let Ok(ref mut ok) = out else {
+        return out;
+    };
+    let mcp = ctx.mcp();
+    if tool == "get_screenshot" {
+        let mut owed = mcp.verdict_owed.lock().unwrap_or_else(|e| e.into_inner());
+        if owed.len() >= 1000 {
+            owed.clear();
+        }
+        owed.insert(ctx.client.clone());
+        return out;
+    }
+    if matches!(tool, "write_html" | "apply_ops" | "stream_html" | "create_frame") {
+        let was_owed = mcp
+            .verdict_owed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&ctx.client);
+        if was_owed && !has_verdict && let Out::Json(Value::Object(map)) = ok {
+            map.insert(
+                "reviewNotice".into(),
+                json!("Review verdict missing: you took a screenshot since your last write and sent no verdict. Judge spacing, type, contrast, colour, lanes and fit, and pass verdict: \"Verdict: <what passes>; fixing <what fails>\" on your next write."),
+            );
+        }
+    }
     out
 }
 

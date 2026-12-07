@@ -82,9 +82,14 @@ fn get_appearance_env(state: tauri::State<'_, Arc<AppState>>) -> AppearanceEnv {
 }
 
 /// Shows the main window once the UI has painted, so launch never flashes white.
+/// When `BERYL_BACKGROUND` is set (automated background checks over CDP), the window stays hidden
+/// and never steals focus.
 #[tauri::command]
 #[specta::specta]
 fn ui_ready(window: WebviewWindow) -> Result<(), String> {
+    if std::env::var_os("BERYL_BACKGROUND").is_some() {
+        return Ok(());
+    }
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())
 }
@@ -345,7 +350,11 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
-            let dir = app.path().app_data_dir()?;
+            let custom_dir = std::env::var_os("BERYL_DATA_DIR").map(std::path::PathBuf::from);
+            let dir = match &custom_dir {
+                Some(d) => d.clone(),
+                None => app.path().app_data_dir()?,
+            };
             std::fs::create_dir_all(&dir)?;
             let store = SettingsStore::open(&dir.join("app.db"))?;
             let settings = store.load()?;
@@ -356,16 +365,21 @@ pub fn run() {
                 applied: Mutex::new(None),
             });
             app.manage(state.clone());
-            let projects_dir = app
-                .path()
-                .document_dir()
-                .map(|d| d.join("Beryl"))
-                .unwrap_or_else(|_| dir.join("Projects"));
+            let projects_dir = match &custom_dir {
+                Some(d) => d.join("Projects"),
+                None => app
+                    .path()
+                    .document_dir()
+                    .map(|d| d.join("Beryl"))
+                    .unwrap_or_else(|_| dir.join("Projects")),
+            };
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
             app.manage(Arc::new(workspace));
-            app.manage(Arc::new(mcp::Mcp::new(
-                app.path().app_config_dir().unwrap_or_else(|_| dir.clone()),
-            )));
+            let config_dir = match &custom_dir {
+                Some(d) => d.clone(),
+                None => app.path().app_config_dir().unwrap_or_else(|_| dir.clone()),
+            };
+            app.manage(Arc::new(mcp::Mcp::new(config_dir)));
             let manager = Arc::new(harness::AgentManager::new());
             manager.set_limit(state.settings.lock().unwrap_or_else(|e| e.into_inner()).agent_limit);
             app.manage(manager);

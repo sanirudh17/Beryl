@@ -51,6 +51,12 @@ Synara — MIT (Copyright (c) 2026 T3 Tools Inc., Copyright (c) 2026 Emanuele Di
   header). The ops vocabulary (set_text, set_styles, insert_html, duplicate with
   idMap, mutationId, all-or-nothing batches naming ops[i]) follows
   apps/server/src/agentGateway/canvasLibraryTools.ts.
+  Step 9: smooth off-screen agent frame auto-reveal adapted from
+  apps/web/src/components/canvas/editor/useCanvasAgentReveal.ts into
+  src/canvas/useAgentReveal.ts; paste-ready `currentColor` mobile status bar SVG,
+  scene-anchored palette & pair-check guidance, and post-screenshot `verdict`
+  reminder adapted from apps/server/src/agentGateway/canvasLibraryTools.ts into
+  src-tauri/src/mcp/{guide.rs,tools.rs}.
   Step 1: no code copied. The glass fallback rule (use glass only on proof the
   compositor supports it) follows windowMaterial.ts; reimplemented in
   src-tauri/src/appearance.rs.

@@ -11,6 +11,7 @@ Clones live in `_refs/` (git-ignored), shallow, studied on 2026-12-06. Commits:
 | ibelick/skills | `aa3806d` | MIT | Port `extract-taste/measure.mjs` method to Rust + render window |
 | Pallo-Studio/straye | `0fb5368` | AGPL-3.0 (never `ee/`) | Exporters, tool design, Yjs document model |
 | open-pencil/open-pencil | `6fc1b61` | MIT (not `packages/cloud/`, Apache-2.0) | Vendor `open-pencil-fig` crate; port the TS encoder, lint rules, collab model |
+| DeepanshuMishraa/sheet | `HEAD` (2026-12-08) | MIT | Patterns: multi-agent tool-result awareness notes, expanded OFL font set, frame presets & safe areas, Paper shaders (`Apache-2.0`), agent config setup |
 
 Every file copied or ported is listed in `NOTICE` at the moment it lands, with its origin path and commit.
 

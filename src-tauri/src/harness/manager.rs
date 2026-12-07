@@ -212,20 +212,37 @@ impl AgentManager {
     }
 
     /// Sets how many turns run at once (Settings → Agents), 1 to `LIMIT_MAX`. Raising it frees
-    /// waiting turns now; lowering it takes slots back as running turns finish, never cancelling one.
+    /// waiting turns now; lowering it takes immediately free permits synchronously and parks any
+    /// remaining in-flight slots as running turns finish, never cancelling one.
     pub fn set_limit(&self, n: u8) {
         let n = (n as usize).clamp(1, LIMIT_MAX);
         let mut cur = self.limit.lock().unwrap_or_else(|e| e.into_inner());
         if n > *cur {
             self.permits.add_permits(n - *cur);
         } else if n < *cur {
-            let take = (*cur - n) as u32;
-            let permits = self.permits.clone();
-            tauri::async_runtime::spawn(async move {
-                if let Ok(p) = permits.acquire_many_owned(take).await {
+            let mut take = (*cur - n) as u32;
+            // Drain any currently idle permits right away so an immediate start_turn sees the new cap.
+            while take > 0 {
+                if let Ok(p) = self.permits.clone().try_acquire_owned() {
                     p.forget();
+                    take -= 1;
+                } else {
+                    break;
                 }
-            });
+            }
+            if take > 0 {
+                let permits = self.permits.clone();
+                let park = async move {
+                    if let Ok(p) = permits.acquire_many_owned(take).await {
+                        p.forget();
+                    }
+                };
+                if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                    rt.spawn(park);
+                } else {
+                    tauri::async_runtime::spawn(park);
+                }
+            }
         }
         *cur = n;
     }
@@ -1074,5 +1091,54 @@ mod event_shape {
             v,
             serde_json::json!({ "kind": "textDelta", "turnId": "t", "text": "x" })
         );
+    }
+
+    #[tokio::test]
+    async fn set_limit_raises_lowers_and_parks_in_flight_permits() {
+        let mgr = super::AgentManager::new();
+        assert_eq!(mgr.status().max_concurrent, 4);
+        assert_eq!(mgr.permits.available_permits(), 4);
+
+        // Lowering while idle takes free permits immediately (no race for next start_turn).
+        mgr.set_limit(1);
+        assert_eq!(mgr.status().max_concurrent, 1);
+        assert_eq!(mgr.permits.available_permits(), 1);
+
+        // Clamping to 1..=LIMIT_MAX.
+        mgr.set_limit(0);
+        assert_eq!(mgr.status().max_concurrent, 1);
+        assert_eq!(mgr.permits.available_permits(), 1);
+        mgr.set_limit(99);
+        assert_eq!(mgr.status().max_concurrent, super::LIMIT_MAX as u32);
+        assert_eq!(mgr.permits.available_permits(), super::LIMIT_MAX);
+
+        // Lowering while permits are held parks them as running turns release, without cancelling.
+        mgr.set_limit(3);
+        let p1 = mgr.permits.clone().try_acquire_owned().unwrap();
+        let p2 = mgr.permits.clone().try_acquire_owned().unwrap();
+        let p3 = mgr.permits.clone().try_acquire_owned().unwrap();
+        assert_eq!(mgr.permits.available_permits(), 0);
+
+        mgr.set_limit(1);
+        assert_eq!(mgr.status().max_concurrent, 1);
+        drop(p1);
+        drop(p2);
+        tokio::task::yield_now().await;
+        // Two released permits were parked; one turn (p3) is still running so 0 free.
+        assert_eq!(mgr.permits.available_permits(), 0);
+        drop(p3);
+        tokio::task::yield_now().await;
+        // Now all 3 finished, leaving exactly the new cap of 1 available.
+        assert_eq!(mgr.permits.available_permits(), 1);
+
+        // Raising wakes a waiter immediately.
+        let held = mgr.permits.clone().try_acquire_owned().unwrap();
+        let permits = mgr.permits.clone();
+        let waiter = tokio::spawn(async move { permits.acquire_owned().await.is_ok() });
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+        mgr.set_limit(2);
+        assert!(waiter.await.unwrap());
+        drop(held);
     }
 }

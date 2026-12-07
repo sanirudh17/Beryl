@@ -232,7 +232,9 @@ export function ensureTaskRunner() {
       return
     }
     live.delete(id)
-    const owner = message.client ? `agent:${message.client}` : ''
+    const client =
+      message.client ?? (message.agentId && message.turnId ? `${message.agentId}-${message.turnId.slice(0, 6)}` : null)
+    const owner = client ? `agent:${client}` : ''
     const failed = message.state !== 'done' || !message.card
     const note = failed
       ? (message.error ??

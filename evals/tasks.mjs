@@ -509,4 +509,88 @@ export const TASKS = [
       expect(res.ok && body.includes('Live Mirror'), 'live raw HTML fetched from mirror server')
     },
   },
+  {
+    name: 'task board tools: list_tasks, claim_task and complete_task',
+    async run(t) {
+      const before = await t.call('list_tasks', {})
+      expect(Array.isArray(before.json?.tasks), 'list_tasks returns array')
+      const miss = await t.call('claim_task', { id: 'no-such-task' })
+      expect(miss.isError, 'claiming missing task errors')
+      // Seed a queued task in the running app over CDP (if available) and claim + complete it via MCP.
+      const { chromium } = await import('@playwright/test')
+      const b = await chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null)
+      const pg = b
+        ?.contexts()[0]
+        ?.pages()
+        .find((p) => !p.url().includes('render.html'))
+      if (pg) {
+        const id = `eval-${Date.now().toString(36)}`
+        await pg.evaluate(
+          ({ id, page }) => {
+            const w = window
+            const proj = w.__beryl?.useDoc?.getState?.()?.project?.id
+            if (!proj) return
+            const runner = w.__beryl?.useRunner?.getState?.()
+            if (runner && !runner.paused.includes(proj)) runner.togglePaused(proj)
+            return w.__beryl.board.put(proj, {
+              id,
+              title: 'Eval task card',
+              brief: 'Build a small badge',
+              status: 'queued',
+              page,
+              agent: null,
+              role: null,
+              group: null,
+              assignee: null,
+              owner: null,
+              slot: null,
+              result: [],
+              note: null,
+              attempts: 0,
+              created: 0,
+              updated: 0,
+            })
+          },
+          { id, page: t.page },
+        )
+        await b.close()
+        const listed = await t.call('list_tasks', { status: 'queued' })
+        expect(
+          listed.json.tasks.some((k) => k.id === id),
+          'seeded task visible in list_tasks',
+        )
+        const claimed = await t.call('claim_task', { id })
+        expect(!claimed.isError && claimed.json?.id === id, 'claim_task succeeded')
+        const f = await t.frame('<div data-b-name="Badge">Done</div>', { w: 240, h: 120 })
+        const done = await t.call('complete_task', { id, frames: [f], note: 'Built badge' })
+        expect(!done.isError && done.json?.status === 'done', 'complete_task marked done')
+      } else if (b) {
+        await b.close()
+      }
+    },
+  },
+  {
+    name: 'screenshot verdict gate reminds on missing verdict and clears when provided',
+    async run(t) {
+      const bar = await t.call('canvas_guide', { topic: 'mobile-status-bar' })
+      expect(!bar.isError && bar.text.includes('currentColor') && bar.text.includes('9:41'), 'mobile-status-bar topic')
+      const f = await t.frame('<div data-b-name="Box" style="padding:20px"><p style="margin:0">Hello</p></div>', {
+        w: 390,
+        h: 240,
+      })
+      const shot = await t.call('get_screenshot', { id: f })
+      expect(!shot.isError, 'screenshot taken')
+      // Write without verdict -> reviewNotice attached.
+      const w1 = await t.call('write_html', { parent: f, html: '<p style="margin:0">Second</p>' })
+      expect(!w1.isError && typeof w1.json?.reviewNotice === 'string', 'reviewNotice reminded on missing verdict')
+      // Screenshot again, then write WITH verdict -> no reviewNotice.
+      await t.call('get_screenshot', { id: f })
+      const w2 = await t.call('write_html', {
+        parent: f,
+        html: '<p style="margin:0">Third</p>',
+        verdict: 'Verdict: spacing and contrast pass; fixing nothing.',
+      })
+      expect(!w2.isError && !w2.json?.reviewNotice, 'verdict cleared reviewNotice')
+    },
+  },
 ]

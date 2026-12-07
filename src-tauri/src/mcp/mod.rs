@@ -117,6 +117,8 @@ pub struct Mcp {
     asks: Mutex<HashMap<u32, tokio::sync::oneshot::Sender<bool>>>,
     next_ask: Mutex<u32>,
     pub(crate) streams: Mutex<HashMap<String, stream::Stream>>,
+    /// Clients that took a screenshot and have not yet sent a `verdict` on their next write.
+    pub(crate) verdict_owed: Mutex<std::collections::HashSet<String>>,
     pub mirror: Arc<mirror::MirrorHub>,
 }
 
@@ -171,6 +173,7 @@ impl Mcp {
             asks: Mutex::default(),
             next_ask: Mutex::new(1),
             streams: Mutex::default(),
+            verdict_owed: Mutex::default(),
             mirror: Arc::new(mirror::MirrorHub::default()),
         }
     }
@@ -206,6 +209,7 @@ impl Mcp {
     pub fn end_session(&self, client: &str) {
         if lock(&self.sessions).remove(client) {
             lock(&self.tokens).retain(|_, c| c != client);
+            lock(&self.verdict_owed).remove(client);
         }
     }
 

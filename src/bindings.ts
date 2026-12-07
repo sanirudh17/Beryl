@@ -12,7 +12,11 @@ export const commands = {
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("get_settings", undefined, options),
 	updateSettings: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("update_settings", { settings }, options),
 	getAppearanceEnv: (options?: InvokeOptions) => __TAURI_INVOKE<AppearanceEnv_Serialize>("get_appearance_env", undefined, options),
-	/**  Shows the main window once the UI has painted, so launch never flashes white. */
+	/**
+	 *  Shows the main window once the UI has painted, so launch never flashes white.
+	 *  When `BERYL_BACKGROUND` is set (automated background checks over CDP), the window stays hidden
+	 *  and never steals focus.
+	 */
 	uiReady: (options?: InvokeOptions) => __TAURI_INVOKE<null>("ui_ready", undefined, options),
 	/**  Where new projects go unless the user picks a folder: Documents\Beryl. */
 	projectDefaultDir: (options?: InvokeOptions) => __TAURI_INVOKE<string>("project_default_dir", undefined, options),

@@ -276,3 +276,19 @@ When you finish a milestone, make sure the owner's previous agent can review it 
 ## 9. Progress log (`handoff/agent-3`)
 
 _(Append an entry per milestone: done / verified how / left / notes for the reviewer.)_
+
+### 1. Task 1 — Step 9a live verification + fixes + Synara Design craft upgrades + Sheet study (D-151)
+- **Done:**
+  - Verified all four Step 9a items **live** against real agents in the real Tauri app running invisibly in background CDP mode (`BERYL_BACKGROUND=1`, isolated `BERYL_DATA_DIR`, CDP port 9334; zero focus stolen, zero user data touched):
+    1. **Cursors, `set_status` & Activity feed:** OpenCode (`Google / Gemini 3.5 Flash Lite`) called `set_status("Building live badge")` and `create_frame`; named cursor tracked live (`translate(425px, 364px)` → `translate(905px, 276px)`) with the status line underneath, and the Activity feed listed its writes. (Claude Code hit its 5-hour account quota and Codex's refresh token needed re-login on this machine, so OpenCode executed the live agent turns.)
+    2. **Task board (×2 variants parallel):** Queued 2 variants; `agent_sessions_status` reached `running: 2` concurrently (`opencode-8a8204` and `opencode-c7e8f7`), two non-overlapping ghost frames landed side-by-side (`x: 960` and `x: 2520`, 120 px gap), and both cards completed `done` via `claim_task` / `complete_task` with frame IDs and notes.
+    3. **Claims & cross-agent refusal:** `claim_nodes` drew the `[data-claim]` outline in the agent's colour (`#e8590c`), and a second MCP client (`second-agent`) attempting `apply_ops` on that node was refused with `BbhwS0nz is claimed by agent:opencode-642d90`.
+    4. **Agents-at-once limit = 1:** Set `agentLimit = 1` in Settings → Agents (`maxConcurrent: 1`), queued 2 cards, and confirmed card 1 entered `Working` while card 2 stayed in `Queued`.
+  - Fixed `AgentManager::set_limit` to drain immediately free permits synchronously before parking in-flight permits, and added unit test `set_limit_raises_lowers_and_parks_in_flight_permits`.
+  - Fixed `taskRunner.ts` `onTurnEnd` owner fallback (`agent:<agent>-<turn6>`) when a turn ends before `Started` arrives.
+  - Added `BERYL_BACKGROUND` (hidden CDP verification without stealing focus) and `BERYL_DATA_DIR` (multi-instance isolation for Step 9b LAN tests) in `src-tauri/src/lib.rs`.
+  - Folded **Synara Design** upgrades (user request, MIT credited in `NOTICE`): scene-anchored palette & pair-check/cliché rules, fixed-width lanes, orphan check, and `mobile-status-bar` (`currentColor` SVG) in `guide.rs`; post-screenshot `verdict` reminder (`reviewNotice`) in `mcp/tools.rs`; smooth off-screen agent frame auto-reveal in `src/canvas/useAgentReveal.ts` (unit-tested).
+  - Added MCP evals for `list_tasks`/`claim_task`/`complete_task` and the `verdict` gate + `mobile-status-bar` in `evals/tasks.mjs` (both verified live against the running app).
+  - Studied `DeepanshuMishraa/sheet` (user request, MIT) and logged its adoptable patterns in `docs/RESEARCH.md` for Steps 9b, 10, 11 and 14.
+- **Verified how:** Live in real Tauri app over background CDP (`opencode` + 2nd MCP client + new evals); full gates (`pnpm check`, `pnpm vitest run`, `pnpm playwright test`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`).
+- **Left:** Step 9b (multiplayer) milestones 1–8, then Steps 10–15.
