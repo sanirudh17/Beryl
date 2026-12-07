@@ -85,7 +85,11 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 7 — ACP mode
 
-- [ ] `agent-client-protocol` client (D-011), ACP Registry resolution, `mcpServers` injection (HTTP only if `mcpCapabilities.http`, else the stdio shim), cached-login auth only (Grok `cached_token`), permission cards, access modes; ACP for all six
+- [x] ACP client (hand-written JSON-RPC, D-134 supersedes D-011's crate), ACP Registry resolution for the Claude Code, Codex and Pi adapters (`src-tauri/src/harness/acp.rs`, installed on request into Beryl's data folder, pinned fallback), `mcpServers` injection (HTTP only if `mcpCapabilities.http`, else the stdio shim), `session/load` resume, cached-login auth only (D-135), fs and terminal: none
+- [x] Permission cards (Allow once, Always for this chat, Deny; Beryl's own "always" for agents without one), access modes in ACP (`decide`, session modes) and in Direct mode (CLI flags, D-136); images in the composer (attach, paste, drop)
+- [x] ACP is the default for all six: OpenCode, Antigravity and Grok natively; Claude Code, Codex and Pi once their adapter is installed. Live-verified: OpenCode (canvas edit through Beryl's tools), Antigravity (permission card, Always, image), Claude Code via `claude-agent-acp` 0.115.0
+- [x] Fixes found live: turn events reached the dock in snake_case and were dropped (D-137); early events are held and replayed; no interactive sign-in from a turn; real tool names and plain-words tool summaries
+- [x] Feedback (2026-12-07): access menu rows no longer overlap, each mode has its own icon (Synara's pattern); Glass text strengthens as transparency rises (D-138); the title bar highlight and the view motion also run between home and a tab (D-139). Screens: `docs/screens/07-acp/`
 
 ## Step 8 — Agent dock and context
 

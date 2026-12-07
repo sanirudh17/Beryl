@@ -5,7 +5,7 @@
  */
 
 import * as RTooltip from '@radix-ui/react-tooltip'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { AskDialog, useMcpBridge } from '../agents/bridge'
 import { grabSelection } from '../canvas/grab'
 import { useDoc } from '../doc/store'
@@ -112,18 +112,48 @@ export function Shell() {
   const pageId = useDoc((s) => s.pageId)
   const main = useRef<HTMLElement>(null)
   // Switching tabs (or pages) settles the new view in with a short fade and rise, instead of a cut.
+  // Between home and a tab the whole view is mounted anew, which holds the main thread for a
+  // moment; the motion starts once that first frame is painted, so it is seen rather than spent
+  // during the mount.
+  const wasHome = useRef(home)
   // biome-ignore lint/correctness/useExhaustiveDependencies: plays when the visible tab or page changes
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = main.current
+    const crossing = wasHome.current !== home
+    wasHome.current = home
     if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    el.animate(
-      [
-        { opacity: 0.88, transform: 'translateY(3px)' },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 180, easing: 'cubic-bezier(.22,1,.36,1)' },
-    )
-  }, [activeId, home ? null : pageId])
+    const play = () =>
+      el.animate(
+        crossing
+          ? [
+              { opacity: 0.6, transform: 'translateY(6px) scale(0.995)' },
+              { opacity: 1, transform: 'none' },
+            ]
+          : [
+              { opacity: 0.88, transform: 'translateY(3px)' },
+              { opacity: 1, transform: 'none' },
+            ],
+        { duration: crossing ? 260 : 180, easing: 'cubic-bezier(.22,1,.36,1)' },
+      )
+    if (!crossing) return void play()
+    // Hold the start pose from the first paint, then move.
+    el.style.opacity = '0.6'
+    el.style.transform = 'translateY(6px) scale(0.995)'
+    const release = () => {
+      el.style.opacity = ''
+      el.style.transform = ''
+    }
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        play()
+        release()
+      })
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      release()
+    }
+  }, [activeId, home, home ? null : pageId])
   const panels = useSettings((s) => s.settings.panels)
   const glass = useSettings((s) => effectiveMaterial(s.settings, s.env) === 'glass')
   const { dock } = useDock()

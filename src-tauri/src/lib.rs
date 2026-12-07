@@ -248,6 +248,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             agents::agents_models,
             harness::agent_send,
             harness::agent_cancel,
+            harness::agent_permission,
+            harness::acp_support,
+            harness::acp_install,
             harness::agent_sessions_status,
             harness::agent_sign_in,
         ])

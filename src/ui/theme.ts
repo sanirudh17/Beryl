@@ -151,6 +151,25 @@ export function dotColour(canvasHex: string): string {
     : 'rgb(237 237 237 / 0.14)'
 }
 
+/**
+ * Glass text strengthens as the glass clears (user request, 2026-12-07): at transparency t,
+ * primary text moves toward pure black or white, and secondary and tertiary text toward
+ * primary, so text stays readable over whatever the desktop shows. Frosted (t = 0) is unchanged.
+ */
+export function glassInk(vars: Record<string, string>, theme: Theme, t: number): Record<string, string> {
+  const k = Math.min(1, Math.max(0, t))
+  const pure = theme === 'dark' ? '#fff' : '#000'
+  const text = vars['--text'] ?? GREYS[theme]['--text'] ?? pure
+  const mix = (to: string, amount: number, from: string) =>
+    `color-mix(in oklab, ${to} ${Math.round(amount * 100)}%, ${from})`
+  const strong = mix(pure, k, text)
+  return {
+    '--text': strong,
+    '--text-2': mix(strong, k * 0.8, vars['--text-2'] ?? GREYS[theme]['--text-2'] ?? text),
+    '--text-3': mix(strong, k * 0.7, vars['--text-3'] ?? GREYS[theme]['--text-3'] ?? text),
+  }
+}
+
 export function applyAppearance(root: HTMLElement, settings: Settings, env: AppearanceEnv | null): void {
   const theme = resolveTheme(settings, env)
   root.dataset.theme = theme
@@ -159,7 +178,10 @@ export function applyAppearance(root: HTMLElement, settings: Settings, env: Appe
   const vars = chromeVars(settings, theme)
   vars['--dot'] = dotColour(vars['--canvas-page'] ?? '#f0f1f3')
   // In Glass the window base must stay see-through so Acrylic shows; glass.css owns it then.
-  if (root.dataset.material === 'glass') delete vars['--bg-window']
+  if (root.dataset.material === 'glass') {
+    delete vars['--bg-window']
+    Object.assign(vars, glassInk(vars, theme, (settings.glassTransparency ?? 50) / 100))
+  }
   // Clear what the other theme set, so tokens.css supplies anything this theme leaves alone
   // (dark borders are alpha values that tone never touches).
   for (const k of MANAGED) if (!(k in vars)) root.style.removeProperty(k)

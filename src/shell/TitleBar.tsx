@@ -173,7 +173,8 @@ function useTabPill(list: React.RefObject<HTMLDivElement | null>, activeId: stri
   const [pill, setPill] = useState<{ x: number; w: number } | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when tabs come and go
   useLayoutEffect(() => {
-    const el = list.current?.querySelector<HTMLElement>(`[data-tab="${activeId}"]`)
+    // Home is a stop on the same track, so going home and back slides like any tab change.
+    const el = list.current?.querySelector<HTMLElement>(`[data-tab="${activeId ?? 'home'}"]`)
     if (!el) return setPill(null)
     const measure = () => setPill({ x: el.offsetLeft, w: el.offsetWidth })
     measure()
@@ -205,31 +206,34 @@ function Tabs() {
   useEffect(() => {
     for (const f of files) known.current?.add(f.id)
   }, [files])
-  const pill = useTabPill(list, activeId, files.length)
+  const strip = useRef<HTMLDivElement>(null)
+  const pill = useTabPill(strip, activeId, files.length)
   return (
-    <div className="flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>
+    <div ref={strip} className="relative flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>
+      {pill && (
+        <span
+          aria-hidden
+          className="tab-on tab-pill pointer-events-none absolute top-1/2 left-0 h-8 rounded-control"
+          style={{ width: pill.w, transform: `translate(${pill.x}px, -50%)` }}
+        />
+      )}
       <Tip label="All projects">
         <button
           type="button"
+          data-tab="home"
           aria-label="All projects"
           aria-pressed={activeId === null}
           onClick={() => void ws.goHome()}
           className={cx(
-            'flex size-8 shrink-0 items-center justify-center rounded-control transition-colors motion',
-            activeId === null ? 'tab-on text-ink' : 'text-ink-3 hover:bg-[var(--hover)] hover:text-ink',
+            'relative flex size-8 shrink-0 items-center justify-center rounded-control transition-colors motion',
+            activeId === null ? 'text-ink' : 'text-ink-3 hover:bg-[var(--hover)] hover:text-ink',
+            activeId === null && !pill && 'tab-on',
           )}
         >
           <I.home size={15} />
         </button>
       </Tip>
-      <div ref={list} role="tablist" aria-label="Open files" className="relative flex min-w-0 items-center gap-1">
-        {pill && (
-          <span
-            aria-hidden
-            className="tab-on tab-pill pointer-events-none absolute top-0 left-0 h-8 rounded-control"
-            style={{ width: pill.w, transform: `translateX(${pill.x}px)` }}
-          />
-        )}
+      <div ref={list} role="tablist" aria-label="Open files" className="flex min-w-0 items-center gap-1">
         {files.map((f, i) => {
           const on = f.id === activeId
           const leaving = closing.includes(f.id)

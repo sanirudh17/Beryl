@@ -36,6 +36,26 @@
 :root[data-material="glass"] body {
   background: transparent;
 }
+/*
+ * Legibility follows transparency (user request, 2026-12-07): the clearer the glass, the
+ * stronger the text. theme.ts moves secondary and tertiary text toward primary text and
+ * primary text toward pure black or white (glassInk); text on the see-through chrome gets a soft halo of the
+ * theme's background colour, all scaled by --glass-t. At 0 (frosted) the tokens are untouched.
+ */
+:root[data-material="glass"] {
+  --glass-halo:
+    0 0 1px rgb(255 255 255 / calc(var(--glass-t) * 0.9)),
+    0 0 calc(var(--glass-t) * 8px) rgb(255 255 255 / calc(var(--glass-t) * 0.8));
+}
+:root[data-material="glass"][data-theme="dark"] {
+  --glass-halo:
+    0 0 1px rgb(0 0 0 / calc(var(--glass-t) * 0.9)),
+    0 0 calc(var(--glass-t) * 8px) rgb(0 0 0 / calc(var(--glass-t) * 0.75));
+}
+:root[data-material="glass"] .island[data-docked],
+:root[data-material="glass"] header[data-tauri-drag-region] {
+  text-shadow: var(--glass-halo);
+}
 
 /* The workspace frame dissolves: panels live on the glass, the canvas is its own sheet. */
 :root[data-material="glass"] .workspace {

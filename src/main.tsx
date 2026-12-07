@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
+import { useAgentSession } from './agents/session'
 import { commands } from './bindings'
 import { useDoc } from './doc/store'
 import { Shell } from './shell/Shell'
@@ -114,7 +116,7 @@ window.addEventListener(
 if (!inTauri) {
   document.documentElement.dataset.preview = ''
   // Tests drive the preview's document directly (perf and stream simulations); never in the app.
-  ;(window as unknown as { __beryl: unknown }).__beryl = { useDoc }
+  ;(window as unknown as { __beryl: unknown }).__beryl = { useDoc, useAgentSession }
 }
 
 const rootEl = document.getElementById('root')

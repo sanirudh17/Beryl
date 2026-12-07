@@ -9,7 +9,15 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { type DockMessage, ensureAgentSessionListener, useAgentSession } from '../agents/session'
+import {
+  ACCESS_MODES,
+  type AccessMode,
+  ALWAYS_ID,
+  type DockMessage,
+  ensureAgentSessionListener,
+  type PermissionRequest,
+  useAgentSession,
+} from '../agents/session'
 import { zoomToIds } from '../canvas/commands'
 import { useGrab } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
@@ -233,7 +241,7 @@ function AgentPicker() {
       <Popover.Trigger asChild>
         <button
           type="button"
-          className="flex h-7 max-w-[230px] items-center gap-1.5 rounded-control px-2 text-[12.5px] font-medium text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
+          className="flex h-7 min-w-0 max-w-[200px] items-center gap-1.5 rounded-control px-2 text-[12.5px] font-medium text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--press)] data-[state=open]:text-ink"
         >
           {currentAgent && <AgentMark id={currentAgent.id} size={15} bare />}
           <span className="truncate">{currentModel?.label ?? currentAgent?.name ?? 'Choose model'}</span>
@@ -352,15 +360,181 @@ function AgentPicker() {
   )
 }
 
+const ACCESS_SHORT: Record<AccessMode, string> = {
+  supervised: 'Supervised',
+  'auto-edits': 'Auto edits',
+  auto: 'Auto',
+  full: 'Full access',
+}
+
+/** The thread's access mode (BUILD §6): what the agent may do without asking. */
+const ACCESS_ICON: Record<AccessMode, (p: { size?: number; className?: string }) => React.ReactNode> = {
+  supervised: I.accessSupervised,
+  'auto-edits': I.accessEdits,
+  auto: I.accessAuto,
+  full: I.accessFull,
+}
+
+function AccessPicker({ agentId }: { agentId?: string }) {
+  const access = useAgentSession((s) => s.access)
+  const setAccess = useAgentSession((s) => s.setAccess)
+  const busy = useAgentSession((s) => s.activeTurnId !== null)
+  const Icon = ACCESS_ICON[access]
+  return (
+    <Menu.Root>
+      <Tip label="What the agent may do without asking" side="top">
+        <Menu.Trigger asChild>
+          <button
+            type="button"
+            aria-label={`Access: ${ACCESS_MODES.find((m) => m.id === access)?.label}`}
+            className={cx(
+              'flex h-7 shrink-0 items-center gap-1.5 rounded-control px-1.5 text-[12px] font-medium whitespace-nowrap transition-colors motion hover:bg-[var(--hover)] data-[state=open]:bg-[var(--press)]',
+              access === 'full' ? 'text-[var(--warning,#d97706)]' : 'text-ink-3 hover:text-ink',
+            )}
+          >
+            <Icon size={14} />
+            <span>{ACCESS_SHORT[access]}</span>
+          </button>
+        </Menu.Trigger>
+      </Tip>
+      <Menu.Portal>
+        <Menu.Content side="top" align="start" sideOffset={8} className="pop glass-pop z-50 w-[336px] p-1.5">
+          <Menu.RadioGroup
+            value={access}
+            onValueChange={(v) => setAccess(v as AccessMode)}
+            className="flex flex-col gap-0.5"
+          >
+            {ACCESS_MODES.map((m) => {
+              const ModeIcon = ACCESS_ICON[m.id]
+              return (
+                <Menu.RadioItem
+                  key={m.id}
+                  value={m.id}
+                  className="menu-row menu-row-tall items-start gap-2.5 py-2 data-[state=checked]:bg-[var(--hover)]"
+                >
+                  <ModeIcon
+                    size={16}
+                    className={cx('mt-px shrink-0', m.id === 'full' ? 'text-[var(--warning,#d97706)]' : 'text-ink-2')}
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-[12.5px] leading-4 font-medium text-ink">{m.label}</span>
+                    <span className="text-[11.5px] leading-4 text-ink-3">{m.hint}</span>
+                  </span>
+                  <Menu.ItemIndicator className="mt-px shrink-0">
+                    <I.check size={14} className="text-ink" />
+                  </Menu.ItemIndicator>
+                </Menu.RadioItem>
+              )
+            })}
+          </Menu.RadioGroup>
+          {(busy || agentId === 'pi') && (
+            <p className="mx-2 mt-1 border-t border-[var(--hairline)] pt-2 pb-1 text-[11px] leading-4 text-ink-3">
+              {busy
+                ? 'A change applies from the next message.'
+                : 'Pi has no permission controls of its own in Direct mode. Install its ACP adapter in Settings → Agents to use these.'}
+            </p>
+          )}
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+}
+
+const KIND_VERB: Record<string, string> = {
+  read: 'read',
+  edit: 'edit',
+  delete: 'delete',
+  move: 'move',
+  search: 'search',
+  execute: 'run a command',
+  fetch: 'fetch from the web',
+}
+
+/** A permission card (BUILD §6): the agent waits until the user answers. */
+function PermissionCard({ turnId, req }: { turnId: string; req: PermissionRequest }) {
+  const answer = useAgentSession((s) => s.answerPermission)
+  const find = (prefix: string) => req.options.find((o) => o.kind.startsWith(prefix))
+  const once = find('allow_once') ?? find('allow')
+  // Supervised asks every time, so it offers no "always". Agents without an "always" option
+  // get Beryl's own, which the runner remembers for this chat (`beryl:always`).
+  const access = useAgentSession((s) => s.access)
+  const always =
+    access === 'supervised'
+      ? undefined
+      : (find('allow_always') ?? (once ? { ...once, id: ALWAYS_ID, kind: 'allow_always' } : undefined))
+  const deny = find('reject_once') ?? find('reject')
+  const verb = req.toolKind ? KIND_VERB[req.toolKind] : undefined
+  return (
+    <div
+      role="alertdialog"
+      aria-label="The agent asks for permission"
+      className="rounded-[11px] bg-surface-2 p-3 shadow-[inset_0_0_0_1px_var(--hairline)]"
+    >
+      <p className="text-[11.5px] text-ink-3">{verb ? `Wants to ${verb}` : 'Asks for permission'}</p>
+      <p className="mt-0.5 font-mono text-[11.5px] break-words text-ink">{req.title}</p>
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {once && (
+          <Button variant="ink" size="sm" onClick={() => void answer(turnId, req, once)}>
+            Allow once
+          </Button>
+        )}
+        {always && (
+          <Button size="sm" onClick={() => void answer(turnId, req, always)}>
+            Always for this chat
+          </Button>
+        )}
+        <Button size="sm" onClick={() => void answer(turnId, req, deny ?? null)}>
+          Deny
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** Images waiting in the composer, as small thumbnails with a remove button. */
+function AttachmentStrip() {
+  const { attachments, detach } = useAgentSession(useShallow((s) => ({ attachments: s.attachments, detach: s.detach })))
+  if (attachments.length === 0) return null
+  return (
+    <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+      {attachments.map((a) => (
+        <span
+          key={a.id}
+          className="group relative size-12 overflow-hidden rounded-[8px] shadow-[inset_0_0_0_1px_var(--hairline)]"
+        >
+          <img src={`data:${a.mimeType};base64,${a.data}`} alt={a.name} className="size-full object-cover" />
+          <button
+            type="button"
+            aria-label={`Remove ${a.name}`}
+            onClick={() => detach(a.id)}
+            className="absolute top-0.5 right-0.5 flex size-4 items-center justify-center rounded-full bg-[rgb(0_0_0/0.6)] text-white opacity-0 transition-opacity motion group-hover:opacity-100 focus-visible:opacity-100"
+          >
+            <I.close size={9} />
+          </button>
+        </span>
+      ))}
+    </div>
+  )
+}
+
 /** The composer, after Zeron and Synara: one calm field, grabbed chips, the model picker and a live send/stop disc. */
 function Composer() {
   const { draft, setDraft } = useUi(useShallow((s) => ({ draft: s.draft, setDraft: s.setDraft })))
   const { chips, remove } = useGrab(useShallow((s) => ({ chips: s.chips, remove: s.remove })))
   const { list, chosen, chosenModel, modelsByAgent, efforts } = useAgents()
-  const { activeTurnId, send, cancel } = useAgentSession(
-    useShallow((s) => ({ activeTurnId: s.activeTurnId, send: s.send, cancel: s.cancel })),
+  const { activeTurnId, send, cancel, attach } = useAgentSession(
+    useShallow((s) => ({ activeTurnId: s.activeTurnId, send: s.send, cancel: s.cancel, attach: s.attach })),
   )
   const input = useRef<HTMLTextAreaElement>(null)
+  const filePick = useRef<HTMLInputElement>(null)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const [dropping, setDropping] = useState(false)
+  const addFiles = async (files: File[]) => {
+    if (files.length === 0) return
+    const refused = await attach(files)
+    setRefusal(refused[0] ?? null)
+    input.current?.focus()
+  }
   useEffect(() => {
     if (draft || chips.length > 0) input.current?.focus()
   }, [draft, chips.length])
@@ -385,7 +559,25 @@ function Composer() {
   }
 
   return (
-    <div className="composer agent-composer rounded-[16px]">
+    <section
+      aria-label="Message composer"
+      className={cx('composer agent-composer rounded-[16px]', dropping && 'composer-drop')}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDropping(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        setDropping(false)
+        void addFiles([...e.dataTransfer.files])
+      }}
+    >
+      <AttachmentStrip />
       {chips.length > 0 && (
         <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
           {chips.map((c) => (
@@ -425,11 +617,44 @@ function Composer() {
             submit()
           }
         }}
+        onPaste={(e) => {
+          const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+          if (files.length === 0) return
+          e.preventDefault()
+          void addFiles(files)
+        }}
         aria-label="Message the agent"
         placeholder={currentAgent ? 'Design anything…' : 'Install or connect an agent to start'}
         className="block max-h-40 min-h-14 w-full resize-none bg-transparent px-3.5 pt-3 text-[13.5px] leading-5 text-ink outline-none placeholder:text-ink-3"
       />
+      {refusal && (
+        <p role="status" className="px-3.5 pb-1 text-[11.5px] text-ink-3">
+          {refusal}
+        </p>
+      )}
       <div className="flex items-center gap-1 px-2 pt-1 pb-2">
+        <input
+          ref={filePick}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          multiple
+          hidden
+          onChange={(e) => {
+            void addFiles([...(e.target.files ?? [])])
+            e.target.value = ''
+          }}
+        />
+        <Tip label="Attach images (or paste or drop them)" side="top">
+          <button
+            type="button"
+            aria-label="Attach images"
+            onClick={() => filePick.current?.click()}
+            className="flex size-7 shrink-0 items-center justify-center rounded-control text-ink-3 transition-colors motion hover:bg-[var(--hover)] hover:text-ink"
+          >
+            <I.plus size={16} />
+          </button>
+        </Tip>
+        <AccessPicker agentId={currentAgent?.id} />
         <div className="flex-1" />
         <AgentPicker />
         {activeTurnId ? (
@@ -438,7 +663,7 @@ function Composer() {
               type="button"
               aria-label="Stop agent"
               onClick={() => void cancel()}
-              className="btn-ink flex size-7 items-center justify-center rounded-full"
+              className="btn-ink flex size-7 shrink-0 items-center justify-center rounded-full"
             >
               <span className="size-2.5 rounded-[2px] bg-current" aria-hidden />
             </button>
@@ -451,7 +676,7 @@ function Composer() {
               disabled={!canSend}
               onClick={submit}
               className={cx(
-                'flex size-7 items-center justify-center rounded-full transition-opacity motion',
+                'flex size-7 shrink-0 items-center justify-center rounded-full transition-opacity motion',
                 canSend ? 'btn-ink' : 'send-disc opacity-45',
               )}
             >
@@ -460,7 +685,7 @@ function Composer() {
           </Tip>
         )}
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -487,6 +712,18 @@ function MessageRow({ msg }: { msg: DockMessage }) {
               >
                 #{c.id.slice(0, 6)} {c.name}
               </span>
+            ))}
+          </div>
+        )}
+        {msg.images && msg.images.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-1">
+            {msg.images.map((a) => (
+              <img
+                key={a.id}
+                src={`data:${a.mimeType};base64,${a.data}`}
+                alt={a.name}
+                className="size-16 rounded-[8px] object-cover shadow-[inset_0_0_0_1px_var(--hairline)]"
+              />
             ))}
           </div>
         )}
@@ -536,6 +773,9 @@ function MessageRow({ msg }: { msg: DockMessage }) {
           ))}
         </div>
       )}
+
+      {msg.turnId &&
+        msg.permissions?.map((p) => <PermissionCard key={p.requestId} turnId={msg.turnId ?? ''} req={p} />)}
 
       {msg.text && <div className="text-[12.5px] leading-[19px] whitespace-pre-wrap text-ink">{msg.text}</div>}
 

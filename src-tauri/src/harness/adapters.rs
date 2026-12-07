@@ -58,6 +58,7 @@ pub enum ParsedEvent {
 }
 
 /// Resolves the command line, environment, and temp MCP config for running one turn.
+#[allow(clippy::too_many_arguments)]
 pub fn build_launch(
     agent_id: &str,
     exe_path: &str,
@@ -66,6 +67,7 @@ pub fn build_launch(
     prompt: &str,
     resume_id: Option<&str>,
     mcp: Option<&McpInjection>,
+    access: &str,
 ) -> Result<LaunchSpec, String> {
     let model = model_id.map(str::trim).filter(|m| !m.is_empty());
     // Effort names are short words (`low`, `xhigh`); anything else is ignored.
@@ -85,15 +87,28 @@ pub fn build_launch(
                 "--output-format".into(),
                 "stream-json".into(),
                 "--include-partial-messages".into(),
-                // A canvas chat edits the design through Beryl's tools only: those are allowed,
-                // and the file system and shell are not (BUILD §6, fs and terminal: none).
-                "--permission-mode".into(),
-                "default".into(),
-                "--allowedTools".into(),
-                "mcp__beryl".into(),
-                "--disallowedTools".into(),
-                "Bash,Edit,Write,MultiEdit,NotebookEdit".into(),
             ];
+            // Access modes (BUILD §6) in a headless run, which cannot stop to ask: Beryl's tools
+            // always run; Auto adds reads and searches; Full access runs everything. Anything
+            // a mode leaves out is refused rather than asked.
+            match access {
+                "full" => args.extend(["--permission-mode".into(), "bypassPermissions".into()]),
+                mode => {
+                    let allowed = if mode == "auto" {
+                        "mcp__beryl,Read,Grep,Glob,LS,WebSearch,WebFetch"
+                    } else {
+                        "mcp__beryl"
+                    };
+                    args.extend([
+                        "--permission-mode".into(),
+                        "default".into(),
+                        "--allowedTools".into(),
+                        allowed.into(),
+                        "--disallowedTools".into(),
+                        "Bash,Edit,Write,MultiEdit,NotebookEdit".into(),
+                    ]);
+                }
+            }
             let mut temp_files = Vec::new();
             if let Some(m) = mcp {
                 let cfg_path =
@@ -139,13 +154,15 @@ pub fn build_launch(
         }
 
         "codex" => {
-            // Read-only sandbox: the design changes through Beryl's tools, not the file system.
+            // The design changes through Beryl's tools, so every mode but Full access keeps the
+            // file system read-only; `codex exec` never stops to ask.
+            let sandbox = if access == "full" { "danger-full-access" } else { "read-only" };
             let mut args = vec![
                 "exec".into(),
                 "--json".into(),
                 "--skip-git-repo-check".into(),
                 "--sandbox".into(),
-                "read-only".into(),
+                sandbox.into(),
             ];
             let mut env = Vec::new();
             if let Some(m) = mcp {
@@ -188,8 +205,15 @@ pub fn build_launch(
             }
             args.push(prompt.to_owned());
             let mut env = Vec::new();
+            // `opencode run` cannot ask, so what a mode does not allow is denied.
+            let permission = match access {
+                "full" => json!({ "edit": "allow", "bash": "allow", "webfetch": "allow" }),
+                "auto" => json!({ "edit": "deny", "bash": "deny", "webfetch": "allow" }),
+                _ => json!({ "edit": "deny", "bash": "deny", "webfetch": "deny" }),
+            };
             if let Some(m) = mcp {
                 let cfg = json!({
+                    "permission": permission,
                     "mcp": {
                         "beryl": {
                             "type": "remote",
@@ -202,6 +226,8 @@ pub fn build_launch(
                     }
                 });
                 env.push(("OPENCODE_CONFIG_CONTENT".into(), cfg.to_string()));
+            } else {
+                env.push(("OPENCODE_CONFIG_CONTENT".into(), json!({ "permission": permission }).to_string()));
             }
             Ok(LaunchSpec {
                 program: exe_path.to_owned(),
@@ -279,7 +305,7 @@ pub fn build_launch(
 /// Where an npm `.cmd` shim really points: its bundled `.exe`, or `node` plus a script. Running
 /// that directly keeps prompts away from `cmd.exe`, which would read `"`, `&`, `|` and `%` in
 /// them as shell syntax.
-fn resolve_shim(shim: &std::path::Path) -> Option<(PathBuf, Vec<String>)> {
+pub(crate) fn resolve_shim(shim: &std::path::Path) -> Option<(PathBuf, Vec<String>)> {
     let text = std::fs::read_to_string(shim).ok()?;
     let dir = shim.parent()?;
     let line = text
@@ -361,6 +387,69 @@ pub fn configure_command(spec: &LaunchSpec, cwd: &std::path::Path) -> Result<Com
 }
 
 /// Parses one NDJSON stdout line from a Direct-mode CLI into normalized events.
+/// An ACP launch: the agent speaks ACP; model and effort are chosen as session options.
+pub fn acp_spec(program: String, args: Vec<String>, model: Option<&str>, effort: Option<&str>, prompt: &str) -> LaunchSpec {
+    let mut acp_config = Vec::new();
+    if let Some(m) = model.map(str::trim).filter(|m| !m.is_empty()) {
+        acp_config.push(("model".to_owned(), m.to_owned()));
+    }
+    if let Some(e) = effort.map(str::trim).filter(|e| !e.is_empty()) {
+        acp_config.push(("thought_level".to_owned(), e.to_owned()));
+    }
+    LaunchSpec {
+        program,
+        args,
+        env: vec![],
+        stdin_prompt: Some(prompt.to_owned()),
+        temp_files: vec![],
+        mode: StreamMode::AcpRpc,
+        acp_config,
+    }
+}
+
+/// A tool call's name: its title, unless that is only its kind (`execute`, `other` …).
+fn acp_tool_name(upd: &Value) -> Option<String> {
+    let title = upd.get("title").and_then(Value::as_str)?.trim();
+    let kind = upd.get("kind").and_then(Value::as_str).unwrap_or("");
+    let generic = ["execute", "other", "read", "edit", "search", "fetch", "think", "tool"];
+    (!title.is_empty() && title != kind && !generic.contains(&title)).then(|| title.to_owned())
+}
+
+/// A one-line summary of a tool call's input (`id=… name=…`), so a click can select the layer.
+fn acp_tool_summary(upd: &Value) -> String {
+    let Some(input) = upd.get("rawInput").and_then(Value::as_object) else {
+        return String::new();
+    };
+    // A plain-words description the agent gave, if any; else the command, path or query;
+    // else the short fields as `key=value`.
+    let words = |keys: &[&str]| {
+        keys.iter().find_map(|k| {
+            input
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(k))
+                .and_then(|(_, v)| v.as_str())
+                .map(|s| s.lines().next().unwrap_or("").trim().to_owned())
+                .filter(|s| !s.is_empty())
+        })
+    };
+    if let Some(s) = words(&["toolSummary", "description", "summary"])
+        .or_else(|| words(&["command", "commandLine", "cmd", "path", "file_path", "filePath", "url", "query", "pattern"]))
+    {
+        return s.chars().take(140).collect();
+    }
+    let mut parts = Vec::new();
+    for (k, v) in input {
+        let text = match v {
+            Value::String(s) => s.lines().next().unwrap_or("").to_owned(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            _ => continue,
+        };
+        parts.push(format!("{k}={}", text.chars().take(40).collect::<String>()));
+    }
+    parts.join(" ").chars().take(140).collect()
+}
+
 pub fn parse_line(mode: StreamMode, line: &str) -> Vec<ParsedEvent> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
@@ -710,15 +799,10 @@ fn parse_acp(v: &Value) -> Vec<ParsedEvent> {
                 .and_then(Value::as_str)
                 .unwrap_or("tool")
                 .to_owned();
-            let name = upd
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("tool")
-                .to_owned();
             out.push(ParsedEvent::ToolUse {
                 id,
-                name,
-                summary: String::new(),
+                name: acp_tool_name(upd).unwrap_or_else(|| "tool".into()),
+                summary: acp_tool_summary(upd),
             });
         }
         "tool_call_update" => {
@@ -727,6 +811,10 @@ fn parse_acp(v: &Value) -> Vec<ParsedEvent> {
                 .and_then(Value::as_str)
                 .unwrap_or("tool")
                 .to_owned();
+            // Agents often name the tool and fill its input only in a later update.
+            if let Some(name) = acp_tool_name(upd) {
+                out.push(ParsedEvent::ToolUse { id: id.clone(), name, summary: acp_tool_summary(upd) });
+            }
             if let Some(status) = upd.get("status").and_then(Value::as_str)
                 && matches!(status, "completed" | "failed")
             {
@@ -798,6 +886,23 @@ pub fn launch_sign_in_terminal(agent_id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Direct mode follows the thread's access mode in each CLI's own terms.
+    #[test]
+    fn direct_access_modes() {
+        let args = |agent: &str, access: &str| build_launch(agent, "x", None, None, "hi", None, None, access).unwrap();
+        let claude = args("claude", "auto-edits").args.join(" ");
+        assert!(claude.contains("--allowedTools mcp__beryl --disallowedTools Bash"));
+        assert!(args("claude", "auto").args.join(" ").contains("mcp__beryl,Read,Grep"));
+        assert!(args("claude", "full").args.join(" ").contains("--permission-mode bypassPermissions"));
+        assert!(!args("claude", "full").args.join(" ").contains("--disallowedTools"));
+        assert!(args("codex", "supervised").args.join(" ").contains("--sandbox read-only"));
+        assert!(args("codex", "full").args.join(" ").contains("--sandbox danger-full-access"));
+        let oc = |access: &str| args("opencode", access).env[0].1.clone();
+        assert!(oc("supervised").contains(r#""bash":"deny""#));
+        assert!(oc("auto").contains(r#""webfetch":"allow""#));
+        assert!(oc("full").contains(r#""bash":"allow""#));
+    }
 
     #[test]
     fn parses_claude_stream_events_and_tool_calls() {

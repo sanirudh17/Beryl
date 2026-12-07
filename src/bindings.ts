@@ -88,6 +88,12 @@ export const commands = {
 	agentsModels: (agentId: string | null, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<AgentModels_Serialize[]>("agents_models", { agentId, force }, options),
 	agentSend: (req: AgentTurnRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AgentTurnAck>("agent_send", { req }, options),
 	agentCancel: (turnId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_cancel", { turnId }, options),
+	/**  Answers a permission card: the option the user chose, or none to decline. */
+	agentPermission: (turnId: string, requestId: string, optionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_permission", { turnId, requestId, optionId }, options),
+	/**  Which agents speak ACP here, natively or through an installed registry adapter. */
+	acpSupport: (options?: InvokeOptions) => __TAURI_INVOKE<AcpSupport_Serialize[]>("acp_support", undefined, options),
+	/**  Installs an agent's ACP adapter from the ACP Registry (npm). The UI asks first. */
+	acpInstall: (agentId: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("acp_install", { agentId }, options),
 	agentSessionsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AgentManagerStatus>("agent_sessions_status", undefined, options),
 	agentSignIn: (agentId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_sign_in", { agentId }, options),
 };
@@ -113,6 +119,28 @@ export type Accent_Serialize = {
 	preset: AccentPreset,
 	/**  OKLCH hue in whole degrees (0–359), used when `preset` is `Custom`. */
 	customHue: number,
+};
+
+export type AcpSupport = AcpSupport_Serialize | AcpSupport_Deserialize;
+
+export type AcpSupport_Deserialize = {
+	agentId: string,
+	/**  The agent's own CLI speaks ACP. */
+	native: boolean,
+	/**  The npm package that adds ACP, for agents that need one. */
+	adapter?: string | null,
+	/**  The adapter's installed version, if installed. */
+	installed?: string | null,
+};
+
+export type AcpSupport_Serialize = {
+	agentId: string,
+	/**  The agent's own CLI speaks ACP. */
+	native: boolean,
+	/**  The npm package that adds ACP, for agents that need one. */
+	adapter: string | null,
+	/**  The adapter's installed version, if installed. */
+	installed: string | null,
 };
 
 /**  One supported agent, as Settings and the agent picker show it. */
@@ -215,6 +243,14 @@ export type AgentTurnRequest_Deserialize = {
 	prompt: string,
 	projectDir?: string | null,
 	resumeId?: string | null,
+	/**  `acp` (the default where the agent has an ACP side) or `direct`. */
+	protocol?: string | null,
+	/**  The thread's access mode: `supervised`, `auto-edits` (the canvas default), `auto`, `full`. */
+	access?: string | null,
+	/**  Tool calls the user allowed "always" in this thread. */
+	allowedTools?: string[] | null,
+	/**  Images attached to the message. */
+	images?: ImageAttachment[] | null,
 };
 
 export type AgentTurnRequest_Serialize = {
@@ -225,6 +261,14 @@ export type AgentTurnRequest_Serialize = {
 	prompt: string,
 	projectDir: string | null,
 	resumeId: string | null,
+	/**  `acp` (the default where the agent has an ACP side) or `direct`. */
+	protocol: string | null,
+	/**  The thread's access mode: `supervised`, `auto-edits` (the canvas default), `auto`, `full`. */
+	access: string | null,
+	/**  Tool calls the user allowed "always" in this thread. */
+	allowedTools: string[] | null,
+	/**  Images attached to the message. */
+	images: ImageAttachment[] | null,
 };
 
 export type AppearanceEnv = AppearanceEnv_Serialize | AppearanceEnv_Deserialize;
@@ -447,6 +491,12 @@ export type GlassBlocker = "windows10" | "transparencyOff" | "batterySaver" | "h
 
 /**  How a change reads to a person (BUILD §11 change review). */
 export type Group = "added" | "removed" | "text" | "layout" | "colour" | "other";
+
+export type ImageAttachment = {
+	mimeType: string,
+	/**  Base64, without a `data:` prefix. */
+	data: string,
+};
 
 export type Kind = "frame" | "el" | "text" | "svg" | "instance";
 

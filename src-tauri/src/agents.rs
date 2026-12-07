@@ -104,6 +104,11 @@ fn cache() -> &'static Mutex<HashMap<String, CachedEntry>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Where `command` is on `PATH`, as the shell would find it.
+pub fn which(command: &str) -> Option<PathBuf> {
+    find_on_path(command, &std::env::var_os("PATH").unwrap_or_default(), &extensions())
+}
+
 /// The first file on `PATH` that runs as `command` (on Windows, with any of `PATHEXT`).
 fn find_on_path(command: &str, path: &std::ffi::OsStr, exts: &[String]) -> Option<PathBuf> {
     std::env::split_paths(path).find_map(|dir| {
@@ -615,26 +620,19 @@ async fn read_rpc_response(
 }
 
 /// Choose only cached-login authentication methods when an ACP server lists authMethods.
-fn cached_auth_methods(init_result: &Value) -> Vec<String> {
-    let Some(methods) = init_result.get("authMethods").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for m in methods {
-        let Some(id) = m.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        let lower = id.to_ascii_lowercase();
-        if lower == "cached_token"
-            || lower.contains("cached")
-            || lower.contains("oauth")
-            || lower.contains("login")
-            || lower == "agent-platform"
-        {
-            out.push(id.to_owned());
-        }
-    }
-    out
+pub(crate) fn cached_auth_methods(init_result: &Value) -> Vec<String> {
+    // Only a stored token (Grok `cached_token`). Methods named "login" or "oauth" start an
+    // interactive sign-in (OpenCode runs `opencode auth login`, Antigravity opens Google), and a
+    // method that wants a provider key is never used.
+    init_result
+        .get("authMethods")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("id").and_then(Value::as_str))
+        .filter(|id| id.to_ascii_lowercase().contains("cached"))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Parse models from an ACP `session/new` response (`models.availableModels` and/or `configOptions`).

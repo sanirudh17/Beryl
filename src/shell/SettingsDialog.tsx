@@ -11,7 +11,7 @@ import * as Slider from '@radix-ui/react-slider'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import mark from '../../assets/brand/beryl-mark.svg'
-import { type AccentPreset, type CanvasBgPreset, commands } from '../bindings'
+import { type AccentPreset, type AcpSupport, type CanvasBgPreset, commands } from '../bindings'
 import { backend, type RecentItem } from '../doc/backend'
 import { inTauri, useSettings } from '../state/settings'
 import { type SettingsSection, TOOLS, useUi } from '../state/ui'
@@ -537,6 +537,81 @@ function CopyField({ value, label }: { value: string; label: string }) {
   )
 }
 
+/**
+ * How each installed agent connects (BUILD §6): ACP by default. Claude Code, Codex and Pi speak
+ * ACP through an adapter from the ACP Registry, installed only when the user confirms; until then
+ * they run in Direct mode.
+ */
+function AgentProtocols({ agents }: { agents: { id: string; name: string }[] }) {
+  const [support, setSupport] = useState<AcpSupport[] | null>(null)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<{ id: string; text: string } | null>(null)
+  const refresh = () => {
+    if (inTauri) void commands.acpSupport().then(setSupport)
+  }
+  useEffect(refresh, [])
+  if (!inTauri || !support || agents.length === 0) return null
+  const install = async (id: string) => {
+    setConfirming(null)
+    setBusy(id)
+    setError(null)
+    try {
+      await commands.acpInstall(id)
+    } catch (e) {
+      setError({ id, text: String(e) })
+    }
+    setBusy(null)
+    refresh()
+  }
+  return (
+    <Section title="Connection">
+      <div className="divide-y divide-hairline">
+        {agents.map((a) => {
+          const s = support.find((x) => x.agentId === a.id)
+          if (!s) return null
+          const acp = s.native || !!s.installed
+          return (
+            <div key={a.id} className="px-4 py-2.5">
+              <div className="flex min-h-8 items-center gap-3">
+                <AgentMark id={a.id} size={20} bare />
+                <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{a.name}</span>
+                {acp ? (
+                  <span className="text-[11.5px] text-ink-2">ACP{s.installed ? ` · adapter ${s.installed}` : ''}</span>
+                ) : busy === a.id ? (
+                  <span className="text-[11.5px] text-ink-3">Installing…</span>
+                ) : confirming !== a.id ? (
+                  <>
+                    <span className="text-[11.5px] text-ink-3">Direct</span>
+                    <Button size="sm" onClick={() => setConfirming(a.id)}>
+                      Use ACP
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+              {confirming === a.id && s.adapter && (
+                <div className="mt-1.5 flex items-center gap-2 rounded-[9px] bg-surface-2 px-3 py-2 shadow-[inset_0_0_0_1px_var(--hairline)]">
+                  <p className="min-w-0 flex-1 text-[11.5px] leading-4 text-ink-2">
+                    Downloads <span className="font-mono text-ink">{s.adapter}</span> from npm, the version the ACP
+                    Registry names, into Beryl’s data folder. It signs in with your existing {a.name} login.
+                  </p>
+                  <Button size="sm" onClick={() => setConfirming(null)}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" variant="ink" onClick={() => void install(a.id)}>
+                    Install
+                  </Button>
+                </div>
+              )}
+              {error?.id === a.id && <p className="mt-1 text-[11.5px] text-ink-2">Could not install: {error.text}</p>}
+            </div>
+          )
+        })}
+      </div>
+    </Section>
+  )
+}
+
 function Agents() {
   const { settings, update } = useSettings()
   const { list, chosen, load, choose } = useAgents()
@@ -635,6 +710,8 @@ function Agents() {
           </div>
         ) : null}
       </Section>
+
+      <AgentProtocols agents={installed} />
 
       <Section
         title="Local MCP server"
