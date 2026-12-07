@@ -81,6 +81,9 @@ OpenPencil — https://github.com/open-pencil/open-pencil — MIT
   Copyright (c) 2026 Danila Poyarkov and OpenPencil contributors.
   Ported: the design lint rule set, rule ids, thresholds, spacing and radius scales and presets
   (packages/core/src/lint), rewritten for HTML in src-tauri/src/mcp/lint.rs.
+  Inspiration (step 9b): packages/collab/ peer-to-peer Yjs/y-protocols presence and follow-mode
+  patterns informed src-tauri/crates/sync/ (written from scratch in Rust on yrs::sync, str0m,
+  mdns-sd and XChaCha20-Poly1305).
   Planned (step 13): open-pencil-fig crate; packages/fig encoder port.
 
 ibelick/skills — https://github.com/ibelick/skills — MIT

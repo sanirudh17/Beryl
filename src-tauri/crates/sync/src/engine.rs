@@ -213,12 +213,16 @@ impl SyncEngine {
                 self.handle_page_sync(project, from_peer, &page_id, sm, &mut h)?;
             }
             WireMsg::Awareness(mut state) => {
-                // Pin sender identity to the authenticated packet sender.
-                state.peer_id = from_peer.to_owned();
-                if let Some(p) = self.peers.get(from_peer) {
+                // On the host, pin sender identity to the authenticated packet sender so a guest
+                // cannot spoof another peer; on guests, the host relays other peers' awareness so
+                // keep the host-verified `state.peer_id`.
+                if self.is_host() || state.peer_id.is_empty() {
+                    state.peer_id = from_peer.to_owned();
+                }
+                if let Some(p) = self.peers.get(&state.peer_id) {
                     state.role = p.role;
                 }
-                self.awareness.insert(from_peer.to_owned(), state.clone());
+                self.awareness.insert(state.peer_id.clone(), state.clone());
                 if self.is_host() {
                     h.outbound.push(Outbound {
                         to: None,

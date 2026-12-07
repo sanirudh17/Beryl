@@ -7,14 +7,22 @@
 //!   nonces, authenticated headers and a sliding replay window per `(peer, epoch)`.
 //! - `engine`: transport-agnostic `yrs::sync` state machine over `beryl_core::project::Project`,
 //!   enforcing host-side view/comment/edit permissions, cycle/orphan repair, and peer awareness.
+//! - `mdns`: LAN room discovery (`_beryl-room._tcp.local.`) via `mdns-sd`.
+//! - `webrtc`: peer-to-peer WebRTC data channels via `str0m` + `beryl-relay` signalling.
+//! - `room`: live `RoomHost` and `RoomGuest` sessions with key-rotating revocation.
 
 pub mod crypto;
 pub mod engine;
+pub mod mdns;
 pub mod protocol;
+pub mod room;
+pub mod webrtc;
 
 pub use crypto::{CryptoError, RoomCipher, RoomKey};
 pub use engine::{DropReason, EngineError, Handled, Outbound, SyncEngine};
+pub use mdns::{LanRoomAdvert, MdnsAdvertiser, discover_lan_rooms};
 pub use protocol::{
     AgentAwareness, AwarenessState, ControlMsg, InviteLink, PeerInfo, Point, Role, Viewport,
     WireError, WireMsg,
 };
+pub use room::{GuestConfig, HostConfig, ProjectStore, RoomEvent, RoomGuest, RoomHost};
