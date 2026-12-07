@@ -3,13 +3,14 @@
 
 import * as Tabs from '@radix-ui/react-tabs'
 import { useShallow } from 'zustand/react/shallow'
+import { grabSelection } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
 import { Design } from '../panels/Design'
 import { Prop, Section } from '../panels/fields'
 import { useSettings } from '../state/settings'
 import { type RightTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Empty, IconTile, ResizeHandle, Segmented } from '../ui/kit'
+import { Button, Empty, IconTile, Kbd, ResizeHandle, Segmented } from '../ui/kit'
 import { chromeVars, resolveTheme } from '../ui/theme'
 import { IslandTabs } from './LeftIsland'
 
@@ -62,7 +63,27 @@ export function Inspector() {
         <IslandTabs tabs={TABS} value={rightTab} />
         <Tabs.Content value="design" className="min-h-0 flex-1 overflow-auto outline-none">
           {hasSelection ? (
-            <Design />
+            <>
+              <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={I.sparkles}
+                  className="w-full justify-between"
+                  onClick={() => {
+                    grabSelection()
+                    update((s) => ({
+                      ...s,
+                      panels: { ...s.panels, dock: { ...s.panels.dock, open: true, mode: 'docked' } },
+                    }))
+                  }}
+                >
+                  <span className="flex-1 text-left">Grab for agent</span>
+                  <Kbd>Ctrl Shift G</Kbd>
+                </Button>
+              </div>
+              <Design />
+            </>
           ) : (
             <>
               <Section title="Page">

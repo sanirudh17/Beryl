@@ -5,6 +5,7 @@ import * as Tabs from '@radix-ui/react-tabs'
 import { useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useDoc } from '../doc/store'
+import { Assets } from '../panels/Assets'
 import { Layers } from '../panels/Layers'
 import { Pages } from '../panels/Pages'
 import { useSettings } from '../state/settings'
@@ -151,10 +152,8 @@ export function LeftIsland() {
           </div>
         </Tabs.Content>
 
-        <Tabs.Content value="assets" className="min-h-0 flex-1 overflow-auto outline-none">
-          <Empty art={<IconTile icon={I.assets} />} title="No components yet">
-            Components, icons and images you add to this project collect here.
-          </Empty>
+        <Tabs.Content value="assets" className="flex min-h-0 flex-1 flex-col outline-none">
+          <Assets />
         </Tabs.Content>
 
         <Tabs.Content value="code" className="min-h-0 flex-1 overflow-auto outline-none">

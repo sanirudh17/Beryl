@@ -483,4 +483,30 @@ export const TASKS = [
       expect(ok.json?.refused !== true && ok.json?.family === 'Eval Geist', 'OFL font installed')
     },
   },
+  {
+    name: 'design kits return sanitized zero-drop pattern blueprints',
+    async run(t) {
+      const kits = await t.call('list_design_kits', {})
+      expect(Array.isArray(kits.json?.kits) && kits.json.kits.length >= 6, 'all 6 design kits listed')
+      const pat = await t.call('get_design_pattern', { id: 'openui-kpi-strip', theme: 'dark' })
+      expect(pat.json?.html?.includes('tabular-nums'), 'pattern HTML returned')
+      const f = await t.frame(pat.json.html, { w: 960, h: 240 })
+      const html = await t.html(f)
+      expect(html.includes('Net revenue') && html.includes('<svg'), 'pattern rendered cleanly in frame')
+    },
+  },
+  {
+    name: 'mirror_frame serves live loopback HTML preview',
+    async run(t) {
+      const f = await t.frame('<div data-b-name="MirrorBox" style="padding:24px"><h1>Live Mirror</h1></div>', {
+        w: 640,
+        h: 360,
+      })
+      const m = await t.call('mirror_frame', { id: f })
+      expect(m.json?.url?.startsWith('http://127.0.0.1:'), 'loopback mirror URL returned')
+      const res = await fetch(m.json.rawUrl)
+      const body = await res.text()
+      expect(res.ok && body.includes('Live Mirror'), 'live raw HTML fetched from mirror server')
+    },
+  },
 ]

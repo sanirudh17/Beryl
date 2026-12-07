@@ -448,6 +448,8 @@ const SHORTCUTS: { title: string; rows: [string, string][] }[] = [
     rows: [
       ['Command palette', 'Ctrl K'],
       ['Agent dock', 'Ctrl J'],
+      ['Grab layer for agent', 'Ctrl Shift G'],
+      ['Live browser mirror', 'Shift Space'],
       ['Hide or show panels', 'Ctrl \\'],
       ['Zoom in', 'Ctrl ='],
       ['Zoom out', 'Ctrl -'],

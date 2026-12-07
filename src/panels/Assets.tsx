@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Left island Assets tab: native Design Kits & Patterns browser (Keyline/Frost UI, Apple HIG,
+ * shadcn/HeroUI/ui-sdk, OpenUI/OpenDashboards, AI Canvas, Agentation handoff) plus Beryl's
+ * curated offline Backgrounds library. One click inserts into the selected frame or creates a
+ * cleanly sized frame on the canvas.
+ */
+
+import { useEffect, useMemo, useState } from 'react'
+import { type BackgroundItem, commands, type DesignKit, type DesignPatternMeta } from '../bindings'
+import { useSel } from '../canvas/selection'
+import { useDoc } from '../doc/store'
+import { toBox } from '../doc/types'
+import { inTauri, useSettings } from '../state/settings'
+import { I } from '../ui/icons'
+import { cx, Segmented } from '../ui/kit'
+import { resolveTheme } from '../ui/theme'
+
+const PREVIEW_KITS: DesignKit[] = [
+  {
+    id: 'keyline-frost',
+    name: 'Keyline & Frost UI',
+    category: 'surfaces',
+    summary: '1 px specular keylines, frosted translucent layers, and dark rim highlights.',
+    inspiration: 'Keyline & Frost UI',
+    rules: [],
+    patternIds: ['frost-glass-nav', 'frost-bento-card'],
+  },
+  {
+    id: 'openui-dashboards',
+    name: 'OpenUI & OpenDashboards',
+    category: 'data',
+    summary: 'Operational KPI strips, pure-SVG area charts, and dense tabular analytics.',
+    inspiration: 'OpenUI & OpenDashboards',
+    rules: [],
+    patternIds: ['openui-kpi-strip', 'openui-area-chart-card', 'openui-data-table'],
+  },
+]
+
+const PREVIEW_PATTERNS: DesignPatternMeta[] = [
+  {
+    id: 'frost-glass-nav',
+    kitId: 'keyline-frost',
+    name: 'Frost Keyline Navbar',
+    category: 'surfaces',
+    summary: 'Floating 1 px specular-keyline frosted navigation bar.',
+    defaultWidth: 960,
+    defaultHeight: 72,
+    tags: ['nav', 'frost', 'glass'],
+  },
+  {
+    id: 'openui-kpi-strip',
+    kitId: 'openui-dashboards',
+    name: 'OpenDashboards KPI Strip',
+    category: 'data',
+    summary: '3-up KPI metric strip with tabular deltas and inline SVG sparklines.',
+    defaultWidth: 920,
+    defaultHeight: 168,
+    tags: ['kpi', 'dashboard', 'sparkline'],
+  },
+]
+
+const PREVIEW_GROUNDS: BackgroundItem[] = [
+  {
+    id: 'studio-fog',
+    name: 'Studio Fog',
+    mood: 'calm',
+    theme: 'light',
+    palette: ['#F7F8FA', '#EBF0F7', '#FFFFFF'],
+    textColor: '#111315',
+    css: 'radial-gradient(120% 80% at 15% 10%, rgba(226, 236, 250, 0.72) 0%, rgba(247, 248, 250, 0) 60%), linear-gradient(180deg, #F9FAFB 0%, #F1F3F6 100%)',
+  },
+  {
+    id: 'obsidian-bloom',
+    name: 'Obsidian Bloom',
+    mood: 'dark',
+    theme: 'dark',
+    palette: ['#0B0D12', '#131926', '#22304D'],
+    textColor: '#F3F4F6',
+    css: 'radial-gradient(100% 70% at 20% 0%, rgba(56, 102, 184, 0.24) 0%, rgba(11, 13, 18, 0) 60%), linear-gradient(180deg, #0D1017 0%, #090B10 100%)',
+  },
+]
+
+function nextFrameOrigin(): { x: number; y: number } {
+  const { nodes, children } = useDoc.getState()
+  const frames = (children.get('') ?? []).map((id) => nodes.get(id)).filter((n) => n?.frame)
+  if (frames.length === 0) return { x: 80, y: 80 }
+  let maxRight = Number.NEGATIVE_INFINITY
+  let minTop = Number.POSITIVE_INFINITY
+  for (const f of frames) {
+    const b = toBox(f?.frame)
+    maxRight = Math.max(maxRight, b.x + b.w)
+    minTop = Math.min(minTop, b.y)
+  }
+  return { x: Math.round(maxRight + 96), y: Math.round(minTop) }
+}
+
+function activeFrameId(): string | null {
+  const sel = useSel.getState().ids[0]
+  if (!sel) return null
+  const n = useDoc.getState().nodes.get(sel)
+  if (!n) return null
+  return n.frame ? n.id : (n.root ?? null)
+}
+
+export function Assets() {
+  const settings = useSettings((s) => s.settings)
+  const env = useSettings((s) => s.env)
+  const appTheme = resolveTheme(settings, env)
+  const [view, setView] = useState<'kits' | 'grounds'>('kits')
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(appTheme)
+  const [query, setQuery] = useState('')
+  const [kits, setKits] = useState<DesignKit[]>(inTauri ? [] : PREVIEW_KITS)
+  const [patterns, setPatterns] = useState<DesignPatternMeta[]>(inTauri ? [] : PREVIEW_PATTERNS)
+  const [grounds, setGrounds] = useState<BackgroundItem[]>(inTauri ? [] : PREVIEW_GROUNDS)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setThemeMode(appTheme)
+  }, [appTheme])
+
+  useEffect(() => {
+    if (!inTauri) return
+    void Promise.all([commands.designKitsList(), commands.designPatternsList(), commands.backgroundsList(null)])
+      .then(([k, p, b]) => {
+        setKits(k)
+        setPatterns(p)
+        setGrounds(b)
+      })
+      .catch(() => {})
+  }, [])
+
+  const q = query.trim().toLowerCase()
+  const filteredPatterns = useMemo(() => {
+    if (!q) return patterns
+    return patterns.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.summary.toLowerCase().includes(q) ||
+        p.kitId.toLowerCase().includes(q) ||
+        p.tags.some((t) => t.toLowerCase().includes(q)),
+    )
+  }, [patterns, q])
+
+  const filteredGrounds = useMemo(() => {
+    if (!q) return grounds
+    return grounds.filter(
+      (g) => g.name.toLowerCase().includes(q) || g.mood.toLowerCase().includes(q) || g.theme.toLowerCase().includes(q),
+    )
+  }, [grounds, q])
+
+  const insertPattern = async (pat: DesignPatternMeta) => {
+    setBusyId(pat.id)
+    try {
+      let html = ''
+      let w = pat.defaultWidth ?? 640
+      let h = pat.defaultHeight ?? 360
+      if (inTauri) {
+        const res = await commands.designPatternHtml(pat.id, themeMode)
+        html = res.html
+        w = res.defaultWidth ?? w
+        h = res.defaultHeight ?? h
+      } else {
+        html = `<section data-b-name="${pat.name}" style="padding:24px;border-radius:16px;background:${themeMode === 'dark' ? '#14161b' : '#ffffff'};color:${themeMode === 'dark' ? '#f8fafc' : '#0f172a'};font-family:Geist,sans-serif"><h3 style="margin:0">${pat.name}</h3><p style="margin:8px 0 0;opacity:0.75">${pat.summary}</p></section>`
+      }
+      const doc = useDoc.getState()
+      const targetFrame = activeFrameId()
+      if (targetFrame) {
+        const r = await doc.ops(targetFrame, [{ op: 'insert_html', parent: targetFrame, html, position: 'last' }])
+        if (r?.created?.[0]) useSel.getState().set([r.created[0]])
+        doc.say(`Inserted ${pat.name}`, 'info')
+      } else {
+        const { x, y } = nextFrameOrigin()
+        const pad = 48
+        const frameId = await doc.createFrame({ x, y, w: w + pad * 2, h: h + pad * 2 }, pat.name)
+        if (frameId) {
+          const ground = themeMode === 'dark' ? '#0b0d12' : '#f4f6f8'
+          await doc.ops(frameId, [
+            {
+              op: 'set_styles',
+              id: frameId,
+              styles: {
+                background: ground,
+                padding: `${pad}px`,
+                display: 'flex',
+                'align-items': 'center',
+                'justify-content': 'center',
+              },
+            },
+            { op: 'insert_html', parent: frameId, html, position: 'last' },
+          ])
+          useSel.getState().set([frameId])
+          doc.say(`Created ${pat.name} frame`, 'info')
+        }
+      }
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const applyGround = async (bg: BackgroundItem) => {
+    setBusyId(bg.id)
+    try {
+      const doc = useDoc.getState()
+      const targetFrame = activeFrameId()
+      if (targetFrame) {
+        await doc.ops(targetFrame, [
+          { op: 'set_styles', id: targetFrame, styles: { background: bg.css, color: bg.textColor } },
+        ])
+        doc.say(`Applied ${bg.name} background`, 'info')
+      } else {
+        const { x, y } = nextFrameOrigin()
+        const frameId = await doc.createFrame({ x, y, w: 1280, h: 760 }, bg.name)
+        if (frameId) {
+          await doc.ops(frameId, [
+            { op: 'set_styles', id: frameId, styles: { background: bg.css, color: bg.textColor, padding: '64px' } },
+          ])
+          useSel.getState().set([frameId])
+          doc.say(`Created ${bg.name} canvas`, 'info')
+        }
+      }
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const kitById = useMemo(() => new Map(kits.map((k) => [k.id, k])), [kits])
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-1.5 px-2 pb-2">
+        <div className="flex-1">
+          <Segmented
+            label="Asset library"
+            size="sm"
+            stretch
+            value={view}
+            onChange={(v) => setView(v as 'kits' | 'grounds')}
+            options={[
+              { value: 'kits', label: 'Design kits' },
+              { value: 'grounds', label: 'Grounds' },
+            ]}
+          />
+        </div>
+        {view === 'kits' && (
+          <button
+            type="button"
+            onClick={() => setThemeMode((t) => (t === 'dark' ? 'light' : 'dark'))}
+            title={`Insert ${themeMode} blueprints`}
+            aria-label={`Blueprint theme: ${themeMode}`}
+            className="flex h-7 items-center gap-1 rounded-control bg-surface-2 px-2 text-[11px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:text-ink"
+          >
+            {themeMode === 'dark' ? <I.moon size={12} /> : <I.sun size={12} />}
+            <span className="capitalize">{themeMode}</span>
+          </button>
+        )}
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
+        {view === 'kits' ? (
+          filteredPatterns.length === 0 ? (
+            <p className="px-2 py-6 text-center text-[12px] text-ink-3">No patterns match “{query}”.</p>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              {filteredPatterns.map((pat) => {
+                const kit = kitById.get(pat.kitId)
+                return (
+                  <button
+                    key={pat.id}
+                    type="button"
+                    disabled={busyId === pat.id}
+                    onClick={() => void insertPattern(pat)}
+                    className="group flex flex-col gap-1 rounded-[9px] bg-surface-2 p-2.5 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-50"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[12px] font-medium text-ink">{pat.name}</span>
+                      <I.plus
+                        size={13}
+                        className="shrink-0 text-ink-3 transition-colors motion group-hover:text-accent"
+                      />
+                    </div>
+                    <p className="line-clamp-2 text-[11px] leading-[15px] text-ink-3">{pat.summary}</p>
+                    <div className="mt-0.5 flex items-center justify-between gap-2 text-[10.5px] text-ink-3">
+                      <span className="truncate">{kit?.name ?? pat.kitId}</span>
+                      <span className="t-num shrink-0 font-mono">
+                        {Math.round(pat.defaultWidth ?? 0)}×{Math.round(pat.defaultHeight ?? 0)}
+                      </span>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5">
+            {filteredGrounds.map((bg) => (
+              <button
+                key={bg.id}
+                type="button"
+                disabled={busyId === bg.id}
+                onClick={() => void applyGround(bg)}
+                className="group flex flex-col overflow-hidden rounded-[9px] bg-surface-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-50"
+              >
+                <span
+                  className="block h-14 w-full border-b border-hairline"
+                  style={{ background: bg.css }}
+                  aria-hidden
+                />
+                <span className="px-2 py-1.5">
+                  <span className="block truncate text-[11.5px] font-medium text-ink">{bg.name}</span>
+                  <span className={cx('block text-[10px] text-ink-3 capitalize')}>{bg.mood}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="p-2">
+        <label className="flex h-8 items-center gap-2 rounded-control bg-surface-2 px-2.5 text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
+          <I.search size={14} />
+          <input
+            placeholder={view === 'kits' ? 'Search kits & patterns' : 'Filter backgrounds'}
+            aria-label="Search assets"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
+          />
+        </label>
+      </div>
+    </div>
+  )
+}

@@ -7,6 +7,7 @@
 import * as RTooltip from '@radix-ui/react-tooltip'
 import { useEffect, useRef } from 'react'
 import { AskDialog, useMcpBridge } from '../agents/bridge'
+import { grabSelection } from '../canvas/grab'
 import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
@@ -71,10 +72,21 @@ function useShortcuts() {
         } else if (e.key === '=' || e.key === '+') {
           e.preventDefault()
           ui.setView({ zoom: ui.zoom * 1.25 })
+        } else if (e.key.toLowerCase() === 'g' && e.shiftKey) {
+          e.preventDefault()
+          const grabbed = grabSelection()
+          if (grabbed.length > 0) {
+            update((s) => ({ ...s, panels: { ...s.panels, dock: { ...s.panels.dock, open: true, mode: 'docked' } } }))
+          }
         } else if (e.key === '-') {
           e.preventDefault()
           ui.setView({ zoom: ui.zoom / 1.25 })
         }
+        return
+      }
+      if (e.shiftKey && e.code === 'Space' && !e.altKey && !e.metaKey && !isTyping(e) && !ui.settingsOpen) {
+        e.preventDefault()
+        window.dispatchEvent(new Event('beryl:mirror'))
         return
       }
       if (e.altKey || e.metaKey || e.shiftKey || isTyping(e) || ui.settingsOpen || ui.paletteOpen) return

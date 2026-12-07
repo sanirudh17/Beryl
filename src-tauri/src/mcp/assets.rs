@@ -632,6 +632,24 @@ pub fn list_backgrounds(mood: Option<&str>) -> Value {
     })
 }
 
+/// One curated offline background item for the Assets browser and MCP.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundItem {
+    pub id: String,
+    pub name: String,
+    pub mood: String,
+    pub theme: String,
+    pub palette: Vec<String>,
+    pub text_color: String,
+    pub css: String,
+}
+
+pub fn all_backgrounds(mood: Option<&str>) -> Vec<BackgroundItem> {
+    let val = list_backgrounds(mood);
+    serde_json::from_value(val["backgrounds"].clone()).unwrap_or_default()
+}
+
 fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {

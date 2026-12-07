@@ -75,6 +75,13 @@ export const commands = {
 	projectFonts: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFont[]>("project_fonts", { project }, options),
 	/**  Resolves a `beryl-asset:` filename in `<project>/assets/` to a data URL for sandboxed frames. */
 	projectAssetData: (project: string, filename: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("project_asset_data", { project, filename }, options),
+	designKitsList: (options?: InvokeOptions) => __TAURI_INVOKE<DesignKit[]>("design_kits_list", undefined, options),
+	designPatternsList: (options?: InvokeOptions) => __TAURI_INVOKE<DesignPatternMeta[]>("design_patterns_list", undefined, options),
+	designPatternHtml: (id: string, theme: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DesignPatternPayload>("design_pattern_html", { id, theme }, options),
+	backgroundsList: (mood: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BackgroundItem[]>("backgrounds_list", { mood }, options),
+	mirrorFrame: (project: string, page: string, frame: string, options?: InvokeOptions) => __TAURI_INVOKE<MirrorInfo>("mirror_frame", { project, page, frame }, options),
+	/**  Opens a loopback Beryl live-mirror URL in the default browser (refuses non-loopback URLs). */
+	openMirrorUrl: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_mirror_url", { url }, options),
 	/**  The supported agents and which are installed on this computer. */
 	agentsDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentInfo_Serialize[]>("agents_detect", undefined, options),
 	/**  Discover live models for one agent or all installed agents. */
@@ -190,6 +197,17 @@ export type AppearanceEnv_Serialize = {
 	glassBlocker: GlassBlocker | null,
 };
 
+/**  One curated offline background item for the Assets browser and MCP. */
+export type BackgroundItem = {
+	id: string,
+	name: string,
+	mood: string,
+	theme: string,
+	palette: string[],
+	textColor: string,
+	css: string,
+};
+
 export type CanvasBg = CanvasBg_Serialize | CanvasBg_Deserialize;
 
 export type CanvasBgPreset = "default" | "lightGrey" | "white" | "dark" | "black" | "custom";
@@ -234,6 +252,37 @@ export type Conflict = {
 	op: number,
 	id: string,
 	reason: string,
+};
+
+export type DesignKit = {
+	id: string,
+	name: string,
+	category: string,
+	summary: string,
+	inspiration: string,
+	rules: string[],
+	patternIds: string[],
+};
+
+export type DesignPatternMeta = {
+	id: string,
+	kitId: string,
+	name: string,
+	category: string,
+	summary: string,
+	defaultWidth: number | null,
+	defaultHeight: number | null,
+	tags: string[],
+};
+
+export type DesignPatternPayload = {
+	id: string,
+	kitId: string,
+	name: string,
+	theme: string,
+	defaultWidth: number | null,
+	defaultHeight: number | null,
+	html: string,
 };
 
 /**
@@ -354,6 +403,14 @@ export type McpInfo_Serialize = {
 	/**  The server's URL, or none while it starts. */
 	url: string | null,
 	tools: number,
+};
+
+export type MirrorInfo = {
+	url: string,
+	rawUrl: string,
+	frame: string,
+	width: number | null,
+	height: number | null,
 };
 
 export type NodeChange = {

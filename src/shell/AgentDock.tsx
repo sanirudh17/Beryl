@@ -8,6 +8,8 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { useEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { useGrab } from '../canvas/grab'
+import { useSel } from '../canvas/selection'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
@@ -140,15 +142,44 @@ function AgentPicker() {
   )
 }
 
-/** The composer, after Zeron and Synara: one calm field, the model picker and a send disc inside it. */
+/** The composer, after Zeron and Synara: one calm field, grabbed chips, the model picker and a send disc inside it. */
 function Composer() {
   const { draft, setDraft } = useUi(useShallow((s) => ({ draft: s.draft, setDraft: s.setDraft })))
+  const { chips, remove } = useGrab(useShallow((s) => ({ chips: s.chips, remove: s.remove })))
   const input = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
-    if (draft) input.current?.focus()
-  }, [draft])
+    if (draft || chips.length > 0) input.current?.focus()
+  }, [draft, chips.length])
   return (
     <div className="composer agent-composer rounded-[16px]">
+      {chips.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+          {chips.map((c) => (
+            <span
+              key={c.id}
+              className="inline-flex max-w-full items-center gap-1 rounded-[7px] bg-surface-2 py-0.5 pr-1 pl-2 text-[11px] text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)]"
+              title={c.path}
+            >
+              <button
+                type="button"
+                onClick={() => useSel.getState().set([c.id])}
+                className="flex min-w-0 items-center gap-1 text-left hover:text-ink"
+              >
+                <span className="font-mono text-[10px] text-accent">#{c.id.slice(0, 6)}</span>
+                <span className="max-w-[140px] truncate font-medium">{c.name}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove ${c.name}`}
+                onClick={() => remove(c.id)}
+                className="flex size-4 items-center justify-center rounded-[4px] text-ink-3 hover:bg-[var(--hover)] hover:text-ink"
+              >
+                <I.close size={10} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <textarea
         ref={input}
         rows={2}

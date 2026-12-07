@@ -101,8 +101,15 @@ Bundled typefaces (SIL Open Font License 1.1), used in designs and the font pick
   (src/ui/fonts/).
 
 Inspiration, no code or text copied (the agent design brief in src-tauri/src/mcp/guide.rs,
-and the taste studies behind the home screen and title bar):
+the curated design kits in src-tauri/src/mcp/kits.rs, the element grabber in src/canvas/grab.ts,
+the live loopback mirror in src-tauri/src/mcp/mirror.rs, and the taste studies behind the home
+screen and title bar):
   Taste Skill (Leonxlnx/taste-skill), Impeccable (pbakaus/impeccable), Uizze, ibelick's
-  extract-taste (ibelick/skills), Emil Kowalski's animation writing, shadcn/ui component
-  anatomy, UI UX Pro Max, Jakub Krehel's skills (jakubkrehel/skills), Hallmark (Nutlope/hallmark),
-  Monocode (hardbeat920/monocode), Paper (paper.design), Zeron.
+  extract-taste (ibelick/skills), Emil Kowalski's apple-design & animation writing
+  (emilkowalski/skills), Motion (motion.dev), Apple Human Interface Guidelines, shadcn/ui,
+  HeroUI (heroui-inc/heroui), Vercel ui-sdk (vercel-labs/ui), Keyline & Frost UI
+  (Mihirmodi27/keyline, ui.modimihir.com), OpenUI & OpenDashboards (thesysdev/openui,
+  thesysdev/opendashboards), AI Canvas (aicanvas-me/aicanvas), Agentation
+  (benjitaylor/agentation), React Grab (aidenybai/react-grab), Paper Mirror
+  (@adrianmg/paper-mirror), UI UX Pro Max, Jakub Krehel's skills (jakubkrehel/skills),
+  Hallmark (Nutlope/hallmark), Monocode (hardbeat920/monocode), Paper (paper.design), Zeron.
