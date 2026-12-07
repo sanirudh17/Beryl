@@ -21,6 +21,7 @@ test('the model picker shows agents as icons, searches, and offers each model it
   await page.keyboard.press('ArrowRight')
   await expect(slider).toHaveAttribute('aria-valuetext', 'Medium')
   await page.screenshot({ path: 'test-results/picker.png' })
+  await page.locator('.effort-track').screenshot({ path: 'test-results/effort.png', scale: 'device' })
 
   // A model without levels says so instead of showing a slider.
   await page.getByRole('option', { name: 'Haiku 4.5' }).click()

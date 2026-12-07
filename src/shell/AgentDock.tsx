@@ -7,7 +7,6 @@
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
-import * as Slider from '@radix-ui/react-slider'
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { type DockMessage, ensureAgentSessionListener, useAgentSession } from '../agents/session'
@@ -86,31 +85,106 @@ function EffortControl({ agentId, model }: { agentId: string; model: AgentModel 
           </button>
         </Tip>
       </div>
-      <Slider.Root
-        className="effort-slider relative mt-2 flex h-7 touch-none items-center select-none"
-        min={0}
-        max={stops.length - 1}
-        step={1}
-        value={[index]}
-        onValueChange={([v]) => pick(v ?? 0)}
-      >
-        <Slider.Track className="effort-track relative h-7 grow overflow-hidden rounded-full">
-          <Slider.Range className="effort-range absolute h-full rounded-full" />
-        </Slider.Track>
-        <div aria-hidden className="pointer-events-none absolute inset-x-[14px] flex justify-between">
-          {stops.map((s, i) => (
-            <span
-              key={s}
-              className={cx('effort-dot size-[5px] rounded-full', i < index && 'on', i === index && 'opacity-0')}
-            />
-          ))}
-        </div>
-        <Slider.Thumb
-          className="effort-thumb block size-[22px] rounded-full outline-none"
-          aria-label="Reasoning effort"
-          aria-valuetext={effortLabel(current)}
+      <StepSlider
+        stops={stops.length}
+        index={index}
+        onPick={pick}
+        label="Reasoning effort"
+        valueText={effortLabel(current)}
+      />
+    </div>
+  )
+}
+
+/**
+ * A stepped slider whose fill ends exactly under the knob: both are placed from the same fraction
+ * (the knob sits 3 px inside the fill's rounded end) and glide together on one easing curve.
+ */
+function StepSlider({
+  stops,
+  index,
+  onPick,
+  label,
+  valueText,
+}: {
+  stops: number
+  index: number
+  onPick: (i: number) => void
+  label: string
+  valueText: string
+}) {
+  const track = useRef<HTMLDivElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const last = stops - 1
+  const frac = last > 0 ? index / last : 0
+  // Knob 22 px, inset 3 px: its travel is the track width less 28 px.
+  const at = (f: number) => `calc((100% - 28px) * ${f})`
+  const fromPointer = (x: number) => {
+    const r = track.current?.getBoundingClientRect()
+    if (!r || last <= 0) return
+    const f = Math.min(1, Math.max(0, (x - r.left - 14) / (r.width - 28)))
+    const i = Math.round(f * last)
+    if (i !== index) onPick(i)
+  }
+  return (
+    <div
+      ref={track}
+      className="effort-track relative mt-2 h-7 touch-none rounded-full select-none"
+      data-dragging={dragging || undefined}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        setDragging(true)
+        fromPointer(e.clientX)
+        e.currentTarget.querySelector<HTMLElement>('[role="slider"]')?.focus()
+      }}
+      onPointerMove={(e) => dragging && fromPointer(e.clientX)}
+      onPointerUp={() => setDragging(false)}
+      onPointerCancel={() => setDragging(false)}
+    >
+      <span
+        aria-hidden
+        className="effort-range absolute inset-y-0 left-0 rounded-full"
+        style={{ width: `calc(28px + ${at(frac)})` }}
+      />
+      {Array.from({ length: stops }, (_, i) => (
+        <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: the stops are positions
+          key={i}
+          aria-hidden
+          className={cx(
+            'effort-dot absolute top-1/2 size-[5px] -translate-y-1/2 rounded-full',
+            i < index && 'on',
+            i === index && 'opacity-0',
+          )}
+          style={{ left: `calc(11.5px + ${at(last > 0 ? i / last : 0)})` }}
         />
-      </Slider.Root>
+      ))}
+      <span
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={index}
+        aria-valuetext={valueText}
+        onKeyDown={(e) => {
+          const next =
+            e.key === 'ArrowRight' || e.key === 'ArrowUp'
+              ? index + 1
+              : e.key === 'ArrowLeft' || e.key === 'ArrowDown'
+                ? index - 1
+                : e.key === 'Home'
+                  ? 0
+                  : e.key === 'End'
+                    ? last
+                    : null
+          if (next === null) return
+          e.preventDefault()
+          onPick(Math.min(last, Math.max(0, next)))
+        }}
+        className="effort-thumb absolute top-[3px] size-[22px] rounded-full outline-none"
+        style={{ left: `calc(3px + ${at(frac)})` }}
+      />
     </div>
   )
 }

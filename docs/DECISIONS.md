@@ -231,3 +231,5 @@ Known gaps carried forward: CI only checks that the eval harness parses (live ev
 5. The canvas's bottom bar sits a gap inside the canvas sheet in Glass, matching the action row at the top.
 
 `?agents` in the browser preview fakes three installed agents with model lists of the kind they report, for e2e/picker.spec.ts.
+
+**D-133 — Effort levels are per model, and the effort slider is Beryl's own.** An ACP agent reports the effort select for the model in use only. So discovery picks each model in turn with `session/set_config_option` and reads that model's levels back, within a 9 s budget; past the budget a model keeps the session's list. This follows Zeron's per-model OpenCode `variants`. On this machine OpenCode's DeepSeek reports low/high/max, GPT-OSS low/medium/high, Gemini Flash Lite off/high/max, and some models report none. The picker's slider is a small component rather than Radix Slider. Its fill and knob are placed from the same fraction, with the knob 3 px inside the fill's rounded end, and move on one curve, so the fill never shows past the knob.

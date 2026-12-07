@@ -1101,34 +1101,52 @@
   color: var(--accent);
 }
 
-/* The effort slider in the model picker: a pill track with a stop per level. */
+/* The effort slider in the model picker: a pill track with a stop per level. The fill and the
+   knob move on the same curve, so the knob always caps the fill. */
 .effort-track {
   background: var(--hover);
   box-shadow: inset 0 0 0 1px var(--hairline);
+  cursor: pointer;
 }
 .effort-range {
-  background: color-mix(in oklab, var(--accent) 78%, transparent);
-}
-.effort-dot {
-  background: color-mix(in oklab, var(--text) 32%, transparent);
-  transition:
-    background-color var(--dur-slide) var(--ease-slide),
-    opacity 120ms ease;
-}
-.effort-dot.on {
-  background: rgb(255 255 255 / 0.8);
+  background: color-mix(in oklab, var(--accent) 80%, transparent);
+  transition: width 240ms var(--ease-slide);
 }
 .effort-thumb {
   background: #fff;
   box-shadow:
-    0 1px 3px rgb(0 0 0 / 0.3),
-    0 0 0 1px rgb(0 0 0 / 0.06);
-  transition: transform 120ms ease;
-  margin-inline: 3px;
+    0 1px 3px rgb(0 0 0 / 0.28),
+    0 0 0 0.5px rgb(0 0 0 / 0.08);
+  transition:
+    left 240ms var(--ease-slide),
+    scale 140ms ease-out,
+    box-shadow 140ms ease-out;
 }
 .effort-thumb:focus-visible {
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 45%, transparent);
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.28),
+    0 0 0 3px color-mix(in oklab, var(--accent) 45%, transparent);
 }
-.effort-thumb:active {
-  transform: scale(0.94);
+.effort-track[data-dragging] .effort-range,
+.effort-track[data-dragging] .effort-thumb {
+  transition-duration: 140ms;
+}
+.effort-track[data-dragging] .effort-thumb {
+  scale: 1.06;
+}
+.effort-dot {
+  background: color-mix(in oklab, var(--text) 30%, transparent);
+  transition:
+    background-color 240ms var(--ease-slide),
+    opacity 160ms ease-out;
+}
+.effort-dot.on {
+  background: rgb(255 255 255 / 0.85);
+}
+@media (prefers-reduced-motion: reduce) {
+  .effort-range,
+  .effort-thumb,
+  .effort-dot {
+    transition: none;
+  }
 }

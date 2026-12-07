@@ -301,8 +301,34 @@ async fn probe_acp(agent_id: &str, exe: &str, args: &[&str]) -> AgentModels {
         write_json_line(&mut stdin, &new_req).await?;
         let session_res = read_rpc_response(&mut lines, 3).await?;
 
+        let mut models = parse_acp_session_models(&session_res);
+
+        // Effort levels differ by model (OpenCode: DeepSeek low/high/max, a Gemini off/high/max,
+        // some none), and an ACP agent reports them for the chosen model only: choose each model
+        // in turn and read its levels back. Within a budget, so a slow agent still lists models.
+        let session_id = session_res.get("sessionId").and_then(Value::as_str).map(str::to_owned);
+        let has_model_select = acp_option(&session_res, "model").is_some();
+        if let (Some(sid), true) = (session_id, has_model_select) {
+            let started = std::time::Instant::now();
+            for (i, m) in models.iter_mut().enumerate() {
+                if started.elapsed() > ACP_EFFORT_BUDGET {
+                    break;
+                }
+                let id = 100 + i as u64;
+                let req = json!({
+                    "jsonrpc": "2.0", "id": id, "method": "session/set_config_option",
+                    "params": { "sessionId": sid, "configId": "model", "value": m.id }
+                });
+                write_json_line(&mut stdin, &req).await?;
+                let Ok(res) = read_rpc_response(&mut lines, id).await else {
+                    continue;
+                };
+                let (efforts, default_effort) = acp_efforts(&res);
+                m.efforts = efforts;
+                m.default_effort = default_effort;
+            }
+        }
         let _ = child.kill().await;
-        let models = parse_acp_session_models(&session_res);
         Ok::<Vec<AgentModel>, String>(models)
     };
 
@@ -672,32 +698,49 @@ pub(crate) fn parse_acp_session_models(session: &Value) -> Vec<AgentModel> {
         }
     }
 
-    // The effort select (`thought_level`) applies to whichever model is chosen.
-    if let Some(effort) = options.and_then(|o| {
-        o.iter()
-            .find(|x| x.get("category").and_then(Value::as_str) == Some("thought_level"))
-    }) {
-        let levels: Vec<String> = effort
-            .get("options")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|c| c.get("value").and_then(Value::as_str))
-            .filter(|v| *v != "default")
-            .map(str::to_owned)
-            .collect();
-        let current = effort
-            .get("currentValue")
-            .and_then(Value::as_str)
-            .filter(|v| *v != "default");
-        for m in &mut out {
-            m.efforts.clone_from(&levels);
-            m.default_effort = current.map(str::to_owned);
-        }
+    // Until each model is asked (see `probe_acp`), the effort select describes the current model.
+    let (levels, current) = acp_efforts(session);
+    for m in &mut out {
+        m.efforts.clone_from(&levels);
+        m.default_effort.clone_from(&current);
     }
 
     ensure_one_default(&mut out);
     out
+}
+
+/// How long discovery spends asking an ACP agent for each model's effort levels.
+const ACP_EFFORT_BUDGET: Duration = Duration::from_secs(9);
+
+/// An ACP config option by category (or id), from a `session/new` or `set_config_option` result.
+fn acp_option<'a>(res: &'a Value, category: &str) -> Option<&'a Value> {
+    res.get("configOptions")?.as_array()?.iter().find(|o| {
+        o.get("category").and_then(Value::as_str) == Some(category)
+            || o.get("id").and_then(Value::as_str) == Some(category)
+    })
+}
+
+/// The effort levels in an ACP result's `thought_level` select, lowest first, and the current one.
+/// `default` is the agent's own choice, not a level, so it is left out.
+pub(crate) fn acp_efforts(res: &Value) -> (Vec<String>, Option<String>) {
+    let Some(opt) = acp_option(res, "thought_level") else {
+        return (Vec::new(), None);
+    };
+    let levels = opt
+        .get("options")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.get("value").and_then(Value::as_str))
+        .filter(|v| *v != "default")
+        .map(str::to_owned)
+        .collect();
+    let current = opt
+        .get("currentValue")
+        .and_then(Value::as_str)
+        .filter(|v| *v != "default")
+        .map(str::to_owned);
+    (levels, current)
 }
 
 fn push_acp_choice(
