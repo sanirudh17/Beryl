@@ -192,6 +192,15 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 
 **As built (D-166).** The shape above was simplified in step 11. One `comments` project map holds JSON entries (`review::Comment`), and a drawing is part of its comment (`drawing: { tool, points, text }`), not a separate `annotations` map. Anchors are in frame coordinates, and the crop is a JPEG data URL. Revert uses the turn's checkpoints (`checkpoint_revert`, D-148) instead of an origin-scoped UndoManager, and per-change reject uses `revert_some`, which puts back only the chosen layers from the before snapshot. The agent tools are `list_comments`, `reply_comment`, `add_comment` and `ask_user`.
 
+## 7a. Linked repo (step 12, D-167–D-172)
+
+- **Link:** per machine, in app.db (`repo_links`): path, dev command, dev URL, and two consents, `allowDev` (run the dev server) and `allowWrite` (let agents change code). Linking another folder clears both.
+- **Scan** (`beryl_core::repo`, Rust, cached 20 s in the app): package facts, tokens (CSS custom properties with light and dark scopes, token JSON, Tailwind config) and components (React, Vue, Svelte, props from types, cva variants). Tokens import into the design system under the code's names, group `repo`.
+- **Code** (`beryl_core::codegen`): a layer's serialized HTML, cleaned, as HTML, JSX or JSX + Tailwind (mapping ported from Straye). One generator for `get_code`, the Code tab and `push_to_code`.
+- **Dev server** (`src-tauri/src/devserver.rs`): spawned through the shell in the repo, in a kill-on-close Job Object, with a 300-line output ring and the printed URL detected. Stopped with its tree on request and when Beryl quits.
+- **Preview and pull:** one hidden window (`beryl-preview`) pinned to the app's origin, with an init script that collects console errors. `preview_app` captures it at each width. `pull_section_from_app` runs `pull.js`, which inlines computed styles that differ from defaults (taken from a clean iframe), copies images as PNG data, and maps exact token colours to `var(--…)`; the result goes through the normal sanitizer into a new frame.
+- **Writes** (`src-tauri/src/repo.rs`): only Beryl's tools write. Each write is journaled in app.db (`repo_changes`: before content, hash after, who). Undo restores or deletes a file only if it still holds what Beryl wrote. Paths are checked through the nearest existing folder, and `.git`, dependencies, build output, lockfiles and `.env*` are refused.
+
 ## 8. Figma import / export
 
 - **Decoder** = vendored `open-pencil-fig` (Rust, MIT), in `src-tauri/crates/fig`. Clipboard: parse the `(figmeta)` and `(figma)` comment payloads from `text/html` (port of OpenPencil `packages/core/src/clipboard/fig-import.ts`), base64 → the same archive reader.

@@ -119,7 +119,12 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 12 — Linked repo
 
-- [ ] Link a repo; read components and tokens; live app preview with device sizes and rulers; pull a section; push to code via agent turn (shadow-git checkpoints, never touches `.git` unasked); copy as JSX + Tailwind / HTML
+- [x] Link a repo (per machine; agents may link, since reading is free); read components (React, Vue, Svelte; props, cva variants) and tokens (CSS, `@theme`, token JSON, Tailwind config) and bring tokens in (D-167)
+- [x] Copy as code: HTML, JSX, JSX + Tailwind v4 (`get_code`, Code tab), longhands merged into shorthands (D-168, D-170)
+- [x] Dev server with the user's consent (start, output, stop with its tree, ended with Beryl even when it is killed) and `preview_app` at device widths with console errors and sideways overflow (D-169, D-170). *Changed:* no rulers or human preview pane, because agents are the main users (user, 2026-12-08); the overflow report names what sticks out instead
+- [x] Pull a section of the running app into an editable frame (computed styles, images as data, colours to tokens) (D-170)
+- [x] Push to code with the user's consent (`push_to_code`, `write_repo_file`), with per-write undo that keeps files changed since. *Changed:* an exact journal instead of shadow-git checkpoints, since only Beryl's tools write; `.git` is never read or written (D-171)
+- [x] Agent pass: `get_comment`, `resolve_comment`, `create_annotation`, `get_turn_diff`, `canvas_guide("repo")`, apply_ops errors that name the op (D-172). Live-verified over MCP against a fixture repo with a real dev server
 
 ## Step 13 — Import and export
 
