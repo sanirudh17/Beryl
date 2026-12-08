@@ -21,6 +21,11 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
+# Dependencies build without debug info: much smaller target/ (tens of GB), same behaviour;
+# only backtraces inside libraries lose line numbers. Our own crates keep full debug info.
+[profile.dev.package."*"]
+debug = false
+
 # Image codecs run per screenshot; unoptimised they dominate dev timings (D-113).
 [profile.dev.package.image]
 opt-level = 3
