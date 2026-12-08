@@ -682,7 +682,7 @@ export function frameRuntime(): void {
     } else if (m.t === 'format') format(m.cmd as string, m.value as string | undefined)
     else if (m.t === 'keep') {
       const sel = getSelection()
-      keep = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null
+      keep = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null
     } else if (m.t === 'edit') startEdit(m.id as string)
     else if (m.t === 'endEdit') {
       pendingEdit = null

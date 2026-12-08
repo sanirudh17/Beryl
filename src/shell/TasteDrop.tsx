@@ -14,6 +14,9 @@ import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
 import { Button } from '../ui/kit'
 
+/** Aliased: Biome reads `<I.video>` as a media element. */
+const VideoIcon = I.video
+
 type Source = { kind: 'picture' | 'video'; file: File } | { kind: 'website'; url: string }
 
 interface DropState {
@@ -95,7 +98,7 @@ export function TasteDropCard() {
         {source.kind === 'website' ? (
           <I.web size={16} className="mt-0.5 shrink-0 text-ink-3" />
         ) : source.kind === 'video' ? (
-          <I.video size={16} className="mt-0.5 shrink-0 text-ink-3" />
+          <VideoIcon size={16} className="mt-0.5 shrink-0 text-ink-3" />
         ) : (
           <I.image size={16} className="mt-0.5 shrink-0 text-ink-3" />
         )}

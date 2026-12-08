@@ -102,6 +102,18 @@ export const commands = {
 	dialsRemove: (project: string, frame: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("dials_remove", { project, frame }, options),
 	/**  Mermaid to an editable diagram frame (D-164); returns the frame id. */
 	diagramCreate: (project: string, page: string, mermaid: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("diagram_create", { project, page, mermaid, name }, options),
+	commentList: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Comment_Serialize[]>("comment_list", { project }, options),
+	/**  Adds or updates a comment (View guests' writes are dropped by the sync engine). */
+	commentPut: (project: string, comment: Comment_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Comment_Serialize>("comment_put", { project, comment }, options),
+	commentRemove: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("comment_remove", { project, id }, options),
+	/**  Answers an agent's question: stored on the comment, and handed to the waiting agent. */
+	commentAnswer: (project: string, id: string, answer: string, options?: InvokeOptions) => __TAURI_INVOKE<Comment_Serialize>("comment_answer", { project, id, answer }, options),
+	/**  The review as Markdown (hand-off notes first), for export and pull requests. */
+	commentMarkdown: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("comment_markdown", { project }, options),
+	/**  Change review: rejects some changes of a turn, keeping the rest. */
+	checkpointRevertSome: (project: string, before: string, after: string, ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("checkpoint_revert_some", { project, before, after, ids }, options),
+	/**  A frame as it was at a checkpoint (change review's pictures). */
+	checkpointFrameHtml: (project: string, checkpoint: string, frame: string, options?: InvokeOptions) => __TAURI_INVOKE<FrameAt | null>("checkpoint_frame_html", { project, checkpoint, frame }, options),
 	stateShow: (project: string, page: string, frame: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("state_show", { project, page, frame, name }, options),
 	motionRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("motion_remove", { project, name }, options),
 	tokenRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("token_remove", { project, name }, options),
@@ -416,6 +428,32 @@ export type AgentTurnRequest_Serialize = {
 	images: ImageAttachment[] | null,
 };
 
+export type Anchor = Anchor_Serialize | Anchor_Deserialize;
+
+export type Anchor_Deserialize = {
+	/**  `node`, `point` or `region`. */
+	kind: string,
+	frame: string,
+	node?: string | null,
+	/**  Frame coordinates: the point, or the region's corner and size (a node's box when written). */
+	x?: number | null,
+	y?: number | null,
+	w?: number | null,
+	h?: number | null,
+};
+
+export type Anchor_Serialize = {
+	/**  `node`, `point` or `region`. */
+	kind: string,
+	frame: string,
+	node: string | null,
+	/**  Frame coordinates: the point, or the region's corner and size (a node's box when written). */
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+};
+
 export type AppearanceEnv = AppearanceEnv_Serialize | AppearanceEnv_Deserialize;
 
 /**  Sent when the OS appearance environment changes (theme, transparency, power, contrast). */
@@ -584,6 +622,84 @@ export type CodeRef_Serialize = {
 	/**  The export, e.g. `Button`. */
 	export: string,
 	props: string[],
+};
+
+export type Comment = Comment_Serialize | Comment_Deserialize;
+
+export type Comment_Deserialize = {
+	id: string,
+	page: string,
+	anchor: Anchor_Deserialize,
+	/**  comment, note (an agent explains), question (`ask_user`), annotation, sticky. */
+	kind: string,
+	text: string,
+	/**  `user:local`, a collaborator, or `agent:<name>`. */
+	author: string,
+	status: string,
+	replies?: Reply[],
+	created: number | null,
+	updated?: number | null,
+	/**  Number shown on the pin (and the review PDF/Markdown list). */
+	number?: number,
+	/**  The agent it was sent to, and the chat that carries the conversation. */
+	agent?: string | null,
+	thread?: string | null,
+	/**  Checkpoints around the agent's work on it (per-comment Accept / Revert). */
+	before?: string | null,
+	after?: string | null,
+	/**  Crops of the anchor when written and after the agent's turn (PNG data URLs). */
+	crop?: string | null,
+	afterCrop?: string | null,
+	/**  Element path, computed-style summary, text and frame revision when written. */
+	context?: string | null,
+	/**  Kept as a hand-off note (into DESIGN.md, the review export and pull requests). */
+	handoff?: boolean,
+	drawing?: Drawing_Deserialize | null,
+	/**  A question's quick replies, and its answer. */
+	choices?: string[],
+	answer?: string | null,
+	/**  Sticky note colour. */
+	color?: string | null,
+	/**  Set when the anchored layer was deleted: the comment stays, with its crop. */
+	removed?: boolean,
+};
+
+export type Comment_Serialize = {
+	id: string,
+	page: string,
+	anchor: Anchor_Serialize,
+	/**  comment, note (an agent explains), question (`ask_user`), annotation, sticky. */
+	kind: string,
+	text: string,
+	/**  `user:local`, a collaborator, or `agent:<name>`. */
+	author: string,
+	status: string,
+	replies: Reply[],
+	created: number | null,
+	updated: number | null,
+	/**  Number shown on the pin (and the review PDF/Markdown list). */
+	number: number,
+	/**  The agent it was sent to, and the chat that carries the conversation. */
+	agent: string | null,
+	thread: string | null,
+	/**  Checkpoints around the agent's work on it (per-comment Accept / Revert). */
+	before: string | null,
+	after: string | null,
+	/**  Crops of the anchor when written and after the agent's turn (PNG data URLs). */
+	crop: string | null,
+	afterCrop: string | null,
+	/**  Element path, computed-style summary, text and frame revision when written. */
+	context: string | null,
+	/**  Kept as a hand-off note (into DESIGN.md, the review export and pull requests). */
+	handoff: boolean,
+	drawing: Drawing_Serialize | null,
+	/**  A question's quick replies, and its answer. */
+	choices: string[],
+	answer: string | null,
+	/**  Sticky note colour. */
+	color: string | null,
+	/**  Set when the anchored layer was deleted: the comment stays, with its crop. */
+	removed: boolean,
 };
 
 export type Component = Component_Serialize | Component_Deserialize;
@@ -865,6 +981,24 @@ export type DockMode = "docked" | "floating" | "bubble";
 
 export type DockSide = "right" | "bottom";
 
+export type Drawing = Drawing_Serialize | Drawing_Deserialize;
+
+export type Drawing_Deserialize = {
+	/**  pen, arrow, box, marker or callout. */
+	tool: string,
+	/**  Frame coordinates. */
+	points: ([number | null, number | null])[],
+	color?: string,
+};
+
+export type Drawing_Serialize = {
+	/**  pen, arrow, box, marker or callout. */
+	tool: string,
+	/**  Frame coordinates. */
+	points: ([number | null, number | null])[],
+	color: string,
+};
+
 /**  Where the user is looking, as the main window reports it. */
 export type Focus = Focus_Serialize | Focus_Deserialize;
 
@@ -909,6 +1043,12 @@ export type FontUse_Serialize = {
 	family: string,
 	swap: string | null,
 	weights: number[],
+};
+
+export type FrameAt = {
+	html: string,
+	w: number | null,
+	h: number | null,
 };
 
 export type FrameBox = {
@@ -1372,6 +1512,12 @@ export type RecentProject = {
 	name: string,
 	openedAt: number | null,
 	pinned: boolean,
+};
+
+export type Reply = {
+	author: string,
+	text: string,
+	at: number | null,
 };
 
 /**  Access level inside a room (BUILD §9: view, comment, edit; host owns disk persistence). */

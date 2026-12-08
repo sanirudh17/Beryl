@@ -44,6 +44,8 @@ import { useAgentReveal } from '../canvas/useAgentReveal'
 import { reportLocalCursor, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
 import { placeComponent } from '../panels/ComponentPanel'
+import { ReviewLayer } from '../review/ReviewLayer'
+import { ReviewPanel } from '../review/ReviewPanel'
 import { useUi } from '../state/ui'
 import { firstVisit } from '../state/workspace'
 import { canDropTaste, TasteDropCard, tasteSource, useTasteDrop } from './TasteDrop'
@@ -390,6 +392,8 @@ export function Canvas({
       <PresenceLayer />
       <TasteDropCard />
       <DialsPanel />
+      <ReviewLayer />
+      <ReviewPanel />
       {showRulers && (
         <Rulers left={viewport.left} right={viewport.right} top={viewport.top} width={size.w} height={size.h} />
       )}

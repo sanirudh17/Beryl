@@ -103,9 +103,10 @@ export function renderShader(kind: string, colors: string[], w: number, h: numbe
   canvas.width = Math.max(2, Math.round(w * s))
   canvas.height = Math.max(2, Math.round(h * s))
   gl.viewport(0, 0, canvas.width, canvas.height)
+  // biome-ignore lint/correctness/useHookAtTopLevel: WebGL's useProgram, not a React hook.
   gl.useProgram(p)
   const cs = [0, 1, 2, 3].map((i) => rgb(colors[i] ?? colors[colors.length - 1] ?? '#888'))
-  cs.forEach((c, i) => gl?.uniform3f(gl.getUniformLocation(p, `c${i}`), c[0], c[1], c[2]))
+  for (const [i, c] of cs.entries()) gl.uniform3f(gl.getUniformLocation(p, `c${i}`), c[0], c[1], c[2])
   gl.uniform1f(gl.getUniformLocation(p, 't'), t)
   gl.uniform2f(gl.getUniformLocation(p, 'res'), canvas.width, canvas.height)
   gl.drawArrays(gl.TRIANGLES, 0, 3)

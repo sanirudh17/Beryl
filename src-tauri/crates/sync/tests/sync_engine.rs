@@ -581,7 +581,19 @@ fn host_enforces_view_and_comment_permissions() {
     let proj_sv_h = host.project.project_state_vector();
     commenter
         .project
-        .put_comment_raw("c1", r#"{"body":"Tighten padding"}"#, "user:commenter")
+        .put_comment(
+            beryl_core::review::Comment {
+                id: "c1".into(),
+                page: "p".into(),
+                anchor: beryl_core::review::Anchor { kind: "point".into(), frame: "f".into(), ..Default::default() },
+                kind: "comment".into(),
+                text: "Tighten padding".into(),
+                author: "user:commenter".into(),
+                status: "open".into(),
+                ..Default::default()
+            },
+            "user:commenter",
+        )
         .unwrap();
     let comment_diff = commenter.project.project_diff(&proj_sv_h);
     let h3 = host
@@ -596,7 +608,7 @@ fn host_enforces_view_and_comment_permissions() {
         .unwrap();
     assert_eq!(h3.dropped, None);
     assert!(h3.project_maps_changed.contains(&"comments".to_owned()));
-    assert_eq!(host.project.comments_raw().len(), 1);
+    assert_eq!(host.project.comments().len(), 1);
 
     // 4. A Comment peer trying to add a page (modifying `pages` map) -> DROPPED!
     let proj_sv_h2 = host.project.project_state_vector();

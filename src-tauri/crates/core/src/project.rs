@@ -2327,29 +2327,72 @@ impl Project {
         Ok(found)
     }
 
-    // ---------- comments (raw JSON entries in project doc; full review layer arrives in step 11) ----------
+    // ---------- the review layer (step 11, D-166) ----------
 
-    pub fn put_comment_raw(&mut self, id: &str, json: &str, origin: &str) -> Result<()> {
-        let comments = self.pdoc.doc.get_or_insert_map("comments");
-        {
-            let mut txn = self.pdoc.doc.transact_mut_with(format!("{origin}/comment").as_str());
-            comments.insert(&mut txn, id, Any::from(json));
-        }
-        self.flush_project()
+    /// Every comment, note, question, annotation and sticky note, by number.
+    pub fn comments(&self) -> Vec<crate::review::Comment> {
+        let mut v: Vec<crate::review::Comment> = self.entries("comments").unwrap_or_default();
+        v.sort_by_key(|c| c.number);
+        v
     }
 
-    pub fn comments_raw(&self) -> Vec<(String, String)> {
-        let comments = self.pdoc.doc.get_or_insert_map("comments");
-        let txn = self.pdoc.doc.transact();
-        let mut out: Vec<(String, String)> = comments
-            .iter(&txn)
-            .filter_map(|(k, v)| match v {
-                Out::Any(Any::String(s)) => Some((k.to_owned(), s.to_string())),
-                _ => None,
-            })
-            .collect();
-        out.sort_by(|a, b| a.0.cmp(&b.0));
-        out
+    /// Adds or updates a comment; a new one gets the next number.
+    pub fn put_comment(&mut self, mut c: crate::review::Comment, origin: &str) -> Result<crate::review::Comment> {
+        crate::review::check(&c).map_err(ProjectError::Invalid)?;
+        let existing: Option<crate::review::Comment> = self.entry("comments", &c.id)?;
+        c.number = match &existing {
+            Some(e) => e.number,
+            None => self.comments().iter().map(|x| x.number).max().unwrap_or(0) + 1,
+        };
+        if c.created == 0.0 {
+            c.created = existing.as_ref().map_or(now_ms() as f64, |e| e.created);
+        }
+        c.updated = now_ms() as f64;
+        self.put_entry("comments", &c.id.clone(), &c, origin)?;
+        Ok(c)
+    }
+
+    pub fn comment(&self, id: &str) -> Result<Option<crate::review::Comment>> {
+        self.entry("comments", id)
+    }
+
+    pub fn remove_comment(&mut self, id: &str, origin: &str) -> Result<()> {
+        self.remove_entry("comments", id, origin)
+    }
+
+    /// Reverts what happened to some layers between two checkpoints (change review: reject one
+    /// change and keep the rest).
+    pub fn revert_some(&mut self, before: &str, after: &str, ids: &[String]) -> Result<()> {
+        let (page_id, b) = self.snapshot_at(before)?;
+        let (page_after, a) = self.snapshot_at(after)?;
+        if page_id != page_after {
+            return Err(ProjectError::Invalid("checkpoints are on different pages".into()));
+        }
+        // "Before" is the after state with only these layers put back.
+        let mut only = a.clone();
+        for id in ids {
+            match b.get(id) {
+                Some(n) => {
+                    only.insert(id.clone(), n.clone());
+                }
+                None => {
+                    only.remove(id);
+                }
+            }
+        }
+        let origin = "system:revert";
+        let ch = history::revert(self.page(&page_id)?, &only, &a, origin);
+        self.store.log(&page_id, origin, "revert", &serde_json::json!({ "before": before, "after": after, "ids": ids }).to_string())?;
+        self.after_write(&page_id, &ch, origin)
+    }
+
+    /// A frame as it was at a checkpoint, as HTML (change review's before and after pictures).
+    pub fn frame_html_at(&self, cp: &str, frame: &str) -> Result<Option<(String, FrameBox)>> {
+        let (_, snap) = self.snapshot_at(cp)?;
+        let Some(fb) = snap.get(frame).and_then(|n| n.frame) else { return Ok(None) };
+        let mut scratch = Page::with_client("scratch", Some(1));
+        history::restore(&mut scratch, &snap, "system:scratch");
+        Ok(Some((scratch.html(frame, crate::html::SerializeOpts { meta: false }), fb)))
     }
 
     /// The project doc's state vector (sync, step 9).
@@ -2621,7 +2664,7 @@ impl Project {
         let tastes = self.tastes();
         let components = self.components();
         let info = self.info();
-        taste::design_md(&taste::DesignMdInput {
+        let mut md = taste::design_md(&taste::DesignMdInput {
             project: &info.name,
             tokens: &tokens,
             tastes: &tastes,
@@ -2629,6 +2672,15 @@ impl Project {
             guides: &guides,
             components: &components,
             screens: &screens,
-        })
+        });
+        // Hand-off notes from the review layer (D-166) travel with the design language.
+        let notes: Vec<String> = self.comments().into_iter().filter(|c| c.handoff).map(|c| format!("- {}", c.text.trim())).collect();
+        if !notes.is_empty() {
+            if !md.ends_with('\n') {
+                md.push('\n');
+            }
+            md.push_str(&format!("\n## Hand-off notes\n\n{}\n", notes.join("\n")));
+        }
+        md
     }
 }

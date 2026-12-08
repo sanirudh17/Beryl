@@ -111,6 +111,7 @@ export const FrameView = memo(function FrameView({
   const liveHere = useUi((s) => s.liveFrame === id)
   const selectedHere = useSel((s) => s.ids.some((x) => x === id || useDoc.getState().nodes.get(x)?.root === id))
 
+  const isMirror = !!mirror
   useEffect(() => {
     const iframe = ref.current
     if (!iframe) return
@@ -194,10 +195,10 @@ export const FrameView = memo(function FrameView({
       const m = e.data as FromFrame
       if (m.t === 'ready') init()
       else if (m.t === 'rects') {
-        if (mirror) setMirrorH(m.height)
+        if (isMirror) setMirrorH(m.height)
         else useMeasure.getState().set(id, m.rects, m.height)
         setPainted(true)
-      } else if (mirror) return
+      } else if (isMirror) return
       else if (m.t === 'computed') useMeasure.getState().setComputed(m.id, m.values)
       else if (m.t === 'text') {
         const n = useDoc.getState().nodes.get(m.id)
@@ -261,9 +262,9 @@ export const FrameView = memo(function FrameView({
       clearTimeout(matTimer)
       matKick.delete(wkey)
       windows.delete(wkey)
-      if (!mirror) useMeasure.getState().drop(id)
+      if (!isMirror) useMeasure.getState().drop(id)
     }
-  }, [id, wkey])
+  }, [id, wkey, isMirror])
 
   // Shader layers move while the frame plays (selected or live), about 12 times a second.
   useEffect(() => {
@@ -277,18 +278,18 @@ export const FrameView = memo(function FrameView({
 
   // Editing text happens inside the frame: give it focus from the user's own gesture.
   useEffect(() => {
-    if (editingHere && !mirror) ref.current?.focus()
-  }, [editingHere])
+    if (editingHere && !isMirror) ref.current?.focus()
+  }, [editingHere, isMirror])
 
   // Working controls respond only in the live frame (D-158).
   useEffect(() => {
     windows.get(wkey)?.postMessage({ t: 'live', on: liveHere } satisfies ToFrame, '*')
-    if (liveHere && !mirror) ref.current?.focus()
-  }, [id, liveHere])
+    if (liveHere && !isMirror) ref.current?.focus()
+  }, [wkey, liveHere, isMirror])
 
   useEffect(() => {
     windows.get(wkey)?.postMessage({ t: 'play', on: selectedHere || liveHere } satisfies ToFrame, '*')
-  }, [id, selectedHere, liveHere])
+  }, [wkey, selectedHere, liveHere])
 
   if (!node) return null
   const own = live ?? toBox(node.frame)

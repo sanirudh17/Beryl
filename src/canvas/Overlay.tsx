@@ -86,7 +86,7 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
               if (!a) return null
               const label = a === 'approved' ? 'Approved' : a === 'changes' ? 'Changes requested' : 'In review'
               return (
-                <span className={`frame-approval frame-approval-${a} shrink-0`} title={label} aria-label={label}>
+                <span className={`frame-approval frame-approval-${a} shrink-0`} title={label}>
                   {a === 'approved' ? '✓ Approved' : a === 'changes' ? 'Changes' : 'In review'}
                 </span>
               )

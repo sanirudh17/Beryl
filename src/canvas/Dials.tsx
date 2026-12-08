@@ -22,7 +22,7 @@ export const useDials = create<{ open: boolean; toggle: () => void; close: () =>
   close: () => set({ open: false }),
 }))
 
-const valueOf = (d: Dial): string => {
+const dialValue = (d: Dial): string => {
   const n = useDoc.getState().nodes.get(d.node)
   return n?.style.find(([k]) => k === d.prop)?.[1] ?? ''
 }
@@ -52,7 +52,7 @@ export function DialsPanel() {
   // Remember the values the panel opened with, for Reset.
   useEffect(() => {
     if (!open || !panel) return
-    start.current = new Map(panel.dials.map((d, i) => [i, valueOf(d)]))
+    start.current = new Map(panel.dials.map((d, i) => [i, dialValue(d)]))
   }, [open, panel])
 
   if (!open) return null
@@ -83,15 +83,22 @@ export function DialsPanel() {
       ) : (
         <>
           <div className="space-y-2.5">
-            {panel.dials.map((d, i) => (
-              <DialRow key={`${d.node}:${d.prop}:${i}`} dial={d} value={valueOf(d)} onChange={(v) => write(d, v)} />
+            {panel.dials.map((d) => (
+              <DialRow
+                key={`${d.node}:${d.prop}:${d.label}`}
+                dial={d}
+                value={dialValue(d)}
+                onChange={(v) => write(d, v)}
+              />
             ))}
           </div>
           <div className="mt-3 flex gap-1.5">
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => panel.dials.forEach((d, i) => write(d, start.current.get(i) || null))}
+              onClick={() => {
+                for (const [i, d] of panel.dials.entries()) write(d, start.current.get(i) || null)
+              }}
             >
               Reset
             </Button>

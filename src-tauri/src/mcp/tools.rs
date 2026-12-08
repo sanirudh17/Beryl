@@ -299,11 +299,23 @@ fn defs() -> Vec<Def> {
         d("add_motion", "system", true, false,
           "Add or replace a project motion: name (lowercase-dashes) and keyframes (the body of @keyframes, e.g. `from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}`). Every declaration is checked like any style.",
           schema(json!({"name": s("Motion name"), "keyframes": s("Body of @keyframes"), "note": s("What it is for (optional)")}), &["name", "keyframes"], true)),
+        d("list_comments", "review", false, true,
+          "The review layer: the user's comments, annotations and sticky notes, and agents' notes and questions, with their anchor (a layer id, or a point or region of a frame), status, replies, context and whether the layer was removed. Filter by status (open, queued, working, review, resolved, reopened).",
+          schema(json!({"status": s("Only this status (optional)")}), &[], true)),
+        d("reply_comment", "review", true, false,
+          "Reply in a comment's thread: say what you changed (or why not). Sets its status, `review` by default so the user can Accept or Revert your changes to it.",
+          schema(json!({"id": s("Comment id"), "text": s("Your reply"), "status": s("review (default), working or resolved")}), &["id", "text"], true)),
+        d("add_comment", "review", true, false,
+          "Pin a note to a layer (or a point of a frame): explain a choice, flag a problem as a critic, or leave a hand-off note for developers (`handoff: true`: spacing, behaviour, edge cases). Keep it short and specific.",
+          schema(json!({"frame": s("Frame id"), "node": s("Layer id (optional)"), "x": {"type": "number"}, "y": {"type": "number"}, "text": s("The note"), "handoff": {"type": "boolean"}}), &["frame", "text"], true)),
+        d("ask_user", "review", true, false,
+          "Ask the user a question pinned to a layer, with optional quick replies, and wait for the answer (up to `wait` seconds, default 300). Use it for real decisions only (which of two directions, a missing fact), not for permission to continue.",
+          schema(json!({"frame": s("Frame id"), "node": s("Layer id (optional)"), "question": s("The question"), "choices": {"type": "array", "items": {"type": "string"}}, "wait": {"type": "number"}}), &["frame", "question"], true)),
         d("create_diagram", "system", true, false,
-          "Draw Mermaid as a new frame of editable layers: flowchart/graph (TD or LR; [rect], (round), ([stadium]), {decision}, ((circle)); -->, ---, -.->, ==>, |labels|, A & B), sequenceDiagram (participant/actor, ->> -->> -) -x, notes), stateDiagram-v2 ([*], transitions with : labels) and journey (title, section, Task: score: actors). Boxes are text layers and connectors are SVG layers named `From → To`, so restyle them like anything else. Placed right of the page's frames unless x and y are given.",
+          "Draw Mermaid as a new frame of editable layers: flowchart (TD/LR, [ ] ( ) ([ ]) { } (( )), --> -.-> ==> ---, |labels|), sequenceDiagram (participants, ->> -->> -x, notes), stateDiagram-v2 ([*], `: labels`) and journey (sections, `Task: score: actors`). Boxes are text layers, connectors SVG layers named `From → To`. Placed right of the page's frames unless x and y are given.",
           schema(json!({"mermaid": s("Mermaid source"), "name": s("Frame name (optional)"), "x": {"type": "number"}, "y": {"type": "number"}}), &["mermaid"], true)),
         d("add_dials", "system", true, false,
-          "Give a frame a panel of dials: live controls the user drags to tune values you are unsure of (a radius, a spacing, an accent, a shadow on or off) instead of asking. Each dial binds one layer's CSS property or a custom property on the frame (`--accent`). Kinds: slider (min, max, step, unit), color, toggle (options [off, on]), select (options). Replaces the frame's panel. The user opens it with Ctrl+Shift+; and keeps the values they like.",
+          "Give a frame a panel of dials: live controls the user drags to tune values you are unsure of (a radius, a spacing, an accent) instead of asking. Each binds one layer's CSS property or a custom property (`--accent`). Kinds: slider (min, max, step, unit), color, toggle (options [off, on]), select (options). Replaces the frame's panel; the user opens it with Ctrl+Shift+;.",
           schema(json!({"frame": s("Frame id"), "dials": {"type": "array", "items": {"type": "object", "properties": {
               "label": s("Short label"), "kind": s("slider | color | toggle | select"), "node": s("Layer id (the frame for its custom properties)"),
               "prop": s("CSS property or --custom-property"), "min": {"type": "number"}, "max": {"type": "number"}, "step": {"type": "number"},
@@ -1644,6 +1656,87 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, _) = ctx.target(a)?;
             let list = ws.with(&project, |p| Ok(p.all_motions()))?;
             Ok(Out::Json(json!({"motions": list.iter().map(|m| json!({"name": m.name, "keyframes": m.keyframes, "note": m.note, "builtin": m.builtin})).collect::<Vec<_>>()})))
+        }
+
+        "list_comments" => {
+            let (project, _) = ctx.target(a)?;
+            let status = opt(a, "status");
+            let list = ws.with(&project, |p| {
+                let mut out = Vec::new();
+                for c in p.comments() {
+                    if status.as_deref().is_some_and(|s| s != c.status) {
+                        continue;
+                    }
+                    let removed = match &c.anchor.node {
+                        Some(n) => p.page(&c.page).map(|pg| pg.node(n).is_none()).unwrap_or(true),
+                        None => false,
+                    };
+                    out.push(json!({
+                        "id": c.id, "number": c.number, "kind": c.kind, "status": c.status, "text": c.text, "author": c.author,
+                        "anchor": c.anchor, "layer_removed": removed, "context": c.context, "handoff": c.handoff,
+                        "drawing": c.drawing.as_ref().map(|d| json!({"tool": d.tool, "points": d.points.len()})),
+                        "answer": c.answer, "replies": c.replies.iter().map(|r| json!({"author": r.author, "text": r.text})).collect::<Vec<_>>(),
+                    }));
+                }
+                Ok(out)
+            })?;
+            Ok(Out::Json(json!({"comments": list})))
+        }
+
+        "reply_comment" => {
+            let (project, _) = ctx.target(a)?;
+            let (id, text) = (req(a, "id")?, req(a, "text")?);
+            let status = opt(a, "status").unwrap_or_else(|| "review".into());
+            let origin = ctx.origin();
+            let c = ws.with(&project, |p| {
+                let mut c = p.comment(&id)?.ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no comment {id}")))?;
+                c.replies.push(beryl_core::review::Reply { author: origin.clone(), text, at: beryl_core::store::now_ms() as f64 });
+                c.status = status;
+                p.put_comment(c, &origin)
+            })?;
+            crate::review::changed(&ctx.app, &project);
+            Ok(Out::Json(json!({"id": c.id, "status": c.status})))
+        }
+
+        "add_comment" | "ask_user" => {
+            let (project, page) = ctx.target(a)?;
+            let frame = req(a, "frame")?;
+            let node = opt(a, "node");
+            let question = name == "ask_user";
+            let text = if question { req(a, "question")? } else { req(a, "text")? };
+            let choices: Vec<String> = a.get("choices").and_then(|c| c.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+            let id = format!("c{}", beryl_core::id::new_id());
+            let anchor = beryl_core::review::Anchor {
+                kind: if node.is_some() { "node".into() } else { "point".into() },
+                frame,
+                node,
+                x: num(a, "x").unwrap_or(24.0),
+                y: num(a, "y").unwrap_or(24.0),
+                w: 0.0,
+                h: 0.0,
+            };
+            let c = beryl_core::review::Comment {
+                id: id.clone(),
+                page,
+                anchor,
+                kind: if question { "question".into() } else { "note".into() },
+                text,
+                author: ctx.origin(),
+                status: "open".into(),
+                handoff: a.get("handoff").and_then(Value::as_bool).unwrap_or(false),
+                choices,
+                ..Default::default()
+            };
+            let c = ws.with(&project, |p| p.put_comment(c, &ctx.origin()))?;
+            crate::review::changed(&ctx.app, &project);
+            if !question {
+                return Ok(Out::Json(json!({"id": c.id, "number": c.number})));
+            }
+            let wait = num(a, "wait").unwrap_or(300.0).clamp(5.0, 1800.0) as u64;
+            match crate::review::wait_for_answer(&id, wait).await {
+                Some(answer) => Ok(Out::Json(json!({"id": id, "answer": answer}))),
+                None => Ok(Out::Json(json!({"id": id, "answer": null, "next": "No answer yet. The question stays pinned; carry on with what does not depend on it, and read it later with list_comments."}))),
+            }
         }
 
         "create_diagram" => {

@@ -318,6 +318,8 @@ interface AgentSessionState {
     page?: string
     out: Outgoing
   }) => Promise<string>
+  /** Sends to a given chat (a comment's thread, D-166): queued while it works. */
+  sendTo: (threadId: string, out: Outgoing) => Promise<void>
   /** A new chat that starts from the open one's latest reply, without its history. */
   sideChat: () => void
   /** This project's pinned chats, shown first in the chat menu. */
@@ -423,6 +425,17 @@ export const useAgentSession = create<AgentSessionState>((set, get) => ({
     set((s) => ({ threads: { ...s.threads, [t.id]: t } }))
     await startTurn(t.id, { ...out, id: nextId('q'), chips: [], images: [], files: [], mentions: [], page })
     return t.id
+  },
+
+  async sendTo(threadId, out) {
+    const t = get().threads[threadId]
+    if (!t) return
+    const item: QueuedMessage = { ...out, id: nextId('q'), chips: [], images: [], files: [], mentions: [] }
+    if (t.activeTurnId) {
+      patch(threadId, (x) => ({ ...x, queue: [...x.queue, item] }))
+      return
+    }
+    await startTurn(threadId, item)
   },
 
   sideChat() {

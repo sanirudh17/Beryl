@@ -100,6 +100,8 @@ export function PenLayer() {
   return (
     <div
       ref={ref}
+      role="application"
+      aria-label="Pen"
       className="absolute inset-0 z-20"
       style={{ cursor: 'crosshair' }}
       data-pen-layer

@@ -7,6 +7,7 @@ pub mod components;
 pub mod diagram;
 pub mod material;
 pub mod motion;
+pub mod review;
 pub mod taste;
 pub mod css;
 pub mod design;

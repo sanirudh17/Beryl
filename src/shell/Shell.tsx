@@ -12,6 +12,7 @@ import { grabSelection } from '../canvas/grab'
 import { ensureCollab } from '../collab/store'
 import { ensureDesign } from '../design/system'
 import { useDoc } from '../doc/store'
+import { ChangeReview } from '../review/ChangeReview'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
@@ -183,6 +184,7 @@ export function Shell() {
       <div className="flex h-full flex-col bg-window">
         <Player />
         <DiagramDialog />
+        <ChangeReview />
         <TitleBar />
         <main
           ref={main}

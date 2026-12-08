@@ -15,6 +15,8 @@ import { zoomToIds } from '../canvas/commands'
 import { useGrab } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
+import { useChangeReview } from '../review/ChangeReview'
+import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Segmented } from '../ui/kit'
 import { hasBothModes, useAgents } from './agents'
@@ -304,6 +306,14 @@ export function TurnCardView({ msg }: { msg: DockMessage }) {
         </Button>
         <Button size="sm" disabled={busy || !here} onClick={() => void run(() => restoreTurn(msg.id))}>
           Restore to here
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!here || !inTauri}
+          onClick={() => useChangeReview.getState().open(card)}
+        >
+          Review changes
         </Button>
         {card.action && (
           <span role="status" className="min-w-0 truncate pl-1 text-[11px] text-ink-3">

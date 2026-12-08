@@ -76,6 +76,20 @@ export async function frameDocument(
   return { html, w: box.w, h: box.h }
 }
 
+/**
+ * A frame as it was at a checkpoint, as a PNG object URL (change review, D-166); null when the
+ * frame did not exist then, or outside the app.
+ */
+export async function frameAtCheckpoint(project: string, checkpoint: string, frame: string): Promise<string | null> {
+  const at = await commands.checkpointFrameHtml(project, checkpoint, frame)
+  if (!at) return null
+  const system = useDesign.getState().byProject[project]
+  const fonts = await fontFaces(at.html)
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${system?.css ?? ''}${BASE_CSS}${SETTLED}body>*:first-child{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}</style></head><body>${at.html}</body></html>`
+  const png = await commands.renderHtml(html, at.w, at.h, 1)
+  return URL.createObjectURL(new Blob([new Uint8Array(png)], { type: 'image/png' }))
+}
+
 /** One layer (a main component) as a static document centred in its tile, for thumbnails. */
 export async function layerDocument(pageId: string, id: string): Promise<string> {
   const { project } = useDoc.getState()

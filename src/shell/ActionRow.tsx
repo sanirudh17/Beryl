@@ -9,6 +9,7 @@ import { commands, type MirrorInfo } from '../bindings'
 import { useSel } from '../canvas/selection'
 import { canEditRole, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
+import { ReviewButton } from '../review/ReviewButton'
 import { inTauri, useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
@@ -327,6 +328,7 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
           </Item>
         </MenuButton>
         <ShareButton />
+        <ReviewButton />
         <Tip label="Play prototype">
           <Button
             variant="ghost"
