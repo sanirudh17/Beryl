@@ -11,6 +11,7 @@ pub mod documents;
 pub mod harness;
 pub mod mcp;
 pub mod render;
+pub mod repo;
 pub mod review;
 pub mod settings;
 pub mod taste;
@@ -313,6 +314,13 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             review::comment_markdown,
             review::checkpoint_revert_some,
             review::checkpoint_frame_html,
+            repo::code_of,
+            repo::repo_get,
+            repo::repo_link,
+            repo::repo_unlink,
+            repo::repo_update,
+            repo::repo_scan,
+            repo::repo_import_tokens,
             design::state_show,
             design::motion_remove,
             design::token_remove,

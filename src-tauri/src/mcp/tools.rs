@@ -311,6 +311,24 @@ fn defs() -> Vec<Def> {
         d("ask_user", "review", true, false,
           "Ask the user a question pinned to a layer, with optional quick replies, and wait for the answer (up to `wait` seconds, default 300). Use it for real decisions only (which of two directions, a missing fact), not for permission to continue.",
           schema(json!({"frame": s("Frame id"), "node": s("Layer id (optional)"), "question": s("The question"), "choices": {"type": "array", "items": {"type": "string"}}, "wait": {"type": "number"}}), &["frame", "question"], true)),
+        d("get_code", "seeing", true, true,
+          "A layer as code: `html` (clean, no Beryl markers), `jsx` (a React component with style objects) or `tailwind` (JSX with Tailwind v4 classes; anything without a clean class stays in style). Tokens stay var(--name), so code linked to the repo's tokens matches.",
+          schema(json!({"id": s("Layer or frame id"), "format": s("html, jsx or tailwind (default)")}), &["id"], true)),
+        d("link_repo", "repo", false, false,
+          "Link this project to a local code repo (read-only until the user allows running its dev server or writing to it). Returns its frameworks, styling, dev scripts and token and component counts.",
+          schema(json!({"path": s("The repo folder on this machine"), "devCommand": s("Command that starts its dev server (default: the package manager's `dev` script)")}), &["path"], true)),
+        d("get_repo", "repo", false, true,
+          "The linked repo: path, frameworks, styling (Tailwind v3/v4, CSS modules), dev command and URL, what the user allows, and token and component counts.",
+          schema(json!({}), &[], true)),
+        d("read_repo_tokens", "repo", false, false,
+          "The repo's design tokens (CSS custom properties, Tailwind @theme, tailwind.config theme, *tokens.json), with light and dark values and the file:line each comes from. `import: true` (or `names`) adds them to the project's tokens under the same names, so var(--name) in a frame matches the app.",
+          schema(json!({"query": s("Filter by name or value"), "kind": s("color, dimension, font, shadow, number, other"), "import": {"type": "boolean"}, "names": ids("Only these tokens (with import)")}), &[], true)),
+        d("list_repo_components", "repo", false, true,
+          "The repo's components (React, Vue, Svelte) with file, export and props (`name?: type = default`, cva variants as options). Filter with query.",
+          schema(json!({"query": s("Filter by name or path")}), &[], true)),
+        d("read_repo_component", "repo", false, true,
+          "One repo component: props, its source (first 300 lines), up to 5 places it is used, and the Beryl components linked to it (code.path). Build designs from these rather than guessing the app's markup.",
+          schema(json!({"name": s("Component name"), "path": s("Or a file path relative to the repo")}), &[], true)),
         d("create_diagram", "system", true, false,
           "Draw Mermaid as a new frame of editable layers: flowchart (TD/LR, [ ] ( ) ([ ]) { } (( )), --> -.-> ==> ---, |labels|), sequenceDiagram (participants, ->> -->> -x, notes), stateDiagram-v2 ([*], `: labels`) and journey (sections, `Task: score: actors`). Boxes are text layers, connectors SVG layers named `From → To`. Placed right of the page's frames unless x and y are given.",
           schema(json!({"mermaid": s("Mermaid source"), "name": s("Frame name (optional)"), "x": {"type": "number"}, "y": {"type": "number"}}), &["mermaid"], true)),
@@ -427,6 +445,18 @@ fn find_component(ws: &crate::documents::Workspace, project: &str, key: &str) ->
         .into_iter()
         .find(|c| c.id == key || c.name.eq_ignore_ascii_case(key))
         .ok_or_else(|| format!("no component {key}; list_components shows them"))
+}
+
+/// A prop as one line: `name?: type = default`.
+fn prop_line(p: &beryl_core::repo::RepoProp) -> String {
+    let mut s = format!("{}{}", p.name, if p.optional { "?" } else { "" });
+    if !p.ty.is_empty() {
+        s.push_str(&format!(": {}", p.ty));
+    }
+    if let Some(d) = &p.default {
+        s.push_str(&format!(" = {d}"));
+    }
+    s
 }
 
 fn opt(a: &Value, k: &str) -> Option<String> {
@@ -745,8 +775,10 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 .into_iter()
                 .map(|i| {
                     let pages = ws.with(&i.id, |p| Ok(p.pages())).unwrap_or_default();
+                    // A linked repo is named here so agents know the repo tools apply (find_tools "repo").
+                    let repo = ws.repo_link(&i.id).map(|l| json!({"path": l.path, "tools": "find_tools(\"repo\")"}));
                     json!({"id": i.id, "name": i.name, "path": i.path, "frontmost": focus.project.as_deref() == Some(&i.id),
-                           "pages": pages.iter().map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>()})
+                           "pages": pages.iter().map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>(), "repo": repo})
                 })
                 .collect();
             let recent: Vec<Value> = ws
@@ -1737,6 +1769,109 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 Some(answer) => Ok(Out::Json(json!({"id": id, "answer": answer}))),
                 None => Ok(Out::Json(json!({"id": id, "answer": null, "next": "No answer yet. The question stays pinned; carry on with what does not depend on it, and read it later with list_comments."}))),
             }
+        }
+
+        "get_code" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let fmt = opt(a, "format").unwrap_or_else(|| "tailwind".into());
+            let format = beryl_core::codegen::Format::parse(&fmt).ok_or("format is html, jsx or tailwind")?;
+            Ok(Out::Text(ws.with(&project, |p| p.code(&page, &id, format))?))
+        }
+
+        "link_repo" => {
+            let (project, _) = ctx.target(a)?;
+            let link = crate::repo::link(&ws, &project, &req(a, "path")?, opt(a, "devCommand"))?;
+            let s = crate::repo::scan(std::path::Path::new(&link.path), false)?;
+            Ok(Out::Json(json!({"repo": crate::repo::summary(link, &s), "next": "read_repo_tokens(import: true) brings its tokens in; list_repo_components and read_repo_component show its components."})))
+        }
+
+        "get_repo" => {
+            let (project, _) = ctx.target(a)?;
+            let link = crate::repo::linked(&ws, &project)?;
+            let s = crate::repo::scan(std::path::Path::new(&link.path), false)?;
+            Ok(Out::Json(serde_json::to_value(crate::repo::summary(link, &s)).map_err(|e| e.to_string())?))
+        }
+
+        "read_repo_tokens" => {
+            let (project, _) = ctx.target(a)?;
+            let link = crate::repo::linked(&ws, &project)?;
+            let names = list(a, "names");
+            if a.get("import").and_then(|v| v.as_bool()).unwrap_or(false) || !names.is_empty() {
+                let out = crate::repo::import_tokens(&ws, &project, (!names.is_empty()).then_some(names.as_slice()), &origin)?;
+                crate::design::changed(&ctx.app, &project, "tokens");
+                return Ok(Out::Json(json!({"imported": out.imported.len(), "names": out.imported, "skipped": out.skipped})));
+            }
+            let s = crate::repo::scan(std::path::Path::new(&link.path), false)?;
+            let q = opt(a, "query").unwrap_or_default().to_ascii_lowercase();
+            let kind = opt(a, "kind").map(|k| k.to_ascii_lowercase());
+            let hits: Vec<Value> = s
+                .tokens
+                .iter()
+                .filter(|t| q.is_empty() || t.name.to_ascii_lowercase().contains(&q) || t.value.to_ascii_lowercase().contains(&q))
+                .filter(|t| kind.as_deref().is_none_or(|k| format!("{:?}", t.kind).eq_ignore_ascii_case(k)))
+                .map(|t| json!({"name": t.name, "value": t.value, "dark": t.dark, "kind": format!("{:?}", t.kind).to_ascii_lowercase(), "source": t.source}))
+                .collect();
+            let total = hits.len();
+            Ok(Out::Json(json!({"total": total, "tokens": hits.into_iter().take(250).collect::<Vec<_>>(), "more": total > 250})))
+        }
+
+        "list_repo_components" => {
+            let (project, _) = ctx.target(a)?;
+            let link = crate::repo::linked(&ws, &project)?;
+            let s = crate::repo::scan(std::path::Path::new(&link.path), false)?;
+            let q = opt(a, "query").unwrap_or_default().to_ascii_lowercase();
+            let hits: Vec<Value> = s
+                .components
+                .iter()
+                .filter(|c| q.is_empty() || c.name.to_ascii_lowercase().contains(&q) || c.path.to_ascii_lowercase().contains(&q))
+                .map(|c| json!({"name": c.name, "path": c.path, "export": c.export, "framework": c.framework, "props": c.props.iter().map(prop_line).collect::<Vec<_>>()}))
+                .collect();
+            let total = hits.len();
+            Ok(Out::Json(json!({"total": total, "components": hits.into_iter().take(150).collect::<Vec<_>>(), "more": total > 150})))
+        }
+
+        "read_repo_component" => {
+            let (project, _) = ctx.target(a)?;
+            let link = crate::repo::linked(&ws, &project)?;
+            let root = std::path::Path::new(&link.path);
+            let s = crate::repo::scan(root, false)?;
+            let name = opt(a, "name");
+            let path = opt(a, "path").map(|p| p.replace('\\', "/"));
+            let found: Vec<&beryl_core::repo::RepoComponent> = s
+                .components
+                .iter()
+                .filter(|c| name.as_deref().is_some_and(|n| c.name.eq_ignore_ascii_case(n)) || path.as_deref().is_some_and(|p| c.path == p.trim_start_matches("./")))
+                .collect();
+            let file = match (found.first(), &path) {
+                (Some(c), _) => c.path.clone(),
+                (None, Some(p)) => p.clone(),
+                (None, None) => {
+                    let n = name.unwrap_or_default();
+                    let near: Vec<&str> = s.components.iter().filter(|c| c.name.to_ascii_lowercase().contains(&n.to_ascii_lowercase())).map(|c| c.name.as_str()).take(8).collect();
+                    return Err(format!("no component named {n} in the repo{}", if near.is_empty() { String::new() } else { format!("; close: {}", near.join(", ")) }));
+                }
+            };
+            let full = beryl_core::repo::inside(root, &file)?;
+            let text = std::fs::read_to_string(&full).map_err(|e| e.to_string())?;
+            let lines: Vec<&str> = text.lines().collect();
+            let source = lines.iter().take(300).cloned().collect::<Vec<_>>().join("\n");
+            let usages = found.first().map(|c| beryl_core::repo::usages(root, &c.name, 5)).unwrap_or_default();
+            let linked: Vec<Value> = ws
+                .with(&project, |p| Ok(p.components()))?
+                .into_iter()
+                .filter(|c| c.code.as_ref().is_some_and(|r| r.path == file))
+                .map(|c| json!({"id": c.id, "name": c.name, "export": c.code.map(|r| r.export)}))
+                .collect();
+            Ok(Out::Json(json!({
+                "path": file,
+                "components": found.iter().map(|c| json!({"name": c.name, "export": c.export, "framework": c.framework, "props": c.props.iter().map(prop_line).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+                "lines": lines.len(),
+                "source": source,
+                "truncated": lines.len() > 300,
+                "usages": usages,
+                "berylComponents": linked,
+            })))
         }
 
         "create_diagram" => {

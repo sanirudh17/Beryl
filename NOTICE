@@ -65,6 +65,10 @@ Straye — AGPL-3.0 (never ee/)
   Step 2: no code copied. The flat node map per page (parent + fractional order)
   follows Straye's Yjs document shape, reimplemented on yrs in
   src-tauri/crates/core/src/model.rs and page.rs.
+  Step 12: the style-to-Tailwind mapping in packages/doc/src/tailwind.ts
+  (stylesToTailwind: spacing scale, arbitrary values, token namespaces) is
+  ported to Rust in src-tauri/crates/core/src/codegen.rs, rewritten for
+  kebab-case declarations, with margins added.
 
 Tailwind CSS — https://github.com/tailwindlabs/tailwindcss — MIT
   Copyright (c) Tailwind Labs, Inc. Default theme values (tailwindcss@4.3.5

@@ -3,10 +3,12 @@
 //! storage (ARCHITECTURE §2–3). The app crate owns windows and IPC; this crate owns the document.
 
 pub mod appdb;
+pub mod codegen;
 pub mod components;
 pub mod diagram;
 pub mod material;
 pub mod motion;
+pub mod repo;
 pub mod review;
 pub mod taste;
 pub mod css;

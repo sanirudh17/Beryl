@@ -57,6 +57,18 @@ impl Workspace {
         }
     }
 
+    /// The project's linked repo on this machine (D-167).
+    pub(crate) fn repo_link(&self, project: &str) -> Option<beryl_core::repo::RepoLink> {
+        let db = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        db.repo_link(project).ok().flatten().and_then(|j| serde_json::from_str(&j).ok())
+    }
+
+    pub(crate) fn set_repo_link(&self, project: &str, link: Option<&beryl_core::repo::RepoLink>) -> Result<(), String> {
+        let json = link.map(|l| serde_json::to_string(l).unwrap_or_default());
+        let db = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        db.set_repo_link(project, json.as_deref()).map_err(|e| e.to_string())
+    }
+
     /// Runs `f` on an open project.
     pub(crate) fn with<T>(
         &self,

@@ -114,6 +114,15 @@ export const commands = {
 	checkpointRevertSome: (project: string, before: string, after: string, ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("checkpoint_revert_some", { project, before, after, ids }, options),
 	/**  A frame as it was at a checkpoint (change review's pictures). */
 	checkpointFrameHtml: (project: string, checkpoint: string, frame: string, options?: InvokeOptions) => __TAURI_INVOKE<FrameAt | null>("checkpoint_frame_html", { project, checkpoint, frame }, options),
+	/**  A layer as code, for the Code tab's copy buttons (D-168). */
+	codeOf: (project: string, page: string, id: string, format: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("code_of", { project, page, id, format }, options),
+	repoGet: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<RepoSummary_Serialize | null>("repo_get", { project }, options),
+	repoLink: (project: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<RepoSummary_Serialize>("repo_link", { project, path }, options),
+	repoUnlink: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("repo_unlink", { project }, options),
+	/**  Saves the editable parts of the link: the dev command and URL, and the two consents. */
+	repoUpdate: (project: string, devCommand: string | null, devUrl: string | null, allowDev: boolean, allowWrite: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RepoLink_Serialize>("repo_update", { project, devCommand, devUrl, allowDev, allowWrite }, options),
+	repoScan: (project: string, refresh: boolean, options?: InvokeOptions) => __TAURI_INVOKE<RepoScan_Serialize>("repo_scan", { project, refresh }, options),
+	repoImportTokens: (project: string, names: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<TokenImport>("repo_import_tokens", { project, names }, options),
 	stateShow: (project: string, page: string, frame: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("state_show", { project, page, frame, name }, options),
 	motionRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("motion_remove", { project, name }, options),
 	tokenRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("token_remove", { project, name }, options),
@@ -1520,6 +1529,168 @@ export type Reply = {
 	at: number | null,
 };
 
+export type RepoComponent = RepoComponent_Serialize | RepoComponent_Deserialize;
+
+export type RepoComponent_Deserialize = {
+	name: string,
+	/**  Relative to the repo root, with `/`. */
+	path: string,
+	/**  `default` or the named export. */
+	export: string,
+	framework: string,
+	props: RepoProp_Deserialize[],
+};
+
+export type RepoComponent_Serialize = {
+	name: string,
+	/**  Relative to the repo root, with `/`. */
+	path: string,
+	/**  `default` or the named export. */
+	export: string,
+	framework: string,
+	props: RepoProp_Serialize[],
+};
+
+/**  A project's link to a repo on this machine. */
+export type RepoLink = RepoLink_Serialize | RepoLink_Deserialize;
+
+/**  A project's link to a repo on this machine. */
+export type RepoLink_Deserialize = {
+	path?: string,
+	/**  The command that starts the app's dev server (editable; run only with consent). */
+	devCommand?: string | null,
+	/**  Where the running app is served, once known. */
+	devUrl?: string | null,
+	/**  The user allowed Beryl to run `dev_command`. */
+	allowDev?: boolean,
+	/**  The user allowed agent turns to change files in the repo (push to code). */
+	allowWrite?: boolean,
+	linked?: number | null,
+};
+
+/**  A project's link to a repo on this machine. */
+export type RepoLink_Serialize = {
+	path: string,
+	/**  The command that starts the app's dev server (editable; run only with consent). */
+	devCommand: string | null,
+	/**  Where the running app is served, once known. */
+	devUrl: string | null,
+	/**  The user allowed Beryl to run `dev_command`. */
+	allowDev: boolean,
+	/**  The user allowed agent turns to change files in the repo (push to code). */
+	allowWrite: boolean,
+	linked: number | null,
+};
+
+export type RepoProp = RepoProp_Serialize | RepoProp_Deserialize;
+
+export type RepoProp_Deserialize = {
+	name: string,
+	/**  The declared type, or the options of a variant (`'default' | 'outline'`). */
+	ty: string,
+	optional: boolean,
+	default?: string | null,
+};
+
+export type RepoProp_Serialize = {
+	name: string,
+	/**  The declared type, or the options of a variant (`'default' | 'outline'`). */
+	ty: string,
+	optional: boolean,
+	default: string | null,
+};
+
+export type RepoScan = RepoScan_Serialize | RepoScan_Deserialize;
+
+export type RepoScan_Deserialize = {
+	root: string,
+	name?: string | null,
+	/**  react, next, vue, nuxt, svelte, sveltekit, solid, astro. */
+	frameworks: string[],
+	/**  tailwind-v3, tailwind-v4, css-modules, sass. */
+	styling: string[],
+	/**  package.json scripts that start a server: [name, command]. */
+	devScripts: ([string, string])[],
+	/**  The package manager the lockfile names (pnpm, yarn, bun, npm). */
+	packageManager?: string | null,
+	tokens: RepoToken_Deserialize[],
+	components: RepoComponent_Deserialize[],
+	files: number | null,
+	/**  The scan stopped at its file limit. */
+	truncated: boolean,
+};
+
+export type RepoScan_Serialize = {
+	root: string,
+	name: string | null,
+	/**  react, next, vue, nuxt, svelte, sveltekit, solid, astro. */
+	frameworks: string[],
+	/**  tailwind-v3, tailwind-v4, css-modules, sass. */
+	styling: string[],
+	/**  package.json scripts that start a server: [name, command]. */
+	devScripts: ([string, string])[],
+	/**  The package manager the lockfile names (pnpm, yarn, bun, npm). */
+	packageManager: string | null,
+	tokens: RepoToken_Serialize[],
+	components: RepoComponent_Serialize[],
+	files: number | null,
+	/**  The scan stopped at its file limit. */
+	truncated: boolean,
+};
+
+/**  A short account of the repo for agents and the panel. */
+export type RepoSummary = RepoSummary_Serialize | RepoSummary_Deserialize;
+
+/**  A short account of the repo for agents and the panel. */
+export type RepoSummary_Deserialize = {
+	link: RepoLink_Deserialize,
+	name?: string | null,
+	frameworks: string[],
+	styling: string[],
+	devScripts: ([string, string])[],
+	packageManager?: string | null,
+	tokens: number | null,
+	components: number | null,
+	files: number | null,
+	truncated: boolean,
+};
+
+/**  A short account of the repo for agents and the panel. */
+export type RepoSummary_Serialize = {
+	link: RepoLink_Serialize,
+	name: string | null,
+	frameworks: string[],
+	styling: string[],
+	devScripts: ([string, string])[],
+	packageManager: string | null,
+	tokens: number | null,
+	components: number | null,
+	files: number | null,
+	truncated: boolean,
+};
+
+export type RepoToken = RepoToken_Serialize | RepoToken_Deserialize;
+
+export type RepoToken_Deserialize = {
+	/**  The custom property's name without `--` (`color-brand-500`), as code uses it. */
+	name: string,
+	value: string,
+	dark?: string | null,
+	kind: TokenKind,
+	/**  `path:line` it came from. */
+	source: string,
+};
+
+export type RepoToken_Serialize = {
+	/**  The custom property's name without `--` (`color-brand-500`), as code uses it. */
+	name: string,
+	value: string,
+	dark: string | null,
+	kind: TokenKind,
+	/**  `path:line` it came from. */
+	source: string,
+};
+
 /**  Access level inside a room (BUILD §9: view, comment, edit; host owns disk persistence). */
 export type Role = "host" | "edit" | "comment" | "view";
 
@@ -1994,6 +2165,12 @@ export type ThreadSummary = {
 
 /**  One design token. `name` is the CSS custom property without `--`. */
 export type Token = Token_Serialize | Token_Deserialize;
+
+export type TokenImport = {
+	imported: string[],
+	/**  [name, why] */
+	skipped: ([string, string])[],
+};
 
 /**  What a token holds; decides how its value is checked and how the inspector offers it. */
 export type TokenKind = "color" | 

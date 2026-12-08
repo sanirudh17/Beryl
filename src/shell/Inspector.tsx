@@ -5,6 +5,7 @@ import * as Tabs from '@radix-ui/react-tabs'
 import { useShallow } from 'zustand/react/shallow'
 import { grabSelection } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
+import { CodePanel } from '../panels/Code'
 import { Design } from '../panels/Design'
 import { Prop, Section } from '../panels/fields'
 import { PrototypePanel } from '../panels/Prototype'
@@ -12,7 +13,7 @@ import { SystemPanel } from '../panels/System'
 import { useSettings } from '../state/settings'
 import { type RightTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Button, Empty, IconTile, Kbd, ResizeHandle, Segmented } from '../ui/kit'
+import { Button, Kbd, ResizeHandle, Segmented } from '../ui/kit'
 import { chromeVars, resolveTheme } from '../ui/theme'
 import { IslandTabs } from './LeftIsland'
 
@@ -114,9 +115,7 @@ export function Inspector() {
           <PrototypePanel />
         </Tabs.Content>
         <Tabs.Content value="code" className="min-h-0 flex-1 overflow-auto outline-none">
-          <Empty art={<IconTile icon={I.code} />} title="Nothing selected">
-            Select a layer to copy it as HTML, Tailwind or React.
-          </Empty>
+          <CodePanel />
         </Tabs.Content>
       </Tabs.Root>
       <ResizeHandle

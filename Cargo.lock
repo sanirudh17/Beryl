@@ -428,6 +428,7 @@ dependencies = [
  "lightningcss",
  "markup5ever_rcdom",
  "proptest",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

@@ -37,6 +37,10 @@ impl AppDb {
                name      TEXT NOT NULL,
                opened_at INTEGER NOT NULL,
                pinned    INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS repo_links (
+               project TEXT PRIMARY KEY,
+               link    TEXT NOT NULL
              );",
         )?;
         Ok(AppDb { conn })
@@ -59,6 +63,27 @@ impl AppDb {
 
     pub fn forget(&self, path: &str) -> rusqlite::Result<()> {
         self.conn.execute("DELETE FROM recent_projects WHERE path = ?1", [path])?;
+        Ok(())
+    }
+
+    /// A project's linked repo on this machine (D-167), as JSON.
+    pub fn repo_link(&self, project: &str) -> rusqlite::Result<Option<String>> {
+        let mut stmt = self.conn.prepare("SELECT link FROM repo_links WHERE project = ?1")?;
+        let mut rows = stmt.query([project])?;
+        Ok(match rows.next()? {
+            Some(r) => Some(r.get(0)?),
+            None => None,
+        })
+    }
+
+    pub fn set_repo_link(&self, project: &str, link: Option<&str>) -> rusqlite::Result<()> {
+        match link {
+            Some(l) => self.conn.execute(
+                "INSERT INTO repo_links (project, link) VALUES (?1, ?2) ON CONFLICT(project) DO UPDATE SET link = excluded.link",
+                params![project, l],
+            )?,
+            None => self.conn.execute("DELETE FROM repo_links WHERE project = ?1", [project])?,
+        };
         Ok(())
     }
 

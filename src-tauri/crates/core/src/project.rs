@@ -817,6 +817,16 @@ impl Project {
         Ok(page.html(id, SerializeOpts { meta }))
     }
 
+    /// A layer as code (D-168): clean HTML, JSX, or JSX with Tailwind classes, named after it.
+    pub fn code(&mut self, page_id: &str, id: &str, format: crate::codegen::Format) -> Result<String> {
+        let html = self.html(page_id, id, false)?;
+        let page = self.page(page_id)?;
+        let node = page.node(id);
+        let name = node.as_ref().map(|n| n.name.clone().unwrap_or_else(|| if n.kind == crate::model::Kind::Frame { "Frame".into() } else { n.tag.clone() }));
+        let size = node.as_ref().and_then(|n| n.frame.as_ref()).map(|f| (f.w, f.h));
+        Ok(crate::codegen::generate(&html, format, name.as_deref(), size))
+    }
+
     pub fn tree(&mut self, page_id: &str, id: &str, depth: u32) -> Result<Vec<TreeLine>> {
         Ok(self.page(page_id)?.tree_summary(id, depth, 400))
     }
