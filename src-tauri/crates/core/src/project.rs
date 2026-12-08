@@ -171,6 +171,7 @@ pub const PROJECT_MAPS: &[&str] = &[
     "rules",
     "libraries",
     "motions",
+    "dials",
 ];
 
 impl ProjectDoc {
@@ -1993,6 +1994,93 @@ impl Project {
     /// The design CSS frames get: tokens, then component states.
     pub fn design_css(&self) -> String {
         format!("{}{}{}", self.tokens_css(), comp::states_css(&self.components()), crate::motion::css(&self.motions()))
+    }
+
+    // ---------- dials (step 11, D-163) ----------
+
+    pub fn dials(&self) -> Vec<crate::motion::Dials> {
+        self.entries("dials").unwrap_or_default()
+    }
+
+    pub fn put_dials(&mut self, d: crate::motion::Dials, origin: &str) -> Result<crate::motion::Dials> {
+        crate::motion::check_dials(&d).map_err(ProjectError::Invalid)?;
+        self.put_entry("dials", &d.frame.clone(), &d, origin)?;
+        Ok(d)
+    }
+
+    pub fn remove_dials(&mut self, frame: &str, origin: &str) -> Result<()> {
+        self.remove_entry("dials", frame, origin)
+    }
+
+    // ---------- states of a screen (step 11, D-163) ----------
+
+    /// A frame's states: its child containers linked `screen-state`, with whether each is shown.
+    pub fn screen_states(&mut self, page_id: &str, frame: &str) -> Result<Vec<(String, String, bool)>> {
+        let pg = self.page(page_id)?;
+        Ok(pg
+            .child_ids(Some(frame))
+            .into_iter()
+            .filter_map(|id| {
+                let n = pg.node(&id)?;
+                let name = n.link.iter().find(|(k, _)| k == "screen-state")?.1.clone();
+                Some((id, name, !n.hidden))
+            })
+            .collect())
+    }
+
+    /// Adds a state to a frame as a copy of the one shown, and shows it. The first call wraps the
+    /// frame's content as `default` (a `display: contents` container, so layout is unchanged).
+    /// Returns the new state's container id.
+    pub fn add_state(&mut self, page_id: &str, frame: &str, name: &str, origin: &str) -> Result<String> {
+        let name = name.trim().to_lowercase().replace(' ', "-");
+        if name.is_empty() || name.len() > 64 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return Err(ProjectError::Invalid(format!("{name:?} is not a state name")));
+        }
+        let mut states = self.screen_states(page_id, frame)?;
+        if states.iter().any(|(_, n, _)| *n == name) {
+            return Err(ProjectError::Invalid(format!("the frame already has a state {name:?}")));
+        }
+        let req = |ops: Vec<ops::Op>| OpsRequest { frame: frame.to_owned(), rev: None, ops, mutation_id: None };
+        if states.is_empty() {
+            let kids = self.page(page_id)?.child_ids(Some(frame));
+            let r = self.apply_ops(page_id, &req(vec![ops::Op::InsertHtml { parent: frame.to_owned(), html: "<div style=\"display: contents\"></div>".into(), position: ops::Position::First }]), origin)?;
+            let wrap = r.created.first().cloned().ok_or_else(|| ProjectError::Invalid("could not wrap the frame".into()))?;
+            let mut moves: Vec<ops::Op> = kids.iter().map(|k| ops::Op::Reparent { id: k.clone(), parent: wrap.clone(), position: ops::Position::Last }).collect();
+            moves.push(ops::Op::SetLink { ids: vec![wrap.clone()], link: ops::Entries(vec![("screen-state".into(), Some("default".into()))]) });
+            moves.push(ops::Op::Rename { id: wrap.clone(), name: Some("State · default".into()) });
+            self.apply_ops(page_id, &req(moves), origin)?;
+            states = self.screen_states(page_id, frame)?;
+        }
+        let shown = states.iter().find(|s| s.2).or(states.first()).map(|s| s.0.clone()).expect("at least one state");
+        let r = self.apply_ops(page_id, &req(vec![ops::Op::Duplicate { id: shown.clone(), position: None }]), origin)?;
+        let copy = r.id_map.iter().find(|(a, _)| *a == shown).map(|(_, b)| b.clone()).ok_or_else(|| ProjectError::Invalid("could not copy the state".into()))?;
+        self.apply_ops(
+            page_id,
+            &req(vec![
+                ops::Op::SetLink { ids: vec![copy.clone()], link: ops::Entries(vec![("screen-state".into(), Some(name.clone()))]) },
+                ops::Op::Rename { id: copy.clone(), name: Some(format!("State · {name}")) },
+            ]),
+            origin,
+        )?;
+        self.show_state(page_id, frame, &name, origin)?;
+        Ok(copy)
+    }
+
+    /// Shows one state of a frame and hides the others, as one write.
+    pub fn show_state(&mut self, page_id: &str, frame: &str, name: &str, origin: &str) -> Result<()> {
+        let states = self.screen_states(page_id, frame)?;
+        if !states.iter().any(|(_, n, _)| n == name) {
+            return Err(ProjectError::Invalid(format!("the frame has no state {name:?}")));
+        }
+        let ops: Vec<ops::Op> = states
+            .iter()
+            .filter(|(_, n, shown)| (n == name) != *shown)
+            .map(|(id, n, _)| ops::Op::SetFlags { id: id.clone(), hidden: Some(n != name), locked: None })
+            .collect();
+        if !ops.is_empty() {
+            self.apply_ops(page_id, &OpsRequest { frame: frame.to_owned(), rev: None, ops, mutation_id: None }, origin)?;
+        }
+        Ok(())
     }
 
     // ---------- motion (step 11, D-160) ----------

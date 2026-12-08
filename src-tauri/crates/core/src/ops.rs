@@ -879,6 +879,9 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
                             return Err(e("approval is approved, changes or review".into()));
                         }
                         ("approval", _) => {}
+                        // States of a screen (D-163): which state a frame's child container is.
+                        ("screen-state", Some(v)) if !ok_value(v) => return Err(e(format!("{v:?} is not a state name (letters, digits, - and _)"))),
+                        ("screen-state", _) => {}
                         // "Show at every screen" (D-162): live mirrors of a frame at each screen width.
                         ("mirrors", Some(v)) if v != "on" => return Err(e("mirrors is on (or empty to turn it off)".into())),
                         ("mirrors", _) => {}
@@ -890,7 +893,7 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
                                 continue;
                             }
                         }
-                        _ => return Err(e(format!("{k:?} is not a link (screen, theme, taste, slot, go, go-anim, go-ms, approval, mirrors or bp-<width>)"))),
+                        _ => return Err(e(format!("{k:?} is not a link (screen, theme, taste, slot, go, go-anim, go-ms, approval, mirrors, screen-state or bp-<width>)"))),
                     }
                     plan.acts.push(Act::Link { id: id.clone(), k: k.clone(), v: v.map(str::to_owned) });
                 }

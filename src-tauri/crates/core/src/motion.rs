@@ -40,6 +40,61 @@ pub const BUILTIN: &[(&str, &str, &str)] = &[
 /// transition skipped, so a capture never catches a layer mid-entrance.
 pub const SETTLED_CSS: &str = "*,*::before,*::after{animation-delay:-60s!important;animation-play-state:paused!important;transition:none!important}";
 
+/// Dials (D-163): live controls bound to a frame's values, tuned on a floating panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Dial {
+    pub label: String,
+    /// slider, color, toggle or select.
+    pub kind: String,
+    /// The layer the value lives on (the frame itself for its CSS variables).
+    pub node: String,
+    /// A CSS property or a custom property (`--accent`).
+    pub prop: String,
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub step: Option<f64>,
+    /// Unit for sliders (`px`, `%`, `ms`, or empty).
+    #[serde(default)]
+    pub unit: String,
+    /// Values for select; [off, on] for toggle.
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Dials {
+    pub frame: String,
+    pub dials: Vec<Dial>,
+}
+
+pub fn check_dials(d: &Dials) -> Result<(), String> {
+    if d.dials.is_empty() || d.dials.len() > 24 {
+        return Err("a dial panel holds 1 to 24 dials".into());
+    }
+    for x in &d.dials {
+        if !matches!(x.kind.as_str(), "slider" | "color" | "toggle" | "select") {
+            return Err(format!("{:?} is not a dial kind (slider, color, toggle, select)", x.kind));
+        }
+        let p = x.prop.trim();
+        let ok = (p.starts_with("--") && p.len() > 2) || !matches!(crate::css::validate(p, "inherit"), Err(crate::css::Refusal::UnknownProperty));
+        if !ok || p.is_empty() {
+            return Err(format!("{p:?} is not a CSS property"));
+        }
+        if x.kind == "slider" && (x.min.is_none() || x.max.is_none()) {
+            return Err(format!("slider {:?} needs min and max", x.label));
+        }
+        if (x.kind == "select" && x.options.len() < 2) || (x.kind == "toggle" && x.options.len() != 2) {
+            return Err(format!("{} {:?} needs its options (toggle: [off, on])", x.kind, x.label));
+        }
+    }
+    Ok(())
+}
+
 /// How a prototype moves between frames (D-162).
 pub const TRANSITIONS: &[&str] = &["instant", "dissolve", "slide-left", "slide-right", "slide-up", "slide-down", "push-left", "push-right"];
 
@@ -230,5 +285,22 @@ mod tests {
         assert!(css.contains("@keyframes pulse{to{opacity:0}}"));
         assert_eq!(css.matches("@keyframes pulse").count(), 1);
         assert!(css.contains("@keyframes rise{"));
+    }
+}
+
+#[cfg(test)]
+mod dial_tests {
+    use super::*;
+
+    fn dial(kind: &str, prop: &str) -> Dial {
+        Dial { label: "x".into(), kind: kind.into(), node: "n".into(), prop: prop.into(), min: Some(0.0), max: Some(10.0), step: None, unit: "px".into(), options: vec!["a".into(), "b".into()] }
+    }
+
+    #[test]
+    fn dials_are_checked() {
+        assert!(check_dials(&Dials { frame: "f".into(), dials: vec![dial("slider", "padding"), dial("color", "--accent"), dial("toggle", "display")] }).is_ok());
+        assert!(check_dials(&Dials { frame: "f".into(), dials: vec![dial("knob", "padding")] }).is_err());
+        assert!(check_dials(&Dials { frame: "f".into(), dials: vec![dial("slider", "paddingg")] }).is_err());
+        assert!(check_dials(&Dials { frame: "f".into(), dials: vec![] }).is_err());
     }
 }

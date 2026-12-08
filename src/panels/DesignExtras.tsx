@@ -6,12 +6,14 @@
  */
 
 import { useState } from 'react'
+import { commands } from '../bindings'
 import { combine } from '../canvas/Pen'
 import { rootOf, worldRect } from '../canvas/selection'
 import type { BoolOp } from '../canvas/vector'
 import { useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import { styleOf } from '../doc/types'
+import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Button, Segmented } from '../ui/kit'
@@ -703,6 +705,31 @@ export function FrameReview({ id }: { id: string }) {
         />
         Show at every screen
       </label>
+      {inTauri && (
+        <form
+          className="flex gap-1.5 pt-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const input = e.currentTarget.elements.namedItem('state') as HTMLInputElement
+            const name = input.value.trim()
+            const { project, pageId } = useDoc.getState()
+            if (!name || !project || !pageId) return
+            void commands.stateAdd(project.id, pageId, id, name).then(() => {
+              input.value = ''
+            })
+          }}
+        >
+          <input
+            name="state"
+            aria-label="New state"
+            placeholder="Add a state: empty, loading…"
+            className="h-7 min-w-0 flex-1 rounded-control bg-surface-2 px-2 text-[12px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none"
+          />
+          <Button size="sm" variant="ghost" type="submit">
+            Add
+          </Button>
+        </form>
+      )}
     </Section>
   )
 }

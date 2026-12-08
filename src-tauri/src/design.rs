@@ -44,6 +44,8 @@ pub struct DesignSystem {
     pub tastes: Vec<beryl_core::taste::Taste>,
     /// Built-in and project motions (D-160).
     pub motions: Vec<beryl_core::motion::Motion>,
+    /// Dial panels, one per frame (D-163).
+    pub dials: Vec<beryl_core::motion::Dials>,
 }
 
 #[tauri::command]
@@ -58,8 +60,34 @@ pub fn design_system(ws: Ws<'_>, project: String) -> Result<DesignSystem, String
             libraries: p.libraries(),
             tastes: p.tastes(),
             motions: p.all_motions(),
+            dials: p.dials(),
         })
     })
+}
+
+/// States of a screen (D-163): adds one (a copy of the shown state) and shows it.
+#[tauri::command]
+#[specta::specta]
+pub fn state_add(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, frame: String, name: String) -> Result<String, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.add_state(&page, &frame, &name, USER))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn state_show(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, frame: String, name: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.show_state(&page, &frame, &name, USER))
+}
+
+/// Removes a frame's dial panel (D-163).
+#[tauri::command]
+#[specta::specta]
+pub fn dials_remove(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, frame: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.remove_dials(&frame, USER))?;
+    changed(&app, &project, "dials");
+    Ok(())
 }
 
 /// Adds or replaces a project motion: `keyframes` is the body of an `@keyframes` rule.

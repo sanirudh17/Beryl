@@ -19,6 +19,7 @@ import {
   zoomToFit,
   zoomToSelection,
 } from '../canvas/commands'
+import { DialsPanel } from '../canvas/Dials'
 import { EditBars } from '../canvas/EditBars'
 import { FrameView, Mirrors, sendToFrame } from '../canvas/FrameView'
 import {
@@ -388,6 +389,7 @@ export function Canvas({
       <PathEditor />
       <PresenceLayer />
       <TasteDropCard />
+      <DialsPanel />
       {showRulers && (
         <Rulers left={viewport.left} right={viewport.right} top={viewport.top} width={size.w} height={size.h} />
       )}

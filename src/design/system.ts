@@ -6,6 +6,7 @@
  */
 
 import { create } from 'zustand'
+import type { Dials } from '../bindings'
 import {
   commands,
   type Screen_Serialize as Screen,
@@ -29,6 +30,8 @@ export interface DesignSystem {
   libraries: Library[]
   tastes: Taste[]
   motions: Motion[]
+  /** Dial panels, one per frame (D-163). */
+  dials: Dials[]
 }
 
 export const DEFAULT_SCREENS: Screen[] = [
@@ -134,8 +137,12 @@ const previewSystem = (p: string): DesignSystem => {
     libraries: [],
     tastes: [...previewTastes(p)].sort((a, b) => a.name.localeCompare(b.name)),
     motions: BUILTIN_MOTIONS,
+    dials: [...(previewDials.get(p)?.values() ?? [])],
   }
 }
+
+/** The preview's dial panels (agents write them in the app; tests put them here). */
+export const previewDials = new Map<string, Map<string, Dials>>()
 
 export const THEME_KIND = 'beryl-theme'
 
@@ -219,6 +226,7 @@ const EMPTY: DesignSystem = {
   libraries: [],
   tastes: [],
   motions: BUILTIN_MOTIONS,
+  dials: [],
 }
 
 /** The design system of a project (empty until it loads). */

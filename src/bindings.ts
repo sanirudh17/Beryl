@@ -96,6 +96,11 @@ export const commands = {
 	tokenPut: (project: string, token: Token_Deserialize, was: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Token_Serialize>("token_put", { project, token, was }, options),
 	/**  Adds or replaces a project motion: `keyframes` is the body of an `@keyframes` rule. */
 	motionPut: (project: string, name: string, keyframes: string, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Motion_Serialize>("motion_put", { project, name, keyframes, note }, options),
+	/**  States of a screen (D-163): adds one (a copy of the shown state) and shows it. */
+	stateAdd: (project: string, page: string, frame: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("state_add", { project, page, frame, name }, options),
+	/**  Removes a frame's dial panel (D-163). */
+	dialsRemove: (project: string, frame: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("dials_remove", { project, frame }, options),
+	stateShow: (project: string, page: string, frame: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("state_show", { project, page, frame, name }, options),
 	motionRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("motion_remove", { project, name }, options),
 	tokenRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("token_remove", { project, name }, options),
 	screensSet: (project: string, screens: Screen_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<Screen_Serialize[]>("screens_set", { project, screens }, options),
@@ -732,6 +737,8 @@ export type DesignSystem_Deserialize = {
 	tastes: Taste_Deserialize[],
 	/**  Built-in and project motions (D-160). */
 	motions: Motion_Deserialize[],
+	/**  Dial panels, one per frame (D-163). */
+	dials: Dials_Deserialize[],
 };
 
 export type DesignSystem_Serialize = {
@@ -745,6 +752,59 @@ export type DesignSystem_Serialize = {
 	tastes: Taste_Serialize[],
 	/**  Built-in and project motions (D-160). */
 	motions: Motion_Serialize[],
+	/**  Dial panels, one per frame (D-163). */
+	dials: Dials_Serialize[],
+};
+
+/**  Dials (D-163): live controls bound to a frame's values, tuned on a floating panel. */
+export type Dial = Dial_Serialize | Dial_Deserialize;
+
+/**  Dials (D-163): live controls bound to a frame's values, tuned on a floating panel. */
+export type Dial_Deserialize = {
+	label: string,
+	/**  slider, color, toggle or select. */
+	kind: string,
+	/**  The layer the value lives on (the frame itself for its CSS variables). */
+	node: string,
+	/**  A CSS property or a custom property (`--accent`). */
+	prop: string,
+	min?: number | null,
+	max?: number | null,
+	step?: number | null,
+	/**  Unit for sliders (`px`, `%`, `ms`, or empty). */
+	unit?: string,
+	/**  Values for select; [off, on] for toggle. */
+	options?: string[],
+};
+
+/**  Dials (D-163): live controls bound to a frame's values, tuned on a floating panel. */
+export type Dial_Serialize = {
+	label: string,
+	/**  slider, color, toggle or select. */
+	kind: string,
+	/**  The layer the value lives on (the frame itself for its CSS variables). */
+	node: string,
+	/**  A CSS property or a custom property (`--accent`). */
+	prop: string,
+	min: number | null,
+	max: number | null,
+	step: number | null,
+	/**  Unit for sliders (`px`, `%`, `ms`, or empty). */
+	unit: string,
+	/**  Values for select; [off, on] for toggle. */
+	options: string[],
+};
+
+export type Dials = Dials_Serialize | Dials_Deserialize;
+
+export type Dials_Deserialize = {
+	frame: string,
+	dials: Dial_Deserialize[],
+};
+
+export type Dials_Serialize = {
+	frame: string,
+	dials: Dial_Serialize[],
 };
 
 /**

@@ -278,7 +278,7 @@ fn open_tag(n: &NodeData, tag: &str, opts: SerializeOpts, extra: &str, out: &mut
         // Design-system links agents can read (D-156); incoming `data-b-*` is dropped, so these
         // never round-trip into attributes.
         for (k, v) in &n.link {
-            if matches!(k.as_str(), "screen" | "taste" | "component" | "slot" | "go" | "go-anim" | "go-ms" | "approval" | "mirrors") || k.starts_with("bp-") {
+            if matches!(k.as_str(), "screen" | "taste" | "component" | "slot" | "go" | "go-anim" | "go-ms" | "approval" | "mirrors" | "screen-state") || k.starts_with("bp-") {
                 out.push_str(&format!(" data-b-{k}=\"{}\"", escape_attr(v)));
             }
         }

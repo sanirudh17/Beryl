@@ -10,7 +10,7 @@ import { useSel } from './canvas/selection'
 import { useCollab } from './collab/store'
 import { componentsApi } from './design/components'
 import { memoryApi, useMemory } from './design/memory'
-import { designApi, useDesign } from './design/system'
+import { designApi, previewDials, useDesign } from './design/system'
 import { tasteApi } from './design/taste'
 import { useDoc } from './doc/store'
 import { Shell } from './shell/Shell'
@@ -137,6 +137,7 @@ if (!inTauri) {
     useUi,
     useDesign,
     designApi,
+    previewDials,
     useSel,
     useMemory,
     memoryApi,

@@ -392,7 +392,18 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
         const link = new Map(n.link ?? [])
         for (const [k, v] of Object.entries(op.link)) {
           if (
-            !['screen', 'theme', 'taste', 'slot', 'go', 'go-anim', 'go-ms', 'approval', 'mirrors'].includes(k) &&
+            ![
+              'screen',
+              'theme',
+              'taste',
+              'slot',
+              'go',
+              'go-anim',
+              'go-ms',
+              'approval',
+              'mirrors',
+              'screen-state',
+            ].includes(k) &&
             !/^bp-\d+$/.test(k)
           )
             throw new Error(`"${k}" is not a link`)
@@ -655,7 +666,9 @@ function toHtml(s: PageState, id: string, meta: boolean): string {
     // Links agents and the player read (as the Rust serializer writes them).
     ...(meta
       ? (n.link ?? [])
-          .filter(([k]) => /^(screen|taste|component|slot|go|go-anim|go-ms|approval|mirrors|bp-\d+)$/.test(k))
+          .filter(([k]) =>
+            /^(screen|taste|component|slot|go|go-anim|go-ms|approval|mirrors|screen-state|bp-\d+)$/.test(k),
+          )
           .map(([k, v]) => [`data-b-${k}`, v] as [string, string])
       : []),
     ...n.attrs,

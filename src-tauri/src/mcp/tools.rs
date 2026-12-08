@@ -299,6 +299,19 @@ fn defs() -> Vec<Def> {
         d("add_motion", "system", true, false,
           "Add or replace a project motion: name (lowercase-dashes) and keyframes (the body of @keyframes, e.g. `from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}`). Every declaration is checked like any style.",
           schema(json!({"name": s("Motion name"), "keyframes": s("Body of @keyframes"), "note": s("What it is for (optional)")}), &["name", "keyframes"], true)),
+        d("add_dials", "system", true, false,
+          "Give a frame a panel of dials: live controls the user drags to tune values you are unsure of (a radius, a spacing, an accent, a shadow on or off) instead of asking. Each dial binds one layer's CSS property or a custom property on the frame (`--accent`). Kinds: slider (min, max, step, unit), color, toggle (options [off, on]), select (options). Replaces the frame's panel. The user opens it with Ctrl+Shift+; and keeps the values they like.",
+          schema(json!({"frame": s("Frame id"), "dials": {"type": "array", "items": {"type": "object", "properties": {
+              "label": s("Short label"), "kind": s("slider | color | toggle | select"), "node": s("Layer id (the frame for its custom properties)"),
+              "prop": s("CSS property or --custom-property"), "min": {"type": "number"}, "max": {"type": "number"}, "step": {"type": "number"},
+              "unit": s("px, %, ms or empty"), "options": {"type": "array", "items": {"type": "string"}}},
+              "required": ["label", "kind", "node", "prop"]}}}), &["frame", "dials"], true)),
+        d("add_state", "system", true, false,
+          "Add a state of a screen (empty, loading, error, success…) to a frame: a copy of the state shown, which you then edit. The first call keeps the frame's content as `default`. States sit in one frame with a switcher on its label; only the shown one is visible.",
+          schema(json!({"frame": s("Frame id"), "name": s("State name, e.g. empty")}), &["frame", "name"], true)),
+        d("show_state", "system", true, false,
+          "Show one state of a frame (the others hide).",
+          schema(json!({"frame": s("Frame id"), "name": s("State name")}), &["frame", "name"], true)),
         d("list_libraries", "system", false, true,
           "Libraries this project subscribes to, and updates waiting for the user.",
           schema(json!({}), &[], true)),
@@ -1628,6 +1641,29 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, _) = ctx.target(a)?;
             let list = ws.with(&project, |p| Ok(p.all_motions()))?;
             Ok(Out::Json(json!({"motions": list.iter().map(|m| json!({"name": m.name, "keyframes": m.keyframes, "note": m.note, "builtin": m.builtin})).collect::<Vec<_>>()})))
+        }
+
+        "add_dials" => {
+            let (project, _) = ctx.target(a)?;
+            let frame = req(a, "frame")?;
+            let dials: Vec<beryl_core::motion::Dial> = serde_json::from_value(a.get("dials").cloned().unwrap_or_default()).map_err(|e| format!("dials: {e}"))?;
+            let d = ws.with(&project, |p| p.put_dials(beryl_core::motion::Dials { frame, dials }, &ctx.origin()))?;
+            crate::design::changed(&ctx.app, &project, "dials");
+            Ok(Out::Json(json!({"dials": d.dials.len(), "next": "Tell the user: Ctrl+Shift+; opens the dials on this frame."})))
+        }
+
+        "add_state" => {
+            let (project, page) = ctx.target(a)?;
+            let (frame, name) = (req(a, "frame")?, req(a, "name")?);
+            let id = ws.with(&project, |p| p.add_state(&page, &frame, &name, &ctx.origin()))?;
+            Ok(Out::Json(json!({"state": name, "container": id, "next": "Edit the layers inside the new container (it is shown); show_state switches back."})))
+        }
+
+        "show_state" => {
+            let (project, page) = ctx.target(a)?;
+            let (frame, name) = (req(a, "frame")?, req(a, "name")?);
+            ws.with(&project, |p| p.show_state(&page, &frame, &name, &ctx.origin()))?;
+            Ok(Out::Json(json!({"shown": name})))
         }
 
         "add_motion" => {

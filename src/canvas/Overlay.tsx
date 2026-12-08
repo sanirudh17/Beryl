@@ -80,6 +80,7 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
             onPointerDown={(e) => onFrameLabelDown(fid, e)}
           >
             <span className="truncate">{layerName(f)}</span>
+            <StateSwitch frame={fid} />
             {(() => {
               const a = (f.link ?? []).find(([k]) => k === 'approval')?.[1]
               if (!a) return null
@@ -203,4 +204,48 @@ const box = (r: Rect) => ({ left: r.x, top: r.y, width: r.w, height: r.h })
 
 function Outline({ r, thin }: { r: Rect; thin?: boolean }) {
   return <div className={thin ? 'sel-outline sel-outline-thin absolute' : 'sel-outline absolute'} style={box(r)} />
+}
+
+/** States of a screen (D-163): chips on the frame label; one click shows that state. Like the
+ * label, a pointer control inside the aria-hidden overlay (the Layers panel reaches the states). */
+function StateSwitch({ frame }: { frame: string }) {
+  const nodes = useDoc((s) => s.nodes)
+  const kids = useDoc((s) => s.children.get(frame) ?? NONE)
+  const states = kids
+    .map((id) => nodes.get(id))
+    .map((n) =>
+      n ? { id: n.id, name: (n.link ?? []).find(([k]) => k === 'screen-state')?.[1], shown: !n.hidden } : null,
+    )
+    .filter((s): s is { id: string; name: string; shown: boolean } => !!s?.name)
+  if (states.length < 2) return null
+  const show = (name: string) =>
+    void useDoc.getState().ops(
+      frame,
+      states
+        .filter((s) => (s.name === name) !== s.shown)
+        .map((s) => ({ op: 'set_flags' as const, id: s.id, hidden: s.name !== name })),
+    )
+  return (
+    <span
+      className="flex shrink-0 gap-0.5"
+      role="tablist"
+      aria-label="States"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {states.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          role="tab"
+          tabIndex={-1}
+          data-state={s.name}
+          aria-selected={s.shown}
+          onClick={() => show(s.name)}
+          className={`rounded-[4px] px-1.5 text-[10.5px] leading-[15px] ${s.shown ? 'bg-[var(--selection)] text-white' : 'text-ink-3 hover:text-ink'}`}
+        >
+          {s.name}
+        </button>
+      ))}
+    </span>
+  )
 }
