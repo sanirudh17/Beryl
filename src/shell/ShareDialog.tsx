@@ -10,9 +10,9 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useEffect, useState } from 'react'
 import type { PeerInfo, Role } from '../bindings'
-import { parseInviteLink, peerInitials, type Room, useCollab } from '../collab/store'
+import { PeerAvatar } from '../collab/PeerAvatar'
+import { parseInviteLink, type Room, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
-import { inkOn } from '../ui/color'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Segmented, Tip } from '../ui/kit'
 
@@ -92,13 +92,7 @@ function PeerRow({
       data-peer-row={peer.peerId}
       className="flex min-h-9 items-center gap-2 rounded-[8px] px-1.5 py-1.5 hover:bg-[var(--hover)]"
     >
-      <span
-        className="flex size-6 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold"
-        style={{ background: peer.colour, color: inkOn(peer.colour) }}
-        aria-hidden
-      >
-        {peerInitials(peer.name)}
-      </span>
+      <PeerAvatar colour={peer.colour} />
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">
         {peer.name}
         {isSelf && <span className="ml-1 text-[11px] text-ink-3">(you)</span>}

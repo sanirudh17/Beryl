@@ -9,7 +9,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAgentSession } from '../agents/session'
-import { peerInitials, useCollab } from '../collab/store'
+import { PeerAvatar } from '../collab/PeerAvatar'
+import { useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
@@ -431,17 +432,13 @@ function RoomPeers() {
                 disabled={isSelf}
                 onClick={() => !isSelf && toggleFollow(p.peerId)}
                 className={cx(
-                  'relative flex size-6 items-center justify-center rounded-full text-[10.5px] font-semibold ring-2 ring-[var(--window)] transition-transform motion',
+                  'relative rounded-full ring-2 ring-[var(--window)] transition-transform motion',
                   !isSelf && 'cursor-pointer hover:z-10 hover:scale-105',
                   following && 'z-10 ring-offset-1 ring-offset-[var(--window)]',
                 )}
-                style={{
-                  background: p.colour,
-                  color: inkOn(p.colour),
-                  boxShadow: following ? `0 0 0 2px ${p.colour}` : undefined,
-                }}
+                style={{ boxShadow: following ? `0 0 0 2px ${p.colour}` : undefined }}
               >
-                {peerInitials(p.name)}
+                <PeerAvatar colour={p.colour} />
               </button>
             </Tip>
           )

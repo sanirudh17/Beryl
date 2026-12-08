@@ -203,7 +203,9 @@ test('Presence shows peer cursors, selections, per-frame editors, owner-labelled
   const avatars = page.locator('[data-room-avatars]')
   await expect(avatars).toBeVisible()
   const aliceAvatar = avatars.locator('[data-peer-avatar="peer-alice"]')
-  await expect(aliceAvatar).toContainText('AC')
+  // A person icon in their colour (user report, 2026-12-08), not initials.
+  await expect(aliceAvatar.locator('svg')).toHaveCount(1)
+  await expect(aliceAvatar).toHaveText('')
 
   // Remote peer cursors, remote selection outline, per-frame editors pill, and owner-labelled remote agent.
   await expect(page.locator('[data-peer-cursor="peer-alice"]')).toContainText('Alice Chen')
@@ -216,7 +218,7 @@ test('Presence shows peer cursors, selections, per-frame editors, owner-labelled
   // The owner is named once in the frame's pill, and every name pill reads at AA contrast (D-155).
   await expect(page.locator('[data-frame-editors]').first()).toHaveText(/Alice Chen, Claude Code$/)
   const ratios = await page
-    .locator('[data-peer-cursor] span, [data-remote-agent-cursor] span:first-of-type, [data-peer-avatar]')
+    .locator('[data-peer-cursor] span, [data-remote-agent-cursor] span:first-of-type, [data-peer-avatar] > span')
     .evaluateAll((els) => {
       const lum = (c: string) => {
         const [r, g, b] = (c.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => {
