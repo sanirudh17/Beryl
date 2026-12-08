@@ -150,3 +150,22 @@ proptest! {
         prop_assert_eq!(a.html(&f, SerializeOpts { meta: true }), b.html(&f, SerializeOpts { meta: true }));
     }
 }
+
+/// Regression: the shrunk case from props.proptest-regressions, which lost a character on undo about
+/// every second run (an agent's text edits split items, then the parent was deleted). Agents now
+/// replace whole texts (model::set_runs), so 200 replays must all undo exactly.
+#[test]
+fn undo_of_text_edits_then_parent_delete_is_exact() {
+    let s = |v: &[(u8, u16, u16, u8)]| v.iter().map(|&(a, b, c, d)| Step(a, b, c, d)).collect::<Vec<_>>();
+    let setup = s(&[(3,37610,58874,51),(0,16503,39765,213),(1,53133,58404,62),(1,35275,7763,145),(1,18499,2126,40),(1,7948,3355,242),(8,11587,51878,250),(3,6318,14279,241),(5,48154,11294,178),(6,12780,17849,128),(5,4495,25892,187),(1,39239,55253,59),(6,2184,62870,220),(3,6034,63503,171),(6,41297,36147,35),(1,29772,11386,52),(5,45353,6813,158),(8,22829,36462,77),(8,60474,50110,50),(4,57291,46035,59)]);
+    let batch = s(&[(3,4958,6653,105),(7,24373,7271,92),(3,12163,45596,162),(6,36480,6674,112),(5,58236,20041,22),(2,3448,20724,123),(2,59359,35129,5),(3,2269,24208,196),(0,6017,31783,115),(4,14472,56628,59),(2,23623,44759,107),(3,57480,28697,180),(7,4219,32788,68),(3,63504,14159,166),(5,22116,39354,219),(7,30708,2057,188),(8,17564,32098,55),(0,12572,44577,125),(4,58237,7283,56)]);
+    for run in 0..200 {
+        let (mut p, f) = new_page(1);
+        apply_steps(&mut p, &f, &setup, "user:local");
+        let before = p.html(&f, SerializeOpts { meta: true });
+        let _snap = p.snapshot();
+        apply_steps(&mut p, &f, &batch, "agent:a/turn:1");
+        while p.undo("agent:a").is_some() {}
+        assert_eq!(p.html(&f, SerializeOpts { meta: true }), before, "run {run}");
+    }
+}

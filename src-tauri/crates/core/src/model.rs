@@ -352,8 +352,8 @@ pub fn insert_runs(txn: &mut TransactionMut, text: &TextRef, at: u32, runs: &[Ru
     }
 }
 
-/// Replaces the runs of a text node. A plain-text edit of a plain run touches only the changed
-/// middle, so concurrent typing elsewhere in the run merges character by character.
+/// Replaces the runs of a text node. A person's plain-text edit of a plain run touches only the
+/// changed middle, so concurrent typing elsewhere in the run merges character by character.
 pub fn set_runs(txn: &mut TransactionMut, node: &MapRef, runs: &[Run]) {
     let text = match text_ref(txn, node) {
         Some(t) => t,
@@ -364,7 +364,11 @@ pub fn set_runs(txn: &mut TransactionMut, node: &MapRef, runs: &[Run]) {
         return;
     }
     let plain = |rs: &[Run]| rs.len() <= 1 && rs.iter().all(|r| !r.br && r.marks.is_empty());
-    if plain(&old) && plain(runs) && !old.is_empty() && !runs.is_empty() {
+    // Only a person's edit is diffed: splitting items and later deleting their node is a case yrs's
+    // undo cannot always restore (a split piece is lost), so agents and the system replace the
+    // whole text, which undoes exactly (props::undo_after_do_is_identity).
+    let human = txn.origin().is_some_and(|o| o.as_ref().starts_with(b"user:"));
+    if human && plain(&old) && plain(runs) && !old.is_empty() && !runs.is_empty() {
         let a: Vec<u16> = old[0].text.encode_utf16().collect();
         let b: Vec<u16> = runs[0].text.encode_utf16().collect();
         let pre = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
