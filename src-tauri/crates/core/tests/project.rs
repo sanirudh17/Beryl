@@ -129,7 +129,7 @@ fn tasks_and_claims_are_listed_and_survive_reopening() {
         assert_eq!(p.claims().iter().map(|c| (c.node.as_str(), c.owner.as_str())).collect::<Vec<_>>(), vec![(frame.as_str(), "agent:a")]);
         let t = Task {
             id: "t1".into(), title: "3 hero variants".into(), brief: String::new(), status: TaskStatus::Queued,
-            page: Some(page), agent: None, role: Some("Designer".into()), group: None, assignee: None, owner: None,
+            page: Some(page), agent: None, role: Some("Designer".into()), group: None, assignee: None, owner: None, owner_peer: None, runner: None,
             slot: None, result: vec![], note: None, attempts: 0, created: 0, updated: 0,
         };
         assert!(p.put_task(Task { title: " ".into(), ..t.clone() }, USER).is_err());

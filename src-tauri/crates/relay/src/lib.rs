@@ -76,6 +76,13 @@ pub enum SignalMsg {
         room_id: String,
         peer: RelayPeer,
     },
+    /// Sent by the relay when it refuses a `Join` (the peer id is already connected in that
+    /// room, so a stranger cannot take over another peer's signalling; D-155).
+    Refused {
+        #[serde(rename = "roomId")]
+        room_id: String,
+        reason: String,
+    },
     /// Broadcast by the relay when a peer disconnects.
     PeerLeft {
         #[serde(rename = "roomId")]
@@ -145,11 +152,25 @@ async fn handle_socket(socket: WebSocket, state: RelayState) {
                 peer_id,
                 is_host,
             } => {
-                if room_id.is_empty() || peer_id.is_empty() || room_id.len() > 128 || peer_id.len() > 128 {
+                if joined.is_some()
+                    || room_id.is_empty()
+                    || peer_id.is_empty()
+                    || room_id.len() > 128
+                    || peer_id.len() > 128
+                {
                     continue;
                 }
                 let mut rooms = state.rooms.lock().unwrap_or_else(|e| e.into_inner());
                 let room = rooms.entry(room_id.clone()).or_default();
+                if room.peers.contains_key(&peer_id) {
+                    if let Ok(text) = serde_json::to_string(&SignalMsg::Refused {
+                        room_id: room_id.clone(),
+                        reason: "peer id already connected in this room".into(),
+                    }) {
+                        let _ = tx.send(text);
+                    }
+                    continue;
+                }
                 let existing: Vec<RelayPeer> = room
                     .peers
                     .iter()
@@ -233,4 +254,59 @@ async fn handle_socket(socket: WebSocket, state: RelayState) {
         }
     }
     writer.abort();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio_tungstenite::tungstenite::Message as WsMsg;
+
+    async fn client(addr: SocketAddr) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+        tokio_tungstenite::connect_async(format!("ws://{addr}/ws")).await.unwrap().0
+    }
+
+    async fn next_json(
+        ws: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    ) -> Option<serde_json::Value> {
+        loop {
+            let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ws.next()).await.ok()??.ok()?;
+            if let WsMsg::Text(t) = msg {
+                return serde_json::from_str(&t).ok();
+            }
+        }
+    }
+
+    fn join(room: &str, peer: &str, host: bool) -> WsMsg {
+        WsMsg::Text(
+            serde_json::json!({"type": "join", "roomId": room, "peerId": peer, "isHost": host})
+                .to_string()
+                .into(),
+        )
+    }
+
+    /// Review fix (D-155): a second connection cannot take over a connected peer id, and the
+    /// original keeps receiving its signals.
+    #[tokio::test]
+    async fn a_connected_peer_id_cannot_be_taken_over() {
+        let addr = spawn("127.0.0.1:0".parse().unwrap(), RelayState::default()).await.unwrap();
+        let mut host = client(addr).await;
+        host.send(join("r1", "host", true)).await.unwrap();
+        assert_eq!(next_json(&mut host).await.unwrap()["type"], "peers");
+
+        let mut guest = client(addr).await;
+        guest.send(join("r1", "guest", false)).await.unwrap();
+        assert_eq!(next_json(&mut guest).await.unwrap()["type"], "peers");
+        assert_eq!(next_json(&mut host).await.unwrap()["type"], "peer_joined");
+
+        let mut thief = client(addr).await;
+        thief.send(join("r1", "guest", false)).await.unwrap();
+        let refused = next_json(&mut thief).await.unwrap();
+        assert_eq!(refused["type"], "refused");
+
+        // The host's offer still reaches the real guest, not the thief.
+        let offer = serde_json::json!({"type": "signal", "roomId": "r1", "from": "host", "to": "guest", "payload": {"kind": "offer"}});
+        host.send(WsMsg::Text(offer.to_string().into())).await.unwrap();
+        assert_eq!(next_json(&mut guest).await.unwrap()["type"], "signal");
+        assert!(next_json(&mut thief).await.is_none());
+    }
 }

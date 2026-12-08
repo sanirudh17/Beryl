@@ -10,6 +10,7 @@
 //!   [magic: 2B "BR"][epoch: u32 BE][seq: u64 BE][nonce: 24B][sender_len: u8][sender utf8][ciphertext+tag]
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -140,6 +141,17 @@ impl ReplayWindow {
     }
 }
 
+/// A packet opened by [`RoomCipher::open`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub sender: String,
+    pub plaintext: Vec<u8>,
+    /// True when the packet was sealed under the previous epoch, accepted only during the
+    /// post-rotation grace window (see [`RoomCipher::rotate_with_grace`]). Callers must accept such
+    /// packets only from transports that were already authenticated before the rotation.
+    pub previous_epoch: bool,
+}
+
 /// Stateful per-room AEAD framer with sequence numbers, epoch rotation, and replay protection.
 pub struct RoomCipher {
     local_peer: String,
@@ -148,6 +160,9 @@ pub struct RoomCipher {
     next_seq: u64,
     /// Replay windows keyed by `(sender_peer_id, epoch)`.
     windows: HashMap<(String, u32), ReplayWindow>,
+    /// The previous epoch's cipher, kept until the deadline so in-flight packets that remaining
+    /// peers sealed before they saw `KeyRotate` are not lost.
+    previous: Option<(u32, XChaCha20Poly1305, Instant)>,
 }
 
 impl RoomCipher {
@@ -164,6 +179,7 @@ impl RoomCipher {
             cipher,
             next_seq: 1,
             windows: HashMap::new(),
+            previous: None,
         })
     }
 
@@ -178,11 +194,27 @@ impl RoomCipher {
     /// Rotates to `new_epoch` with `new_key` (used on peer revocation). Old-epoch packets are
     /// rejected immediately afterwards.
     pub fn rotate(&mut self, new_key: &RoomKey, new_epoch: u32) {
+        self.rotate_with_grace(new_key, new_epoch, Duration::ZERO);
+    }
+
+    /// Rotates like [`Self::rotate`], but keeps opening packets of the old epoch for `grace`
+    /// (flagged [`Opened::previous_epoch`]), so updates already in flight are not dropped.
+    pub fn rotate_with_grace(&mut self, new_key: &RoomKey, new_epoch: u32, grace: Duration) {
         let subkey = derive_aead_key(new_key, new_epoch);
-        self.cipher = XChaCha20Poly1305::new((&subkey).into());
+        let old = std::mem::replace(&mut self.cipher, XChaCha20Poly1305::new((&subkey).into()));
+        let old_epoch = self.epoch;
+        self.previous = (!grace.is_zero()).then(|| (old_epoch, old, Instant::now() + grace));
         self.epoch = new_epoch;
         self.next_seq = 1;
-        self.windows.retain(|(_, ep), _| *ep >= new_epoch);
+        let keep_from = if self.previous.is_some() { old_epoch } else { new_epoch };
+        self.windows.retain(|(_, ep), _| *ep >= keep_from);
+    }
+
+    /// Ends the post-rotation grace window early.
+    pub fn drop_previous_epoch(&mut self) {
+        if let Some((old, _, _)) = self.previous.take() {
+            self.windows.retain(|(_, ep), _| *ep != old);
+        }
     }
 
     /// Encrypts `plaintext` into a self-contained authenticated wire packet.
@@ -213,7 +245,24 @@ impl RoomCipher {
     }
 
     /// Verifies header, epoch, replay window and AEAD tag, returning `(sender_peer_id, plaintext)`.
+    /// Packets of the previous epoch are refused here; see [`Self::open_any`].
     pub fn open(&mut self, packet: &[u8]) -> Result<(String, Vec<u8>), CryptoError> {
+        let o = self.open_any(packet)?;
+        if o.previous_epoch {
+            return Err(CryptoError::WrongEpoch {
+                got: self.previous_epoch().unwrap_or(self.epoch),
+                expected: self.epoch,
+            });
+        }
+        Ok((o.sender, o.plaintext))
+    }
+
+    fn previous_epoch(&self) -> Option<u32> {
+        self.previous.as_ref().map(|(e, _, _)| *e)
+    }
+
+    /// Like [`Self::open`], but also opens previous-epoch packets during the grace window.
+    pub fn open_any(&mut self, packet: &[u8]) -> Result<Opened, CryptoError> {
         if packet.len() < HEADER_PREFIX_LEN + 16 {
             return Err(CryptoError::Malformed);
         }
@@ -221,7 +270,13 @@ impl RoomCipher {
             return Err(CryptoError::Malformed);
         }
         let epoch = u32::from_be_bytes([packet[2], packet[3], packet[4], packet[5]]);
-        if epoch != self.epoch {
+        if let Some((_, _, until)) = &self.previous
+            && Instant::now() >= *until
+        {
+            self.drop_previous_epoch();
+        }
+        let previous_epoch = epoch != self.epoch && self.previous_epoch() == Some(epoch);
+        if epoch != self.epoch && !previous_epoch {
             return Err(CryptoError::WrongEpoch {
                 got: epoch,
                 expected: self.epoch,
@@ -253,14 +308,72 @@ impl RoomCipher {
         }
 
         let aad = build_aad(epoch, seq, sender_bytes);
-        let plaintext = self
-            .cipher
+        let cipher = match &self.previous {
+            Some((_, old, _)) if previous_epoch => old,
+            _ => &self.cipher,
+        };
+        let plaintext = cipher
             .decrypt(nonce, Payload { msg: ciphertext, aad: &aad })
             .map_err(|_| CryptoError::DecryptFailed)?;
 
         self.windows.entry(key).or_default().commit(seq);
-        Ok((sender, plaintext))
+        Ok(Opened {
+            sender,
+            plaintext,
+            previous_epoch,
+        })
     }
+}
+
+/// Host-only secret that mints per-role invite grants (review fix D-155).
+///
+/// The room key is shared by every guest, so anything derived from it could be forged by any
+/// guest. Grants are therefore derived from a second secret that never leaves the host: an
+/// invite carries `grant=<token>` in its fragment, and the host admits a guest with the role
+/// whose token matches, whatever role the guest asks for.
+#[derive(Clone)]
+pub struct GrantSecret([u8; 32]);
+
+impl std::fmt::Debug for GrantSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GrantSecret([redacted])")
+    }
+}
+
+impl GrantSecret {
+    pub fn generate() -> Result<Self, CryptoError> {
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes).map_err(|_| CryptoError::Rng)?;
+        Ok(Self(bytes))
+    }
+
+    /// The base64url grant token for `role` in `room_id` (128-bit HKDF-SHA256 PRF output).
+    pub fn token(&self, room_id: &str, role: &str) -> String {
+        let hk = Hkdf::<Sha256>::new(Some(b"beryl-room-v1-grant"), &self.0);
+        let mut okm = [0u8; 16];
+        let info = format!("beryl-room-v1/grant/{room_id}/{role}");
+        hk.expand(info.as_bytes(), &mut okm)
+            .expect("16 bytes is valid HKDF-SHA256 output length");
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(okm)
+    }
+
+    /// Which of `roles` the presented `token` grants, compared in constant time.
+    pub fn verify<'a>(&self, room_id: &str, token: &str, roles: &[&'a str]) -> Option<&'a str> {
+        let mut found = None;
+        for role in roles {
+            if ct_eq(self.token(room_id, role).as_bytes(), token.trim().as_bytes()) {
+                found = Some(*role);
+            }
+        }
+        found
+    }
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 fn build_aad(epoch: u32, seq: u64, sender: &[u8]) -> Vec<u8> {
@@ -367,5 +480,65 @@ mod tests {
             bob.open(&stale),
             Err(CryptoError::WrongEpoch { got: 0, expected: 1 })
         ));
+    }
+
+    #[test]
+    fn grant_tokens_are_role_specific_and_unforgeable_without_the_host_secret() {
+        let host = GrantSecret::generate().unwrap();
+        let other = GrantSecret::generate().unwrap();
+        let roles = ["edit", "comment", "view"];
+        let view = host.token("rm-1", "view");
+        assert_eq!(host.verify("rm-1", &view, &roles), Some("view"));
+        assert_eq!(host.verify("rm-1", &host.token("rm-1", "edit"), &roles), Some("edit"));
+        // Another room, another secret, or a tampered token grants nothing.
+        assert_eq!(host.verify("rm-2", &view, &roles), None);
+        assert_eq!(host.verify("rm-1", &other.token("rm-1", "edit"), &roles), None);
+        assert_eq!(host.verify("rm-1", "", &roles), None);
+        let mut bad = view.clone().into_bytes();
+        bad[0] = if bad[0] == b'A' { b'B' } else { b'A' };
+        assert_eq!(host.verify("rm-1", std::str::from_utf8(&bad).unwrap(), &roles), None);
+        assert_ne!(view, host.token("rm-1", "edit"));
+    }
+
+    /// Review fix (D-155): an update a remaining peer sealed just before it saw `KeyRotate`
+    /// is still opened during the grace window (flagged as previous-epoch), never afterwards,
+    /// and the plain `open` keeps refusing it.
+    #[test]
+    fn rotation_grace_window_opens_in_flight_previous_epoch_packets() {
+        let key0 = RoomKey::generate().unwrap();
+        let key1 = RoomKey::generate().unwrap();
+        let mut host = RoomCipher::new("peer-host", &key0, 0).unwrap();
+        let mut alice = RoomCipher::new("peer-alice", &key0, 0).unwrap();
+
+        let in_flight = alice.seal(b"edit sent before KeyRotate").unwrap();
+        let in_flight_2 = alice.seal(b"second").unwrap();
+        host.rotate_with_grace(&key1, 1, Duration::from_secs(30));
+
+        assert!(matches!(host.open(&in_flight_2), Err(CryptoError::WrongEpoch { .. })));
+        let o = host.open_any(&in_flight).unwrap();
+        assert!(o.previous_epoch);
+        assert_eq!(o.plaintext, b"edit sent before KeyRotate");
+        // Replay protection still holds for the previous epoch.
+        assert_eq!(host.open_any(&in_flight), Err(CryptoError::Replay(1)));
+
+        // New-epoch traffic opens normally.
+        alice.rotate(&key1, 1);
+        let fresh = alice.seal(b"after").unwrap();
+        assert!(!host.open_any(&fresh).unwrap().previous_epoch);
+
+        // Once the grace window ends, the previous epoch is gone.
+        let late = {
+            let mut a0 = RoomCipher::new("peer-alice2", &key0, 0).unwrap();
+            a0.seal(b"late").unwrap()
+        };
+        host.drop_previous_epoch();
+        assert!(matches!(host.open_any(&late), Err(CryptoError::WrongEpoch { got: 0, expected: 1 })));
+
+        // A zero grace behaves exactly like `rotate`.
+        let mut h2 = RoomCipher::new("peer-host", &key0, 0).unwrap();
+        let mut b0 = RoomCipher::new("peer-bob", &key0, 0).unwrap();
+        let pkt = b0.seal(b"x").unwrap();
+        h2.rotate_with_grace(&key1, 1, Duration::ZERO);
+        assert!(h2.open_any(&pkt).is_err());
     }
 }

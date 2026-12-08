@@ -45,6 +45,8 @@ describe('task prompts', () => {
       group: null,
       assignee: null,
       owner: null,
+      ownerPeer: null,
+      runner: null,
       slot: { x: 1560, y: 0, w: 1440, h: 1024 },
       result: [],
       note: null,

@@ -86,6 +86,11 @@ export const commands = {
 	taskPlace: (project: string, id: string, page: string, w: number | null, h: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("task_place", { project, id, page, w, h }, options),
 	/**  Hands a card to the agent turn that will do it (`agent:<client>`), as `claim_task` would. */
 	taskAssign: (project: string, id: string, owner: string, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("task_assign", { project, id, owner }, options),
+	/**
+	 *  In a room, reserves a queued card for this peer (`peer:<id>`) before an agent starts on it, so
+	 *  two peers never run the same card (D-155). `stale` names a runner that has left the room.
+	 */
+	taskReserve: (project: string, id: string, runner: string, stale: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("task_reserve", { project, id, runner, stale }, options),
 	/**  When an agent's turn ends without `complete_task`: done if it changed the canvas, else failed. */
 	taskSettle: (project: string, id: string, owner: string, failed: boolean, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize | null>("task_settle", { project, id, owner, failed, note }, options),
 	/**  Claims still in force, for the canvas outlines. */
@@ -1027,6 +1032,13 @@ export type Task_Deserialize = {
 	assignee?: string | null,
 	/**  Who queued it, for rooms ("Anirudh"). */
 	owner?: string | null,
+	/**  The room peer id of whoever queued it (display names can collide; D-155). */
+	ownerPeer?: string | null,
+	/**
+	 *  The room peer that reserved this queued card to run it on its machine (`peer:<id>`), so
+	 *  two peers never start agents on the same card (D-155).
+	 */
+	runner?: string | null,
 	/**  Where the result will land: the ghost frame on the canvas. */
 	slot?: FrameBox | null,
 	/**  The frames the agent made. */
@@ -1056,6 +1068,13 @@ export type Task_Serialize = {
 	assignee: string | null,
 	/**  Who queued it, for rooms ("Anirudh"). */
 	owner: string | null,
+	/**  The room peer id of whoever queued it (display names can collide; D-155). */
+	ownerPeer: string | null,
+	/**
+	 *  The room peer that reserved this queued card to run it on its machine (`peer:<id>`), so
+	 *  two peers never start agents on the same card (D-155).
+	 */
+	runner: string | null,
 	/**  Where the result will land: the ghost frame on the canvas. */
 	slot: FrameBox | null,
 	/**  The frames the agent made. */

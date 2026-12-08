@@ -20,6 +20,9 @@ describe('collab helpers', () => {
     const noKey = parseInviteLink('beryl://room/rm-abc123?role=view')
     expect(noKey?.hasKey).toBe(false)
     expect(noKey?.role).toBe('view')
+    // No role (or an unknown one) reads as view, like the Rust parser (D-155).
+    expect(parseInviteLink('beryl://room/rm-abc123#key=0123456789abcdef0123')?.role).toBe('view')
+    expect(parseInviteLink('beryl://room/rm-abc123?role=owner#key=0123456789abcdef0123')?.role).toBe('view')
 
     expect(parseInviteLink('https://example.com/room')).toBeNull()
     expect(parseInviteLink('beryl://room/')).toBeNull()
@@ -37,25 +40,44 @@ describe('collab helpers', () => {
     expect(canEditRole('view')).toBe(false)
   })
 
-  it('filters shared task-board cards by role, installed agents, and peer toggle', () => {
+  it('filters shared task-board cards by role, installed agents, peer toggle and reservations', () => {
     const base = {
       inRoom: true,
-      localName: 'Alice',
+      localPeerId: 'p-alice.1',
       localRole: 'edit' as const,
       runSharedCards: true,
       installedAgentIds: ['claude', 'opencode'],
+      roomPeerIds: ['p-host', 'p-bob.2'],
     }
     // Solo always runs.
-    expect(shouldRunSharedTask({ agent: 'codex', owner: 'Bob' }, { ...base, inRoom: false })).toBe(true)
+    expect(shouldRunSharedTask({ agent: 'codex', ownerPeer: 'p-bob.2' }, { ...base, inRoom: false })).toBe(true)
     // View/Comment guests never run tasks.
-    expect(shouldRunSharedTask({ agent: null, owner: 'Alice' }, { ...base, localRole: 'view' })).toBe(false)
-    expect(shouldRunSharedTask({ agent: null, owner: 'Alice' }, { ...base, localRole: 'comment' })).toBe(false)
+    expect(shouldRunSharedTask({ agent: null, ownerPeer: 'p-alice.1' }, { ...base, localRole: 'view' })).toBe(false)
+    expect(shouldRunSharedTask({ agent: null, ownerPeer: 'p-alice.1' }, { ...base, localRole: 'comment' })).toBe(false)
     // Missing targeted agent is left for another peer.
-    expect(shouldRunSharedTask({ agent: 'codex', owner: 'Bob' }, base)).toBe(false)
-    expect(shouldRunSharedTask({ agent: 'claude', owner: 'Bob' }, base)).toBe(true)
+    expect(shouldRunSharedTask({ agent: 'codex', ownerPeer: 'p-bob.2' }, base)).toBe(false)
+    expect(shouldRunSharedTask({ agent: 'claude', ownerPeer: 'p-bob.2' }, base)).toBe(true)
     // Toggling off shared cards skips peer-owned cards but still runs local cards.
-    expect(shouldRunSharedTask({ agent: null, owner: 'Bob' }, { ...base, runSharedCards: false })).toBe(false)
-    expect(shouldRunSharedTask({ agent: null, owner: 'Alice' }, { ...base, runSharedCards: false })).toBe(true)
+    expect(shouldRunSharedTask({ agent: null, ownerPeer: 'p-bob.2' }, { ...base, runSharedCards: false })).toBe(false)
+    expect(shouldRunSharedTask({ agent: null, ownerPeer: 'p-alice.1' }, { ...base, runSharedCards: false })).toBe(true)
+  })
+
+  it('never lets two peers run one card: reservations by present peers win, stale ones do not (D-155)', () => {
+    const opts = {
+      inRoom: true,
+      localPeerId: 'p-alice.1',
+      localRole: 'edit' as const,
+      runSharedCards: true,
+      installedAgentIds: ['claude'],
+      roomPeerIds: ['p-host', 'p-bob.2'],
+    }
+    // Two people both called "Designer" no longer look like the same owner: ownership is by peer id.
+    expect(shouldRunSharedTask({ agent: null, ownerPeer: 'p-bob.2' }, { ...opts, runSharedCards: false })).toBe(false)
+    // Bob (present) reserved it: Alice leaves it alone.
+    expect(shouldRunSharedTask({ agent: null, ownerPeer: 'p-alice.1', runner: 'peer:p-bob.2' }, opts)).toBe(false)
+    // Alice's own reservation, or one by a peer who left, keeps it a candidate.
+    expect(shouldRunSharedTask({ agent: null, runner: 'peer:p-alice.1' }, opts)).toBe(true)
+    expect(shouldRunSharedTask({ agent: null, runner: 'peer:p-gone.9' }, opts)).toBe(true)
   })
 })
 

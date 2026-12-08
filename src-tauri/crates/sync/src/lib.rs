@@ -18,7 +18,7 @@ pub mod protocol;
 pub mod room;
 pub mod webrtc;
 
-pub use crypto::{CryptoError, RoomCipher, RoomKey};
+pub use crypto::{CryptoError, GrantSecret, Opened, RoomCipher, RoomKey};
 pub use engine::{DropReason, EngineError, Handled, Outbound, SyncEngine};
 pub use mdns::{LanRoomAdvert, MdnsAdvertiser, discover_lan_rooms};
 pub use protocol::{

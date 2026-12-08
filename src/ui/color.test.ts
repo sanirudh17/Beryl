@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
-import { contrast, customAccent, hexToOklch, oklchToHex, toneGrey } from './color'
+import { contrast, customAccent, hexToOklch, inkOn, oklchToHex, toneGrey } from './color'
 import type { Settings } from './theme'
 import { ACCENT_PRESETS, chromeVars, GREYS } from './theme'
+
+describe('inkOn', () => {
+  it('keeps every collaborator and agent label at AA contrast (D-155)', () => {
+    const fills = ['#0ca678', '#e8590c', '#ae3ec9', '#d6336c', '#1098ad', '#e67700', '#237a36', '#5c7cfa', '#2068cb']
+    for (const f of fills) expect(contrast(f, inkOn(f))).toBeGreaterThanOrEqual(4.5)
+    expect(inkOn('#e67700')).toBe('#111113')
+    expect(inkOn('#1d1d1f')).toBe('#ffffff')
+  })
+})
 
 const base: Settings = {
   theme: 'system',

@@ -292,6 +292,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             board::task_retry,
             board::task_place,
             board::task_assign,
+            board::task_reserve,
             board::task_settle,
             board::claims_list,
             collab::room_state,
@@ -387,7 +388,7 @@ pub fn run() {
             };
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
             app.manage(Arc::new(workspace));
-            app.manage(Arc::new(collab::CollabManager::new()));
+            app.manage(Arc::new(collab::CollabManager::new(dir.join("rooms"))));
             let config_dir = match &custom_dir {
                 Some(d) => d.clone(),
                 None => app.path().app_config_dir().unwrap_or_else(|_| dir.clone()),

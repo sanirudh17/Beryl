@@ -350,6 +350,8 @@ fn task_board_merge_race_yields_single_consistent_winner() {
                 group: None,
                 assignee: None,
                 owner: Some("Alice".into()),
+                owner_peer: None,
+                runner: None,
                 slot: None,
                 result: vec![],
                 note: None,
@@ -624,12 +626,20 @@ fn invite_link_keeps_key_strictly_in_fragment() {
         relay_url: Some("wss://relay.example.com/ws".into()),
         allow_save_copy: true,
         room_key: key.to_base64url(),
+        epoch: 3,
+        grant: "g-token_AbC".into(),
     };
     let url = link.to_url();
     let (before_hash, after_hash) = url.split_once('#').expect("fragment");
     assert!(!before_hash.contains(&link.room_key), "key must never appear before #");
+    assert!(!before_hash.contains(&link.grant), "grant must never appear before #");
     assert!(after_hash.contains(&format!("key={}", link.room_key)));
+    assert!(after_hash.contains("ep=3") && after_hash.contains("grant=g-token_AbC"));
     assert_eq!(InviteLink::parse(&url).unwrap(), link);
+    // Epoch 0 and no grant keep the short form, and still parse.
+    let plain = InviteLink { epoch: 0, grant: String::new(), ..link.clone() };
+    assert!(!plain.to_url().contains("ep="));
+    assert_eq!(InviteLink::parse(&plain.to_url()).unwrap(), plain);
 }
 
 // ---------- Property test: concurrent random ops across synced Projects converge ----------

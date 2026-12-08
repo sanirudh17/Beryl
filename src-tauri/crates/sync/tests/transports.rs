@@ -163,7 +163,7 @@ async fn lan_room_live_sync_awareness_and_key_rotating_revocation() {
 
     // Awareness (live cursor) from Alice reaches Host and Bob.
     guest_a.send_awareness(AwarenessState {
-        peer_id: "peer-alice".into(),
+        peer_id: guest_a.peer_id(),
         name: "Alice".into(),
         colour: "#0ca678".into(),
         role: Role::Edit,
@@ -174,22 +174,24 @@ async fn lan_room_live_sync_awareness_and_key_rotating_revocation() {
         agents: vec![],
         updated_at: 1,
     });
+    let alice_id = guest_a.peer_id();
+    assert!(alice_id.starts_with("peer-alice."), "session id keeps the configured prefix");
     assert!(
         wait_until(Duration::from_secs(3), || {
             host.awareness()
                 .iter()
-                .any(|a| a.peer_id == "peer-alice" && a.cursor == Some(Point { x: 420.0, y: 180.0 }))
+                .any(|a| a.peer_id == alice_id && a.cursor == Some(Point { x: 420.0, y: 180.0 }))
                 && guest_b
                     .awareness()
                     .iter()
-                    .any(|a| a.peer_id == "peer-alice" && a.cursor == Some(Point { x: 420.0, y: 180.0 }))
+                    .any(|a| a.peer_id == alice_id && a.cursor == Some(Point { x: 420.0, y: 180.0 }))
         })
         .await,
         "awareness cursor propagated to Host and Bob"
     );
 
     // Revoke Bob -> Host rotates key (epoch 0 -> 1); Alice rotates seamlessly; Bob is revoked!
-    let new_epoch = host.revoke_peer("peer-bob").unwrap();
+    let new_epoch = host.revoke_peer(&guest_b.peer_id()).unwrap();
     assert_eq!(new_epoch, 1);
 
     let bob_revoked = tokio::time::timeout(Duration::from_secs(3), async {

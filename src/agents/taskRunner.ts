@@ -9,7 +9,7 @@
 
 import { create } from 'zustand'
 import { commands, type FrameBox } from '../bindings'
-import { shouldRunSharedTask, useCollab } from '../collab/store'
+import { runnerTag, shouldRunSharedTask, useCollab } from '../collab/store'
 import { frameBox, useDoc } from '../doc/store'
 import { outgoingFor, useAgents } from '../shell/agents'
 import { inTauri, useSettings } from '../state/settings'
@@ -67,6 +67,7 @@ export async function queueTasks(project: string, t: NewTask) {
   const page = useDoc.getState().pageId
   const room = useCollab.getState().rooms[project]
   const owner = room ? room.localName : null
+  const ownerPeer = room ? room.localPeerId : null
   for (let i = 1; i <= n; i++) {
     await board.put(project, {
       id: newId(),
@@ -81,6 +82,8 @@ export async function queueTasks(project: string, t: NewTask) {
       role: t.role,
       group,
       owner,
+      ownerPeer,
+      runner: null,
       created: 0,
       updated: 0,
     })
@@ -197,6 +200,33 @@ async function dispatch(project: string, page: string, t: Task) {
 
 let pumping = false
 
+/** How long a reservation waits for the room to agree before an agent starts (LAN and WebRTC
+ * round trips are well under this; concurrent reservations converge to one winner). */
+export const RESERVE_SETTLE_MS = 1200
+
+/**
+ * In a room, reserves `candidates` for this peer and keeps only those the room agrees are ours
+ * after the settle window, so two peers never start agents on the same card (D-155).
+ */
+async function reserveInRoom(project: string, localPeerId: string, roomPeerIds: string[], candidates: Task[]) {
+  const me = runnerTag(localPeerId)
+  const reserved: string[] = []
+  for (const t of candidates) {
+    const stale = t.runner && t.runner !== me && !roomPeerIds.some((id) => runnerTag(id) === t.runner) ? t.runner : null
+    try {
+      await commands.taskReserve(project, t.id, me, stale)
+      reserved.push(t.id)
+    } catch {
+      // Someone else holds it, or it already started.
+    }
+  }
+  if (reserved.length === 0) return []
+  await new Promise((r) => setTimeout(r, RESERVE_SETTLE_MS))
+  await refreshBoard(project)
+  const latest = usePresence.getState().tasks[project] ?? []
+  return latest.filter((t) => reserved.includes(t.id) && t.status === 'queued' && t.runner === me && !live.has(t.id))
+}
+
 /** Starts queued cards of the open project while agent slots are free. */
 export async function pump() {
   if (pumping) return
@@ -215,15 +245,20 @@ export async function pump() {
     const room = collab.rooms[project.id]
     if (room && !useAgents.getState().list) await useAgents.getState().load()
     const installedAgentIds = (useAgents.getState().list ?? []).filter((a) => a.path).map((a) => a.id)
-    const queued = rawQueued.filter((t) =>
+    const roomPeerIds = (room?.peers ?? []).map((p) => p.peerId)
+    let queued = rawQueued.filter((t) =>
       shouldRunSharedTask(t, {
         inRoom: !!room,
-        localName: room?.localName ?? null,
+        localPeerId: room?.localPeerId ?? null,
         localRole: room?.localRole ?? null,
         runSharedCards: collab.runSharedCards,
         installedAgentIds,
+        roomPeerIds,
       }),
     )
+    if (room && inTauri) {
+      queued = await reserveInRoom(project.id, room.localPeerId, roomPeerIds, queued.slice(0, Math.max(0, free)))
+    }
     for (const t of queued) {
       if (free <= 0) break
       free--

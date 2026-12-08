@@ -12,6 +12,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 type Ws<'a> = tauri::State<'a, Arc<Workspace>>;
+use crate::collab::Cm;
 
 /// The person at this machine; agents write as `agent:<client>`.
 const USER: &str = "user:local";
@@ -51,7 +52,8 @@ pub fn tasks_list(ws: Ws<'_>, project: String) -> Result<Vec<Task>, String> {
 /// Adds or edits a card as the user.
 #[tauri::command]
 #[specta::specta]
-pub fn task_put(app: AppHandle, ws: Ws<'_>, project: String, task: Task) -> Result<Task, String> {
+pub fn task_put(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, task: Task) -> Result<Task, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     let t = ws.with(&project, |p| p.put_task(task, USER))?;
     changed(&app, &project);
     Ok(t)
@@ -59,7 +61,8 @@ pub fn task_put(app: AppHandle, ws: Ws<'_>, project: String, task: Task) -> Resu
 
 #[tauri::command]
 #[specta::specta]
-pub fn task_remove(app: AppHandle, ws: Ws<'_>, project: String, id: String) -> Result<(), String> {
+pub fn task_remove(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, id: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.remove_task(&id, USER))?;
     changed(&app, &project);
     Ok(())
@@ -68,7 +71,8 @@ pub fn task_remove(app: AppHandle, ws: Ws<'_>, project: String, id: String) -> R
 /// A failed or finished card goes back in the queue.
 #[tauri::command]
 #[specta::specta]
-pub fn task_retry(app: AppHandle, ws: Ws<'_>, project: String, id: String) -> Result<Task, String> {
+pub fn task_retry(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, id: String) -> Result<Task, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     let t = ws.with(&project, |p| p.move_task(&id, USER, |t, now| Ok(tasks::retry(t, now))))?;
     changed(&app, &project);
     Ok(t)
@@ -77,15 +81,18 @@ pub fn task_retry(app: AppHandle, ws: Ws<'_>, project: String, id: String) -> Re
 /// Before an agent starts on a card: pins its page and reserves the ghost frame where it will land.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)] // a Tauri command: arguments are the IPC payload
 pub fn task_place(
     app: AppHandle,
     ws: Ws<'_>,
+    cm: Cm<'_>,
     project: String,
     id: String,
     page: String,
     w: f64,
     h: f64,
 ) -> Result<Task, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     let t = ws.with(&project, |p| {
         let mut t = p.task(&id).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no task {id}")))?;
         let page = t.page.clone().unwrap_or(page);
@@ -102,8 +109,30 @@ pub fn task_place(
 /// Hands a card to the agent turn that will do it (`agent:<client>`), as `claim_task` would.
 #[tauri::command]
 #[specta::specta]
-pub fn task_assign(app: AppHandle, ws: Ws<'_>, project: String, id: String, owner: String) -> Result<Task, String> {
+pub fn task_assign(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, id: String, owner: String) -> Result<Task, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     let t = ws.with(&project, |p| p.move_task(&id, &owner, |t, now| tasks::claim(t, &owner, now)))?;
+    changed(&app, &project);
+    Ok(t)
+}
+
+/// In a room, reserves a queued card for this peer (`peer:<id>`) before an agent starts on it, so
+/// two peers never run the same card (D-155). `stale` names a runner that has left the room.
+#[tauri::command]
+#[specta::specta]
+pub fn task_reserve(
+    app: AppHandle,
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    id: String,
+    runner: String,
+    stale: Option<String>,
+) -> Result<Task, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let t = ws.with(&project, |p| {
+        p.move_task(&id, USER, |t, now| tasks::reserve(t, &runner, stale.as_deref(), now))
+    })?;
     changed(&app, &project);
     Ok(t)
 }
@@ -111,15 +140,18 @@ pub fn task_assign(app: AppHandle, ws: Ws<'_>, project: String, id: String, owne
 /// When an agent's turn ends without `complete_task`: done if it changed the canvas, else failed.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)] // a Tauri command: arguments are the IPC payload
 pub fn task_settle(
     app: AppHandle,
     ws: Ws<'_>,
+    cm: Cm<'_>,
     project: String,
     id: String,
     owner: String,
     failed: bool,
     note: Option<String>,
 ) -> Result<Option<Task>, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     let t = ws.with(&project, |p| {
         Ok(match p.task(&id) {
             Some(t) if t.status == TaskStatus::Running && t.assignee.as_deref() == Some(owner.as_str()) => {

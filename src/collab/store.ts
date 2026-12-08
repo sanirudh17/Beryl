@@ -53,8 +53,10 @@ export function parseInviteLink(raw: string): ParsedInvite | null {
   if (!roomId) return null
   const params = new URLSearchParams(query)
   const hashParams = new URLSearchParams(fragment)
-  const roleRaw = params.get('role') ?? 'edit'
-  const role: Role = roleRaw === 'view' || roleRaw === 'comment' || roleRaw === 'edit' ? roleRaw : 'edit'
+  // Matches the Rust parser: no role means view. The role here is only a hint; the host admits
+  // a guest by the grant in the fragment (D-155).
+  const roleRaw = params.get('role') ?? 'view'
+  const role: Role = roleRaw === 'view' || roleRaw === 'comment' || roleRaw === 'edit' ? roleRaw : 'view'
   const key = hashParams.get('key') ?? ''
   return {
     roomId,
@@ -78,27 +80,38 @@ export function canEditRole(role: Role | null | undefined): boolean {
   return !role || role === 'host' || role === 'edit'
 }
 
+/** The task `runner` tag for a room peer (`peer:<id>`). */
+export const runnerTag = (peerId: string) => `peer:${peerId}`
+
 /**
- * Decides whether this machine's task-board runner should pick up a queued card.
+ * Decides whether this machine's task-board runner may try a queued card.
  * In a shared room:
  * - View / Comment guests never dispatch agent tasks.
  * - Cards targeting a specific agent that is not installed here are left for another peer.
  * - Cards queued by another peer are picked up only when `runSharedCards` is enabled.
+ * - A card another peer in the room has reserved is theirs; a reservation by a peer that left
+ *   is stale and may be taken over.
+ * Ownership goes by peer id, not display name, which can collide (D-155). Passing this check
+ * only makes a card a candidate: the runner still reserves it and waits for the room to agree.
  */
 export function shouldRunSharedTask(
-  task: Pick<Task, 'agent' | 'owner'>,
+  task: Pick<Task, 'agent'> & { ownerPeer?: string | null; runner?: string | null },
   opts: {
     inRoom: boolean
-    localName: string | null
+    localPeerId: string | null
     localRole: Role | null
     runSharedCards: boolean
     installedAgentIds: string[]
+    roomPeerIds: string[]
   },
 ): boolean {
   if (!opts.inRoom) return true
   if (!canEditRole(opts.localRole)) return false
   if (task.agent && !opts.installedAgentIds.includes(task.agent)) return false
-  if (task.owner && opts.localName && task.owner !== opts.localName && !opts.runSharedCards) return false
+  const me = opts.localPeerId ? runnerTag(opts.localPeerId) : null
+  if (task.runner && task.runner !== me && opts.roomPeerIds.some((id) => runnerTag(id) === task.runner)) return false
+  const mine = !task.ownerPeer || task.ownerPeer === opts.localPeerId
+  if (!mine && !opts.runSharedCards) return false
   return true
 }
 

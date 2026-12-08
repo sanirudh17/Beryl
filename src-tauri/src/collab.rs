@@ -7,6 +7,7 @@
 //! presence avatars, follow mode, and LAN discovery.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,7 +28,7 @@ pub(crate) type Cm<'a> = tauri::State<'a, Arc<CollabManager>>;
 
 /// Palette of distinct collaborator colours (outside Cobalt selection blue).
 const PEER_COLOURS: &[&str] = &[
-    "#0ca678", "#e8590c", "#ae3ec9", "#d6336c", "#1098ad", "#e67700", "#2b8a3e", "#5c7cfa",
+    "#0ca678", "#e8590c", "#ae3ec9", "#d6336c", "#1098ad", "#e67700", "#237a36", "#5c7cfa",
 ];
 
 /// Adapter letting `beryl-sync` operate directly on an open project inside `Workspace`.
@@ -110,21 +111,28 @@ pub enum CollabEvent {
     },
 }
 
+/// A project made by joining a room: a temporary folder that is deleted when it closes, and that
+/// can be saved as a copy only while the host allows it (the last answer is remembered after the
+/// room ends, so a disconnect or revocation does not unlock it; D-155).
+struct GuestProject {
+    dir: PathBuf,
+    allow_save_copy: bool,
+}
+
 pub struct CollabManager {
     local_peer_id: String,
     local_colour: String,
     local_name: Mutex<String>,
     rooms: Mutex<HashMap<String, ActiveRoom>>,
-}
-
-impl Default for CollabManager {
-    fn default() -> Self {
-        Self::new()
-    }
+    rooms_dir: PathBuf,
+    guests: Mutex<HashMap<String, GuestProject>>,
 }
 
 impl CollabManager {
-    pub fn new() -> Self {
+    /// `rooms_dir` holds joined rooms' temporary projects; leftovers from an earlier run (a crash,
+    /// say) are removed here, since nothing can have them open yet.
+    pub fn new(rooms_dir: PathBuf) -> Self {
+        let _ = std::fs::remove_dir_all(&rooms_dir);
         let peer_id = format!("p-{}", beryl_core::id::token(8));
         let idx = peer_id.bytes().fold(0usize, |a, b| a.wrapping_add(b as usize)) % PEER_COLOURS.len();
         let default_name = std::env::var("USERNAME")
@@ -135,7 +143,30 @@ impl CollabManager {
             local_colour: PEER_COLOURS[idx].to_owned(),
             local_name: Mutex::new(default_name),
             rooms: Mutex::new(HashMap::new()),
+            rooms_dir,
+            guests: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub(crate) fn rooms_dir(&self) -> &Path {
+        &self.rooms_dir
+    }
+
+    /// Forgets a joined room's project and hands back its folder for deletion once it is closed.
+    pub fn take_guest_dir(&self, project: &str) -> Option<PathBuf> {
+        self.guests
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(project)
+            .map(|g| g.dir)
+    }
+
+    fn guest_allows_copy(&self, project: &str) -> Option<bool> {
+        self.guests
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(project)
+            .map(|g| g.allow_save_copy)
     }
 
     /// Checks whether the local user is allowed to edit canvas nodes in `project`.
@@ -147,7 +178,7 @@ impl CollabManager {
             && !room.role().can_edit_nodes()
         {
             return Err(format!(
-                "You have {} access in this room and cannot edit canvas layers.",
+                "You have {} access in this room, so you cannot change the canvas or the board.",
                 room.role().as_str()
             ));
         }
@@ -163,7 +194,7 @@ impl CollabManager {
         let name = self.local_name();
         match rooms.get(project_id)? {
             ActiveRoom::Host(h) => {
-                let inv = h.invite_link(Role::Edit);
+                let inv = h.invite_link(h.default_role());
                 Some(RoomSnapshot {
                     room_id: h.room_id(),
                     project_id: project_id.to_owned(),
@@ -190,7 +221,7 @@ impl CollabManager {
                 room_id: room_id.clone(),
                 project_id: project_id.to_owned(),
                 is_host: false,
-                local_peer_id: self.local_peer_id.clone(),
+                local_peer_id: room.peer_id(),
                 local_name: name,
                 local_colour: self.local_colour.clone(),
                 local_role: room.role(),
@@ -222,9 +253,27 @@ impl CollabManager {
         tauri::async_runtime::spawn(async move {
             while let Some(ev) = rx.recv().await {
                 match ev {
-                    RoomEvent::PeersChanged { .. }
-                    | RoomEvent::RoleChanged(_)
-                    | RoomEvent::KeyRotated { .. } => {
+                    RoomEvent::PeersChanged { allow_save_copy, .. } => {
+                        if let Some(g) = mgr
+                            .guests
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .get_mut(&project_id)
+                        {
+                            g.allow_save_copy = allow_save_copy;
+                        }
+                        if let Some(snap) = mgr.snapshot(&project_id) {
+                            let _ = app.emit_to(
+                                "main",
+                                "collab-event",
+                                CollabEvent::Snapshot {
+                                    project_id: project_id.clone(),
+                                    room: snap,
+                                },
+                            );
+                        }
+                    }
+                    RoomEvent::RoleChanged(_) | RoomEvent::KeyRotated { .. } => {
                         if let Some(snap) = mgr.snapshot(&project_id) {
                             let _ = app.emit_to(
                                 "main",
@@ -451,7 +500,12 @@ pub async fn room_join(
     }
     let name = cm.local_name();
     let guest_project_id = format!("room-{}", beryl_core::id::token(8));
-    let info = ws.create_guest_project(&format!("Room {}", invite.room_id), &guest_project_id)?;
+    let info = ws.create_guest_project(
+        cm.rooms_dir(),
+        &format!("Room {}", invite.room_id),
+        &guest_project_id,
+    )?;
+    let guest_dir = PathBuf::from(&info.path);
 
     let store = Arc::new(WorkspaceProject {
         ws: ws.inner().clone(),
@@ -477,9 +531,17 @@ pub async fn room_join(
         Ok(g) => g,
         Err(e) => {
             ws.close_project(&info.id);
+            let _ = std::fs::remove_dir_all(&guest_dir);
             return Err(e);
         }
     };
+    cm.guests.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        info.id.clone(),
+        GuestProject {
+            dir: guest_dir,
+            allow_save_copy: guest.allow_save_copy(),
+        },
+    );
 
     cm.rooms.lock().unwrap_or_else(|e| e.into_inner()).insert(
         info.id.clone(),
@@ -524,13 +586,18 @@ pub fn room_save_copy(
     project: String,
     name: Option<String>,
 ) -> Result<ProjectInfo, String> {
-    {
+    let live = {
         let rooms = cm.rooms.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(ActiveRoom::Guest { room, .. }) = rooms.get(&project)
-            && !room.allow_save_copy()
-        {
-            return Err("The host has not allowed guests to save a copy of this file.".into());
+        match rooms.get(&project) {
+            Some(ActiveRoom::Guest { room, .. }) => Some(room.allow_save_copy()),
+            _ => None,
         }
+    };
+    // A joined room's project, live or not, follows the host's last answer.
+    if let Some(allowed) = live.or_else(|| cm.guest_allows_copy(&project))
+        && !allowed
+    {
+        return Err("The host has not allowed guests to save a copy of this file.".into());
     }
     ws.save_copy(&project, name)
 }
@@ -551,16 +618,17 @@ pub fn room_send_awareness(
     mut state: AwarenessState,
 ) -> Result<(), String> {
     let rooms = cm.rooms.lock().unwrap_or_else(|e| e.into_inner());
-    state.peer_id = cm.local_peer_id.clone();
     state.name = cm.local_name();
     state.colour = cm.local_colour.clone();
     match rooms.get(&project) {
         Some(ActiveRoom::Host(h)) => {
+            state.peer_id = cm.local_peer_id.clone();
             state.role = Role::Host;
             h.send_awareness(state);
             Ok(())
         }
         Some(ActiveRoom::Guest { room, .. }) => {
+            state.peer_id = room.peer_id();
             state.role = room.role();
             room.send_awareness(state);
             Ok(())

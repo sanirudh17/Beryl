@@ -46,6 +46,13 @@ pub struct Task {
     /// Who queued it, for rooms ("Anirudh").
     #[serde(default)]
     pub owner: Option<String>,
+    /// The room peer id of whoever queued it (display names can collide; D-155).
+    #[serde(default)]
+    pub owner_peer: Option<String>,
+    /// The room peer that reserved this queued card to run it on its machine (`peer:<id>`), so
+    /// two peers never start agents on the same card (D-155).
+    #[serde(default)]
+    pub runner: Option<String>,
     /// Where the result will land: the ghost frame on the canvas.
     #[serde(default)]
     pub slot: Option<FrameBox>,
@@ -81,6 +88,22 @@ pub fn status_name(s: TaskStatus) -> &'static str {
         TaskStatus::Done => "done",
         TaskStatus::Failed => "failed",
     }
+}
+
+/// A room peer reserves a queued card before starting an agent on it. Free when nobody holds it,
+/// when `runner` already does, or when the holder is `stale` (a peer that left the room).
+pub fn reserve(mut t: Task, runner: &str, stale: Option<&str>, now: i64) -> Result<Task, TaskError> {
+    if t.status != TaskStatus::Queued {
+        return Err(TaskError::NotQueued(t.id, status_name(t.status)));
+    }
+    match t.runner.as_deref() {
+        Some(r) if r == runner => return Ok(t),
+        Some(r) if Some(r) != stale => return Err(TaskError::NotYours(t.id, r.to_owned())),
+        _ => {}
+    }
+    t.runner = Some(runner.to_owned());
+    t.updated = now;
+    Ok(t)
 }
 
 /// `owner` takes a queued task. Claiming one you already hold is a no-op.
@@ -131,6 +154,7 @@ pub fn complete(
 pub fn retry(mut t: Task, now: i64) -> Task {
     t.status = TaskStatus::Queued;
     t.assignee = None;
+    t.runner = None;
     t.note = None;
     t.updated = now;
     t
@@ -164,6 +188,8 @@ mod tests {
             group: None,
             assignee: None,
             owner: None,
+            owner_peer: None,
+            runner: None,
             slot: None,
             result: vec![],
             note: None,
@@ -190,6 +216,20 @@ mod tests {
         assert_eq!(again.status, TaskStatus::Queued);
         assert_eq!(again.assignee, None);
         assert_eq!(claim(again, "agent:b", 7).unwrap().attempts, 2);
+    }
+
+    /// Review fix (D-155): one runner per card in a room; a stale runner can be replaced.
+    #[test]
+    fn reserve_gives_a_queued_card_to_one_peer() {
+        let t = reserve(task(), "peer:a", None, 2).unwrap();
+        assert_eq!(t.runner.as_deref(), Some("peer:a"));
+        assert!(reserve(t.clone(), "peer:a", None, 3).is_ok());
+        assert_eq!(reserve(t.clone(), "peer:b", None, 3), Err(TaskError::NotYours("t1".into(), "peer:a".into())));
+        assert_eq!(reserve(t.clone(), "peer:b", Some("peer:a"), 3).unwrap().runner.as_deref(), Some("peer:b"));
+        let running = claim(t, "agent:a", 4).unwrap();
+        assert!(matches!(reserve(running.clone(), "peer:a", None, 5), Err(TaskError::NotQueued(..))));
+        let done = complete(running, "agent:a", vec![], None, false, 6).unwrap();
+        assert_eq!(retry(done, 7).runner, None);
     }
 
     #[test]

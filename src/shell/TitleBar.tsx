@@ -14,6 +14,7 @@ import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
+import { inkOn } from '../ui/color'
 import { I } from '../ui/icons'
 import { cx, IconButton, Tip } from '../ui/kit'
 
@@ -397,8 +398,8 @@ function RoomPeers() {
       {followed && (
         <div
           data-following-peer={followed.peerId}
-          className="flex h-6 items-center gap-1.5 rounded-full pr-1 pl-2.5 text-[11.5px] font-medium text-white shadow-sm"
-          style={{ background: followed.colour }}
+          className="flex h-6 items-center gap-1.5 rounded-full pr-1 pl-2.5 text-[11.5px] font-medium shadow-sm"
+          style={{ background: followed.colour, color: inkOn(followed.colour) }}
         >
           <span className="max-w-[120px] truncate">Following {followed.name}</span>
           <button
@@ -430,12 +431,13 @@ function RoomPeers() {
                 disabled={isSelf}
                 onClick={() => !isSelf && toggleFollow(p.peerId)}
                 className={cx(
-                  'relative flex size-6 items-center justify-center rounded-full text-[10.5px] font-semibold text-white ring-2 ring-[var(--window)] transition-transform motion',
+                  'relative flex size-6 items-center justify-center rounded-full text-[10.5px] font-semibold ring-2 ring-[var(--window)] transition-transform motion',
                   !isSelf && 'cursor-pointer hover:z-10 hover:scale-105',
                   following && 'z-10 ring-offset-1 ring-offset-[var(--window)]',
                 )}
                 style={{
                   background: p.colour,
+                  color: inkOn(p.colour),
                   boxShadow: following ? `0 0 0 2px ${p.colour}` : undefined,
                 }}
               >

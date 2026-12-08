@@ -476,6 +476,12 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
             | "create_page"
             | "rename_page"
             | "delete_page"
+            | "undo"
+            | "redo"
+            | "claim_nodes"
+            | "release_nodes"
+            | "claim_task"
+            | "complete_task"
     ) && let Ok((ref project, _)) = ctx.target(&probe)
     {
         ctx.app

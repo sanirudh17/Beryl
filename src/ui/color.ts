@@ -95,6 +95,13 @@ export function contrast(a: string, b: string): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
 
+/** Text colour for small labels on a coloured fill (people's and agents' pills): white or
+ * near-black, whichever contrasts more. The collaborator and agent palettes are chosen so the
+ * winner always reaches WCAG AA 4.5:1. */
+export function inkOn(fill: string): string {
+  return contrast(fill, '#ffffff') >= contrast(fill, '#111113') ? '#ffffff' : '#111113'
+}
+
 export type Theme = 'light' | 'dark'
 
 export interface AccentPair {

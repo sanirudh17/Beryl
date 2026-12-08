@@ -126,6 +126,10 @@ pub enum ControlMsg {
         name: String,
         colour: String,
         requested_role: Role,
+        /// The invite's grant token (from its `#grant=` fragment); the host assigns the role
+        /// this token grants, never more than that (review fix D-155).
+        #[serde(default)]
+        grant: String,
     },
     /// Host admits the guest with its assigned role, project metadata, and current peer list.
     Welcome {
@@ -265,6 +269,13 @@ pub struct InviteLink {
     pub allow_save_copy: bool,
     /// Base64url-encoded 32-byte room key (from the `#key=` fragment).
     pub room_key: String,
+    /// Key epoch the room key belongs to (`#ep=`; rises by one on every revocation).
+    #[serde(default)]
+    pub epoch: u32,
+    /// Host-minted role grant (`#grant=`). The `role` query parameter is only a hint for the UI;
+    /// this token is what the host checks.
+    #[serde(default)]
+    pub grant: String,
 }
 
 impl InviteLink {
@@ -279,12 +290,14 @@ impl InviteLink {
         if self.allow_save_copy {
             params.push("copy=1".into());
         }
-        format!(
-            "beryl://room/{}?{}#key={}",
-            self.room_id,
-            params.join("&"),
-            self.room_key
-        )
+        let mut frag = format!("key={}", self.room_key);
+        if self.epoch != 0 {
+            frag.push_str(&format!("&ep={}", self.epoch));
+        }
+        if !self.grant.is_empty() {
+            frag.push_str(&format!("&grant={}", self.grant));
+        }
+        format!("beryl://room/{}?{}#{frag}", self.room_id, params.join("&"))
     }
 
     pub fn parse(input: &str) -> Result<InviteLink, String> {
@@ -301,6 +314,16 @@ impl InviteLink {
             .filter(|k| !k.is_empty())
             .ok_or_else(|| "invite link fragment is missing key=".to_owned())?
             .to_owned();
+        let frag_value = |name: &str| {
+            frag.split('&')
+                .find_map(|kv| kv.strip_prefix(name).and_then(|v| v.strip_prefix('=')))
+                .map(str::to_owned)
+        };
+        let epoch = match frag_value("ep") {
+            Some(v) => v.parse::<u32>().map_err(|_| format!("invalid key epoch {v}"))?,
+            None => 0,
+        };
+        let grant = frag_value("grant").unwrap_or_default();
         let (room_id, query) = match before_frag.split_once('?') {
             Some((r, q)) => (r, q),
             None => (before_frag, ""),
@@ -338,6 +361,8 @@ impl InviteLink {
             relay_url,
             allow_save_copy,
             room_key,
+            epoch,
+            grant,
         })
     }
 }

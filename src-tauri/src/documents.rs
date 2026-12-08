@@ -117,11 +117,11 @@ impl Workspace {
 
     /// Creates an empty guest project folder for joining a multiplayer room (sync receives the
     /// host's pages without creating a duplicate local Page 1).
-    pub(crate) fn create_guest_project(&self, name: &str, id: &str) -> Result<ProjectInfo, String> {
-        let base = std::env::temp_dir().join("beryl-rooms");
-        std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    /// The folder lives under `base` (the app's rooms folder) and is deleted when it closes.
+    pub(crate) fn create_guest_project(&self, base: &Path, name: &str, id: &str) -> Result<ProjectInfo, String> {
+        std::fs::create_dir_all(base).map_err(|e| e.to_string())?;
         let folder = format!("{}-{}", name.trim(), beryl_core::id::token(6));
-        let p = Project::create_blank(&base, &folder, id).map_err(|e| e.to_string())?;
+        let p = Project::create_blank(base, &folder, id).map_err(|e| e.to_string())?;
         let info = p.info();
         self.projects().insert(info.id.clone(), p);
         Ok(info)
@@ -238,6 +238,10 @@ pub fn project_open(ws: Ws<'_>, path: String) -> Result<ProjectInfo, String> {
 pub fn project_close(ws: Ws<'_>, cm: crate::collab::Cm<'_>, project: String) {
     cm.leave(&project);
     ws.projects().remove(&project);
+    // A joined room's project is temporary: once closed, its folder goes (D-155).
+    if let Some(dir) = cm.take_guest_dir(&project) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 /// A recent project as the home screen and switcher show it.
@@ -537,13 +541,15 @@ pub fn doc_unsubscribe(ws: Ws<'_>, project: String, id: u32) -> Result<(), Strin
 /// them, in the order they were made (D-102).
 #[tauri::command]
 #[specta::specta]
-pub fn doc_undo(ws: Ws<'_>, project: String, page: String) -> Result<bool, String> {
+pub fn doc_undo(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String) -> Result<bool, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.undo_latest(&page, LOCAL_USER))
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn doc_redo(ws: Ws<'_>, project: String, page: String) -> Result<bool, String> {
+pub fn doc_redo(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String) -> Result<bool, String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.redo_latest(&page))
 }
 
@@ -597,7 +603,8 @@ pub fn checkpoint_list(
 /// "Restore to here": a new forward transaction, itself undoable by restoring again.
 #[tauri::command]
 #[specta::specta]
-pub fn checkpoint_restore(ws: Ws<'_>, project: String, id: String) -> Result<(), String> {
+pub fn checkpoint_restore(ws: Ws<'_>, cm: Cm<'_>, project: String, id: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.restore(&id))
 }
 
@@ -606,10 +613,12 @@ pub fn checkpoint_restore(ws: Ws<'_>, project: String, id: String) -> Result<(),
 #[specta::specta]
 pub fn checkpoint_revert(
     ws: Ws<'_>,
+    cm: Cm<'_>,
     project: String,
     before: String,
     after: String,
 ) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.revert(&before, &after))
 }
 

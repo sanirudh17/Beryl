@@ -240,6 +240,8 @@ export const board = {
       group: null,
       assignee: null,
       owner: null,
+      ownerPeer: null,
+      runner: null,
       slot: null,
       result: [],
       note: null,

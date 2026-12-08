@@ -152,6 +152,47 @@ test('Share popover hosts an E2E room, switches link roles, changes peer role, a
   await expect(dialog).toContainText('Start room')
 })
 
+test('Default link access carries into the live room, and the people list keeps one role column (D-155)', async ({
+  page,
+}) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share' })
+  await dialog.getByRole('radiogroup', { name: 'Default link access' }).getByRole('radio', { name: 'View' }).click()
+  await dialog.getByRole('button', { name: 'Start room' }).click()
+  await expect(dialog).toContainText('Room live')
+  await expect(dialog.locator('[data-invite-url]')).toContainText('role=view')
+  await expect(
+    dialog.getByRole('radiogroup', { name: 'Invite link access' }).getByRole('radio', { name: 'View' }),
+  ).toBeChecked()
+  await expect(dialog.locator('[data-room-epoch="0"]')).toContainText('Encrypted')
+
+  await page.evaluate(() => {
+    const w = window as unknown as W
+    const project = w.__beryl.useDoc.getState().project?.id ?? ''
+    w.__beryl.useCollab
+      .getState()
+      .simulatePeerJoin(project, { peerId: 'peer-bob', name: 'Bob', colour: '#1098ad', role: 'comment', online: true })
+  })
+  const rows = dialog.locator('[data-peer-row]')
+  await expect(rows).toHaveCount(2)
+  // Every row is the same height, and the host's role label sits in the role-menu column.
+  const boxes = await rows.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      const role = [...el.querySelectorAll('span,button')].find((n) =>
+        /^(Host|View|Comment|Edit)$/.test((n.textContent ?? '').trim()),
+      )
+      const rr = role?.getBoundingClientRect()
+      return { h: Math.round(r.height), roleRight: Math.round(rr?.right ?? -1) }
+    }),
+  )
+  expect(new Set(boxes.map((b) => b.h)).size).toBe(1)
+  // Role labels and role menus end on the same line (the menu's chevron sits past its text).
+  const rights = boxes.map((b) => b.roleRight)
+  expect(Math.max(...rights) - Math.min(...rights)).toBeLessThanOrEqual(20)
+})
+
 test('Presence shows peer cursors, selections, per-frame editors, owner-labelled agents, and Follow mode', async ({
   page,
 }) => {
@@ -172,6 +213,29 @@ test('Presence shows peer cursors, selections, per-frame editors, owner-labelled
   const remoteAgent = page.locator('[data-remote-agent-cursor="peer-alice:claude-9f2a10"]')
   await expect(remoteAgent).toContainText('Claude Code · Alice Chen')
   await expect(remoteAgent).toContainText('Refining hero spacing')
+  // The owner is named once in the frame's pill, and every name pill reads at AA contrast (D-155).
+  await expect(page.locator('[data-frame-editors]').first()).toHaveText(/Alice Chen, Claude Code$/)
+  const ratios = await page
+    .locator('[data-peer-cursor] span, [data-remote-agent-cursor] span:first-of-type, [data-peer-avatar]')
+    .evaluateAll((els) => {
+      const lum = (c: string) => {
+        const [r, g, b] = (c.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => {
+          const x = Number(v) / 255
+          return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+        }) as [number, number, number]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      return els
+        .map((el) => getComputedStyle(el))
+        .filter((s) => s.backgroundColor && !s.backgroundColor.endsWith(', 0)') && s.backgroundColor !== 'transparent')
+        .map((s) => {
+          const a = lum(s.color)
+          const b = lum(s.backgroundColor)
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+        })
+    })
+  expect(ratios.length).toBeGreaterThan(3)
+  for (const r of ratios) expect(r).toBeGreaterThanOrEqual(4.5)
 
   // Click Alice's avatar to enter Follow mode: viewport snaps to Alice's camera.
   await aliceAvatar.click()

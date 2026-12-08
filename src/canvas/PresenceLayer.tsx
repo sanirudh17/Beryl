@@ -16,6 +16,7 @@ import type { AgentAwareness } from '../bindings'
 import { type PeerAwareness, useCollab } from '../collab/store'
 import { frameOf, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
+import { inkOn } from '../ui/color'
 import { type Rect, union } from './geometry'
 import { useMeasure } from './measure'
 import { worldRect } from './selection'
@@ -24,6 +25,8 @@ import { worldRect } from './selection'
 const STALE_MS = 60_000
 const NO_TASKS: Task[] = []
 const NO_AWARENESS: PeerAwareness[] = []
+/** Below this on-screen width a frame's title and an editors pill would collide above it. */
+const NARROW_FRAME_PX = 260
 
 function useTicker(ms: number) {
   const [, set] = useState(0)
@@ -97,9 +100,13 @@ export function PresenceLayer() {
   }
   for (const { peerId, agent } of remoteAgents) {
     for (const nodeId of agent.focus ?? []) {
-      addEditor(frameOf(nodes, nodeId), {
+      const frameId = frameOf(nodes, nodeId)
+      // "Alice Chen, Claude Code", not "Alice Chen, Claude Code · Alice Chen": the owner is
+      // named once when they are already in the pill.
+      const ownerListed = !!frameId && (frameEditors.get(frameId) ?? []).some((e) => e.id === peerId)
+      addEditor(frameId, {
         id: `${peerId}:${agent.client}`,
-        name: `${agent.label} · ${agent.ownerName}`,
+        name: ownerListed || !agent.ownerName ? agent.label : `${agent.label} · ${agent.ownerName}`,
         colour: agent.colour,
       })
     }
@@ -178,16 +185,20 @@ export function PresenceLayer() {
         const rect = worldRect(frameId)
         if (!rect) return null
         const r = toScreen(rect)
+        // Above the frame's right end when it is wide enough to keep clear of the frame's title;
+        // under its bottom-left corner when it is narrow (a phone frame zoomed out).
+        const wide = r.w >= NARROW_FRAME_PX
         return (
           <div
             key={`editors:${frameId}`}
             data-frame-editors={frameId}
+            data-placement={wide ? 'above' : 'below'}
             className="glass-pop absolute flex h-5 items-center gap-1.5 rounded-full px-2 text-[10.5px] font-medium whitespace-nowrap text-ink-2 shadow-sm"
-            style={{
-              left: Math.round(r.x + r.w),
-              top: Math.round(r.y - 24),
-              transform: 'translateX(-100%)',
-            }}
+            style={
+              wide
+                ? { left: Math.round(r.x + r.w), top: Math.round(r.y - 24), transform: 'translateX(-100%)' }
+                : { left: Math.round(r.x), top: Math.round(r.y + r.h + 6) }
+            }
           >
             <span className="flex items-center -space-x-0.5">
               {editors.slice(0, 3).map((e) => (
@@ -269,8 +280,8 @@ function PeerCursor({ peer, x, y }: { peer: PeerAwareness; x: number; y: number 
       <CursorArrow colour={peer.colour} />
       <div className="mt-0.5 ml-3 flex max-w-[200px] items-center">
         <span
-          className="truncate rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap text-white shadow-sm"
-          style={{ background: peer.colour }}
+          className="truncate rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap shadow-sm"
+          style={{ background: peer.colour, color: inkOn(peer.colour) }}
         >
           {peer.name}
         </span>
@@ -305,8 +316,8 @@ function AgentCursor({
       <CursorArrow colour={agent.colour} />
       <div className="mt-0.5 ml-3 flex max-w-[240px] flex-col items-start gap-0.5">
         <span
-          className="rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap text-white shadow-sm"
-          style={{ background: agent.colour }}
+          className="rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap shadow-sm"
+          style={{ background: agent.colour, color: inkOn(agent.colour) }}
         >
           {badge}
         </span>
@@ -344,8 +355,8 @@ function RemoteAgentCursor({
       <CursorArrow colour={agent.colour} />
       <div className="mt-0.5 ml-3 flex max-w-[240px] flex-col items-start gap-0.5">
         <span
-          className="rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap text-white shadow-sm"
-          style={{ background: agent.colour }}
+          className="rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap shadow-sm"
+          style={{ background: agent.colour, color: inkOn(agent.colour) }}
         >
           {badge}
         </span>

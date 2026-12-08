@@ -14,11 +14,28 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 
-use crate::crypto::{RoomCipher, RoomKey};
+use crate::crypto::{GrantSecret, RoomCipher, RoomKey};
 use crate::engine::{Outbound, SyncEngine};
 use crate::mdns::{MdnsAdvertiser, local_lan_ip};
 use crate::protocol::{AwarenessState, ControlMsg, InviteLink, PeerInfo, Role, WireMsg};
 use crate::webrtc::{DataChannelHandle, connect_via_relay, start_relay_host};
+
+/// How long the host keeps opening previous-epoch packets from peers that stayed in the room
+/// after a revocation, so edits already in flight when the key rotated are not lost (D-155).
+pub const ROTATION_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Least-privileged of two guest roles (View < Comment < Edit; Host is never granted).
+fn least_privileged(a: Role, b: Role) -> Role {
+    fn rank(r: Role) -> u8 {
+        match r {
+            Role::View => 0,
+            Role::Comment => 1,
+            Role::Edit | Role::Host => 2,
+        }
+    }
+    let r = if rank(a) <= rank(b) { a } else { b };
+    if r == Role::Host { Role::Edit } else { r }
+}
 
 /// Abstraction over how a room accesses its `beryl_core::Project` (implemented by
 /// `Arc<Mutex<Project>>` in tests and by `Workspace` in the Tauri app).
@@ -90,6 +107,7 @@ struct HostShared {
     engine: SyncEngine,
     cipher: RoomCipher,
     room_key: RoomKey,
+    grants: GrantSecret,
     room_id: String,
     project_id: String,
     project_name: String,
@@ -100,6 +118,15 @@ struct HostShared {
 }
 
 impl HostShared {
+    /// Seals `msg` straight onto one connection (used before a peer is registered).
+    fn send_on(&mut self, tx: &mpsc::UnboundedSender<Vec<u8>>, msg: &WireMsg) {
+        if let Ok(plain) = msg.encode()
+            && let Ok(pkt) = self.cipher.seal(&plain)
+        {
+            let _ = tx.send(pkt);
+        }
+    }
+
     fn send_wire(&mut self, peer_id: &str, msg: &WireMsg) {
         let Ok(plain) = msg.encode() else { return };
         let Ok(pkt) = self.cipher.seal(&plain) else {
@@ -184,6 +211,7 @@ impl<S: ProjectStore> RoomHost<S> {
         cfg: HostConfig,
     ) -> Result<(Self, mpsc::UnboundedReceiver<RoomEvent>), String> {
         let room_key = RoomKey::generate().map_err(|e| e.to_string())?;
+        let grants = GrantSecret::generate().map_err(|e| e.to_string())?;
         let cipher = RoomCipher::new(&cfg.peer_id, &room_key, 0).map_err(|e| e.to_string())?;
         let mut engine = SyncEngine::new(&cfg.peer_id, Role::Host);
         engine.set_allow_save_copy(cfg.allow_save_copy);
@@ -206,11 +234,12 @@ impl<S: ProjectStore> RoomHost<S> {
             engine,
             cipher,
             room_key,
+            grants,
             room_id: cfg.room_id.clone(),
             project_id,
             project_name: project_name.clone(),
             host_info,
-            default_role: cfg.default_role,
+            default_role: least_privileged(cfg.default_role, Role::Edit),
             peers: HashMap::new(),
             events: ev_tx,
         }));
@@ -342,17 +371,26 @@ impl<S: ProjectStore> RoomHost<S> {
         self.shared.lock().unwrap_or_else(|e| e.into_inner()).cipher.epoch()
     }
 
-    /// Generates an invite link whose `#key=` fragment carries the current room key.
+    /// Generates an invite link whose fragment carries the current room key, its epoch, and a
+    /// host-minted grant for `role` (the only thing that decides the role a guest gets).
     pub fn invite_link(&self, role: Role) -> InviteLink {
         let st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        let role = least_privileged(role, Role::Edit);
         InviteLink {
             room_id: st.room_id.clone(),
-            role: if role == Role::Host { Role::Edit } else { role },
+            role,
             lan_addr: Some(self.advertised_lan.clone()),
             relay_url: self.relay_url.clone(),
             allow_save_copy: st.engine.allow_save_copy(),
             room_key: st.room_key.to_base64url(),
+            epoch: st.cipher.epoch(),
+            grant: st.grants.token(&st.room_id, role.as_str()),
         }
+    }
+
+    /// The access the host picked for new invites (Share → Default access).
+    pub fn default_role(&self) -> Role {
+        self.shared.lock().unwrap_or_else(|e| e.into_inner()).default_role
     }
 
     pub fn peers(&self) -> Vec<PeerInfo> {
@@ -375,7 +413,7 @@ impl<S: ProjectStore> RoomHost<S> {
 
     pub fn set_default_role(&self, role: Role) {
         let mut st = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-        st.default_role = if role == Role::Host { Role::Edit } else { role };
+        st.default_role = least_privileged(role, Role::Edit);
     }
 
     pub fn set_peer_role(&self, peer_id: &str, role: Role) -> bool {
@@ -422,8 +460,11 @@ impl<S: ProjectStore> RoomHost<S> {
             msg: rotate_msg,
         }]);
 
-        // 3. Switch the host cipher to the new epoch & key immediately.
-        st.cipher.rotate(&new_key, new_epoch);
+        // 3. Switch the host cipher to the new epoch & key immediately, still opening packets the
+        //    remaining peers sealed before they saw KeyRotate for a short grace window. Those are
+        //    accepted only on connections that were registered before (see run_host_peer_loop),
+        //    and the revoked peer's connection is already closed.
+        st.cipher.rotate_with_grace(&new_key, new_epoch, ROTATION_GRACE);
         st.room_key = new_key;
         let _ = st.events.send(RoomEvent::KeyRotated { epoch: new_epoch });
         st.broadcast_roster();
@@ -474,8 +515,10 @@ async fn run_host_peer_loop<S: ProjectStore>(
     while let Some(pkt) = rx.recv().await {
         let decoded = {
             let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
-            match st.cipher.open(&pkt) {
-                Ok((sender, plain)) => WireMsg::decode(&plain).ok().map(|m| (sender, m)),
+            match st.cipher.open_any(&pkt) {
+                // Previous-epoch packets only from connections admitted before the rotation.
+                Ok(o) if o.previous_epoch && registered_peer.as_deref() != Some(o.sender.as_str()) => None,
+                Ok(o) => WireMsg::decode(&o.plaintext).ok().map(|m| (o.sender, m)),
                 Err(e) => {
                     tracing::debug!(?e, "host dropped invalid/unauthenticated packet");
                     None
@@ -486,23 +529,50 @@ async fn run_host_peer_loop<S: ProjectStore>(
             continue;
         };
 
-        // First packet from a guest should be ControlMsg::Hello.
+        // First packet from a guest must be ControlMsg::Hello; one per connection (D-155).
         if let WireMsg::Control(ControlMsg::Hello {
             peer_id,
             name,
             colour,
             requested_role,
+            grant,
         }) = msg
         {
+            if registered_peer.is_some() {
+                tracing::debug!("host ignored a repeated Hello on an admitted connection");
+                continue;
+            }
             let pid = if peer_id.is_empty() {
                 hint_peer_id.clone().unwrap_or_else(|| sender.clone())
             } else {
                 peer_id
             };
-            // Only admit up to the requested role (never Host).
-            let assigned_role = match requested_role {
-                Role::Host => Role::Edit,
-                r => r,
+            // The admission decision: identity bound to the packet sender, unique in the room, and
+            // a role no higher than the invite's host-minted grant.
+            let admitted = {
+                let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
+                let refuse = if pid != sender {
+                    Some("peer id does not match its packets")
+                } else if pid == st.host_info.peer_id || st.peers.contains_key(&pid) {
+                    Some("peer id already in use in this room")
+                } else {
+                    None
+                };
+                let granted = st
+                    .grants
+                    .verify(&st.room_id, &grant, &["edit", "comment", "view"])
+                    .and_then(Role::parse_guest);
+                match (refuse, granted) {
+                    (None, Some(g)) => Some(least_privileged(g, requested_role)),
+                    _ => {
+                        let reason = refuse.unwrap_or("invite link is invalid or has expired").to_owned();
+                        st.send_on(&tx, &WireMsg::Control(ControlMsg::Revoked { reason }));
+                        None
+                    }
+                }
+            };
+            let Some(assigned_role) = admitted else {
+                break;
             };
             let peer_info = PeerInfo {
                 peer_id: pid.clone(),
@@ -637,8 +707,12 @@ impl<S: ProjectStore> RoomGuest<S> {
     ) -> Result<(Self, mpsc::UnboundedReceiver<RoomEvent>), String> {
         let room_key =
             RoomKey::from_base64url(&cfg.invite.room_key).map_err(|e| e.to_string())?;
-        let cipher = RoomCipher::new(&cfg.peer_id, &room_key, 0).map_err(|e| e.to_string())?;
-        let engine = SyncEngine::new(&cfg.peer_id, cfg.invite.role);
+        // A fresh id per join: the host's replay windows remember every (sender, epoch) it has
+        // seen, so reusing an id would make a rejoin's first packets look like replays (D-155).
+        let session_peer = session_peer_id(&cfg.peer_id)?;
+        let cipher = RoomCipher::new(&session_peer, &room_key, cfg.invite.epoch)
+            .map_err(|e| e.to_string())?;
+        let engine = SyncEngine::new(&session_peer, cfg.invite.role);
 
         // Choose transport: direct LAN WebSocket unless `prefer_relay` or LAN unavailable.
         let (tx, mut rx, stop) = if !cfg.prefer_relay
@@ -652,7 +726,7 @@ impl<S: ProjectStore> RoomGuest<S> {
                         let ch = connect_via_relay(
                             relay,
                             &cfg.invite.room_id,
-                            &cfg.peer_id,
+                            &session_peer,
                             cfg.webrtc_loopback,
                         )
                         .await?;
@@ -666,7 +740,7 @@ impl<S: ProjectStore> RoomGuest<S> {
             let ch = connect_via_relay(
                 relay,
                 &cfg.invite.room_id,
-                &cfg.peer_id,
+                &session_peer,
                 cfg.webrtc_loopback,
             )
             .await?;
@@ -709,10 +783,11 @@ impl<S: ProjectStore> RoomGuest<S> {
         {
             let mut st = shared.lock().unwrap_or_else(|e| e.into_inner());
             st.send_wire(&WireMsg::Control(ControlMsg::Hello {
-                peer_id: cfg.peer_id.clone(),
+                peer_id: session_peer.clone(),
                 name: cfg.display_name.clone(),
                 colour: cfg.colour.clone(),
                 requested_role: cfg.invite.role,
+                grant: cfg.invite.grant.clone(),
             }));
         }
 
@@ -847,6 +922,16 @@ impl<S: ProjectStore> RoomGuest<S> {
         ))
     }
 
+    /// This join's peer id: the configured id plus a per-session suffix.
+    pub fn peer_id(&self) -> String {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .engine
+            .local_peer()
+            .to_owned()
+    }
+
     pub fn role(&self) -> Role {
         self.shared
             .lock()
@@ -908,6 +993,14 @@ impl<S: ProjectStore> Drop for RoomGuest<S> {
             let _ = stop.send(());
         }
     }
+}
+
+/// `<base>.<8 hex>`: unique per join, still readable as the configured id in logs.
+fn session_peer_id(base: &str) -> Result<String, String> {
+    let mut b = [0u8; 4];
+    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
+    let base: String = base.chars().take(100).collect();
+    Ok(format!("{base}.{:02x}{:02x}{:02x}{:02x}", b[0], b[1], b[2], b[3]))
 }
 
 fn bridge_ws<S>(

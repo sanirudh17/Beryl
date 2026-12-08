@@ -10,8 +10,9 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { useEffect, useState } from 'react'
 import type { PeerInfo, Role } from '../bindings'
-import { peerInitials, type Room, useCollab } from '../collab/store'
+import { parseInviteLink, peerInitials, type Room, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
+import { inkOn } from '../ui/color'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Segmented, Tip } from '../ui/kit'
 
@@ -89,11 +90,11 @@ function PeerRow({
   return (
     <li
       data-peer-row={peer.peerId}
-      className="flex items-center gap-2 rounded-[8px] px-1.5 py-1.5 hover:bg-[var(--hover)]"
+      className="flex min-h-9 items-center gap-2 rounded-[8px] px-1.5 py-1.5 hover:bg-[var(--hover)]"
     >
       <span
-        className="flex size-6 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold text-white"
-        style={{ background: peer.colour }}
+        className="flex size-6 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold"
+        style={{ background: peer.colour, color: inkOn(peer.colour) }}
         aria-hidden
       >
         {peerInitials(peer.name)}
@@ -130,12 +131,17 @@ function PeerRow({
             icon={I.close}
             label={`Revoke ${peer.name}`}
             iconSize={13}
-            className="size-6 text-ink-3 hover:text-[var(--danger,#e03131)]"
+            className="size-6! text-ink-3 hover:text-[var(--danger,#e03131)]"
             onClick={onRevoke}
           />
         </div>
       ) : (
-        <span className="shrink-0 text-[11.5px] text-ink-3">{ROLE_LABEL[peer.role]}</span>
+        // Same lanes as a managed row: the role sits under the role menus, with an empty slot
+        // where their revoke button is, so the column lines up whoever is listed.
+        <div className="flex shrink-0 items-center gap-0.5">
+          <span className="flex h-6 items-center px-2 text-[11.5px] text-ink-3">{ROLE_LABEL[peer.role]}</span>
+          {canManage && <span aria-hidden className="size-6 shrink-0" />}
+        </div>
       )}
     </li>
   )
@@ -143,7 +149,11 @@ function PeerRow({
 
 function ActiveRoomView({ project, room }: { project: string; room: Room }) {
   const { inviteLink, setPeerRole, setAllowSaveCopy, revokePeer, leaveRoom, saveCopy, busy, error } = useCollab()
-  const [linkRole, setLinkRole] = useState<ShareRole>('edit')
+  // Starts on the access the host chose when starting the room (its snapshot link carries it).
+  const [linkRole, setLinkRole] = useState<ShareRole>(() => {
+    const r = room.inviteUrl ? parseInviteLink(room.inviteUrl)?.role : null
+    return r === 'view' || r === 'comment' || r === 'edit' ? r : 'edit'
+  })
   const [url, setUrl] = useState(room.inviteUrl ?? '')
   const [copied, setCopied] = useState(false)
 
@@ -178,13 +188,17 @@ function ActiveRoomView({ project, room }: { project: string; room: Room }) {
             {room.isHost ? 'Room live' : `Connected · ${ROLE_LABEL[room.localRole]}`}
           </span>
         </div>
-        <span
-          data-room-epoch={room.epoch}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--hover)] px-2 py-0.5 font-mono text-[10.5px] text-ink-2 tabular-nums"
+        <Tip
+          label={`End-to-end encrypted. Key ${room.epoch + 1}${room.epoch > 0 ? ': rotated after a revocation' : ''}`}
         >
-          <I.lock size={11} className="text-ink-3" />
-          E2E · ep {room.epoch}
-        </span>
+          <span
+            data-room-epoch={room.epoch}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--hover)] px-2 py-0.5 text-[11px] font-medium text-ink-2"
+          >
+            <I.lock size={11} className="text-ink-3" />
+            Encrypted
+          </span>
+        </Tip>
       </div>
 
       <div className="flex items-center justify-between text-[11.5px] text-ink-3">
