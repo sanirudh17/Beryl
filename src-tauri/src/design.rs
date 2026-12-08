@@ -80,6 +80,14 @@ pub fn state_show(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, frame: 
     ws.with(&project, |p| p.show_state(&page, &frame, &name, USER))
 }
 
+/// Mermaid to an editable diagram frame (D-164); returns the frame id.
+#[tauri::command]
+#[specta::specta]
+pub fn diagram_create(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, mermaid: String, name: Option<String>) -> Result<String, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.create_diagram(&page, &mermaid, name.as_deref(), None, USER).map(|(f, _)| f))
+}
+
 /// Removes a frame's dial panel (D-163).
 #[tauri::command]
 #[specta::specta]

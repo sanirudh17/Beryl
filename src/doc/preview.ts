@@ -424,8 +424,21 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
       }
       break
     }
-    case 'set_material':
+    case 'set_material': {
+      const KNOWN =
+        /^(kind|preset|blur|saturate|tint|tint-amount|thickness|bezel|refraction|rim|rim-angle|dispersion|glow|shadow|grain|contrast|shader|colors|speed)$/
+      for (const id of op.ids) {
+        const n = need(id)
+        const mat = new Map(n.mat ?? [])
+        for (const [k, v] of Object.entries(op.material)) {
+          if (!KNOWN.test(k)) throw new Error(`"${k}" is not a material setting`)
+          v == null || v === '' ? mat.delete(k) : mat.set(k, String(v).trim())
+        }
+        n.mat = [...mat].sort((a, b) => (a[0] < b[0] ? -1 : 1))
+        result.changed.push(id)
+      }
       break
+    }
   }
 }
 

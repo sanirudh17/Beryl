@@ -846,10 +846,17 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
             for id in ids {
                 need(sim, id)?;
                 for (k, v) in &material.0 {
-                    if !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') || k.is_empty() {
-                        return Err(e(format!("{k:?} is not a material setting")));
-                    }
-                    plan.acts.push(Act::Mat { id: id.clone(), k: k.clone(), v: v.clone() });
+                    // Each setting is checked and normalized (D-165); null clears one.
+                    let v = match v.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+                        Some(v) => Some(crate::material::check(k, v).map_err(e)?),
+                        None => {
+                            if !crate::material::known(k) {
+                                return Err(e(format!("{k:?} is not a material setting")));
+                            }
+                            None
+                        }
+                    };
+                    plan.acts.push(Act::Mat { id: id.clone(), k: k.clone(), v });
                 }
             }
         }

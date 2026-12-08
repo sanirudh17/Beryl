@@ -27,13 +27,17 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
     let ws = app.state::<Arc<Workspace>>();
     let (body, b, project_dir, tokens) = ws.with(project, |p| {
         let tokens = format!("{}{}", p.design_css(), beryl_core::motion::SETTLED_CSS);
+        let all_tokens = p.tokens();
         let pg = p.page(page)?;
         let node = pg.node(frame).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no layer {frame}")))?;
         let b = node.frame.ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{frame} is not a frame")))?;
         // Breakpoint overrides as container queries on the frame root (D-162).
         let nodes: Vec<(String, Vec<(String, String)>)> = pg.subtree(frame).into_iter().filter_map(|id| pg.node(&id).map(|n| (id, n.link))).collect();
         let responsive = beryl_core::motion::responsive_css(nodes.iter().map(|(id, l)| (id.as_str(), l.as_slice())));
-        let tokens = format!("{tokens}{responsive}");
+        // Materials as their fallback CSS (D-165): glass draws as frost in screenshots.
+        let mats: Vec<(String, Vec<(String, String)>)> = pg.subtree(frame).into_iter().filter_map(|id| pg.node(&id).filter(|n| !n.mat.is_empty()).map(|n| (id, n.mat))).collect();
+        let materials = beryl_core::material::css(mats.iter().map(|(id, m)| (id.as_str(), m.as_slice())), &all_tokens);
+        let tokens = format!("{tokens}{responsive}{materials}");
         Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, PathBuf::from(p.info().path), tokens))
     })?;
     let body = assets::resolve_beryl_assets(&project_dir, &body);

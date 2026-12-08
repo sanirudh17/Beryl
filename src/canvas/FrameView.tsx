@@ -7,6 +7,7 @@
 
 import { memo, useEffect, useRef, useState } from 'react'
 import { commands } from '../bindings'
+import { materialsFor } from '../design/materials'
 import { tokenFamilies, useDesign } from '../design/system'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
@@ -88,6 +89,10 @@ type RunIn = { text: string; br?: boolean; marks?: Record<string, string> }
 const norm = (rs: RunIn[]) => rs.map((r) => ({ text: r.text, br: r.br ?? false, marks: r.marks ?? {} }))
 const sameRuns = (a: RunIn[], b: RunIn[]) => JSON.stringify(norm(a)) === JSON.stringify(norm(b))
 
+/** Each frame window's material sender, for the shader clock. */
+const matKick = new Map<string, (t: number) => void>()
+const animatedMat = new Set<string>()
+
 export const FrameView = memo(function FrameView({
   id,
   mirror,
@@ -141,6 +146,31 @@ export const FrameView = memo(function FrameView({
       const css = project ? (useDesign.getState().byProject[project]?.css ?? '') : ''
       windows.get(wkey)?.postMessage({ t: 'tokens', css } satisfies ToFrame, '*')
     }
+    /** Materials (D-165): glass filters, frost, grain and shaders, at the layers' measured sizes. */
+    let matTimer = 0
+    let lastMat = ''
+    const sendMaterials = (t = 0) => {
+      const nodes = subtreeNodes(id)
+      if (!lastMat && !nodes.some((n) => n.mat?.length)) return
+      const project = useDoc.getState().project?.id
+      const tokens = project ? (useDesign.getState().byProject[project]?.tokens ?? []) : []
+      const sizes = useMeasure.getState().frames.get(id) ?? new Map()
+      void materialsFor(nodes, sizes, tokens, t).then((m) => {
+        const key = m.css + m.defs + m.contrast.join()
+        if (m.animated) animatedMat.add(wkey)
+        else animatedMat.delete(wkey)
+        if (key === lastMat) return
+        lastMat = key
+        windows
+          .get(wkey)
+          ?.postMessage({ t: 'materials', css: m.css, defs: m.defs, contrast: m.contrast } satisfies ToFrame, '*')
+      })
+    }
+    const scheduleMaterials = () => {
+      clearTimeout(matTimer)
+      matTimer = window.setTimeout(() => sendMaterials(), 40)
+    }
+    matKick.set(wkey, (t) => sendMaterials(t))
     const init = () => {
       const w = iframe.contentWindow
       if (!w) return
@@ -154,6 +184,8 @@ export const FrameView = memo(function FrameView({
       })
       void sendFonts(nodes)
       sendTokens()
+      lastMat = ''
+      scheduleMaterials()
       // Shown when it first reports its layout; this only guards a frame that never does.
       setTimeout(() => setPainted(true), 600)
     }
@@ -204,6 +236,10 @@ export const FrameView = memo(function FrameView({
         })
       }
       if (put.length) void sendFonts(put)
+      if (put.length || del.length) scheduleMaterials()
+    })
+    const offMeasure = useMeasure.subscribe((st, prev) => {
+      if (st.frames.get(id) !== prev.frames.get(id)) scheduleMaterials()
     })
     const offFonts = useProjectFonts.subscribe(() => {
       void sendFonts(subtreeNodes(id))
@@ -213,6 +249,7 @@ export const FrameView = memo(function FrameView({
       if (project && s.byProject[project] !== prev.byProject[project]) {
         sendTokens()
         void sendFonts(subtreeNodes(id))
+        scheduleMaterials()
       }
     })
     return () => {
@@ -220,10 +257,23 @@ export const FrameView = memo(function FrameView({
       off()
       offFonts()
       offTokens()
+      offMeasure()
+      clearTimeout(matTimer)
+      matKick.delete(wkey)
       windows.delete(wkey)
       if (!mirror) useMeasure.getState().drop(id)
     }
   }, [id, wkey])
+
+  // Shader layers move while the frame plays (selected or live), about 12 times a second.
+  useEffect(() => {
+    if (!(selectedHere || liveHere)) return
+    const start = performance.now()
+    const timer = setInterval(() => {
+      if (animatedMat.has(wkey)) matKick.get(wkey)?.((performance.now() - start) / 1000)
+    }, 83)
+    return () => clearInterval(timer)
+  }, [selectedHere, liveHere, wkey])
 
   // Editing text happens inside the frame: give it focus from the user's own gesture.
   useEffect(() => {

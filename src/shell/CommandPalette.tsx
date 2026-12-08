@@ -17,6 +17,7 @@ import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
 import { Kbd } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS } from '../ui/theme'
+import { useDiagramDialog } from './DiagramDialog'
 import { openVersions } from './Versions'
 
 interface Action {
@@ -162,6 +163,18 @@ function useActions(): Action[] {
       keywords: ['main', 'symbol', 'reuse'],
       run: () => void createComponentFromSelection(),
     },
+    ...(inTauri
+      ? [
+          {
+            id: 'diagram',
+            group: 'Tools',
+            label: 'Diagram from Mermaid…',
+            icon: I.diagram,
+            keywords: ['mermaid', 'flowchart', 'sequence', 'state', 'journey'],
+            run: () => useDiagramDialog.getState().set(true),
+          } satisfies Action,
+        ]
+      : []),
     ...TOOLS.map(
       (t): Action => ({
         id: `tool-${t.id}`,

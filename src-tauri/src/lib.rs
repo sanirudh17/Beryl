@@ -304,6 +304,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             design::motion_put,
             design::state_add,
             design::dials_remove,
+            design::diagram_create,
             design::state_show,
             design::motion_remove,
             design::token_remove,

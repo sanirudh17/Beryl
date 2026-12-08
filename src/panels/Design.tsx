@@ -31,6 +31,7 @@ import {
 } from './DesignExtras'
 import { FontPicker } from './FontPicker'
 import { ColorField, NumField, Prop, Row, Section, TextField } from './fields'
+import { MaterialSection } from './MaterialSection'
 import { MotionSection } from './MotionSection'
 import { FrameSystem, TextStyleField } from './System'
 
@@ -246,6 +247,7 @@ export function Design() {
       </Section>
 
       <EffectsSection declared={declared} set={set} />
+      <MaterialSection ids={ids} />
 
       {isText && (
         <Section title="Text">

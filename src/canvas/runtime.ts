@@ -31,6 +31,8 @@ export type ToFrame =
       value?: string
     }
   | { t: 'keep' }
+  /** Materials (D-165): CSS, SVG filter defs, and the layers that keep their text readable. */
+  | { t: 'materials'; css: string; defs: string; contrast: string[] }
 
 /** Messages from a frame to the canvas. */
 export type FromFrame =
@@ -302,6 +304,99 @@ export function frameRuntime(): void {
   }
 
   // Breakpoints (D-162): each node's `bp-<width>` link as a container query on the frame root.
+  // ---- Legibility on materials (D-165) ------------------------------------------------------
+  let contrastIds: string[] = []
+
+  function lum(r: number, g: number, b: number) {
+    const f = (c: number) => {
+      const v = c / 255
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+    }
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+  }
+  function rgbs(s: string): number[][] {
+    return [...s.matchAll(/rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[, /]+([\d.]+))?/g)].map((x) => [
+      Number(x[1]),
+      Number(x[2]),
+      Number(x[3]),
+      x[4] == null ? 1 : Number(x[4]),
+    ])
+  }
+  /** The brightness behind a layer: images are sampled, colours and gradients read. */
+  function behind(el: Element): number | null {
+    const r = el.getBoundingClientRect()
+    const under = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    for (const u of under) {
+      if (u === el || el.contains(u) || u.id === 'b-mat-defs') continue
+      if (u instanceof HTMLImageElement && u.complete) {
+        try {
+          const c = document.createElement('canvas')
+          c.width = 8
+          c.height = 8
+          const ctx = c.getContext('2d')
+          const ir = u.getBoundingClientRect()
+          const sx = ((r.left - ir.left) / ir.width) * u.naturalWidth
+          const sy = ((r.top - ir.top) / ir.height) * u.naturalHeight
+          ctx?.drawImage(
+            u,
+            sx,
+            sy,
+            (r.width / ir.width) * u.naturalWidth,
+            (r.height / ir.height) * u.naturalHeight,
+            0,
+            0,
+            8,
+            8,
+          )
+          const d = ctx?.getImageData(0, 0, 8, 8).data
+          if (d) {
+            let sum = 0
+            for (let i = 0; i < d.length; i += 4) sum += lum(d[i] ?? 0, d[i + 1] ?? 0, d[i + 2] ?? 0)
+            return sum / 64
+          }
+        } catch {
+          return 0.5
+        }
+      }
+      const cs = getComputedStyle(u)
+      const stops = rgbs(cs.backgroundImage).filter((c) => (c[3] ?? 1) > 0.3)
+      if (stops.length) return stops.reduce((a, c) => a + lum(c[0] ?? 0, c[1] ?? 0, c[2] ?? 0), 0) / stops.length
+      const bg = rgbs(cs.backgroundColor)[0]
+      if (bg && (bg[3] ?? 1) > 0.3) return lum(bg[0] ?? 0, bg[1] ?? 0, bg[2] ?? 0)
+    }
+    return 1
+  }
+  /** Sets each readable layer's scrim: the least veil that gives its text 4.5:1. */
+  function scrims() {
+    let css = ''
+    for (const id of contrastIds) {
+      const el = els.get(id)
+      if (!el) continue
+      const text = (el.querySelector('p,h1,h2,h3,h4,h5,h6,span,a,li,label,button') ?? el) as Element
+      const tc = rgbs(getComputedStyle(text).color)[0] ?? [0, 0, 0, 1]
+      const lt = lum(tc[0] ?? 0, tc[1] ?? 0, tc[2] ?? 0)
+      const lb = behind(el)
+      if (lb == null) continue
+      const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+      const dark = lt > 0.4
+      let alpha = 0
+      for (let a = 0; a <= 0.85; a += 0.05) {
+        alpha = a
+        const mixed = dark ? lb * (1 - a) : lb * (1 - a) + a
+        if (ratio(lt, mixed) >= 4.5) break
+      }
+      if (alpha > 0)
+        css += `[data-b-id="${id}"]{--b-scrim:rgb(${dark ? '0 0 0' : '255 255 255'} / ${alpha.toFixed(2)})}`
+    }
+    let tag = document.getElementById('b-scrim')
+    if (!tag) {
+      tag = document.createElement('style')
+      tag.id = 'b-scrim'
+      document.head.appendChild(tag)
+    }
+    if (tag.textContent !== css) tag.textContent = css
+  }
+
   function responsive() {
     const by = new Map<number, string>()
     for (const n of nodes.values())
@@ -349,6 +444,7 @@ export function frameRuntime(): void {
     }
     place(parents)
     responsive()
+    if (contrastIds.length) requestAnimationFrame(scrims)
     const root = els.get(frameId)
     if (root && root.parentNode !== document.body) document.body.appendChild(root)
     measure()
@@ -539,6 +635,25 @@ export function frameRuntime(): void {
       document.documentElement.toggleAttribute('data-b-live', live)
       // Live controls take focus and input; otherwise the design stays a picture.
       if (!editing) document.body.inert = !live
+    } else if (m.t === 'materials') {
+      let tag = document.getElementById('b-mat')
+      if (!tag) {
+        tag = document.createElement('style')
+        tag.id = 'b-mat'
+        document.head.appendChild(tag)
+      }
+      if (tag.textContent !== m.css) tag.textContent = m.css as string
+      let host = document.getElementById('b-mat-defs')
+      if (!host) {
+        host = document.createElement('div')
+        host.id = 'b-mat-defs'
+        host.setAttribute('aria-hidden', 'true')
+        host.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden'
+        document.documentElement.appendChild(host)
+      }
+      if (host.innerHTML !== m.defs) host.innerHTML = m.defs as string
+      contrastIds = (m.contrast as string[]) ?? []
+      scrims()
     } else if (m.t === 'tokens') {
       // The project's design tokens as custom properties.
       let tag = document.getElementById('b-tokens')

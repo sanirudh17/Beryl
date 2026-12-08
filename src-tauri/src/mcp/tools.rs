@@ -299,6 +299,9 @@ fn defs() -> Vec<Def> {
         d("add_motion", "system", true, false,
           "Add or replace a project motion: name (lowercase-dashes) and keyframes (the body of @keyframes, e.g. `from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}`). Every declaration is checked like any style.",
           schema(json!({"name": s("Motion name"), "keyframes": s("Body of @keyframes"), "note": s("What it is for (optional)")}), &["name", "keyframes"], true)),
+        d("create_diagram", "system", true, false,
+          "Draw Mermaid as a new frame of editable layers: flowchart/graph (TD or LR; [rect], (round), ([stadium]), {decision}, ((circle)); -->, ---, -.->, ==>, |labels|, A & B), sequenceDiagram (participant/actor, ->> -->> -) -x, notes), stateDiagram-v2 ([*], transitions with : labels) and journey (title, section, Task: score: actors). Boxes are text layers and connectors are SVG layers named `From → To`, so restyle them like anything else. Placed right of the page's frames unless x and y are given.",
+          schema(json!({"mermaid": s("Mermaid source"), "name": s("Frame name (optional)"), "x": {"type": "number"}, "y": {"type": "number"}}), &["mermaid"], true)),
         d("add_dials", "system", true, false,
           "Give a frame a panel of dials: live controls the user drags to tune values you are unsure of (a radius, a spacing, an accent, a shadow on or off) instead of asking. Each dial binds one layer's CSS property or a custom property on the frame (`--accent`). Kinds: slider (min, max, step, unit), color, toggle (options [off, on]), select (options). Replaces the frame's panel. The user opens it with Ctrl+Shift+; and keeps the values they like.",
           schema(json!({"frame": s("Frame id"), "dials": {"type": "array", "items": {"type": "object", "properties": {
@@ -1641,6 +1644,14 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, _) = ctx.target(a)?;
             let list = ws.with(&project, |p| Ok(p.all_motions()))?;
             Ok(Out::Json(json!({"motions": list.iter().map(|m| json!({"name": m.name, "keyframes": m.keyframes, "note": m.note, "builtin": m.builtin})).collect::<Vec<_>>()})))
+        }
+
+        "create_diagram" => {
+            let (project, page) = ctx.target(a)?;
+            let src = req(a, "mermaid")?;
+            let at = num(a, "x").zip(num(a, "y"));
+            let (frame, b) = ws.with(&project, |p| p.create_diagram(&page, &src, opt(a, "name").as_deref(), at, &ctx.origin()))?;
+            Ok(Out::Json(json!({"frame": frame, "kind": b.kind, "boxes": b.boxes, "connectors": b.connectors, "size": [b.w.ceil(), b.h.ceil()]})))
         }
 
         "add_dials" => {

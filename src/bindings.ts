@@ -100,6 +100,8 @@ export const commands = {
 	stateAdd: (project: string, page: string, frame: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("state_add", { project, page, frame, name }, options),
 	/**  Removes a frame's dial panel (D-163). */
 	dialsRemove: (project: string, frame: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("dials_remove", { project, frame }, options),
+	/**  Mermaid to an editable diagram frame (D-164); returns the frame id. */
+	diagramCreate: (project: string, page: string, mermaid: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("diagram_create", { project, page, mermaid, name }, options),
 	stateShow: (project: string, page: string, frame: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("state_show", { project, page, frame, name }, options),
 	motionRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("motion_remove", { project, name }, options),
 	tokenRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("token_remove", { project, name }, options),

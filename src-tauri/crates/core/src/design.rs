@@ -147,7 +147,16 @@ fn check_value(kind: TokenKind, v: &str) -> Result<String, String> {
         TokenKind::Number => {
             return v.parse::<f64>().map(|_| v.to_owned()).map_err(|_| format!("{v:?} is not a number"));
         }
-        TokenKind::Material | TokenKind::Other => return Ok(v.to_owned()),
+        // A material preset (D-165): `kind:glass;blur:6;…`, each setting checked.
+        TokenKind::Material => {
+            let parts = crate::material::parse_preset(v);
+            if parts.is_empty() {
+                return Err(format!("{v:?} is not a material (kind:glass;blur:6;…)"));
+            }
+            let checked: Result<Vec<String>, String> = parts.iter().filter(|(k, _)| k != "preset").map(|(k, x)| crate::material::check(k, x).map(|x| format!("{k}:{x}"))).collect();
+            return checked.map(|c| c.join(";"));
+        }
+        TokenKind::Other => return Ok(v.to_owned()),
     };
     if v.contains("var(--") {
         // An alias of another token: checked when it resolves.

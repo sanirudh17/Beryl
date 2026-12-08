@@ -6,12 +6,14 @@
  */
 
 import { commands } from '../bindings'
+import { materialsFor } from '../design/materials'
 import { responsiveCss } from '../design/responsive'
 import { tokenFamilies, useDesign } from '../design/system'
 import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
 import type { NodeData } from '../doc/types'
 import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily } from './fonts'
+import { useMeasure } from './measure'
 import { BASE_CSS } from './runtime'
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:"
@@ -66,8 +68,11 @@ export async function frameDocument(
         .map((f) => ` font-family: ${f};`)
         .join(''),
   )
-  const responsive = responsiveCss(subtree(nodes, frameId))
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${tokens}${responsive}${BASE_CSS}${opts.still === false ? '' : SETTLED}body>*:first-child{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}</style></head><body>${body}</body></html>`
+  const sub = subtree(nodes, frameId)
+  const responsive = responsiveCss(sub)
+  // Materials as drawn on the canvas (D-165), at the layers' measured sizes.
+  const mats = await materialsFor(sub, useMeasure.getState().frames.get(frameId) ?? new Map(), system?.tokens ?? [])
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${tokens}${responsive}${mats.css}${BASE_CSS}${opts.still === false ? '' : SETTLED}body>*:first-child{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}</style></head><body>${mats.defs}${body}</body></html>`
   return { html, w: box.w, h: box.h }
 }
 

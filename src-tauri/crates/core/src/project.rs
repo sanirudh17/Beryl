@@ -1996,6 +1996,37 @@ impl Project {
         format!("{}{}{}", self.tokens_css(), comp::states_css(&self.components()), crate::motion::css(&self.motions()))
     }
 
+    // ---------- diagrams (step 11, D-164) ----------
+
+    /// Draws Mermaid as a new frame of ordinary layers, to the right of the page's frames unless
+    /// a position is given. Returns the frame id and what was drawn.
+    pub fn create_diagram(&mut self, page_id: &str, src: &str, name: Option<&str>, at: Option<(f64, f64)>, origin: &str) -> Result<(String, crate::diagram::Built)> {
+        let built = crate::diagram::build(src).map_err(ProjectError::Invalid)?;
+        let (x, y) = match at {
+            Some(p) => p,
+            None => {
+                let pg = self.page(page_id)?;
+                let boxes: Vec<FrameBox> = pg.child_ids(None).iter().filter_map(|id| pg.node(id).and_then(|n| n.frame)).collect();
+                let right = boxes.iter().map(|b| b.x + b.w).fold(f64::NEG_INFINITY, f64::max);
+                let top = boxes.iter().map(|b| b.y).fold(f64::INFINITY, f64::min);
+                if boxes.is_empty() { (0.0, 0.0) } else { (right + 120.0, top) }
+            }
+        };
+        let title = name.map(str::to_owned).unwrap_or_else(|| format!("Diagram · {}", built.kind));
+        let frame = self.create_frame(page_id, origin, Some(&title), FrameBox { x, y, w: built.w.ceil(), h: built.h.ceil() })?;
+        let req = OpsRequest {
+            frame: frame.clone(),
+            rev: None,
+            ops: vec![
+                ops::Op::SetStyles { id: frame.clone(), styles: ops::Entries(vec![("position".into(), Some("relative".into())), ("background".into(), Some("#fafafa".into()))]) },
+                ops::Op::InsertHtml { parent: frame.clone(), html: built.html.clone(), position: ops::Position::Last },
+            ],
+            mutation_id: None,
+        };
+        self.apply_ops(page_id, &req, origin)?;
+        Ok((frame, built))
+    }
+
     // ---------- dials (step 11, D-163) ----------
 
     pub fn dials(&self) -> Vec<crate::motion::Dials> {
