@@ -333,6 +333,9 @@ fn defs() -> Vec<Def> {
         d("preview_app", "repo", false, true,
           "Screenshots of the running app (the linked repo's dev server, started if allowed) at each width, with console errors, sideways overflow (and the elements that stick out) and the page title. Use it to compare the app with a frame, or to check a change you made in code.",
           schema(json!({"path": s("Route or URL on the app, e.g. /pricing (default /)"), "widths": {"type": "array", "items": {"type": "number"}, "description": "Viewport widths in px (default [1440]; e.g. [375, 768, 1440])"}, "height": n("Viewport height (default 900)"), "full": {"type": "boolean", "description": "Capture the whole page, up to 8000 px tall"}}), &[], true)),
+        d("pull_section_from_app", "repo", false, false,
+          "Bring a section of the running app onto the canvas as an editable frame: the element matching `selector` (CSS; default body) on `path`, read at `width` with its computed styles inlined and images copied. Use it to start a redesign from what ships. ::before/::after content and hover states are not copied.",
+          schema(json!({"selector": s("CSS selector, e.g. header, main > section:nth-of-type(2), #pricing (default body)"), "path": s("Route on the app (default /)"), "width": n("Viewport width (default 1440)"), "name": s("Frame name"), "x": n("Canvas x"), "y": n("Canvas y")}), &[], true)),
         d("link_repo", "repo", false, false,
           "Link this project to a local code repo (read-only until the user allows running its dev server or writing to it). Returns its frameworks, styling, dev scripts and token and component counts.",
           schema(json!({"path": s("The repo folder on this machine"), "devCommand": s("Command that starts its dev server (default: the package manager's `dev` script)")}), &["path"], true)),
@@ -1842,6 +1845,38 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 note.push_str(&format!("\nConsole errors:\n- {}", p.errors.join("\n- ")));
             }
             Ok(Out::Images { pngs: p.shots.into_iter().map(|s| s.png).collect(), note })
+        }
+
+        "pull_section_from_app" => {
+            let (project, page) = ctx.target(a)?;
+            let base = crate::devserver::ensure(&ws, &project).await?;
+            let url = crate::devserver::at(&base, opt(a, "path").as_deref())?;
+            let selector = opt(a, "selector").unwrap_or_else(|| "body".into());
+            let width = num(a, "width").unwrap_or(1440.0).clamp(240.0, 2560.0) as u32;
+            let p = crate::devserver::pull(&ctx.app, &url, &selector, width).await?;
+            let (x, y) = match (num(a, "x"), num(a, "y")) {
+                (Some(x), Some(y)) => (x, y),
+                (px, py) => {
+                    let boxes: Vec<FrameBox> = ws.with(&project, |pr| {
+                        let pg = pr.page(&page)?;
+                        Ok(pg.frames().iter().filter_map(|f| pg.node(f).and_then(|n| n.frame)).collect())
+                    })?;
+                    let right = boxes.iter().map(|b| b.x + b.w).fold(f64::NEG_INFINITY, f64::max);
+                    let top = boxes.iter().map(|b| b.y).fold(f64::INFINITY, f64::min);
+                    (px.unwrap_or(if right.is_finite() { right + 120.0 } else { 0.0 }), py.unwrap_or(if top.is_finite() { top } else { 0.0 }))
+                }
+            };
+            let name = opt(a, "name").unwrap_or_else(|| format!("{} \u{2014} {selector}", if p.title.is_empty() { "App" } else { &p.title }));
+            let id = ws.with(&project, |pr| pr.create_frame(&page, &origin, Some(&name), FrameBox { x, y, w: p.width.max(1.0), h: p.height.max(1.0) }))?;
+            let tokens: Vec<(String, String)> = ws.with(&project, |pr| Ok(pr.tokens()))?.into_iter().filter(|t| t.kind == beryl_core::design::TokenKind::Color).map(|t| (t.name, t.light)).collect();
+            let (html, tokenized) = crate::devserver::tokenize_colors(&p.html, &tokens);
+            let r = apply(ctx, &project, &page, &id, None, vec![Op::InsertHtml { parent: id.clone(), html, position: Position::Last }], None)?;
+            let mut out = json!({"id": id, "x": x, "y": y, "w": p.width, "h": p.height, "from": url, "selector": selector, "images": p.images, "colorsAsTokens": tokenized});
+            if !p.notes.is_empty() {
+                out["notes"] = json!(p.notes);
+            }
+            merge(&mut out, ops_out(&r));
+            Ok(Out::Json(out))
         }
 
         "link_repo" => {

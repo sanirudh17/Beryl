@@ -82,6 +82,9 @@ fn keep_attr(n: &str) -> bool {
 /// style on the canvas: the code root gets it unless its style already sizes it.
 pub fn generate(html: &str, format: Format, name: Option<&str>, size: Option<(f64, f64)>) -> String {
     let mut roots = parse(html);
+    for r in roots.iter_mut() {
+        compact_tree(r);
+    }
     // The top layer sat at a place on the canvas or in its parent; code starts it in flow.
     if let Some(El::Tag { attrs, .. }) = roots.first_mut()
         && let Some((_, style)) = attrs.iter_mut().find(|(n, _)| n == "style")
@@ -377,6 +380,54 @@ fn jsx_of(e: &El, d: usize, tailwind: bool, in_svg: bool, out: &mut String) {
             }
         }
     }
+}
+
+fn compact_tree(e: &mut El) {
+    if let El::Tag { attrs, children, .. } = e {
+        if let Some((_, style)) = attrs.iter_mut().find(|(n, _)| n == "style") {
+            *style = compact(split(style)).into_iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("; ");
+        }
+        for c in children {
+            compact_tree(c);
+        }
+    }
+}
+
+/// Four equal longhands become their shorthand (computed styles, as a pulled section has them,
+/// spell every side out), in the place of the first one.
+pub fn compact(mut d: Vec<(String, String)>) -> Vec<(String, String)> {
+    let groups: [(&str, [&str; 4]); 7] = [
+        ("border-width", ["border-top-width", "border-right-width", "border-bottom-width", "border-left-width"]),
+        ("border-style", ["border-top-style", "border-right-style", "border-bottom-style", "border-left-style"]),
+        ("border-color", ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"]),
+        ("border-radius", ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"]),
+        ("padding", ["padding-top", "padding-right", "padding-bottom", "padding-left"]),
+        ("margin", ["margin-top", "margin-right", "margin-bottom", "margin-left"]),
+        ("inset", ["top", "right", "bottom", "left"]),
+    ];
+    for (short, longs) in groups {
+        if d.iter().any(|(k, _)| k == short) {
+            continue;
+        }
+        let vals: Vec<Option<&String>> = longs.iter().map(|l| d.iter().find(|(k, _)| k == l).map(|(_, v)| v)).collect();
+        if let Some(first) = vals[0]
+            && vals.iter().all(|v| *v == Some(first))
+        {
+            let v = first.clone();
+            let at = d.iter().position(|(k, _)| k == longs[0]).unwrap_or(0);
+            d.retain(|(k, _)| !longs.contains(&k.as_str()));
+            d.insert(at.min(d.len()), (short.to_owned(), v));
+        }
+    }
+    for (short, a, b) in [("gap", "row-gap", "column-gap"), ("overflow", "overflow-x", "overflow-y")] {
+        let va = d.iter().find(|(k, _)| k == a).map(|(_, v)| v.clone());
+        if va.is_some() && va == d.iter().find(|(k, _)| k == b).map(|(_, v)| v.clone()) && !d.iter().any(|(k, _)| k == short) {
+            let at = d.iter().position(|(k, _)| k == a).unwrap_or(0);
+            d.retain(|(k, _)| k != a && k != b);
+            d.insert(at.min(d.len()), (short.to_owned(), va.unwrap_or_default()));
+        }
+    }
+    d
 }
 
 /// `a: b; c: d` into declarations (top-level `;` only).
@@ -945,5 +996,8 @@ mod tests {
         // A frame keeps its canvas size; one background colour wins.
         let f = generate(r#"<div style="background-color: #fff; background: #fafafa"><p style="position: absolute; left: 8px">x</p></div>"#, Format::Tailwind, Some("F"), Some((632.0, 180.0)));
         assert!(f.contains("<div className=\"relative w-[632px] h-45 bg-[#fafafa]\">"), "{f}");
+        // Computed longhands come out as shorthand classes.
+        let c = generate(r#"<div style="row-gap: 16px; column-gap: 16px; border-top-width: 1px; border-right-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-top-style: solid; border-right-style: solid; border-bottom-style: solid; border-left-style: solid; border-top-left-radius: 14px; border-top-right-radius: 14px; border-bottom-right-radius: 14px; border-bottom-left-radius: 14px">x</div>"#, Format::Tailwind, None, None);
+        assert!(c.contains("className=\"gap-4 rounded-[14px] border\""), "{c}");
     }
 }

@@ -28,6 +28,9 @@ struct Server {
     started: Instant,
     log: Arc<Mutex<VecDeque<String>>>,
     url: Arc<Mutex<Option<String>>>,
+    /// Kill-on-close job: if Beryl ends without quitting (a crash, a kill), Windows ends the
+    /// server's whole tree with it.
+    _job: Option<crate::harness::job::ProcessJob>,
 }
 
 static SERVERS: LazyLock<Mutex<HashMap<String, Server>>> = LazyLock::new(Mutex::default);
@@ -186,6 +189,15 @@ pub async fn start(ws: &Workspace, project: &str, wait: Duration) -> Result<DevS
             cmd.creation_flags(0x0800_0000);
         }
         let mut child = cmd.spawn().map_err(|e| format!("could not run {command}: {e}"))?;
+        let job = crate::harness::job::ProcessJob::new().ok().filter(|_j| {
+            #[cfg(windows)]
+            {
+                use std::os::windows::io::AsRawHandle;
+                _j.assign_raw_handle(child.as_raw_handle()).is_ok()
+            }
+            #[cfg(not(windows))]
+            true
+        });
         let log = Arc::new(Mutex::new(VecDeque::new()));
         let url = Arc::new(Mutex::new(None));
         if let Some(o) = child.stdout.take() {
@@ -195,7 +207,7 @@ pub async fn start(ws: &Workspace, project: &str, wait: Duration) -> Result<DevS
             pump(e, log.clone(), url.clone());
         }
         let pid = child.id();
-        servers.insert(project.to_owned(), Server { child, pid, command: command.clone(), started: Instant::now(), log, url });
+        servers.insert(project.to_owned(), Server { child, pid, command: command.clone(), started: Instant::now(), log, url, _job: job });
     }
     let deadline = Instant::now() + wait;
     loop {
@@ -303,35 +315,111 @@ fn json_str(raw: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
-/// Opens `url` in a hidden window and captures it at each width (the first screen, or the whole
-/// page up to 8000 px with `full`).
-pub async fn preview(app: &AppHandle, url: &str, widths: &[u32], height: u32, full: bool) -> Result<Preview, String> {
-    let _guard = PREVIEW.lock().await;
+/// The app at `url` in the hidden window, loaded, at `width` × `height`.
+async fn open(app: &AppHandle, url: &str, width: u32, height: u32) -> Result<tauri::WebviewWindow, String> {
     const LABEL: &str = "beryl-preview";
     if let Some(old) = app.get_webview_window(LABEL) {
         let _ = old.destroy();
     }
     let u = tauri::Url::parse(url).map_err(|e| format!("{url} is not an address: {e}"))?;
     let origin = u.origin();
-    let first = *widths.first().unwrap_or(&1440);
     let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(u.clone()))
         .title("Beryl preview")
         .visible(false)
         .skip_taskbar(true)
         .decorations(false)
         .focused(false)
-        .inner_size(first as f64, height as f64)
+        .inner_size(width as f64, height as f64)
         .initialization_script(HOOK)
         // The preview stays on the app: links elsewhere and new windows go nowhere.
         .on_navigation(move |n| n.origin() == origin)
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
         .build()
         .map_err(|e| e.to_string())?;
-    let result = async {
-        render::platform::prepare(&w, first as f64, height as f64, 1.0)?;
+    let ready = async {
+        render::platform::prepare(&w, width as f64, height as f64, 1.0)?;
         wait_until(&w, "document.readyState === 'complete' && document.body && document.body.children.length > 0", Duration::from_secs(45)).await?;
         tokio::time::sleep(Duration::from_millis(700)).await;
         let _ = wait_until(&w, "(document.fonts ? document.fonts.status === 'loaded' : true)", Duration::from_secs(4)).await;
+        Ok::<_, String>(())
+    }
+    .await;
+    match ready {
+        Ok(()) => Ok(w),
+        Err(e) => {
+            let _ = w.destroy();
+            Err(e)
+        }
+    }
+}
+
+/// A section of the running app as HTML with inline styles (D-170).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pulled {
+    pub html: String,
+    pub width: f64,
+    pub height: f64,
+    pub title: String,
+    pub images: u32,
+    pub notes: Vec<String>,
+}
+
+const PULL: &str = include_str!("pull.js");
+
+static RGB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"rgb\((\d{1,3}), (\d{1,3}), (\d{1,3})\)").unwrap());
+
+/// Colours that are exactly a colour token's (light) value become `var(--token)`, so a pulled
+/// section stays tied to the design system. `tokens` is [name, value]. Returns how many changed.
+pub fn tokenize_colors(html: &str, tokens: &[(String, String)]) -> (String, usize) {
+    let mut by_rgb: HashMap<[u8; 3], &str> = HashMap::new();
+    for (name, value) in tokens {
+        if let Some(c) = beryl_core::taste::rgb(value.trim())
+            && value.trim().starts_with('#')
+        {
+            by_rgb.entry([c[0] as u8, c[1] as u8, c[2] as u8]).or_insert(name);
+        }
+    }
+    let mut n = 0;
+    let out = RGB.replace_all(html, |m: &regex::Captures| {
+        let px = |i: usize| m[i].parse::<u16>().ok().filter(|v| *v <= 255).map(|v| v as u8);
+        match (px(1), px(2), px(3)) {
+            (Some(r), Some(g), Some(b)) if by_rgb.contains_key(&[r, g, b]) => {
+                n += 1;
+                format!("var(--{})", by_rgb[&[r, g, b]])
+            }
+            _ => m[0].to_owned(),
+        }
+    });
+    (out.into_owned(), n)
+}
+
+/// Reads the element matching `selector` at `width` from the app at `url`.
+pub async fn pull(app: &AppHandle, url: &str, selector: &str, width: u32) -> Result<Pulled, String> {
+    let _guard = PREVIEW.lock().await;
+    let w = open(app, url, width, 900).await?;
+    let result = async {
+        let script = PULL.replace("SELECTOR", &serde_json::to_string(selector).map_err(|e| e.to_string())?);
+        render::platform::eval_json(&w, &format!("(() => {{ window.__berylPull = null; {script}; return true }})()")).await?;
+        wait_until(&w, "window.__berylPull !== null && window.__berylPull !== undefined", Duration::from_secs(40)).await.map_err(|_| "reading the section took too long".to_owned())?;
+        let raw = render::platform::eval_json(&w, "window.__berylPull").await?;
+        let v = json_str(&raw)?;
+        if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+            return Err(e.to_owned());
+        }
+        serde_json::from_value::<Pulled>(v).map_err(|e| e.to_string())
+    }
+    .await;
+    let _ = w.destroy();
+    result
+}
+
+/// Opens `url` in a hidden window and captures it at each width (the first screen, or the whole
+/// page up to 8000 px with `full`).
+pub async fn preview(app: &AppHandle, url: &str, widths: &[u32], height: u32, full: bool) -> Result<Preview, String> {
+    let _guard = PREVIEW.lock().await;
+    let first = *widths.first().unwrap_or(&1440);
+    let w = open(app, url, first, height).await?;
+    let result = async {
         let mut shots = Vec::new();
         let mut title = String::new();
         for &width in widths {
@@ -417,5 +505,9 @@ mod tests {
         assert_eq!(find_url("see https://nextjs.org/docs"), None);
         assert_eq!(at("http://localhost:5173/", Some("/pricing")).unwrap(), "http://localhost:5173/pricing");
         assert!(at("http://localhost:5173/", Some("https://example.com/")).is_err());
+        let toks = vec![("color-brand".to_owned(), "#0e7490".to_owned()), ("space".to_owned(), "16px".to_owned())];
+        let (h, n) = tokenize_colors("<b style=\"color: rgb(14, 116, 144); background-color: rgba(14, 116, 144, 0.5); border-color: rgb(1, 2, 3)\">", &toks);
+        assert_eq!(n, 1);
+        assert!(h.contains("color: var(--color-brand);") && h.contains("rgba(14, 116, 144, 0.5)") && h.contains("rgb(1, 2, 3)"), "{h}");
     }
 }
