@@ -6,18 +6,19 @@ import { useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useDoc } from '../doc/store'
 import { Assets } from '../panels/Assets'
+import { BriefPanel } from '../panels/Brief'
 import { Layers } from '../panels/Layers'
 import { Pages } from '../panels/Pages'
 import { useSettings } from '../state/settings'
 import { type LeftTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Empty, IconTile, Kbd, ResizeHandle, useThumb } from '../ui/kit'
+import { Empty, Kbd, ResizeHandle, useThumb } from '../ui/kit'
 
 const TABS: { id: LeftTab; label: string }[] = [
   { id: 'pages', label: 'Pages' },
   { id: 'layers', label: 'Layers' },
   { id: 'assets', label: 'Assets' },
-  { id: 'code', label: 'Code' },
+  { id: 'brief', label: 'Brief' },
 ]
 
 export const LEFT_MIN = 220
@@ -156,10 +157,8 @@ export function LeftIsland() {
           <Assets />
         </Tabs.Content>
 
-        <Tabs.Content value="code" className="min-h-0 flex-1 overflow-auto outline-none">
-          <Empty art={<IconTile icon={I.code} />} title="Nothing to show">
-            Select a frame to read its HTML and CSS.
-          </Empty>
+        <Tabs.Content value="brief" className="flex min-h-0 flex-1 flex-col outline-none">
+          <BriefPanel />
         </Tabs.Content>
       </Tabs.Root>
 

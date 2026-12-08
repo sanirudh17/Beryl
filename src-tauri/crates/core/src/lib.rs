@@ -8,6 +8,7 @@ pub mod design;
 pub mod history;
 pub mod html;
 pub mod id;
+pub mod memory;
 pub mod model;
 pub mod ops;
 pub mod order;

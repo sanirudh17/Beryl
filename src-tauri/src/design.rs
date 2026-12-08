@@ -93,3 +93,152 @@ pub fn theme_paste(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, text
     changed(&app, &project, "screens");
     Ok(removed)
 }
+
+// ---------- design memory (D-157) ----------
+
+use beryl_core::memory::{Brief, Decision, Pin, Rule, RuleStatus, StyleGuide};
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignMemory {
+    pub brief: Brief,
+    /// The brief's one line for `<beryl_context>`.
+    pub brief_line: Option<String>,
+    pub pins: Vec<Pin>,
+    pub decisions: Vec<Decision>,
+    pub guides: Vec<StyleGuide>,
+    pub rules: Vec<Rule>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn design_memory(ws: Ws<'_>, project: String) -> Result<DesignMemory, String> {
+    ws.with(&project, |p| {
+        let brief = p.brief();
+        Ok(DesignMemory {
+            brief_line: beryl_core::memory::brief_line(&brief.text),
+            brief,
+            pins: p.pins(),
+            decisions: p.decisions(),
+            guides: p.style_guides(),
+            rules: p.rules(),
+        })
+    })
+}
+
+/// Writes the brief beside the project as `brief.md`, for tools outside Beryl.
+pub fn mirror_brief(ws: &Workspace, project: &str) {
+    let _ = ws.with(project, |p| {
+        let b = p.brief();
+        let path = p.dir.join("brief.md");
+        if b.text.trim().is_empty() {
+            let _ = std::fs::remove_file(path);
+        } else {
+            let _ = std::fs::write(path, &b.text);
+        }
+        Ok(())
+    });
+}
+
+/// A project opened with no brief but a `brief.md` beside it takes that file in.
+pub fn adopt_brief_file(ws: &Workspace, project: &str) {
+    let _ = ws.with(project, |p| {
+        if p.brief().text.trim().is_empty()
+            && let Ok(text) = std::fs::read_to_string(p.dir.join("brief.md"))
+            && !text.trim().is_empty()
+        {
+            p.set_brief(&text, "system:brief-file")?;
+        }
+        Ok(())
+    });
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn brief_set(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, text: String) -> Result<Brief, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let b = ws.with(&project, |p| p.set_brief(&text, USER))?;
+    mirror_brief(&ws, &project);
+    changed(&app, &project, "brief");
+    Ok(b)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn pin_put(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, pin: Pin) -> Result<Pin, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let p = ws.with(&project, |p| p.put_pin(pin, USER))?;
+    changed(&app, &project, "pins");
+    Ok(p)
+}
+
+/// Removes an entry of one of the memory maps (`pins`, `decisions`, `guidelines`, `rules`).
+#[tauri::command]
+#[specta::specta]
+pub fn memory_remove(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, map: String, id: String) -> Result<(), String> {
+    if !matches!(map.as_str(), "pins" | "decisions" | "guidelines" | "rules") {
+        return Err(format!("{map} is not part of design memory"));
+    }
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.remove_entry(&map, &id, USER))?;
+    changed(&app, &project, &map);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn decision_save(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, what: String, why: Option<String>) -> Result<Decision, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let d = ws.with(&project, |p| p.save_decision(&what, why.as_deref(), USER))?;
+    changed(&app, &project, "decisions");
+    Ok(d)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn guide_put(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, guide: StyleGuide) -> Result<StyleGuide, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let g = ws.with(&project, |p| p.put_style_guide(guide, USER))?;
+    changed(&app, &project, "guidelines");
+    Ok(g)
+}
+
+/// The user writes a rule (approved at once).
+#[tauri::command]
+#[specta::specta]
+pub fn rule_add(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, text: String) -> Result<Rule, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let r = ws.with(&project, |p| p.propose_rule(&text, None, USER))?;
+    changed(&app, &project, "rules");
+    Ok(r)
+}
+
+/// Approves or dismisses a proposal (optionally rewording it), or edits an approved rule.
+#[tauri::command]
+#[specta::specta]
+pub fn rule_set(
+    app: AppHandle,
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    id: String,
+    status: RuleStatus,
+    text: Option<String>,
+) -> Result<Rule, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let r = ws.with(&project, |p| p.set_rule_status(&id, status, text.as_deref(), USER))?;
+    changed(&app, &project, "rules");
+    Ok(r)
+}
+
+/// Looks through the project's chats and decisions for feedback the user repeated.
+#[tauri::command]
+#[specta::specta]
+pub fn rules_distill(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String) -> Result<Vec<Rule>, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let found = ws.with(&project, |p| p.distill_rules("system:distiller"))?;
+    if !found.is_empty() {
+        changed(&app, &project, "rules");
+    }
+    Ok(found)
+}

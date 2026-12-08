@@ -26,6 +26,8 @@ async function openDock(page: Page, query = '') {
   const connect = page.getByRole('button', { name: 'Connect AI' })
   if ((await connect.getAttribute('aria-pressed')) !== 'true') await connect.click()
   await expect(page.getByRole('textbox', { name: 'Message the agent' })).toBeVisible()
+  // Hit tests and boxes mean nothing while the dock is still sliding in.
+  await expect(page.locator('main[data-dock-moving]')).toHaveCount(0)
 }
 
 /** Fills the open chat with a finished turn (with its card) and a running one (with a plan and a queued follow-up). */

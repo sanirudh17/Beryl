@@ -215,14 +215,21 @@ export function tokenFamilies(tokens: Token[]): string[] {
   return [...out]
 }
 
+const MEMORY_MAPS = ['brief', 'pins', 'decisions', 'guidelines', 'rules']
+
 let listening = false
 /** Follows `design-changed` from commands, agents and peers (desktop app only). */
 export async function listenDesign() {
   if (!inTauri || listening) return
   listening = true
   const { listen } = await import('@tauri-apps/api/event')
+  const { useMemory } = await import('./memory')
   await listen<{ project: string; what: string }>('design-changed', (e) => {
-    if (useDesign.getState().byProject[e.payload.project]) void useDesign.getState().load(e.payload.project)
+    const { project, what } = e.payload
+    if (!useDesign.getState().byProject[project]) return
+    if (what === 'tokens' || what === 'screens') void useDesign.getState().load(project)
+    else if (MEMORY_MAPS.includes(what)) void useMemory.getState().load(project)
+    else void useDesign.getState().load(project)
   })
 }
 
@@ -232,10 +239,15 @@ export async function ensureDesign() {
   if (started) return
   started = true
   const { useDoc } = await import('../doc/store')
+  const { useMemory } = await import('./memory')
+  const load = (id: string) => {
+    void useDesign.getState().load(id)
+    void useMemory.getState().load(id)
+  }
   useDoc.subscribe((d, p) => {
-    if (d.project?.id && d.project.id !== p.project?.id) void useDesign.getState().load(d.project.id)
+    if (d.project?.id && d.project.id !== p.project?.id) load(d.project.id)
   })
   const id = useDoc.getState().project?.id
-  if (id) void useDesign.getState().load(id)
+  if (id) load(id)
   await listenDesign()
 }

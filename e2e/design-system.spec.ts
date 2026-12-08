@@ -52,7 +52,10 @@ async function select(page: Page, id: string) {
 /** A computed style inside the Home frame's iframe. */
 async function inFrame(page: Page, selector: string, prop: string) {
   const frame = page.frameLocator('iframe').first()
-  return frame.locator(selector).first().evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
+  return frame
+    .locator(selector)
+    .first()
+    .evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop)
 }
 
 test('a token added in the inspector paints frames, with its dark value in a dark frame (D-156)', async ({ page }) => {
@@ -95,7 +98,10 @@ test('a token added in the inspector paints frames, with its dark value in a dar
   await select(page, frame)
   await page.getByRole('radio', { name: 'Dark' }).click()
   await expect.poll(() => inFrame(page, 'h1', 'color')).toBe('rgb(171, 205, 239)')
-  const link = await page.evaluate((id) => (window as unknown as W).__beryl.useDoc.getState().nodes.get(id)?.link, frame)
+  const link = await page.evaluate(
+    (id) => (window as unknown as W).__beryl.useDoc.getState().nodes.get(id)?.link,
+    frame,
+  )
   expect(link).toContainEqual(['theme', 'dark'])
 })
 
@@ -148,7 +154,10 @@ test('frames record their screen; text styles apply font and tracking together; 
   await page.getByRole('button', { name: /^Screen:/ }).click()
   await page.getByRole('menuitemradio', { name: /Tablet/ }).click()
   await expect(page.getByLabel('W', { exact: true })).toHaveValue('834')
-  const link = await page.evaluate((id) => (window as unknown as W).__beryl.useDoc.getState().nodes.get(id)?.link, frame)
+  const link = await page.evaluate(
+    (id) => (window as unknown as W).__beryl.useDoc.getState().nodes.get(id)?.link,
+    frame,
+  )
   expect(link).toContainEqual(['screen', 'tablet'])
 
   const h1 = await find(page, 'h1')

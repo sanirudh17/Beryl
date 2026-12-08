@@ -222,11 +222,20 @@ fn defs() -> Vec<Def> {
           "What a frame really uses: colours (with near-duplicates), type styles, spacing values (off-scale ones), and repeated structures that could become components.",
           schema(json!({"id": s("Frame id"), "kind": s("colors, type, spacing or clusters (default all)")}), &["id"], true)),
         d("get_guidelines", "memory", true, true,
-          "The project's guidelines for agents and the decisions recorded so far. Follow them.",
+          "The project's design memory: active style guides, approved rules, decisions with reasons, frames pinned as references (\"more like this\"), and the brief's line. Follow them.",
           schema(json!({}), &[], true)),
         d("set_guidelines", "memory", false, false,
-          "Replace the project's guidelines (only when the user asks).",
+          "Replace the project's main style guide (only when the user asks).",
           schema(json!({"text": s("Guidelines, markdown")}), &["text"], true)),
+        d("get_brief", "memory", true, true,
+          "The project brief: goals, audience, assumptions, decisions and open questions (markdown).",
+          schema(json!({}), &[], true)),
+        d("update_brief", "memory", true, false,
+          "Rewrite the project brief (markdown, keep its sections: Goals, Audience, Assumptions, Decisions, Open questions). Read it first; change only what the user settled.",
+          schema(json!({"text": s("The whole brief, markdown")}), &["text"], true)),
+        d("propose_rule", "memory", false, false,
+          "Propose a durable design rule from feedback the user keeps giving (one line, with a number when it has one). The user approves it before it reaches every agent.",
+          schema(json!({"text": s("The rule, one line"), "why": s("The feedback behind it")}), &["text"], true)),
         d("get_design_system", "system", true, true,
           "The project's design system: tokens (name, kind, light and dark values; use them with apply_token or var(--name)), typography tokens, and the screens frames are made for. Read it before designing.",
           schema(json!({}), &[], true)),
@@ -555,7 +564,7 @@ fn apply_verdict_gate(
 }
 
 /// Tools too general to place a cursor or fill the feed.
-const QUIET: &[&str] = &["find_tools", "call_tool", "canvas_guide", "list_projects", "list_pages", "get_selection", "set_status", "get_guidelines", "list_design_kits", "get_design_pattern", "list_backgrounds", "search_icons", "search_logos", "search_images", "list_versions", "list_tasks"];
+const QUIET: &[&str] = &["find_tools", "call_tool", "canvas_guide", "list_projects", "list_pages", "get_selection", "set_status", "get_guidelines", "get_brief", "get_design_system", "list_design_kits", "get_design_pattern", "list_backgrounds", "search_icons", "search_logos", "search_images", "list_versions", "list_tasks"];
 
 /// Tells the views where an agent is working (`agent-activity`), and refreshes claims and the board.
 fn activity(ctx: &Ctx, tool: &str, probe: &Value, out: &Result<Out, String>) {
@@ -1265,20 +1274,87 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "get_guidelines" => {
             let (project, _) = ctx.target(a)?;
-            let (g, d) = ws.with(&project, |p| Ok((p.note("guidelines")?, p.note("decisions")?)))?;
-            let decisions: Vec<Value> =
-                d.unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-            Ok(Out::Json(json!({
-                "guidelines": g.unwrap_or_else(|| "None yet. Follow the canvas_guide and the existing design.".into()),
+            let (guides, rules, decisions, pins, brief) =
+                ws.with(&project, |p| Ok((p.style_guides(), p.rules(), p.decisions(), p.pins(), p.brief())))?;
+            let guides: Vec<Value> =
+                guides.iter().filter(|g| g.active).map(|g| json!({"name": g.name, "text": g.text})).collect();
+            let rules: Vec<&str> = rules
+                .iter()
+                .filter(|r| r.status == beryl_core::memory::RuleStatus::Approved)
+                .map(|r| r.text.as_str())
+                .collect();
+            let decisions: Vec<Value> = decisions.iter().map(|d| json!({"what": d.what, "why": d.why, "by": d.by})).collect();
+            let pinned: Vec<Value> =
+                pins.iter().map(|p| json!({"frame": p.frame, "page": p.page, "name": p.name, "note": p.note})).collect();
+            let mut out = json!({
+                "guides": guides,
+                "rules": rules,
                 "decisions": decisions,
-            })))
+                "pinned": pinned,
+                "brief": beryl_core::memory::brief_line(&brief.text),
+            });
+            if guides.is_empty() && rules.is_empty() {
+                out["note"] = json!("No guidelines yet. Follow the canvas_guide and the existing design.");
+            }
+            if !pinned.is_empty() {
+                out["pinnedNote"] = json!("Pinned frames are the user's exemplars: screenshot them and design more like them.");
+            }
+            Ok(Out::Json(out))
         }
 
         "set_guidelines" => {
             let (project, _) = ctx.target(a)?;
             let text = req(a, "text")?;
-            ws.with(&project, |p| p.set_note("guidelines", &text))?;
+            ws.with(&project, |p| {
+                let mut g = p.style_guides().into_iter().find(|g| g.id == "project").unwrap_or(beryl_core::memory::StyleGuide {
+                    id: "project".into(),
+                    name: "Project guidelines".into(),
+                    text: String::new(),
+                    active: true,
+                    updated: 0,
+                    by: None,
+                });
+                g.text = text.clone();
+                p.put_style_guide(g, &origin)
+            })?;
+            crate::design::changed(&ctx.app, &project, "guidelines");
             Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "save_decision" => {
+            let (project, _) = ctx.target(a)?;
+            let what = req(a, "what")?;
+            let why = opt(a, "why");
+            ws.with(&project, |p| p.save_decision(&what, why.as_deref(), &origin))?;
+            crate::design::changed(&ctx.app, &project, "decisions");
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "get_brief" => {
+            let (project, _) = ctx.target(a)?;
+            let b = ws.with(&project, |p| Ok(p.brief()))?;
+            if b.text.trim().is_empty() {
+                return Ok(Out::Json(json!({"text": "", "template": beryl_core::memory::BRIEF_TEMPLATE, "note": "No brief yet. When the user describes the project, write one with update_brief."})));
+            }
+            Ok(Out::Json(json!({"text": b.text, "by": b.by})))
+        }
+
+        "update_brief" => {
+            let (project, _) = ctx.target(a)?;
+            let text = req(a, "text")?;
+            ws.with(&project, |p| p.set_brief(&text, &origin))?;
+            crate::design::mirror_brief(&ws, &project);
+            crate::design::changed(&ctx.app, &project, "brief");
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "propose_rule" => {
+            let (project, _) = ctx.target(a)?;
+            let text = req(a, "text")?;
+            let why = opt(a, "why");
+            let r = ws.with(&project, |p| p.propose_rule(&text, why.as_deref(), &origin))?;
+            crate::design::changed(&ctx.app, &project, "rules");
+            Ok(Out::Json(json!({"id": r.id, "status": r.status, "note": "The user sees it and decides."})))
         }
 
         "get_design_system" => {
@@ -1335,18 +1411,6 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             })?;
             crate::design::changed(&ctx.app, &project, "tokens");
             Ok(Out::Json(json!({"saved": saved, "removed": removed})))
-        }
-
-        "save_decision" => {
-            let (project, _) = ctx.target(a)?;
-            let line = json!({"what": req(a, "what")?, "why": opt(a, "why"), "by": ctx.client, "at": beryl_core::store::now_ms()});
-            ws.with(&project, |p| {
-                let mut d = p.note("decisions")?.unwrap_or_default();
-                d.push_str(&line.to_string());
-                d.push('\n');
-                p.set_note("decisions", &d)
-            })?;
-            Ok(Out::Json(json!({"ok": true})))
         }
 
         "create_page" => {

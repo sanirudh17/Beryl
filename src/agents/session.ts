@@ -18,6 +18,8 @@ import { commands, type ThreadSummary } from '../bindings'
 import { type GrabbedElement, useGrab } from '../canvas/grab'
 import { localRect } from '../canvas/measure'
 import { useSel } from '../canvas/selection'
+import { useMemory } from '../design/memory'
+import { useDesign } from '../design/system'
 import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
 import { inTauri } from '../state/settings'
@@ -721,6 +723,38 @@ function sizeOf(id: string): string | null {
   return r ? `${Math.round(r.w)}×${Math.round(r.h)}` : null
 }
 
+/** The design system and design memory in a few lines (D-156, D-157): the brief's line, approved
+ * rules, active style guides, pinned references and what the system holds. */
+export function designLines(project: string | null): string[] {
+  if (!project) return []
+  const sys = useDesign.getState().byProject[project]
+  const mem = useMemory.getState().byProject[project]
+  const out: string[] = []
+  if (mem?.briefLine) out.push(`Brief: ${mem.briefLine} (get_brief for the whole brief)`)
+  const tokens = sys?.tokens ?? []
+  const styles = tokens.filter((t) => t.kind === 'typography').length
+  const screens = (sys?.screens ?? []).map((s) => `${s.name} ${s.width}`).join(', ')
+  out.push(
+    tokens.length
+      ? `Design system: ${tokens.length - styles} tokens, ${styles} text styles; screens ${screens}. Read get_design_system and use tokens, not raw values.`
+      : `Design system: no tokens yet; screens ${screens}. get_guidelines has the project's rules.`,
+  )
+  const rules = (mem?.rules ?? []).filter((r) => r.status === 'approved').slice(0, 8)
+  if (rules.length)
+    out.push(`Rules (the user approved these; follow them): ${rules.map((r, i) => `${i + 1}) ${r.text}`).join(' ')}`)
+  const guides = (mem?.guides ?? []).filter((g) => g.active)
+  if (guides.length) out.push(`Style guides: ${guides.map((g) => g.name).join(', ')} (read with get_guidelines).`)
+  const pins = mem?.pins ?? []
+  if (pins.length)
+    out.push(
+      `Pinned references (more like these): ${pins
+        .slice(0, 6)
+        .map((p) => `${p.name} (#${p.frame}${p.note ? `: ${p.note}` : ''})`)
+        .join(', ')}`,
+    )
+  return out
+}
+
 /** The `<beryl_context>` block (BUILD §6, context injected every turn). */
 export function buildContext(item: Pick<QueuedMessage, 'mentions'>): string {
   const { project, pages, pageId, nodes, children } = useDoc.getState()
@@ -747,7 +781,7 @@ export function buildContext(item: Pick<QueuedMessage, 'mentions'>): string {
     sel.length > 0 ? `Selection: ${sel.slice(0, 20).map(label).join(', ')}` : 'Selection: none',
     item.mentions.length > 0 ? `Mentioned: ${item.mentions.map((m) => label(m.id)).join(', ')}` : null,
     `Visible area: ${view}`,
-    'Design system: read it with get_guidelines (tokens, fonts, components, decisions) before styling.',
+    ...designLines(project?.id ?? null),
     'Call `canvas_guide` once per thread before other canvas tools. Edit by layer ID. Build one visual group per write. Screenshot, write a verdict, fix.',
     '</beryl_context>',
   ]

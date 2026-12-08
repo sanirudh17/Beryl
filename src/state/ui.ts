@@ -7,7 +7,7 @@
 import { create } from 'zustand'
 
 export type Tool = 'move' | 'hand' | 'frame' | 'rect' | 'ellipse' | 'pen' | 'text' | 'comment' | 'design'
-export type LeftTab = 'pages' | 'layers' | 'assets' | 'code'
+export type LeftTab = 'pages' | 'layers' | 'assets' | 'brief'
 export type RightTab = 'design' | 'prototype' | 'code'
 export type SettingsSection = 'appearance' | 'agents' | 'projects' | 'shortcuts' | 'about'
 

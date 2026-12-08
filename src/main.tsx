@@ -3,11 +3,12 @@
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { applyActivity, board, refreshBoard, usePresence } from './agents/presence'
-import { useAgentSession } from './agents/session'
+import { designLines, useAgentSession } from './agents/session'
 import { useRunner } from './agents/taskRunner'
 import { commands } from './bindings'
 import { useSel } from './canvas/selection'
 import { useCollab } from './collab/store'
+import { memoryApi, useMemory } from './design/memory'
 import { designApi, useDesign } from './design/system'
 import { useDoc } from './doc/store'
 import { Shell } from './shell/Shell'
@@ -135,6 +136,9 @@ if (!inTauri) {
     useDesign,
     designApi,
     useSel,
+    useMemory,
+    memoryApi,
+    designLines,
   }
 }
 

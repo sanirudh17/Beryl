@@ -230,7 +230,9 @@ pub fn project_create(
 #[tauri::command]
 #[specta::specta]
 pub fn project_open(ws: Ws<'_>, path: String) -> Result<ProjectInfo, String> {
-    ws.open_path(&path)
+    let info = ws.open_path(&path)?;
+    crate::design::adopt_brief_file(&ws, &info.id);
+    Ok(info)
 }
 
 #[tauri::command]

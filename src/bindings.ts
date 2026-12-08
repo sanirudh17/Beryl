@@ -103,6 +103,19 @@ export const commands = {
 	 *  names a replace removed.
 	 */
 	themePaste: (project: string, text: string, replace: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("theme_paste", { project, text, replace }, options),
+	designMemory: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignMemory_Serialize>("design_memory", { project }, options),
+	briefSet: (project: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<Brief_Serialize>("brief_set", { project, text }, options),
+	pinPut: (project: string, pin: Pin_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Pin_Serialize>("pin_put", { project, pin }, options),
+	/**  Removes an entry of one of the memory maps (`pins`, `decisions`, `guidelines`, `rules`). */
+	memoryRemove: (project: string, map: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("memory_remove", { project, map, id }, options),
+	decisionSave: (project: string, what: string, why: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Decision_Serialize>("decision_save", { project, what, why }, options),
+	guidePut: (project: string, guide: StyleGuide_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<StyleGuide_Serialize>("guide_put", { project, guide }, options),
+	/**  The user writes a rule (approved at once). */
+	ruleAdd: (project: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<Rule_Serialize>("rule_add", { project, text }, options),
+	/**  Approves or dismisses a proposal (optionally rewording it), or edits an approved rule. */
+	ruleSet: (project: string, id: string, status: RuleStatus, text: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Rule_Serialize>("rule_set", { project, id, status, text }, options),
+	/**  Looks through the project's chats and decisions for feedback the user repeated. */
+	rulesDistill: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Rule_Serialize[]>("rules_distill", { project }, options),
 	/**  When an agent's turn ends without `complete_task`: done if it changed the canvas, else failed. */
 	taskSettle: (project: string, id: string, owner: string, failed: boolean, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize | null>("task_settle", { project, id, owner, failed, note }, options),
 	/**  Claims still in force, for the canvas outlines. */
@@ -425,6 +438,23 @@ export type BackgroundItem = {
 	css: string,
 };
 
+/**  The project brief (Design Studio, D-145): goals, audience, assumptions, decisions, questions. */
+export type Brief = Brief_Serialize | Brief_Deserialize;
+
+/**  The project brief (Design Studio, D-145): goals, audience, assumptions, decisions, questions. */
+export type Brief_Deserialize = {
+	text: string,
+	updated?: number | null,
+	by?: string | null,
+};
+
+/**  The project brief (Design Studio, D-145): goals, audience, assumptions, decisions, questions. */
+export type Brief_Serialize = {
+	text: string,
+	updated: number | null,
+	by: string | null,
+};
+
 export type CanvasBg = CanvasBg_Serialize | CanvasBg_Deserialize;
 
 export type CanvasBgPreset = "default" | "lightGrey" | "white" | "dark" | "black" | "custom";
@@ -478,6 +508,27 @@ export type Conflict = {
 	reason: string,
 };
 
+/**  A decision and why it was made. */
+export type Decision = Decision_Serialize | Decision_Deserialize;
+
+/**  A decision and why it was made. */
+export type Decision_Deserialize = {
+	id: string,
+	what: string,
+	why?: string | null,
+	by?: string | null,
+	at?: number | null,
+};
+
+/**  A decision and why it was made. */
+export type Decision_Serialize = {
+	id: string,
+	what: string,
+	why: string | null,
+	by: string | null,
+	at: number | null,
+};
+
 export type DesignKit = {
 	id: string,
 	name: string,
@@ -486,6 +537,28 @@ export type DesignKit = {
 	inspiration: string,
 	rules: string[],
 	patternIds: string[],
+};
+
+export type DesignMemory = DesignMemory_Serialize | DesignMemory_Deserialize;
+
+export type DesignMemory_Deserialize = {
+	brief: Brief_Deserialize,
+	/**  The brief's one line for `<beryl_context>`. */
+	briefLine?: string | null,
+	pins: Pin_Deserialize[],
+	decisions: Decision_Deserialize[],
+	guides: StyleGuide_Deserialize[],
+	rules: Rule_Deserialize[],
+};
+
+export type DesignMemory_Serialize = {
+	brief: Brief_Serialize,
+	/**  The brief's one line for `<beryl_context>`. */
+	briefLine: string | null,
+	pins: Pin_Serialize[],
+	decisions: Decision_Serialize[],
+	guides: StyleGuide_Serialize[],
+	rules: Rule_Serialize[],
 };
 
 export type DesignPatternMeta = {
@@ -877,6 +950,33 @@ export type PeerInfo = {
 	online: boolean,
 };
 
+/**  A frame the user pinned as an exemplar. */
+export type Pin = Pin_Serialize | Pin_Deserialize;
+
+/**  A frame the user pinned as an exemplar. */
+export type Pin_Deserialize = {
+	id: string,
+	page: string,
+	frame: string,
+	/**  The frame's name when pinned. */
+	name: string,
+	note?: string | null,
+	by?: string | null,
+	at?: number | null,
+};
+
+/**  A frame the user pinned as an exemplar. */
+export type Pin_Serialize = {
+	id: string,
+	page: string,
+	frame: string,
+	/**  The frame's name when pinned. */
+	name: string,
+	note: string | null,
+	by: string | null,
+	at: number | null,
+};
+
 export type Point = {
 	x: number | null,
 	y: number | null,
@@ -967,6 +1067,47 @@ export type RoomSnapshot_Serialize = {
 	inviteUrl: string | null,
 	peers: PeerInfo[],
 	awareness: AwarenessState_Serialize[],
+};
+
+/**  A durable rule. The distiller and agents propose; only the user approves. */
+export type Rule = Rule_Serialize | Rule_Deserialize;
+
+export type RuleStatus = 
+/**  Waiting for the user. */
+"proposed" | 
+/**  In every agent's context. */
+"approved" | 
+/**  Never proposed again. */
+"dismissed";
+
+/**  A durable rule. The distiller and agents propose; only the user approves. */
+export type Rule_Deserialize = {
+	id: string,
+	text: string,
+	why?: string | null,
+	status?: RuleStatus,
+	/**  `distiller`, `agent:<client>` or `user:<who>`. */
+	source: string,
+	/**  The feedback it came from (at most three lines). */
+	evidence?: string[],
+	/**  How often the feedback came up. */
+	count?: number,
+	at?: number | null,
+};
+
+/**  A durable rule. The distiller and agents propose; only the user approves. */
+export type Rule_Serialize = {
+	id: string,
+	text: string,
+	why: string | null,
+	status: RuleStatus,
+	/**  `distiller`, `agent:<client>` or `user:<who>`. */
+	source: string,
+	/**  The feedback it came from (at most three lines). */
+	evidence: string[],
+	/**  How often the feedback came up. */
+	count: number,
+	at: number | null,
 };
 
 /**
@@ -1063,6 +1204,29 @@ export type Settings_Serialize = {
 	onlineAssets: boolean,
 	/**  How many agent turns run at once (BUILD §9 process manager); 1–8, default 4. More wait their turn. */
 	agentLimit: number,
+};
+
+/**  A named style guide: brand rules in markdown. Active guides reach every agent. */
+export type StyleGuide = StyleGuide_Serialize | StyleGuide_Deserialize;
+
+/**  A named style guide: brand rules in markdown. Active guides reach every agent. */
+export type StyleGuide_Deserialize = {
+	id: string,
+	name: string,
+	text: string,
+	active?: boolean,
+	updated?: number | null,
+	by?: string | null,
+};
+
+/**  A named style guide: brand rules in markdown. Active guides reach every agent. */
+export type StyleGuide_Serialize = {
+	id: string,
+	name: string,
+	text: string,
+	active: boolean,
+	updated: number | null,
+	by: string | null,
 };
 
 export type Subscription = Subscription_Serialize | Subscription_Deserialize;

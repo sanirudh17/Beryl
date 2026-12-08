@@ -10,6 +10,7 @@
 import { create } from 'zustand'
 import { commands, type FrameBox } from '../bindings'
 import { runnerTag, shouldRunSharedTask, useCollab } from '../collab/store'
+import { memoryApi, useMemory } from '../design/memory'
 import { frameBox, useDoc } from '../doc/store'
 import { outgoingFor, useAgents } from '../shell/agents'
 import { inTauri, useSettings } from '../state/settings'
@@ -269,6 +270,16 @@ export async function pump() {
   }
 }
 
+/** Asks the distiller for rules, at most once a minute per project. */
+const lastDistill = new Map<string, number>()
+async function distillSoon(project: string) {
+  const now = Date.now()
+  if (now - (lastDistill.get(project) ?? 0) < 60_000) return
+  lastDistill.set(project, now)
+  const found = await memoryApi.distill(project).catch(() => [])
+  if (found.length) await useMemory.getState().load(project)
+}
+
 let started = false
 
 /** Wires the runner: settle cards as their turns end, and start more as slots and cards appear. */
@@ -280,6 +291,8 @@ export function ensureTaskRunner() {
     if (message.client) setTimeout(() => forget(message.client as string), 1500)
     const id = thread.taskId
     const project = thread.projectId
+    // The user's feedback may now repeat: look for rules once the thread is saved (D-157).
+    if (project && message.role === 'assistant') setTimeout(() => void distillSoon(project), 2500)
     if (!id || !project || message.role !== 'assistant') {
       void pump()
       return

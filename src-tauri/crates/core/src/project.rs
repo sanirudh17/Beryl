@@ -7,6 +7,7 @@
 //! persisted (update log + ops log), compacted, and broadcast as a `DocPatch` to subscribers.
 
 use crate::design::{self, Screen, Theme, Token};
+use crate::memory::{self, Brief, Decision, Pin, Rule, RuleStatus, StyleGuide};
 use crate::history::{self, NodeChange, Snapshot};
 use crate::html::SerializeOpts;
 use crate::model::{FrameBox, NodeData};
@@ -361,7 +362,9 @@ impl Project {
                 .map_err(|e| ProjectError::Doc(e.to_string()))
         })?;
         pdoc.take_pending();
-        Ok(Project::assemble(dir.to_owned(), file, store, pdoc))
+        let mut p = Project::assemble(dir.to_owned(), file, store, pdoc);
+        p.migrate_memory()?;
+        Ok(p)
     }
 
     fn assemble(dir: PathBuf, file: ProjectFile, store: Store, pdoc: ProjectDoc) -> Project {
@@ -1162,6 +1165,191 @@ impl Project {
             self.set_screens(theme.screens.clone(), origin)?;
         }
         Ok(removed)
+    }
+
+    // ---------- design memory (step 10, D-157) ----------
+
+    /// Guidelines and decisions used to be per-machine notes; they now live in the project doc so
+    /// they sync. Moves them once, then clears the notes.
+    fn migrate_memory(&mut self) -> Result<()> {
+        if let Some(g) = self.note("guidelines")?.filter(|g| !g.trim().is_empty()) {
+            if self.style_guides().is_empty() {
+                let guide = StyleGuide {
+                    id: "project".into(),
+                    name: "Project guidelines".into(),
+                    text: g,
+                    active: true,
+                    updated: now_ms(),
+                    by: None,
+                };
+                self.put_entry("guidelines", "project", &guide, "system:migrate")?;
+            }
+            self.set_note("guidelines", "")?;
+        }
+        if let Some(d) = self.note("decisions")?.filter(|d| !d.trim().is_empty()) {
+            for (i, line) in d.lines().enumerate() {
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+                let what = v.get("what").and_then(|x| x.as_str()).unwrap_or_default();
+                if what.trim().is_empty() {
+                    continue;
+                }
+                let at = v.get("at").and_then(serde_json::Value::as_i64).unwrap_or(0);
+                let dec = Decision {
+                    id: format!("d-{at:x}-{i}"),
+                    what: what.to_owned(),
+                    why: v.get("why").and_then(|x| x.as_str()).map(str::to_owned),
+                    by: v.get("by").and_then(|x| x.as_str()).map(str::to_owned),
+                    at,
+                };
+                self.put_entry("decisions", &dec.id.clone(), &dec, "system:migrate")?;
+            }
+            self.set_note("decisions", "")?;
+        }
+        Ok(())
+    }
+
+    pub fn brief(&self) -> Brief {
+        self.entry("brief", "brief").ok().flatten().unwrap_or_default()
+    }
+
+    pub fn set_brief(&mut self, text: &str, origin: &str) -> Result<Brief> {
+        if text.len() > memory::BRIEF_MAX {
+            return Err(ProjectError::Invalid(format!("a brief is at most {} characters", memory::BRIEF_MAX)));
+        }
+        let b = Brief { text: text.to_owned(), updated: now_ms(), by: Some(author_of(origin).to_owned()) };
+        self.put_entry("brief", "brief", &b, origin)?;
+        Ok(b)
+    }
+
+    pub fn pins(&self) -> Vec<Pin> {
+        let mut v: Vec<Pin> = self.entries("pins").unwrap_or_default();
+        v.sort_by_key(|p| p.at);
+        v
+    }
+
+    pub fn put_pin(&mut self, mut pin: Pin, origin: &str) -> Result<Pin> {
+        if pin.frame.trim().is_empty() || pin.page.trim().is_empty() {
+            return Err(ProjectError::Invalid("a pin names a page and a frame".into()));
+        }
+        if pin.id.is_empty() {
+            pin.id = format!("pin-{}", pin.frame);
+        }
+        if pin.at == 0 {
+            pin.at = now_ms();
+        }
+        pin.by.get_or_insert_with(|| author_of(origin).to_owned());
+        self.put_entry("pins", &pin.id.clone(), &pin, origin)?;
+        Ok(pin)
+    }
+
+    pub fn decisions(&self) -> Vec<Decision> {
+        let mut v: Vec<Decision> = self.entries("decisions").unwrap_or_default();
+        v.sort_by_key(|d| d.at);
+        v
+    }
+
+    pub fn save_decision(&mut self, what: &str, why: Option<&str>, origin: &str) -> Result<Decision> {
+        let what = what.trim();
+        if what.is_empty() {
+            return Err(ProjectError::Invalid("a decision says what was decided".into()));
+        }
+        let at = now_ms();
+        let d = Decision {
+            id: format!("d-{at:x}-{:x}", memory::fnv(what) & 0xffff),
+            what: what.to_owned(),
+            why: why.map(str::trim).filter(|w| !w.is_empty()).map(str::to_owned),
+            by: Some(author_of(origin).to_owned()),
+            at,
+        };
+        self.put_entry("decisions", &d.id.clone(), &d, origin)?;
+        Ok(d)
+    }
+
+    pub fn style_guides(&self) -> Vec<StyleGuide> {
+        let mut v: Vec<StyleGuide> = self.entries("guidelines").unwrap_or_default();
+        v.sort_by_key(|g| g.name.to_lowercase());
+        v
+    }
+
+    pub fn put_style_guide(&mut self, mut g: StyleGuide, origin: &str) -> Result<StyleGuide> {
+        g.name = g.name.trim().to_owned();
+        if g.name.is_empty() {
+            return Err(ProjectError::Invalid("a style guide needs a name".into()));
+        }
+        if g.text.len() > memory::BRIEF_MAX {
+            return Err(ProjectError::Invalid(format!("a style guide is at most {} characters", memory::BRIEF_MAX)));
+        }
+        if g.id.is_empty() {
+            g.id = format!("g-{:x}", memory::fnv(&format!("{}{}", g.name, now_ms())));
+        }
+        g.updated = now_ms();
+        g.by = Some(author_of(origin).to_owned());
+        self.put_entry("guidelines", &g.id.clone(), &g, origin)?;
+        Ok(g)
+    }
+
+    pub fn rules(&self) -> Vec<Rule> {
+        let mut v: Vec<Rule> = self.entries("rules").unwrap_or_default();
+        v.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    /// A rule proposed by an agent or written by the user (users' rules start approved).
+    pub fn propose_rule(&mut self, text: &str, why: Option<&str>, origin: &str) -> Result<Rule> {
+        let text = text.trim();
+        if text.is_empty() || text.len() > 300 {
+            return Err(ProjectError::Invalid("a rule is one line of at most 300 characters".into()));
+        }
+        let keys = memory::keywords(text);
+        if let Some(r) = self.rules().into_iter().find(|r| memory::similarity(&memory::keywords(&r.text), &keys) >= 0.85) {
+            return Ok(r);
+        }
+        let author = author_of(origin).to_owned();
+        let r = Rule {
+            id: format!("r-{:x}", memory::fnv(text)),
+            text: text.to_owned(),
+            why: why.map(str::trim).filter(|w| !w.is_empty()).map(str::to_owned),
+            status: if author.starts_with("user:") { RuleStatus::Approved } else { RuleStatus::Proposed },
+            source: author,
+            evidence: Vec::new(),
+            count: 1,
+            at: now_ms(),
+        };
+        self.put_entry("rules", &r.id.clone(), &r, origin)?;
+        Ok(r)
+    }
+
+    pub fn set_rule_status(&mut self, id: &str, status: RuleStatus, text: Option<&str>, origin: &str) -> Result<Rule> {
+        let mut r: Rule = self.entry("rules", id)?.ok_or_else(|| ProjectError::Invalid(format!("no rule {id}")))?;
+        r.status = status;
+        if let Some(t) = text.map(str::trim).filter(|t| !t.is_empty()) {
+            r.text = t.to_owned();
+        }
+        self.put_entry("rules", id, &r, origin)?;
+        Ok(r)
+    }
+
+    /// Reads the user's words in this project's chats and decisions, and stores new proposals.
+    pub fn distill_rules(&mut self, origin: &str) -> Result<Vec<Rule>> {
+        let mut feedback = Vec::new();
+        for t in self.threads()? {
+            if let Some(json) = self.thread(&t.id)? {
+                feedback.extend(memory::thread_feedback(&t.id, &json));
+            }
+        }
+        for d in self.decisions() {
+            let text = match &d.why {
+                Some(w) => format!("{}. {w}", d.what),
+                None => d.what.clone(),
+            };
+            feedback.push(memory::Feedback { text, from: d.id.clone() });
+        }
+        let found = memory::distill(&feedback, &self.rules(), now_ms());
+        if !found.is_empty() {
+            let items: Vec<(String, Rule)> = found.iter().map(|r| (r.id.clone(), r.clone())).collect();
+            self.put_entries("rules", &items, &[], origin)?;
+        }
+        Ok(found)
     }
 
     // ---------- comments (raw JSON entries in project doc; full review layer arrives in step 11) ----------

@@ -8,6 +8,7 @@
 import * as Popover from '@radix-ui/react-popover'
 import { useState } from 'react'
 import type { Token_Deserialize, TokenKind } from '../bindings'
+import { changeMemory, memoryApi, useProjectMemory } from '../design/memory'
 import { changeDesign, designApi, type Screen, type Token, useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import type { NodeData } from '../doc/types'
@@ -530,6 +531,34 @@ export function SystemPanel() {
 
 const linkOf = (n: NodeData, k: string) => n.link?.find(([key]) => key === k)?.[1] ?? null
 
+/** Pins a frame as a reference agents study first ("more like this", D-157). */
+function PinRow({ node }: { node: NodeData }) {
+  const project = useDoc((s) => s.project?.id ?? null)
+  const page = useDoc((s) => s.pageId)
+  const pinned = useProjectMemory(project).pins.some((p) => p.frame === node.id)
+  if (!project || !page) return null
+  return (
+    <Prop label="Reference">
+      <Button
+        size="sm"
+        variant={pinned ? 'secondary' : 'ghost'}
+        icon={I.pin}
+        className="w-full justify-start"
+        aria-pressed={pinned}
+        onClick={() =>
+          void changeMemory(project, () =>
+            pinned
+              ? memoryApi.remove(project, 'pins', `pin-${node.id}`)
+              : memoryApi.pin(project, { page, frame: node.id, name: node.name ?? 'Frame', note: null }),
+          )
+        }
+      >
+        {pinned ? 'Pinned' : 'Pin as reference'}
+      </Button>
+    </Prop>
+  )
+}
+
 /** A frame's screen and theme. */
 export function FrameSystem({ node }: { node: NodeData }) {
   const project = useDoc((s) => s.project?.id ?? null)
@@ -559,6 +588,7 @@ export function FrameSystem({ node }: { node: NodeData }) {
           }}
         />
       </Prop>
+      <PinRow node={node} />
       <Prop label="Theme">
         <Segmented
           label="Frame theme"
