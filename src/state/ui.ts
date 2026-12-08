@@ -39,6 +39,9 @@ interface UiState {
   liveFrame: string | null
   /** The vector whose anchors are being edited (D-161). */
   pathEditing: string | null
+  /** The breakpoint the inspector edits (a screen width), or null for the base styles (D-162). */
+  breakpoint: number | null
+  setBreakpoint: (w: number | null) => void
   setPathEditing: (id: string | null) => void
   rightTab: RightTab
   settingsOpen: boolean
@@ -87,6 +90,8 @@ export const useUi = create<UiState>((set) => {
     setLeftTab: (leftTab) => set({ leftTab }),
     liveFrame: null,
     pathEditing: null,
+    breakpoint: null,
+    setBreakpoint: (breakpoint) => set({ breakpoint }),
     setPathEditing: (pathEditing) => set({ pathEditing }),
     setLiveFrame: (liveFrame) => set({ liveFrame }),
     setRightTab: (rightTab) => set({ rightTab }),

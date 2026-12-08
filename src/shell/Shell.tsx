@@ -25,6 +25,7 @@ import { CommandPalette } from './CommandPalette'
 import { Home } from './Home'
 import { Inspector } from './Inspector'
 import { LeftIsland } from './LeftIsland'
+import { Player } from './Player'
 import { SettingsDialog } from './SettingsDialog'
 import { TitleBar } from './TitleBar'
 import { ToolRail } from './ToolRail'
@@ -179,6 +180,7 @@ export function Shell() {
   return (
     <RTooltip.Provider delayDuration={500} skipDelayDuration={200}>
       <div className="flex h-full flex-col bg-window">
+        <Player />
         <TitleBar />
         <main
           ref={main}

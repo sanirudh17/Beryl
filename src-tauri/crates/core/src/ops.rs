@@ -160,8 +160,12 @@ pub enum Op {
         ids: Vec<String>,
         material: Entries,
     },
-    /// Design-system links (D-156): `screen`, `theme` (`light` | `dark`) and `taste` on frames,
-    /// `slot` on a layer inside a main component. `null` clears one.
+    /// Links (D-156, D-162): `screen`, `theme` (`light` | `dark`) and `taste` on frames, `slot` on
+    /// a layer inside a main component; prototyping: `go` (a frame id or `back`), `go-anim`
+    /// (instant, dissolve, slide-left/right/up/down, push-left/right) and `go-ms` on a layer;
+    /// `approval` (approved, changes, review) and `mirrors` (`on`: show at every screen) on a
+    /// frame; `bp-<width>` (`"font-size: 28px; padding: 16px"`) on a layer for frames that wide or
+    /// narrower. `null` clears one.
     SetLink {
         ids: Vec<String>,
         link: Entries,
@@ -863,7 +867,30 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
                             return Err(e(format!("{v:?} is not a {k} id")));
                         }
                         ("screen" | "theme" | "taste" | "slot", _) => {}
-                        _ => return Err(e(format!("{k:?} is not a link (screen, theme, taste or slot)"))),
+                        // Prototyping (D-162): where a click goes, how, and how long it takes.
+                        ("go", Some(v)) if v != "back" && !ok_value(v) => return Err(e(format!("{v:?} is not a frame id or \"back\""))),
+                        ("go-anim", Some(v)) if !crate::motion::TRANSITIONS.contains(&v) => {
+                            return Err(e(format!("go-anim is one of {}", crate::motion::TRANSITIONS.join(", "))));
+                        }
+                        ("go-ms", Some(v)) if !v.parse::<u32>().is_ok_and(|n| n <= 5000) => return Err(e("go-ms is 0 to 5000".into())),
+                        ("go" | "go-anim" | "go-ms", _) => {}
+                        // Review (D-162): a frame's approval.
+                        ("approval", Some(v)) if !matches!(v, "approved" | "changes" | "review") => {
+                            return Err(e("approval is approved, changes or review".into()));
+                        }
+                        ("approval", _) => {}
+                        // "Show at every screen" (D-162): live mirrors of a frame at each screen width.
+                        ("mirrors", Some(v)) if v != "on" => return Err(e("mirrors is on (or empty to turn it off)".into())),
+                        ("mirrors", _) => {}
+                        // Breakpoints (D-162): declarations for frames narrower than the width.
+                        (k, v) if k.strip_prefix("bp-").is_some_and(|w| w.parse::<u32>().is_ok_and(|w| (120..=4000).contains(&w))) => {
+                            if let Some(v) = v {
+                                let decls = crate::motion::declarations(v).map_err(e)?;
+                                plan.acts.push(Act::Link { id: id.clone(), k: k.to_owned(), v: Some(decls) });
+                                continue;
+                            }
+                        }
+                        _ => return Err(e(format!("{k:?} is not a link (screen, theme, taste, slot, go, go-anim, go-ms, approval, mirrors or bp-<width>)"))),
                     }
                     plan.acts.push(Act::Link { id: id.clone(), k: k.clone(), v: v.map(str::to_owned) });
                 }

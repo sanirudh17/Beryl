@@ -156,7 +156,10 @@ const REVIEW: &str = r#"# Review
 - After every visual group: `get_screenshot`, then pass `verdict: "Verdict: <what passes>; fixing <what fails>"` on your next write (or write it in your reply). Look for alignment, rhythm, hierarchy, contrast, crowding, lane alignment, and last lines ending on one or two lonely words (fix orphans with width or copy, not `text-wrap` alone).
 - Squint test: blur your reading of the screenshot. One thing should lead; if three things shout, quiet two.
 - `inspect_frame` before you say a frame is done; fix every overflow, clipped text, overlap and contrast problem it lists.
-- Change only what was asked. When resolving comments, touch only the layers they point at."#;
+- Change only what was asked. When resolving comments, touch only the layers they point at.
+- A frame's `data-b-approval="approved"` is the user's sign-off: ask before changing it, and say what you changed. Mark your own finished frame `approval: review` with `set_link` so the user knows it is ready to look at.
+- Prototypes: link a button to the next screen with `set_link` `go` (a frame id, or `back`), `go-anim` (dissolve, slide-left, push-left…) and `go-ms`; the user plays them full-window.
+- Responsive: one frame per layout is usually enough. Add `bp-<width>` overrides (`set_link` `bp-390`: `"font-size: 32px; flex-direction: column"`) for what changes at a screen width, and turn on `mirrors` to show the frame at every screen."#;
 
 const POLISH: &str = r#"# Polish: the pass before "done"
 

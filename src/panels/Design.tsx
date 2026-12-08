@@ -11,17 +11,21 @@ import { sendToFrame } from '../canvas/FrameView'
 import { endGesture, useLive } from '../canvas/live'
 import { useMeasure } from '../canvas/measure'
 import { rootOf, useSel, worldRect } from '../canvas/selection'
+import { declsText, parseDecls } from '../design/responsive'
 import { frameBox, useDoc } from '../doc/store'
 import { layerName, type NodeData, styleOf } from '../doc/types'
+import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Segmented } from '../ui/kit'
 import { ComponentSection } from './ComponentPanel'
 import {
   AlignFields,
+  BreakpointBar,
   CombineSection,
   Constraints,
   EffectsSection,
   FillField,
+  FrameReview,
   Resizing,
   VectorSection,
 } from './DesignExtras'
@@ -55,9 +59,24 @@ const COMPUTED = [
   'text-align',
 ]
 
-/** Sends one set of declarations to every selected layer, batched per frame. */
+/** Sends one set of declarations to every selected layer, batched per frame. With a breakpoint
+ * chosen, they go to each layer's `bp-<width>` link instead (D-162). */
 async function setStyles(ids: string[], styles: Record<string, string | null>) {
   const doc = useDoc.getState()
+  const bp = useUi.getState().breakpoint
+  if (bp) {
+    const byFrame = new Map<string, { op: 'set_link'; ids: string[]; link: Record<string, string | null> }[]>()
+    for (const id of ids) {
+      const f = rootOf(doc.nodes, id)
+      if (!f) continue
+      const decls = parseDecls(new Map(doc.nodes.get(id)?.link ?? []).get(`bp-${bp}`))
+      for (const [k, v] of Object.entries(styles)) v === null ? decls.delete(k) : decls.set(k, v)
+      const text = declsText(decls)
+      byFrame.set(f, [...(byFrame.get(f) ?? []), { op: 'set_link', ids: [id], link: { [`bp-${bp}`]: text || null } }])
+    }
+    for (const [f, ops] of byFrame) await doc.ops(f, ops)
+    return
+  }
   const byFrame = new Map<string, string[]>()
   for (const id of ids) {
     const f = rootOf(doc.nodes, id)
@@ -88,6 +107,7 @@ export function Design() {
   const version = useDoc((s) => s.version)
   const first = ids[0]
   const n = first ? nodes.get(first) : undefined
+  const bp = useUi((s) => s.breakpoint)
 
   // Ask the frame for the computed style of the first selected layer.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read after every document change
@@ -100,7 +120,8 @@ export function Design() {
   if (!n || !first) return null
   const many = ids.length > 1
   const isTopFrame = n.kind === 'frame' && !n.parent
-  const declared = styleOf(n)
+  // With a breakpoint chosen, its overrides show over the base styles (D-162).
+  const declared = { ...styleOf(n), ...Object.fromEntries(bp ? parseDecls(new Map(n.link ?? []).get(`bp-${bp}`)) : []) }
   const computed = computedAll.get(first) ?? {}
   const v = (prop: string, ...computedKeys: string[]) => {
     if (declared[prop] !== undefined) return { value: declared[prop], computed: false }
@@ -132,12 +153,15 @@ export function Design() {
         {locked && <I.lock size={14} className="text-ink-3" />}
       </div>
 
+      {!isTopFrame && <BreakpointBar frame={rootOf(nodes, first)} />}
+
       {!many && !isTopFrame && <ComponentSection node={n} />}
 
       {many && <CombineSection ids={ids} />}
       {!many && n.kind === 'svg' && <VectorSection id={first} />}
 
       {isTopFrame && !many ? <FrameBoxSection node={n} /> : <SizeSection ids={ids} node={n} declared={declared} />}
+      {isTopFrame && !many && <FrameReview id={first} />}
       {!many && !isTopFrame && declared.position === 'absolute' && (
         <Constraints id={first} declared={declared} setMany={(s) => void setStyles(ids, s)} />
       )}

@@ -301,6 +301,33 @@ export function frameRuntime(): void {
     }
   }
 
+  // Breakpoints (D-162): each node's `bp-<width>` link as a container query on the frame root.
+  function responsive() {
+    const by = new Map<number, string>()
+    for (const n of nodes.values())
+      for (const [k, v] of n.link ?? [])
+        if (k.startsWith('bp-'))
+          by.set(
+            Number(k.slice(3)),
+            `${by.get(Number(k.slice(3))) ?? ''}[data-b-id="${n.id}"]{${v
+              .split(';')
+              .filter(Boolean)
+              .map((d) => `${d}!important`)
+              .join(';')}}`,
+          )
+    const css = [...by]
+      .sort((a, b) => b[0] - a[0])
+      .map(([w, r]) => `@container (max-width: ${w}px){${r}}`)
+      .join('')
+    let tag = document.getElementById('b-bp')
+    if (!tag) {
+      tag = document.createElement('style')
+      tag.id = 'b-bp'
+      document.head.appendChild(tag)
+    }
+    if (tag.textContent !== css) tag.textContent = css
+  }
+
   function apply(puts: N[], dels: string[]) {
     const parents = new Set<string>()
     for (const id of dels) {
@@ -321,6 +348,7 @@ export function frameRuntime(): void {
       if (n.kind !== 'text' && n.kind !== 'svg') parents.add(n.id)
     }
     place(parents)
+    responsive()
     const root = els.get(frameId)
     if (root && root.parentNode !== document.body) document.body.appendChild(root)
     measure()
@@ -568,7 +596,7 @@ export function frameRuntime(): void {
 export const BASE_CSS = [
   'html,body{margin:0;padding:0;height:100%;overflow:hidden;-webkit-font-smoothing:antialiased}',
   'body{font-family:Inter,system-ui,sans-serif;font-optical-sizing:auto}',
-  '[data-b-frame]{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}',
+  '[data-b-frame]{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}',
   '[data-b-hidden]{display:none!important}',
   '[contenteditable]{outline:none;cursor:text}',
   'a{cursor:default}',

@@ -14,6 +14,7 @@ import { useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
 import { Button, IconButton, Kbd, Tip } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
+import { firstFrame, usePlayer } from './Player'
 import { ShareButton } from './ShareDialog'
 import { SavePill } from './Versions'
 
@@ -326,6 +327,22 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
           </Item>
         </MenuButton>
         <ShareButton />
+        <Tip label="Play prototype">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={I.prototype}
+            aria-label="Play prototype"
+            onClick={() => {
+              const { ids } = useSel.getState()
+              const { nodes } = useDoc.getState()
+              const sel = ids[0] ? nodes.get(ids[0]) : undefined
+              const f = sel ? (sel.kind === 'frame' && !sel.parent ? sel.id : sel.root) : null
+              const start = f ?? firstFrame()
+              if (start) usePlayer.getState().play(start)
+            }}
+          />
+        </Tip>
         <MirrorButton />
         <Button
           variant="ink"

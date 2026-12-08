@@ -80,6 +80,16 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
             onPointerDown={(e) => onFrameLabelDown(fid, e)}
           >
             <span className="truncate">{layerName(f)}</span>
+            {(() => {
+              const a = (f.link ?? []).find(([k]) => k === 'approval')?.[1]
+              if (!a) return null
+              const label = a === 'approved' ? 'Approved' : a === 'changes' ? 'Changes requested' : 'In review'
+              return (
+                <span className={`frame-approval frame-approval-${a} shrink-0`} title={label} aria-label={label}>
+                  {a === 'approved' ? '✓ Approved' : a === 'changes' ? 'Changes' : 'In review'}
+                </span>
+              )
+            })()}
             {showSize && (
               <span className="frame-label-size shrink-0">
                 {fmt(r.w)} × {fmt(r.h)}

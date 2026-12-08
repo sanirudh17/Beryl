@@ -20,7 +20,7 @@ import {
   zoomToSelection,
 } from '../canvas/commands'
 import { EditBars } from '../canvas/EditBars'
-import { FrameView, sendToFrame } from '../canvas/FrameView'
+import { FrameView, Mirrors, sendToFrame } from '../canvas/FrameView'
 import {
   doubleClick,
   downDraw,
@@ -364,6 +364,9 @@ export function Canvas({
       >
         {frames.map((id) => (
           <FrameView key={`${pageId}:${id}`} id={id} />
+        ))}
+        {frames.map((id) => (
+          <Mirrors key={`${pageId}:${id}:mirrors`} id={id} />
         ))}
       </div>
       <Overlay

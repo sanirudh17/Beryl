@@ -88,7 +88,16 @@ type RunIn = { text: string; br?: boolean; marks?: Record<string, string> }
 const norm = (rs: RunIn[]) => rs.map((r) => ({ text: r.text, br: r.br ?? false, marks: r.marks ?? {} }))
 const sameRuns = (a: RunIn[], b: RunIn[]) => JSON.stringify(norm(a)) === JSON.stringify(norm(b))
 
-export const FrameView = memo(function FrameView({ id }: { id: string }) {
+export const FrameView = memo(function FrameView({
+  id,
+  mirror,
+}: {
+  id: string
+  mirror?: { w: number; x: number; y: number }
+}) {
+  // A mirror (D-162) is the same frame at another width, live and read-only beside it.
+  const wkey = mirror ? `${id}@${mirror.w}` : id
+  const [mirrorH, setMirrorH] = useState(0)
   const ref = useRef<HTMLIFrameElement>(null)
   const [painted, setPainted] = useState(false)
   const node = useDoc((s) => s.nodes.get(id))
@@ -124,24 +133,24 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
         for (const face of font.faces)
           faces.push({ family: font.family, weight: face.weight, style: face.style, data: await faceBytes(face.url) })
       }
-      if (faces.length) windows.get(id)?.postMessage({ t: 'fonts', faces } satisfies ToFrame, '*')
+      if (faces.length) windows.get(wkey)?.postMessage({ t: 'fonts', faces } satisfies ToFrame, '*')
     }
     /** The project's tokens as custom properties (D-156). */
     const sendTokens = () => {
       const project = useDoc.getState().project?.id
       const css = project ? (useDesign.getState().byProject[project]?.css ?? '') : ''
-      windows.get(id)?.postMessage({ t: 'tokens', css } satisfies ToFrame, '*')
+      windows.get(wkey)?.postMessage({ t: 'tokens', css } satisfies ToFrame, '*')
     }
     const init = () => {
       const w = iframe.contentWindow
       if (!w) return
-      windows.set(id, w)
+      windows.set(wkey, w)
       const nodes = subtreeNodes(id)
       known.clear()
       for (const n of nodes) known.add(n.id)
       sentFonts.clear()
       void resolveNodeAssets(nodes).then((resolved) => {
-        windows.get(id)?.postMessage({ t: 'init', frame: id, nodes: resolved } satisfies ToFrame, '*')
+        windows.get(wkey)?.postMessage({ t: 'init', frame: id, nodes: resolved } satisfies ToFrame, '*')
       })
       void sendFonts(nodes)
       sendTokens()
@@ -153,9 +162,11 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
       const m = e.data as FromFrame
       if (m.t === 'ready') init()
       else if (m.t === 'rects') {
-        useMeasure.getState().set(id, m.rects, m.height)
+        if (mirror) setMirrorH(m.height)
+        else useMeasure.getState().set(id, m.rects, m.height)
         setPainted(true)
-      } else if (m.t === 'computed') useMeasure.getState().setComputed(m.id, m.values)
+      } else if (mirror) return
+      else if (m.t === 'computed') useMeasure.getState().setComputed(m.id, m.values)
       else if (m.t === 'text') {
         const n = useDoc.getState().nodes.get(m.id)
         if (n && !sameRuns(n.text, m.runs)) {
@@ -171,7 +182,7 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
     }
     window.addEventListener('message', onMessage)
     const off = onPatch((p) => {
-      const w = windows.get(id)
+      const w = windows.get(wkey)
       if (!w) return
       const put: NodeData[] = []
       const del: string[] = []
@@ -189,7 +200,7 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
       }
       if (put.length || del.length) {
         void resolveNodeAssets(put).then((resolved) => {
-          windows.get(id)?.postMessage({ t: 'patch', put: resolved, del } satisfies ToFrame, '*')
+          windows.get(wkey)?.postMessage({ t: 'patch', put: resolved, del } satisfies ToFrame, '*')
         })
       }
       if (put.length) void sendFonts(put)
@@ -209,28 +220,29 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
       off()
       offFonts()
       offTokens()
-      windows.delete(id)
-      useMeasure.getState().drop(id)
+      windows.delete(wkey)
+      if (!mirror) useMeasure.getState().drop(id)
     }
-  }, [id])
+  }, [id, wkey])
 
   // Editing text happens inside the frame: give it focus from the user's own gesture.
   useEffect(() => {
-    if (editingHere) ref.current?.focus()
+    if (editingHere && !mirror) ref.current?.focus()
   }, [editingHere])
 
   // Working controls respond only in the live frame (D-158).
   useEffect(() => {
-    windows.get(id)?.postMessage({ t: 'live', on: liveHere } satisfies ToFrame, '*')
-    if (liveHere) ref.current?.focus()
+    windows.get(wkey)?.postMessage({ t: 'live', on: liveHere } satisfies ToFrame, '*')
+    if (liveHere && !mirror) ref.current?.focus()
   }, [id, liveHere])
 
   useEffect(() => {
-    windows.get(id)?.postMessage({ t: 'play', on: selectedHere || liveHere } satisfies ToFrame, '*')
+    windows.get(wkey)?.postMessage({ t: 'play', on: selectedHere || liveHere } satisfies ToFrame, '*')
   }, [id, selectedHere, liveHere])
 
   if (!node) return null
-  const box = live ?? toBox(node.frame)
+  const own = live ?? toBox(node.frame)
+  const box = mirror ? { x: mirror.x, y: mirror.y, w: mirror.w, h: Math.max(mirrorH, 200) } : own
   return (
     <iframe
       ref={ref}
@@ -245,7 +257,7 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
         transform: `translate3d(${box.x}px, ${box.y}px, 0)`,
         width: Math.max(1, box.w),
         height: Math.max(1, box.h),
-        pointerEvents: editingHere || liveHere ? 'auto' : 'none',
+        pointerEvents: !mirror && (editingHere || liveHere) ? 'auto' : 'none',
         visibility: node.hidden ? 'hidden' : 'visible',
         // A frame shows once it has drawn its content, never as a blank white box first.
         opacity: painted ? 1 : 0,
@@ -255,3 +267,37 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
     />
   )
 })
+
+/** "Show at every screen" (D-162): a frame with `mirrors` on shows live copies at each other
+ * screen width to its right. They are views, not layers: nothing is copied into the document. */
+export function Mirrors({ id }: { id: string }) {
+  const node = useDoc((s) => s.nodes.get(id))
+  const project = useDoc((s) => s.project?.id)
+  const zoom = useUi((s) => s.zoom)
+  const screens = useDesign((s) => (project ? s.byProject[project]?.screens : undefined))
+  if (!node?.frame || !(node.link ?? []).some(([k, v]) => k === 'mirrors' && v === 'on')) return null
+  const fb = toBox(node.frame)
+  const own = fb.w
+  const list = (screens ?? []).filter((s) => s.width && Math.abs(s.width - own) > 1)
+  let x = fb.x + own + 64
+  return (
+    <>
+      {list.map((s) => {
+        const at = x
+        x += (s.width ?? 0) + 64
+        return (
+          <div key={s.id}>
+            <div
+              className="absolute whitespace-nowrap text-ink-3"
+              style={{ left: at, top: fb.y - 18 / zoom, fontSize: 11.5 / zoom, lineHeight: `${16 / zoom}px` }}
+              data-mirror-label
+            >
+              {node.name ?? 'Frame'} · {s.name} {s.width}
+            </div>
+            <FrameView id={id} mirror={{ w: s.width ?? 0, x: at, y: fb.y }} />
+          </div>
+        )
+      })}
+    </>
+  )
+}

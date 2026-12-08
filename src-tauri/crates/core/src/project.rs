@@ -665,7 +665,7 @@ impl Project {
             .flatten()
             .map(|m| (m.name.clone(), m))
             .collect();
-        let result = {
+        let mut result = {
             let claims = ClaimView(&self.pdoc, now);
             let page = self.pages.get_mut(page_id).expect("loaded above");
             ops::apply_ops(page, req, origin, &owner, &claims)?
@@ -692,6 +692,12 @@ impl Project {
             };
             self.after_write(page_id, &ch, origin)?;
             self.after_instance_edits(page_id, req, &result, &marks, origin)?;
+            // An approved frame (D-162) is the user's sign-off: say so when an agent changes it.
+            if origin.starts_with("agent:")
+                && self.pages.get(page_id).and_then(|p| p.node(&req.frame)).is_some_and(|n| n.link.iter().any(|(k, v)| k == "approval" && v == "approved"))
+            {
+                result.warnings.push("This frame is approved. Tell the user what you changed, or ask before changing an approved frame.".into());
+            }
             if !found.is_empty() {
                 self.put_entries("motions", &found, &[], origin)?;
             }

@@ -1024,6 +1024,26 @@
   font-size: 10.5px;
   line-height: 16px;
 }
+/* A frame's approval on its label (D-162). */
+.frame-approval {
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 15px;
+  font-weight: 500;
+}
+.frame-approval-approved {
+  color: oklch(0.45 0.13 150);
+  background: color-mix(in oklab, oklch(0.62 0.15 150) 16%, transparent);
+}
+.frame-approval-changes {
+  color: oklch(0.5 0.16 40);
+  background: color-mix(in oklab, oklch(0.66 0.17 50) 16%, transparent);
+}
+.frame-approval-review {
+  color: oklch(0.48 0.12 250);
+  background: color-mix(in oklab, oklch(0.62 0.14 250) 16%, transparent);
+}
 /* Padding and gap handles (D-161): a hatched band, a pill to drag. */
 .spacing-band {
   background: repeating-linear-gradient(

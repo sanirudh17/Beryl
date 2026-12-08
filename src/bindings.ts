@@ -1097,8 +1097,12 @@ export type Op_Deserialize = { op: "set_styles"; id: string; styles: { [key in s
 /**  Sets `property: var(--token)`. */
 { op: "apply_token"; id: string; property: string; token: string } | { op: "set_material"; ids: string[]; material: { [key in string]: string | null } } | 
 /**
- *  Design-system links (D-156): `screen`, `theme` (`light` | `dark`) and `taste` on frames,
- *  `slot` on a layer inside a main component. `null` clears one.
+ *  Links (D-156, D-162): `screen`, `theme` (`light` | `dark`) and `taste` on frames, `slot` on
+ *  a layer inside a main component; prototyping: `go` (a frame id or `back`), `go-anim`
+ *  (instant, dissolve, slide-left/right/up/down, push-left/right) and `go-ms` on a layer;
+ *  `approval` (approved, changes, review) and `mirrors` (`on`: show at every screen) on a
+ *  frame; `bp-<width>` (`"font-size: 28px; padding: 16px"`) on a layer for frames that wide or
+ *  narrower. `null` clears one.
  */
 { op: "set_link"; ids: string[]; link: { [key in string]: string | null } };
 
@@ -1112,8 +1116,12 @@ export type Op_Serialize = { op: "set_styles"; id: string; styles: { [key in str
 /**  Sets `property: var(--token)`. */
 { op: "apply_token"; id: string; property: string; token: string } | { op: "set_material"; ids: string[]; material: { [key in string]: string | null } } | 
 /**
- *  Design-system links (D-156): `screen`, `theme` (`light` | `dark`) and `taste` on frames,
- *  `slot` on a layer inside a main component. `null` clears one.
+ *  Links (D-156, D-162): `screen`, `theme` (`light` | `dark`) and `taste` on frames, `slot` on
+ *  a layer inside a main component; prototyping: `go` (a frame id or `back`), `go-anim`
+ *  (instant, dissolve, slide-left/right/up/down, push-left/right) and `go-ms` on a layer;
+ *  `approval` (approved, changes, review) and `mirrors` (`on`: show at every screen) on a
+ *  frame; `bp-<width>` (`"font-size: 28px; padding: 16px"`) on a layer for frames that wide or
+ *  narrower. `null` clears one.
  */
 { op: "set_link"; ids: string[]; link: { [key in string]: string | null } };
 

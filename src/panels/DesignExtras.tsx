@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { combine } from '../canvas/Pen'
 import { rootOf, worldRect } from '../canvas/selection'
 import type { BoolOp } from '../canvas/vector'
+import { useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import { styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
@@ -631,6 +632,77 @@ export function VectorSection({ id }: { id: string }) {
           Edit points
         </Button>
       )}
+    </Section>
+  )
+}
+
+// ---------- breakpoints, approval, mirrors (D-162) ----------
+
+/** Which styles the inspector edits: the base, or a screen narrower than the frame. */
+export function BreakpointBar({ frame }: { frame: string | null }) {
+  const project = useDoc((s) => s.project?.id)
+  const node = useDoc((s) => (frame ? s.nodes.get(frame) : undefined))
+  const system = useSystem(project)
+  const bp = useUi((s) => s.breakpoint)
+  const width = node?.frame?.w ?? 0
+  const screens = system.screens
+    .filter((s): s is typeof s & { width: number } => s.width != null && s.width < width - 1)
+    .sort((a, b) => b.width - a.width)
+  if (!screens.length) return null
+  return (
+    <div className="border-t border-hairline px-4 py-3" data-breakpoints>
+      <Segmented
+        label="Breakpoint"
+        size="sm"
+        stretch
+        value={String(bp && screens.some((s) => s.width === bp) ? bp : 'base')}
+        onChange={(v) => useUi.getState().setBreakpoint(v === 'base' ? null : Number(v))}
+        options={[
+          { value: 'base', label: 'Base' },
+          ...screens.map((s) => ({ value: String(s.width), label: `${s.name} ${s.width}` })),
+        ]}
+      />
+      {bp && (
+        <p className="mt-2 text-[11.5px] leading-[16px] text-ink-3">
+          Changes apply when the frame is {bp}px wide or narrower (its mirrors show them).
+        </p>
+      )}
+    </div>
+  )
+}
+
+const APPROVAL = [
+  { value: 'none', label: 'None' },
+  { value: 'review', label: 'In review' },
+  { value: 'changes', label: 'Changes' },
+  { value: 'approved', label: 'Approved' },
+] as const
+
+export function FrameReview({ id }: { id: string }) {
+  const n = useDoc((s) => s.nodes.get(id))
+  const link = new Map(n?.link ?? [])
+  const write = (k: string, v: string | null) =>
+    void useDoc.getState().ops(id, [{ op: 'set_link', ids: [id], link: { [k]: v } }])
+  return (
+    <Section title="Review">
+      <Prop label="Status">
+        <Segmented
+          label="Approval"
+          size="sm"
+          stretch
+          value={link.get('approval') ?? 'none'}
+          onChange={(v) => write('approval', v === 'none' ? null : v)}
+          options={[...APPROVAL]}
+        />
+      </Prop>
+      <label className="flex items-center gap-2 pt-1 text-[12px] text-ink-2">
+        <input
+          type="checkbox"
+          checked={link.get('mirrors') === 'on'}
+          onChange={(e) => write('mirrors', e.target.checked ? 'on' : null)}
+        />
+        Show at every screen
+      </label>
     </Section>
   )
 }

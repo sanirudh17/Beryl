@@ -40,6 +40,43 @@ pub const BUILTIN: &[(&str, &str, &str)] = &[
 /// transition skipped, so a capture never catches a layer mid-entrance.
 pub const SETTLED_CSS: &str = "*,*::before,*::after{animation-delay:-60s!important;animation-play-state:paused!important;transition:none!important}";
 
+/// How a prototype moves between frames (D-162).
+pub const TRANSITIONS: &[&str] = &["instant", "dissolve", "slide-left", "slide-right", "slide-up", "slide-down", "push-left", "push-right"];
+
+/// `prop: value; prop: value` checked and normalized like any style (breakpoint overrides).
+pub fn declarations(text: &str) -> Result<String, String> {
+    let mut out = Vec::new();
+    for d in text.split(';') {
+        let d = d.trim();
+        if d.is_empty() {
+            continue;
+        }
+        let (k, v) = d.split_once(':').ok_or_else(|| format!("{d:?} is not a declaration"))?;
+        let (k, v) = crate::css::validate(k, v).map_err(|e| e.describe(k.trim(), v.trim()))?;
+        out.retain(|(o, _): &(String, String)| *o != k);
+        out.push((k, v));
+    }
+    if text.len() > 4000 {
+        return Err("too many declarations for one breakpoint".into());
+    }
+    Ok(out.iter().map(|(k, v)| format!("{k}:{v}")).collect::<Vec<_>>().join(";"))
+}
+
+/// Container queries for the breakpoint links (`bp-<width>`) of some nodes: the frame root is the
+/// container, so a frame (or a mirror) narrower than the width takes the overrides.
+pub fn responsive_css<'a>(nodes: impl Iterator<Item = (&'a str, &'a [(String, String)])>) -> String {
+    let mut by_width: std::collections::BTreeMap<u32, String> = Default::default();
+    for (id, link) in nodes {
+        for (k, v) in link {
+            if let Some(w) = k.strip_prefix("bp-").and_then(|w| w.parse::<u32>().ok()) {
+                by_width.entry(w).or_default().push_str(&format!("[data-b-id=\"{id}\"]{{{}}}", v.replace(';', "!important;") + "!important"));
+            }
+        }
+    }
+    // Wider breakpoints first, so a narrower one wins where both apply.
+    by_width.iter().rev().map(|(w, rules)| format!("@container (max-width: {w}px){{{rules}}}")).collect()
+}
+
 pub fn builtins() -> Vec<Motion> {
     BUILTIN
         .iter()

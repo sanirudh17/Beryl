@@ -30,6 +30,10 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
         let pg = p.page(page)?;
         let node = pg.node(frame).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no layer {frame}")))?;
         let b = node.frame.ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{frame} is not a frame")))?;
+        // Breakpoint overrides as container queries on the frame root (D-162).
+        let nodes: Vec<(String, Vec<(String, String)>)> = pg.subtree(frame).into_iter().filter_map(|id| pg.node(&id).map(|n| (id, n.link))).collect();
+        let responsive = beryl_core::motion::responsive_css(nodes.iter().map(|(id, l)| (id.as_str(), l.as_slice())));
+        let tokens = format!("{tokens}{responsive}");
         Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, PathBuf::from(p.info().path), tokens))
     })?;
     let body = assets::resolve_beryl_assets(&project_dir, &body);
@@ -57,7 +61,7 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
         }
     }
     let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{faces}{tokens}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}}</style></head><body>{body}</body></html>",
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{faces}{tokens}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}}</style></head><body>{body}</body></html>",
         render_assets.base_css
     );
     Ok(FrameDoc { html, w: b.w, h: b.h })

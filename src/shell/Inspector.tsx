@@ -7,6 +7,7 @@ import { grabSelection } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
 import { Design } from '../panels/Design'
 import { Prop, Section } from '../panels/fields'
+import { PrototypePanel } from '../panels/Prototype'
 import { SystemPanel } from '../panels/System'
 import { useSettings } from '../state/settings'
 import { type RightTab, useUi } from '../state/ui'
@@ -110,9 +111,7 @@ export function Inspector() {
           )}
         </Tabs.Content>
         <Tabs.Content value="prototype" className="min-h-0 flex-1 overflow-auto outline-none">
-          <Empty art={<IconTile icon={I.prototype} />} title="No interactions">
-            Select a layer to link it to another frame or add a hover state.
-          </Empty>
+          <PrototypePanel />
         </Tabs.Content>
         <Tabs.Content value="code" className="min-h-0 flex-1 overflow-auto outline-none">
           <Empty art={<IconTile icon={I.code} />} title="Nothing selected">

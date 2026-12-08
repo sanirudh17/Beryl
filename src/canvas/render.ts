@@ -6,9 +6,11 @@
  */
 
 import { commands } from '../bindings'
+import { responsiveCss } from '../design/responsive'
 import { tokenFamilies, useDesign } from '../design/system'
 import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
+import type { NodeData } from '../doc/types'
 import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily } from './fonts'
 import { BASE_CSS } from './runtime'
 
@@ -39,12 +41,23 @@ async function fontFaces(html: string): Promise<string> {
   return rules.join('')
 }
 
+/** Every animation at its end, transitions skipped: captures never catch motion midway (D-160). */
+const SETTLED =
+  '*,*::before,*::after{animation-delay:-60s!important;animation-play-state:paused!important;transition:none!important}'
+
+function subtree(nodes: Map<string, NodeData>, root: string): NodeData[] {
+  return [...nodes.values()].filter((n) => n.id === root || n.root === root)
+}
+
 /** A frame as one static document, ready for the render window or an export. */
-export async function frameDocument(frameId: string): Promise<{ html: string; w: number; h: number }> {
+export async function frameDocument(
+  frameId: string,
+  opts: { still?: boolean; meta?: boolean } = {},
+): Promise<{ html: string; w: number; h: number }> {
   const { project, pageId, nodes } = useDoc.getState()
   if (!project || !pageId) throw new Error('no document open')
   const box = frameBox(nodes.get(frameId))
-  const body = await backend.html(project.id, pageId, frameId, false)
+  const body = await backend.html(project.id, pageId, frameId, opts.meta ?? false)
   const system = useDesign.getState().byProject[project.id]
   const tokens = system?.css ?? ''
   const fonts = await fontFaces(
@@ -53,7 +66,8 @@ export async function frameDocument(frameId: string): Promise<{ html: string; w:
         .map((f) => ` font-family: ${f};`)
         .join(''),
   )
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${tokens}${BASE_CSS}body>*:first-child{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}</style></head><body>${body}</body></html>`
+  const responsive = responsiveCss(subtree(nodes, frameId))
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${tokens}${responsive}${BASE_CSS}${opts.still === false ? '' : SETTLED}body>*:first-child{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}</style></head><body>${body}</body></html>`
   return { html, w: box.w, h: box.h }
 }
 
