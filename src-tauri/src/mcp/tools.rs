@@ -272,6 +272,27 @@ fn defs() -> Vec<Def> {
         d("reset_instance", "system", false, false,
           "Drop an instance's overrides so it matches its main again.",
           schema(json!({"id": s("The instance's root")}), &["id"], true)),
+        d("extract_taste", "taste", true, false,
+          "Measure a source's taste and make a Taste board (palette, fonts, type scale, signature, elements, application) plus 4-12 values and 3-6 numeric rules stored on the project. source: an image file path (png, jpeg, webp), a website address (only when the user turned on Settings -> Measure websites), or a frame id or name on the page. Videos: ask the user to use Extract taste -> Video in the Design system panel. Review the drafted rules afterwards and sharpen them with set_taste.",
+          schema(json!({"source": s("Image path, URL, or frame id/name"), "name": s("Name for the taste (optional)")}), &["source"], true)),
+        d("list_tastes", "taste", false, true,
+          "The project's tastes: id, name, source, whether active, and the board page.",
+          schema(json!({}), &[], true)),
+        d("get_taste", "taste", false, true,
+          "One taste, compact: feels, values (as var(--<slug>-<role>) tokens), rules, swaps, avoid. Design in it without re-reading the board.",
+          schema(json!({"id": s("Taste id or name")}), &["id"], true)),
+        d("set_taste", "taste", true, false,
+          "Edit a taste: name, feels, values [{role, value}] (4-12), rules (3-6 one-line rules with numbers, layout as shares not coordinates), swaps, avoid. rebuild: true redraws its board.",
+          schema(json!({"id": s("Taste id or name"), "name": s("New name"), "feels": s("One line"), "values": json!({"type": "array", "items": {"type": "object"}}), "rules": json!({"type": "array", "items": {"type": "string"}}), "swaps": json!({"type": "array", "items": {"type": "string"}}), "avoid": s("One line"), "rebuild": json!({"type": "boolean"})}), &["id"], true)),
+        d("apply_taste", "taste", true, false,
+          "Use a taste. scope \"project\" makes it the active taste every agent designs in; a list of frame ids applies it to those frames only (for variants); id null with scope \"project\" clears the active taste.",
+          schema(json!({"id": json!({"type": ["string", "null"], "description": "Taste id or name"}), "scope": json!({"description": "\"project\" or an array of frame ids"})}), &["scope"], true)),
+        d("check_taste", "taste", false, true,
+          "Measure a frame and check it against a taste (its own, else the active one, or the one named): colours outside the taste, other font families, other radii, and the Avoid line's numbers. Run it before calling a screen done in a taste.",
+          schema(json!({"frame": s("Frame id"), "taste": s("Taste id or name (optional)")}), &["frame"], true)),
+        d("export_design_md", "taste", true, false,
+          "Write DESIGN.md (tokens, the active taste's rules, approved rules, style guides, screens, component conventions) so coding agents outside Beryl build in the same style. Default location: the project folder. Returns the text.",
+          schema(json!({"path": s("File or folder (optional)")}), &[], true)),
         d("list_libraries", "system", false, true,
           "Libraries this project subscribes to, and updates waiting for the user.",
           schema(json!({}), &[], true)),
@@ -1315,8 +1336,8 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "get_guidelines" => {
             let (project, _) = ctx.target(a)?;
-            let (guides, rules, decisions, pins, brief) =
-                ws.with(&project, |p| Ok((p.style_guides(), p.rules(), p.decisions(), p.pins(), p.brief())))?;
+            let (guides, rules, decisions, pins, brief, taste) =
+                ws.with(&project, |p| Ok((p.style_guides(), p.rules(), p.decisions(), p.pins(), p.brief(), p.active_taste())))?;
             let guides: Vec<Value> =
                 guides.iter().filter(|g| g.active).map(|g| json!({"name": g.name, "text": g.text})).collect();
             let rules: Vec<&str> = rules
@@ -1334,6 +1355,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 "pinned": pinned,
                 "brief": beryl_core::memory::brief_line(&brief.text),
             });
+            if let Some(t) = &taste {
+                out["taste"] = json!(beryl_core::taste::context_lines(t).join("\n"));
+            }
             if guides.is_empty() && rules.is_empty() {
                 out["note"] = json!("No guidelines yet. Follow the canvas_guide and the existing design.");
             }
@@ -1557,6 +1581,123 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let id = req(a, "id")?;
             ws.with(&project, |p| p.reset_instance(&page, &id, None, &origin))?;
             Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "extract_taste" => {
+            let (project, page) = ctx.target(a)?;
+            let source = req(a, "source")?;
+            let name = opt(a, "name");
+            let path = std::path::Path::new(&source);
+            let lower = source.to_lowercase();
+            let t = if path.is_file() {
+                if [".mp4", ".mov", ".webm", ".mkv", ".avi"].iter().any(|e| lower.ends_with(e)) {
+                    return Err("videos are measured in the editor: ask the user to choose Extract taste -> Video in the Design system panel".into());
+                }
+                crate::taste::extract_image(&ctx.app, &project, &source, name, &origin)?
+            } else if lower.starts_with("http://") || lower.starts_with("https://") || (lower.contains('.') && !lower.contains(' ') && !lower.contains('\\')) && ws.with(&project, |p| Ok(p.page(&page)?.node(&source).is_none())).unwrap_or(true) {
+                if !ctx.app.state::<Arc<crate::AppState>>().measure_sites() {
+                    return Err("measuring websites is off. Ask the user to turn on Settings -> Measure websites, or to use Extract taste -> Website in the Design system panel".into());
+                }
+                crate::taste::extract_site(&ctx.app, &project, &source, name, &origin).await?
+            } else {
+                let frame = ws.with(&project, |p| {
+                    let pg = p.page(&page)?;
+                    let id = pg.node(&source).map(|n| n.id).or_else(|| {
+                        pg.child_ids(None).into_iter().find(|f| pg.node(f).and_then(|n| n.name).is_some_and(|n| n.eq_ignore_ascii_case(&source)))
+                    });
+                    Ok(id.map(|id| (id.clone(), pg.node(&id).and_then(|n| n.name).unwrap_or_else(|| "Frame".into()))))
+                })?;
+                let (fid, fname) = frame.ok_or_else(|| format!("{source:?} is not a file, a web address or a frame on this page"))?;
+                let doc = super::frame::document(&ctx.app, &project, &page, &fid)?;
+                crate::taste::extract_frame(&ctx.app, &project, crate::taste::FrameSource { name: &fname, html: &doc.html, w: doc.w, h: doc.h }, name, &origin).await?
+            };
+            Ok(Out::Json(json!({
+                "id": t.id, "name": t.name, "board": t.board, "context": beryl_core::taste::context_lines(&t),
+                "notes": t.notes,
+                "next": "Look at the board (screenshot its frames), then sharpen rules that a capable model would still get wrong with set_taste; apply_taste to use it."
+            })))
+        }
+
+        "list_tastes" => {
+            let (project, _) = ctx.target(a)?;
+            let list = ws.with(&project, |p| Ok(p.tastes()))?;
+            Ok(Out::Json(json!({"tastes": list.iter().map(|t| json!({"id": t.id, "name": t.name, "source": t.source, "active": t.active, "board": t.board, "feels": t.feels})).collect::<Vec<_>>()})))
+        }
+
+        "get_taste" => {
+            let (project, _) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let t = ws.with(&project, |p| Ok(p.taste(&id)))?.ok_or_else(|| format!("no taste {id}"))?;
+            Ok(Out::Json(json!({"id": t.id, "name": t.name, "slug": t.slug(), "active": t.active, "taste": beryl_core::taste::context_lines(&t).join("\n"), "values": t.values, "rules": t.rules, "typeScale": t.type_scale, "notes": t.notes})))
+        }
+
+        "set_taste" => {
+            let (project, _) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let mut t = ws.with(&project, |p| Ok(p.taste(&id)))?.ok_or_else(|| format!("no taste {id}"))?;
+            if let Some(n) = opt(a, "name") {
+                t.name = n;
+            }
+            if let Some(f) = a.get("feels").and_then(Value::as_str) {
+                t.feels = f.to_owned();
+            }
+            if let Some(v) = a.get("avoid").and_then(Value::as_str) {
+                t.avoid = v.to_owned();
+            }
+            if let Some(v) = a.get("values").filter(|v| !v.is_null()) {
+                t.values = serde_json::from_value(v.clone()).map_err(|e| format!("values: {e}"))?;
+            }
+            if let Some(v) = a.get("rules").filter(|v| !v.is_null()) {
+                t.rules = serde_json::from_value(v.clone()).map_err(|e| format!("rules: {e}"))?;
+            }
+            if let Some(v) = a.get("swaps").filter(|v| !v.is_null()) {
+                t.swaps = serde_json::from_value(v.clone()).map_err(|e| format!("swaps: {e}"))?;
+            }
+            let t = ws.with(&project, |p| p.put_taste(t, &origin))?;
+            if a.get("rebuild").and_then(Value::as_bool).unwrap_or(false) {
+                ws.with(&project, |p| p.build_taste_board(&t.id, &origin))?;
+                app_cmd(ctx, json!({"kind": "pages", "project": project}));
+            }
+            crate::design::changed(&ctx.app, &project, "tastes");
+            crate::design::changed(&ctx.app, &project, "tokens");
+            Ok(Out::Json(json!({"id": t.id, "taste": beryl_core::taste::context_lines(&t).join("\n")})))
+        }
+
+        "apply_taste" => {
+            let (project, page) = ctx.target(a)?;
+            let id = a.get("id").and_then(Value::as_str).map(str::to_owned);
+            match a.get("scope") {
+                Some(Value::Array(ids)) => {
+                    let frames: Vec<String> = ids.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                    ws.with(&project, |p| p.apply_taste_to_frames(&page, &frames, id.as_deref(), &origin))?;
+                    Ok(Out::Json(json!({"ok": true, "frames": frames.len()})))
+                }
+                Some(Value::String(s)) if s == "project" => {
+                    ws.with(&project, |p| p.set_active_taste(id.as_deref(), &origin))?;
+                    crate::design::changed(&ctx.app, &project, "tastes");
+                    Ok(Out::Json(json!({"ok": true, "active": id})))
+                }
+                _ => Err("scope is \"project\" or an array of frame ids".into()),
+            }
+        }
+
+        "check_taste" => {
+            let (project, page) = ctx.target(a)?;
+            let frame = req(a, "frame")?;
+            let named = opt(a, "taste");
+            let t = ws
+                .with(&project, |p| Ok(match &named { Some(k) => p.taste(k), None => p.taste_for(&page, &frame) }))?
+                .ok_or("no taste: name one, or make one active with apply_taste")?;
+            let doc = super::frame::document(&ctx.app, &project, &page, &frame)?;
+            let (digest, _) = crate::taste::digest_frame(&ctx.app, &crate::taste::FrameSource { name: "", html: &doc.html, w: doc.w, h: doc.h }).await?;
+            let r = beryl_core::taste::adherence(&t, &digest);
+            Ok(Out::Json(json!({"taste": t.name, "passed": r.passed, "checks": r.checks, "findings": r.findings, "follows": r.findings.is_empty()})))
+        }
+
+        "export_design_md" => {
+            let (project, _) = ctx.target(a)?;
+            let out = crate::taste::write_design_md(&ctx.app, &project, opt(a, "path").as_deref())?;
+            Ok(Out::Json(json!({"path": out.path, "text": out.text})))
         }
 
         "list_libraries" => {

@@ -15,6 +15,7 @@ use crate::model::{FrameBox, NodeData};
 use crate::ops::{self, Claims, OpsError, OpsRequest, OpsResult};
 use crate::page::{Changes, Page, TreeLine, author_of, is_beryl_origin};
 use crate::tasks::Task;
+use crate::taste;
 use crate::store::{Checkpoint, LogEntry, Store, StoreError, ThreadSummary, now_ms};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -2281,4 +2282,185 @@ fn op_name(o: &ops::Op) -> String {
         .ok()
         .and_then(|v| v.get("op").and_then(|s| s.as_str().map(str::to_owned)))
         .unwrap_or_default()
+}
+
+// ---------- tastes (step 10, D-159) ----------
+
+impl Project {
+    pub fn tastes(&self) -> Vec<taste::Taste> {
+        let mut v: Vec<taste::Taste> = self.entries("tastes").unwrap_or_default();
+        v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    pub fn taste(&self, key: &str) -> Option<taste::Taste> {
+        let all = self.tastes();
+        all.iter().find(|t| t.id == key).or_else(|| all.iter().find(|t| t.name.eq_ignore_ascii_case(key.trim()))).cloned()
+    }
+
+    /// The taste agents design in by default.
+    pub fn active_taste(&self) -> Option<taste::Taste> {
+        self.tastes().into_iter().find(|t| t.active)
+    }
+
+    /// Adds or replaces a taste after checking it; its values become the token group
+    /// `taste-<slug>` (the old group goes when the name changes).
+    pub fn put_taste(&mut self, t: taste::Taste, origin: &str) -> Result<taste::Taste> {
+        let mut t = taste::validate(t).map_err(ProjectError::Invalid)?;
+        let was = if t.id.is_empty() { None } else { self.taste(&t.id) };
+        if t.id.is_empty() {
+            t.id = format!("t{}", crate::id::new_id());
+        }
+        if let Some(w) = &was {
+            t.board = t.board.clone().or(w.board.clone());
+        }
+        // A slug another taste already uses gets a number.
+        let others: Vec<String> = self.tastes().into_iter().filter(|o| o.id != t.id).map(|o| o.slug()).collect();
+        let base = t.name.clone();
+        let mut n = 2;
+        while others.contains(&t.slug()) {
+            t.name = format!("{base} {n}");
+            n += 1;
+        }
+        t.updated = now_ms();
+        t.by = Some(author_of(origin).to_owned());
+        let group = format!("taste-{}", t.slug());
+        let stale: Vec<String> = self
+            .tokens()
+            .into_iter()
+            .filter(|k| was.as_ref().is_some_and(|w| k.group.as_deref() == Some(&format!("taste-{}", w.slug()))))
+            .map(|k| k.name)
+            .collect();
+        let mut fresh = Vec::new();
+        for mut k in taste::tokens(&t) {
+            k.updated = t.updated;
+            k.by = t.by.clone();
+            fresh.push((k.name.clone(), design::validate(k).map_err(|e| ProjectError::Invalid(format!("taste value: {e}")))?));
+        }
+        let names: Vec<&String> = fresh.iter().map(|(n, _)| n).collect();
+        let removed: Vec<String> = stale.into_iter().filter(|s| !names.contains(&s)).collect();
+        debug_assert!(fresh.iter().all(|(_, k)| k.group.as_deref() == Some(group.as_str())));
+        self.put_entries("tokens", &fresh, &removed, origin)?;
+        self.put_entry("tastes", &t.id.clone(), &t, origin)?;
+        Ok(t)
+    }
+
+    /// Removes a taste and its token group; its board page stays (it is ordinary frames).
+    pub fn remove_taste(&mut self, id: &str, origin: &str) -> Result<()> {
+        let Some(t) = self.taste(id) else { return Ok(()) };
+        let group = format!("taste-{}", t.slug());
+        let gone: Vec<String> = self.tokens().into_iter().filter(|k| k.group.as_deref() == Some(group.as_str())).map(|k| k.name).collect();
+        self.put_entries::<Token>("tokens", &[], &gone, origin)?;
+        self.remove_entry("tastes", &t.id, origin)
+    }
+
+    /// Makes one taste the project's (or none).
+    pub fn set_active_taste(&mut self, id: Option<&str>, origin: &str) -> Result<()> {
+        let key = match id {
+            Some(k) => Some(self.taste(k).ok_or_else(|| ProjectError::Invalid(format!("no taste {k}")))?.id),
+            None => None,
+        };
+        let changed: Vec<(String, taste::Taste)> = self
+            .tastes()
+            .into_iter()
+            .filter(|t| t.active != (Some(&t.id) == key.as_ref()))
+            .map(|mut t| {
+                t.active = Some(&t.id) == key.as_ref();
+                (t.id.clone(), t)
+            })
+            .collect();
+        self.put_entries("tastes", &changed, &[], origin)
+    }
+
+    /// Applies a taste to frames (their `taste` link), for variants in another taste.
+    pub fn apply_taste_to_frames(&mut self, page_id: &str, frames: &[String], id: Option<&str>, origin: &str) -> Result<()> {
+        let key = match id {
+            Some(k) => Some(self.taste(k).ok_or_else(|| ProjectError::Invalid(format!("no taste {k}")))?.id),
+            None => None,
+        };
+        for f in frames {
+            let n = self.page(page_id)?.node(f).ok_or_else(|| ProjectError::Invalid(format!("no frame {f}")))?;
+            if n.kind != crate::model::Kind::Frame {
+                return Err(ProjectError::Invalid(format!("{f} is not a frame")));
+            }
+            self.apply_ops(
+                page_id,
+                &OpsRequest {
+                    frame: f.clone(),
+                    rev: None,
+                    ops: vec![ops::Op::SetLink { ids: vec![f.clone()], link: ops::Entries(vec![("taste".into(), key.clone())]) }],
+                    mutation_id: None,
+                },
+                origin,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The taste a frame is designed in: its own link, else the active taste.
+    pub fn taste_for(&mut self, page_id: &str, frame: &str) -> Option<taste::Taste> {
+        let linked = self.page(page_id).ok()?.node(frame).and_then(|n| comp::link(&n, "taste").map(str::to_owned));
+        linked.and_then(|k| self.taste(&k)).or_else(|| self.active_taste())
+    }
+
+    /// Builds (or rebuilds) a taste's board: a page "Taste · <name>" with one frame per piece.
+    /// Returns the page id and the frames.
+    pub fn build_taste_board(&mut self, id: &str, origin: &str) -> Result<(String, Vec<String>)> {
+        let mut t = self.taste(id).ok_or_else(|| ProjectError::Invalid(format!("no taste {id}")))?;
+        let title = format!("Taste · {}", t.name);
+        let page = match t.board.clone().filter(|p| self.pages().iter().any(|q| &q.id == p)) {
+            Some(p) => {
+                // Rebuild in place: the old pieces go.
+                let tops = self.page(&p)?.child_ids(None);
+                self.delete_frames(&p, origin, &tops)?;
+                self.rename_page(&p, &title)?;
+                p
+            }
+            None => self.create_page(&title)?.id,
+        };
+        let pieces = taste::board(&t);
+        let at = taste::pack(&pieces, 80.0, 80.0, 1560.0, 64.0);
+        let mut frames = Vec::new();
+        for (p, (x, y)) in pieces.iter().zip(at) {
+            let f = self.create_frame(&page, origin, Some(&p.name), FrameBox { x, y, w: p.w, h: p.h })?;
+            self.apply_ops(
+                &page,
+                &OpsRequest {
+                    frame: f.clone(),
+                    rev: None,
+                    ops: vec![
+                        ops::Op::SetStyles { id: f.clone(), styles: ops::Entries(vec![("background".into(), Some(p.ground.clone()))]) },
+                        ops::Op::SetLink { ids: vec![f.clone()], link: ops::Entries(vec![("taste".into(), Some(t.id.clone()))]) },
+                        ops::Op::InsertHtml { parent: f.clone(), html: p.html.clone(), position: ops::Position::Last },
+                    ],
+                    mutation_id: None,
+                },
+                origin,
+            )?;
+            frames.push(f);
+        }
+        t.board = Some(page.clone());
+        self.put_entry("tastes", &t.id.clone(), &t, origin)?;
+        Ok((page, frames))
+    }
+
+    /// The project's design language as DESIGN.md.
+    pub fn design_md(&self) -> String {
+        let rules: Vec<String> = self.rules().into_iter().filter(|r| r.status == RuleStatus::Approved).map(|r| r.text).collect();
+        let guides: Vec<(String, String)> = self.style_guides().into_iter().filter(|g| g.active && !g.text.trim().is_empty()).map(|g| (g.name, g.text)).collect();
+        let screens: Vec<(String, f64)> = self.screens().into_iter().map(|s| (s.name, s.width)).collect();
+        let tokens = self.tokens();
+        let tastes = self.tastes();
+        let components = self.components();
+        let info = self.info();
+        taste::design_md(&taste::DesignMdInput {
+            project: &info.name,
+            tokens: &tokens,
+            tastes: &tastes,
+            rules: &rules,
+            guides: &guides,
+            components: &components,
+            screens: &screens,
+        })
+    }
 }

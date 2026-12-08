@@ -765,6 +765,21 @@ function Agents() {
             ]}
           />
         </Row>
+        <Row
+          label="Measure websites"
+          hint="Taste boards may open a site in a hidden window to read its styles. Agents can do it only when this is on."
+        >
+          <Segmented
+            label="Measure websites"
+            size="sm"
+            value={settings.measureSites ? 'on' : 'off'}
+            onChange={(v) => update((s) => ({ ...s, measureSites: v === 'on' }))}
+            options={[
+              { value: 'on', label: 'On' },
+              { value: 'off', label: 'Ask' },
+            ]}
+          />
+        </Row>
       </Section>
     </>
   )

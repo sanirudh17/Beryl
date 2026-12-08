@@ -109,7 +109,7 @@ async fn wait_until(w: &tauri::WebviewWindow, expr: &str, limit: Duration) -> Re
 }
 
 #[cfg(windows)]
-mod platform {
+pub(crate) mod platform {
     use tauri::async_runtime::channel;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Controller3, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
@@ -207,7 +207,7 @@ mod platform {
 }
 
 #[cfg(not(windows))]
-mod platform {
+pub(crate) mod platform {
     pub fn prepare(_: &tauri::WebviewWindow, _: f64, _: f64, _: f64) -> Result<(), String> {
         Err("rendering is only available on Windows for now".into())
     }

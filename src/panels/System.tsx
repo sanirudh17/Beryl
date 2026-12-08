@@ -16,6 +16,7 @@ import type { NodeData } from '../doc/types'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Segmented } from '../ui/kit'
 import { Choice, Prop, Section } from './fields'
+import { TastesSection } from './Tastes'
 
 const KINDS: { value: TokenKind; label: string }[] = [
   { value: 'color', label: 'Colour' },
@@ -526,6 +527,7 @@ export function SystemPanel() {
       </Section>
       <ScreensSection project={project} screens={system.screens} />
       <ThemeSection project={project} />
+      <TastesSection project={project} tastes={system.tastes} />
       <LibrariesSection
         project={project}
         libraries={system.libraries}
@@ -690,6 +692,20 @@ export function FrameSystem({ node }: { node: NodeData }) {
         />
       </Prop>
       <PinRow node={node} />
+      {system.tastes.length > 0 && (
+        <Prop label="Taste">
+          <Choice
+            label="Frame taste"
+            value={linkOf(node, 'taste') ?? ''}
+            placeholder="Project's"
+            options={[
+              { value: '', label: "Project's", hint: system.tastes.find((t) => t.active)?.name ?? 'none' },
+              ...system.tastes.map((t) => ({ value: t.id, label: t.name })),
+            ]}
+            onChange={(id) => setLink({ taste: id || null })}
+          />
+        </Prop>
+      )}
       <Prop label="Theme">
         <Segmented
           label="Frame theme"

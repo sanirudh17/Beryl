@@ -5,9 +5,12 @@
  * are collected by the runner and checked against the speed budgets.
  */
 
-import path from 'node:path'
-
 /** Ids in summary lines (`tag name #id W×H "text"`). */
+import { writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path, { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
+
 export const idsIn = (text) => [...text.matchAll(/#([A-Za-z0-9_-]{6,})/g)].map((m) => m[1])
 
 export function expect(ok, what) {
@@ -18,8 +21,131 @@ const CARD = (name, title, body) =>
   `<div data-b-name="${name}" style="display:flex;flex-direction:column;gap:8px;padding:20px;border-radius:12px;background:#f3f6f8">` +
   `<p style="margin:0;font-size:13px;color:#4a5866">${title}</p><p style="margin:0;font-size:28px;font-weight:600;color:#0f1d2b">${body}</p></div>`
 
+/** A PNG of horizontal bands `[[hex, rows], …]`, 120 px wide, written to the temp folder. */
+function bandsPng(name, bands) {
+  const w = 120
+  const rows = []
+  for (const [hex, n] of bands) {
+    const c = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16))
+    for (let r = 0; r < n; r++)
+      rows.push(Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => c).flat())]))
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    return c >>> 0
+  })
+  const crc = (b) => {
+    let c = 0xffffffff
+    for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(data.length)
+    const td = Buffer.concat([Buffer.from(type), data])
+    const sum = Buffer.alloc(4)
+    sum.writeUInt32BE(crc(td))
+    return Buffer.concat([len, td, sum])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(w, 0)
+  ihdr.writeUInt32BE(rows.length, 4)
+  ihdr[8] = 8
+  ihdr[9] = 2
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+  const path = join(tmpdir(), name)
+  writeFileSync(path, png)
+  return path
+}
+
+/** A screen built only from a taste's values, as an agent in that taste would. */
+function tasteScreen(slug, values) {
+  const has = (r) => values.some((v) => v.role === r)
+  const v = (r, or) => (has(r) ? `var(--${slug}-${r})` : or)
+  const accent = v('accent', v('ink', '#111'))
+  const onAccent = v('accent-ink', v('ground', '#fff'))
+  return (
+    `<div data-b-name="Screen" style="display:flex;flex-direction:column;gap:24px;padding:48px;height:100%;box-sizing:border-box;background:${v('ground', '#fff')};font-family:${v('sans', 'Inter')};color:${v('ink', '#111')}">` +
+    '<h1 style="margin:0;font-size:40px;font-weight:400">Plan the week</h1>' +
+    `<p style="margin:0;font-size:15px;color:${v('ink-soft', v('ink', '#111'))}">Everything for the next seven days, in one place.</p>` +
+    `<div data-b-name="Card" style="display:flex;flex-direction:column;gap:8px;padding:20px;border-radius:${v('radius', '8px')};background:${v('panel', v('ground', '#fff'))};box-shadow:inset 0 0 0 1px ${v('line', '#ddd')}">` +
+    '<p style="margin:0;font-size:15px">Monday</p><p style="margin:0;font-size:13px">Review the launch</p></div>' +
+    `<div data-b-name="Action" style="align-self:flex-start;padding:10px 18px;border-radius:${v('radius', '8px')};background:${accent};color:${onAccent};font-size:14px">Start</div>` +
+    '</div>'
+  )
+}
+
 /** @type {{ name: string, run: (t: import('./run.mjs').Ctx) => Promise<void> }[]} */
 export const TASKS = [
+  {
+    name: 'taste: three references, a screen in each, rules held (D-159)',
+    async run(t) {
+      // Three references: a picture, a frame, and a website when measuring sites is allowed.
+      const sources = [
+        bandsPng('beryl-eval-poster.png', [
+          ['#10141c', 52],
+          ['#e8e4da', 20],
+          ['#3d8bff', 8],
+        ]),
+      ]
+      const ref = await t.frame(
+        '<div data-b-name="Reference" style="display:flex;flex-direction:column;gap:16px;padding:40px;height:100%;box-sizing:border-box;background:#fbf7f0;color:#2b2118;font-family:Georgia">' +
+          '<h1 style="margin:0;font-size:44px;font-weight:400;letter-spacing:-0.02em">Slow mornings</h1>' +
+          '<p style="margin:0;font-size:16px;line-height:1.6;color:#6b5d50">A magazine about kitchens, gardens and the hours before work.</p>' +
+          '<div style="align-self:flex-start;padding:10px 20px;border-radius:2px;background:#b4532a;color:#fbf7f0;font-size:14px">Subscribe</div></div>',
+      )
+      sources.push(ref)
+      const site = process.env.TASTE_SITE
+      if (site) sources.push(site)
+      else
+        sources.push(
+          bandsPng('beryl-eval-meadow.png', [
+            ['#f3f7ee', 50],
+            ['#2f5d3a', 24],
+            ['#e0b33c', 6],
+          ]),
+        )
+      for (const [i, source] of sources.entries()) {
+        const x = await t.call('extract_taste', { source, name: `Eval taste ${i + 1}` })
+        expect(!x.isError, `extract_taste ${source}: ${x.text}`)
+        const id = x.json.id
+        const got = await t.call('get_taste', { id })
+        expect(
+          !got.isError && got.json.rules.length >= 3 && got.json.values.length >= 4,
+          `taste ${i + 1} has values and rules`,
+        )
+        expect(
+          got.json.rules.every((r) => /\d/.test(r)),
+          'every rule has a number',
+        )
+        // Build a screen in it, apply it, and check the rules hold.
+        const f = await t.frame(tasteScreen(got.json.slug, got.json.values))
+        const ap = await t.call('apply_taste', { id, scope: [f] })
+        expect(!ap.isError, `apply_taste: ${ap.text}`)
+        const ok = await t.call('check_taste', { frame: f })
+        expect(!ok.isError, `check_taste: ${ok.text}`)
+        expect(ok.json.follows, `screen ${i + 1} follows its taste: ${JSON.stringify(ok.json.findings)}`)
+        // A screen that ignores it is caught.
+        const off = await t.frame(
+          '<div style="padding:40px;height:100%;box-sizing:border-box;background:#ff00aa;font-family:Comic Sans MS;color:#00ff66"><h1 style="margin:0;font-weight:900;border-radius:23px">Hello</h1></div>',
+        )
+        const bad = await t.call('check_taste', { frame: off, taste: id })
+        expect(!bad.json.follows && bad.json.findings.some((k) => k.kind === 'colour'), 'an off-taste screen is caught')
+      }
+      // The project's taste reaches every agent.
+      await t.call('apply_taste', { id: 'Eval taste 1', scope: 'project' })
+      const g = await t.call('get_guidelines', {})
+      expect(String(g.json.taste ?? '').includes('Eval taste 1'), 'the active taste is in the guidelines')
+      const md = await t.call('export_design_md', { path: join(tmpdir(), 'beryl-eval-DESIGN.md') })
+      expect(!md.isError && md.json.text.includes('## Taste: Eval taste 1'), 'DESIGN.md carries the taste')
+    },
+  },
   {
     name: 'restyle a button',
     async run(t) {

@@ -40,6 +40,8 @@ pub struct DesignSystem {
     pub css: String,
     pub components: Vec<Component>,
     pub libraries: Vec<Library>,
+    /// Taste boards' records (D-159).
+    pub tastes: Vec<beryl_core::taste::Taste>,
 }
 
 #[tauri::command]
@@ -52,6 +54,7 @@ pub fn design_system(ws: Ws<'_>, project: String) -> Result<DesignSystem, String
             css: p.design_css(),
             components: p.components(),
             libraries: p.libraries(),
+            tastes: p.tastes(),
         })
     })
 }

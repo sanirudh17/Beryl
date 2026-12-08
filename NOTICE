@@ -87,7 +87,10 @@ OpenPencil — https://github.com/open-pencil/open-pencil — MIT
   Planned (step 13): open-pencil-fig crate; packages/fig encoder port.
 
 ibelick/skills — https://github.com/ibelick/skills — MIT
-  Nothing ported yet (step 8: extract-taste method, measure.mjs, canvas/).
+  Copyright (c) 2026 Julien Thibeaut. MIT; full text in LICENSES/MIT-ibelick-skills.txt.
+  Ported (step 10, D-159): the extract-taste method (measure, then 4-12 role-named values, 3-6
+  numeric rules, and the board's pieces) in src-tauri/crates/core/src/taste.rs, and measure.mjs's
+  page digest, consent click and palette k-means in src-tauri/src/taste.rs and taste.rs (core).
 
 Bundled icon sets (src-tauri/assets/icons/, built by scripts/build-icons.mjs), offered to agents:
   Lucide — https://lucide.dev — ISC. Copyright (c) Lucide Contributors; parts (c) Cole Bemis (Feather, MIT).

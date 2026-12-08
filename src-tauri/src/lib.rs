@@ -12,6 +12,7 @@ pub mod harness;
 pub mod mcp;
 pub mod render;
 pub mod settings;
+pub mod taste;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,6 +40,10 @@ impl AppState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .online_assets
+    }
+
+    pub fn measure_sites(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).measure_sites
     }
 }
 
@@ -322,6 +327,16 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             design::library_subscribe,
             design::library_updates,
             design::library_accept,
+            taste::taste_extract_image,
+            taste::taste_extract_site,
+            taste::taste_extract_frame,
+            taste::taste_extract_pixels,
+            taste::taste_put,
+            taste::taste_remove,
+            taste::taste_activate,
+            taste::taste_apply,
+            taste::taste_board,
+            taste::design_md_export,
             board::task_settle,
             board::claims_list,
             collab::room_state,

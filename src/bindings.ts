@@ -140,6 +140,32 @@ export const commands = {
 	librarySubscribe: (project: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<Library_Serialize>("library_subscribe", { project, path }, options),
 	libraryUpdates: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryUpdate[]>("library_updates", { project }, options),
 	libraryAccept: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Library_Serialize>("library_accept", { project, id }, options),
+	/**  Extracts the taste of a picture file. */
+	tasteExtractImage: (project: string, path: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Taste_Serialize>("taste_extract_image", { project, path, name }, options),
+	/**
+	 *  Extracts the taste of a website. `allow` is the user's yes for this one measure; without it,
+	 *  the "Measure websites" setting must be on.
+	 */
+	tasteExtractSite: (project: string, url: string, name: string | null, allow: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Taste_Serialize>("taste_extract_site", { project, url, name, allow }, options),
+	/**  Extracts the taste of a frame from its static document (built by the editor, like a render). */
+	tasteExtractFrame: (project: string, frameName: string, html: string, width: number | null, height: number | null, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Taste_Serialize>("taste_extract_frame", { project, frameName, html, width, height, name }, options),
+	/**
+	 *  Extracts the taste of a picture or a video from pixels the editor decoded (a picture scaled
+	 *  to at most 220 px a side; a video's stills stacked), and for a video its rhythm. Beryl never
+	 *  receives the file itself.
+	 */
+	tasteExtractPixels: (project: string, label: string, name: string | null, pixels: number[], width: number, height: number, video: VideoStats_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<Taste_Serialize>("taste_extract_pixels", { project, label, name, pixels, width, height, video }, options),
+	/**  Saves edits to a taste (values, rules, name). */
+	tastePut: (project: string, taste: Taste_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Taste_Serialize>("taste_put", { project, taste }, options),
+	tasteRemove: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("taste_remove", { project, id }, options),
+	/**  Makes a taste the project's (agents design in it), or none. */
+	tasteActivate: (project: string, id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("taste_activate", { project, id }, options),
+	/**  Applies a taste to frames (or clears theirs with `None`). */
+	tasteApply: (project: string, page: string, frames: string[], id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("taste_apply", { project, page, frames, id }, options),
+	/**  Rebuilds a taste's board from its current values and rules; returns its page. */
+	tasteBoard: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("taste_board", { project, id }, options),
+	/**  Writes DESIGN.md (beside the project, or at `path`) and returns it. */
+	designMdExport: (project: string, path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DesignMd>("design_md_export", { project, path }, options),
 	/**  When an agent's turn ends without `complete_task`: done if it changed the canvas, else failed. */
 	taskSettle: (project: string, id: string, owner: string, failed: boolean, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize | null>("task_settle", { project, id, owner, failed, note }, options),
 	/**  Claims still in force, for the canvas outlines. */
@@ -642,6 +668,11 @@ export type DesignKit = {
 	patternIds: string[],
 };
 
+export type DesignMd = {
+	path: string,
+	text: string,
+};
+
 export type DesignMemory = DesignMemory_Serialize | DesignMemory_Deserialize;
 
 export type DesignMemory_Deserialize = {
@@ -694,6 +725,8 @@ export type DesignSystem_Deserialize = {
 	css: string,
 	components: Component_Deserialize[],
 	libraries: Library_Deserialize[],
+	/**  Taste boards' records (D-159). */
+	tastes: Taste_Deserialize[],
 };
 
 export type DesignSystem_Serialize = {
@@ -703,6 +736,8 @@ export type DesignSystem_Serialize = {
 	css: string,
 	components: Component_Serialize[],
 	libraries: Library_Serialize[],
+	/**  Taste boards' records (D-159). */
+	tastes: Taste_Serialize[],
 };
 
 /**
@@ -788,6 +823,23 @@ export type FontRef = {
 	url: string,
 	weight: string,
 	style: string,
+};
+
+/**  A family the source uses, and the open face Beryl sets it in. */
+export type FontUse = FontUse_Serialize | FontUse_Deserialize;
+
+/**  A family the source uses, and the open face Beryl sets it in. */
+export type FontUse_Deserialize = {
+	family?: string,
+	swap?: string | null,
+	weights?: number[],
+};
+
+/**  A family the source uses, and the open face Beryl sets it in. */
+export type FontUse_Serialize = {
+	family: string,
+	swap: string | null,
+	weights: number[],
 };
 
 export type FrameBox = {
@@ -1382,6 +1434,11 @@ export type Settings_Deserialize = {
 	onlineAssets?: boolean,
 	/**  How many agent turns run at once (BUILD §9 process manager); 1–8, default 4. More wait their turn. */
 	agentLimit?: number,
+	/**
+	 *  Taste boards may open a website in a hidden window to measure it (D-159). Off until the
+	 *  user allows it; agents can measure sites only when it is on.
+	 */
+	measureSites?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -1399,7 +1456,14 @@ export type Settings_Serialize = {
 	onlineAssets: boolean,
 	/**  How many agent turns run at once (BUILD §9 process manager); 1–8, default 4. More wait their turn. */
 	agentLimit: number,
+	/**
+	 *  Taste boards may open a website in a hidden window to measure it (D-159). Off until the
+	 *  user allows it; agents can measure sites only when it is on.
+	 */
+	measureSites: boolean,
 };
+
+export type SourceKind = "image" | "url" | "video" | "frame";
 
 /**  An interaction state's styles (hover, focus, pressed, disabled…), as CSS every frame gets. */
 export type StateDef = StateDef_Serialize | StateDef_Deserialize;
@@ -1451,6 +1515,17 @@ export type Subscription_Serialize = {
 	id: number,
 	/**  Every node on the page when the view subscribed; patches follow on the channel. */
 	nodes: NodeData_Serialize[],
+};
+
+/**  One colour of a palette and how much of the picture it covers. */
+export type Swatch = {
+	hex: string,
+	/**  Percent of the measured pixels, one decimal. */
+	share: number | null,
+	/**  Relative lightness 0–100. */
+	lum: number,
+	/**  Saturation 0–100. */
+	sat: number,
 };
 
 export type Task = Task_Serialize | Task_Deserialize;
@@ -1533,6 +1608,133 @@ export type Task_Serialize = {
 	attempts: number,
 	created: number | null,
 	updated: number | null,
+};
+
+export type Taste = Taste_Serialize | Taste_Deserialize;
+
+export type TasteSource = TasteSource_Serialize | TasteSource_Deserialize;
+
+export type TasteSource_Deserialize = {
+	kind?: SourceKind,
+	/**  The URL, the file name (never its path), or the frame's name. */
+	label?: string,
+};
+
+export type TasteSource_Serialize = {
+	kind: SourceKind,
+	/**  The URL, the file name (never its path), or the frame's name. */
+	label: string,
+};
+
+/**  A text style of the taste, for the type scale. */
+export type TasteType = TasteType_Serialize | TasteType_Deserialize;
+
+/**  A text style of the taste, for the type scale. */
+export type TasteType_Deserialize = {
+	/**  `display`, `heading`, `body`, `small`, `label`… */
+	role?: string,
+	family?: string,
+	size?: number | null,
+	line?: number | null,
+	weight?: number,
+	tracking?: number | null,
+	upper?: boolean,
+};
+
+/**  A text style of the taste, for the type scale. */
+export type TasteType_Serialize = {
+	/**  `display`, `heading`, `body`, `small`, `label`… */
+	role: string,
+	family: string,
+	size: number | null,
+	line: number | null,
+	weight: number,
+	tracking: number | null,
+	upper: boolean,
+};
+
+/**
+ *  A value named by its role (`ground`, `ink`, `ink-soft`, `line`, `accent`, `panel`, `sans`,
+ *  `display`, `mono`, `radius`, `ease`).
+ */
+export type TasteValue = TasteValue_Serialize | TasteValue_Deserialize;
+
+/**
+ *  A value named by its role (`ground`, `ink`, `ink-soft`, `line`, `accent`, `panel`, `sans`,
+ *  `display`, `mono`, `radius`, `ease`).
+ */
+export type TasteValue_Deserialize = {
+	role?: string,
+	value?: string,
+};
+
+/**
+ *  A value named by its role (`ground`, `ink`, `ink-soft`, `line`, `accent`, `panel`, `sans`,
+ *  `display`, `mono`, `radius`, `ease`).
+ */
+export type TasteValue_Serialize = {
+	role: string,
+	value: string,
+};
+
+export type Taste_Deserialize = {
+	id?: string,
+	name?: string,
+	source?: TasteSource_Deserialize,
+	/**  One line: what it feels like. */
+	feels?: string,
+	/**  4–12 values by role. */
+	values?: TasteValue_Deserialize[],
+	/**  3–6 one-line rules, each with a number. */
+	rules?: string[],
+	/**  Font swaps, one line each ("Söhne → Inter"). */
+	swaps?: string[],
+	avoid?: string,
+	palette?: Swatch[],
+	typeScale?: TasteType_Deserialize[],
+	fonts?: FontUse_Deserialize[],
+	radii?: string[],
+	shadows?: string[],
+	/**  Transitions and animations measured, as CSS (`160ms cubic-bezier(.2,0,0,1)`). */
+	motion?: string[],
+	/**  What was not measured, said plainly (`type not measured: the source is a picture`). */
+	notes?: string[],
+	/**  The page the board is on. */
+	board?: string | null,
+	/**  The taste agents design in by default. */
+	active?: boolean,
+	updated?: number | null,
+	by?: string | null,
+};
+
+export type Taste_Serialize = {
+	id: string,
+	name: string,
+	source: TasteSource_Serialize,
+	/**  One line: what it feels like. */
+	feels: string,
+	/**  4–12 values by role. */
+	values: TasteValue_Serialize[],
+	/**  3–6 one-line rules, each with a number. */
+	rules: string[],
+	/**  Font swaps, one line each ("Söhne → Inter"). */
+	swaps: string[],
+	avoid: string,
+	palette: Swatch[],
+	typeScale: TasteType_Serialize[],
+	fonts: FontUse_Serialize[],
+	radii: string[],
+	shadows: string[],
+	/**  Transitions and animations measured, as CSS (`160ms cubic-bezier(.2,0,0,1)`). */
+	motion: string[],
+	/**  What was not measured, said plainly (`type not measured: the source is a picture`). */
+	notes: string[],
+	/**  The page the board is on. */
+	board: string | null,
+	/**  The taste agents design in by default. */
+	active: boolean,
+	updated: number | null,
+	by: string | null,
 };
 
 export type ThemePref = "system" | "light" | "dark";
@@ -1638,6 +1840,31 @@ export type Variant_Deserialize = {
 export type Variant_Serialize = {
 	when: ([string, string])[],
 	deltas: Delta_Serialize[],
+};
+
+/**  Motion and stills from a video (the editor samples it at 10 fps). */
+export type VideoStats = VideoStats_Serialize | VideoStats_Deserialize;
+
+/**  Motion and stills from a video (the editor samples it at 10 fps). */
+export type VideoStats_Deserialize = {
+	seconds?: number | null,
+	/**  Times of hard cuts, in seconds. */
+	cuts?: (number | null)[],
+	/**  Mean change between consecutive stills, 0–100: how much it moves. */
+	motion?: number | null,
+	/**  The top colours of each sampled still, in order. */
+	stills?: string[][],
+};
+
+/**  Motion and stills from a video (the editor samples it at 10 fps). */
+export type VideoStats_Serialize = {
+	seconds: number | null,
+	/**  Times of hard cuts, in seconds. */
+	cuts: (number | null)[],
+	/**  Mean change between consecutive stills, 0–100: how much it moves. */
+	motion: number | null,
+	/**  The top colours of each sampled still, in order. */
+	stills: string[][],
 };
 
 export type Viewport = {

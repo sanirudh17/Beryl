@@ -102,13 +102,13 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 10 — Design system and taste
 
-- [ ] Tokens with modes, OKLCH picker with add-as-token, typography tokens, theme copy between projects
-- [ ] Components: variants, properties, slots, states, working controls, assets panel, cross-project libraries with update diffs, code-backed components
-- [ ] Design memory: pinned references, decisions, style guides, rule distiller
-- [ ] Project brief (Design Studio, D-145): `brief.md` in the project (goals, audience, assumptions, decisions, open questions), a Brief panel, `get_brief`/`update_brief`, a line of it in `<beryl_context>`
-- [ ] Screens (Design Studio, D-145): the design system declares widths (Phone 390, Tablet 834, Desktop 1440 by default); new frames pick one; frames record theirs
-- [ ] Taste boards: in-app measuring (port of `measure.mjs` to the render window + Rust image palette), board pieces, values → token set, rules → context, `apply_taste`, `DESIGN.md` export
-- [ ] Evals: extract three tastes, build a screen in each, check rule adherence
+- [x] Tokens with modes, OKLCH picker with add-as-token, typography tokens, theme copy between projects (D-156)
+- [x] Components: variants, properties, slots, states, working controls ("Try it live"), assets panel with drag to canvas, cross-project libraries with update diffs, code-backed metadata (live render in step 12) (D-158; e2e/components.spec.ts)
+- [x] Design memory: pinned references, decisions, style guides, rule distiller (D-157; e2e/design-memory.spec.ts)
+- [x] Project brief (Design Studio, D-145, D-157): `brief.md` in the project (goals, audience, assumptions, decisions, open questions), a Brief panel, `get_brief`/`update_brief`, a line of it in `<beryl_context>`
+- [x] Screens (Design Studio, D-145, D-156): the design system declares widths (Phone 390, Tablet 834, Desktop 1440 by default); new frames pick one; frames record theirs
+- [x] Taste boards: in-app measuring (pictures, video stills, websites in a hidden window, frames in the render window; Rust k-means palette), board pieces as real frames, values → token set, rules → context, `apply_taste`, `check_taste`, `DESIGN.md` export (D-159; live-verified on linear.app, example.com, pictures and frames)
+- [x] Evals: extract three tastes, build a screen in each, check rule adherence (`evals/tasks.mjs`, passed live over MCP, D-159)
 
 ## Step 11 — Advanced editing
 

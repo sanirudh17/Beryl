@@ -16,7 +16,8 @@ const arg = (n) => {
   const i = process.argv.indexOf(n)
   return i > 0 ? process.argv[i + 1] : undefined
 }
-const dir = `${process.env.APPDATA ?? `${process.env.HOME}/.config`}/app.beryl.desktop`
+// An isolated instance (BERYL_DATA_DIR) keeps its config there.
+const dir = process.env.BERYL_DATA_DIR ?? `${process.env.APPDATA ?? `${process.env.HOME}/.config`}/app.beryl.desktop`
 const { url } = JSON.parse(readFileSync(`${dir}/mcp.json`, 'utf8'))
 const client = arg('--client') ?? 'evals'
 const token = JSON.parse(readFileSync(`${dir}/mcp-clients.json`, 'utf8'))[client]

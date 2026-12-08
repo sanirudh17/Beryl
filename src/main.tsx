@@ -11,6 +11,7 @@ import { useCollab } from './collab/store'
 import { componentsApi } from './design/components'
 import { memoryApi, useMemory } from './design/memory'
 import { designApi, useDesign } from './design/system'
+import { tasteApi } from './design/taste'
 import { useDoc } from './doc/store'
 import { Shell } from './shell/Shell'
 import { inTauri, lastSave, useSettings } from './state/settings'
@@ -141,6 +142,7 @@ if (!inTauri) {
     memoryApi,
     designLines,
     componentsApi,
+    tasteApi,
   }
 }
 

@@ -160,6 +160,9 @@ pub struct Settings {
     pub online_assets: bool,
     /// How many agent turns run at once (BUILD §9 process manager); 1–8, default 4. More wait their turn.
     pub agent_limit: u8,
+    /// Taste boards may open a website in a hidden window to measure it (D-159). Off until the
+    /// user allows it; agents can measure sites only when it is on.
+    pub measure_sites: bool,
 }
 
 impl Default for Settings {
@@ -175,6 +178,7 @@ impl Default for Settings {
             project_dir: None,
             online_assets: true,
             agent_limit: 4,
+            measure_sites: false,
         }
     }
 }

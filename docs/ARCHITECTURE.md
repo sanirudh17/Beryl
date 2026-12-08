@@ -113,6 +113,13 @@ Load = latest snapshot + replay of the updates after it. Write path = append the
 - Each peer's agents write with origins tagged with the owner peer id, so owner labels ("Claude · Anirudh") fall out of the origin.
 - Permissions: view / comment / edit are enforced by the **host** dropping updates from comment-only peers that touch `nodes` (comments live in the project doc's `comments` map). Guests' clients refuse locally as well.
 
+### 2.9 Design system, memory, components and tastes (step 10, D-156–D-159)
+
+- **Project-doc maps** hold JSON entries: `tokens`, `screens`, `components`, `libraries`, `tastes`, and design memory (`brief`, `pins`, `decisions`, `guidelines`, `rules`). `design-changed` tells the editor which map moved. `brief.md` beside the project mirrors the brief.
+- **Tokens** become CSS custom properties with light and dark values (`design_css`), sent to every frame and the render window, together with component state CSS.
+- **Components** (`core/components.rs`): a main is a layer linked `component=<id>`; instances are materialized copies (`instance=`, `src=` links) that `follow_components` re-syncs after every local write (origin `system:components`), keeping per-field overrides (`ov=`). Variants and properties are deltas on the main's layers; states are CSS. Libraries publish `library.json` beside the project; subscribers keep fingerprints to offer updates.
+- **Tastes** (`core/taste.rs`, `src/taste.rs`): measuring happens in the app: pictures and video stills are decoded in the editor and sent as small RGBA buffers (k-means palette in Rust); sites open in a hidden `measure` window that no capability names (digest script + capture); frames load into the render window. A draft turns into 4–12 role values (a `taste-<slug>` token group) and 3–6 numeric rules; the board is real frames on a "Taste · Name" page. The active taste (or a frame's `taste` link) reaches agents as ~15 context lines; `check_taste` measures a frame against it; `export_design_md` writes DESIGN.md.
+
 ## 3. Ops engine (`core/ops`)
 
 `apply_ops(frameId, rev?, ops[], mutationId)` runs as one transaction, all or nothing, and the error names `ops[i]`. Ops: `set_styles`, `set_text`, `set_attributes`, `insert_html`, `replace_html`, `move`, `reparent`, `duplicate` (returns `idMap` incl. text layers), `delete`, `rename`, `apply_token`, `set_material`. It returns deltas only: `{rev, changed[], created[], idMap, dropped[], warnings[], conflicts[]}`. `mutationId` is remembered for 10 minutes so a retried request is idempotent.

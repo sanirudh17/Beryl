@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: Settings = {
   glassTransparency: 50,
   projectDir: null,
   onlineAssets: true,
+  measureSites: false,
   agentLimit: 4,
   panels: {
     leftWidth: 248,

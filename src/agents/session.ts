@@ -20,6 +20,7 @@ import { localRect } from '../canvas/measure'
 import { useSel } from '../canvas/selection'
 import { useMemory } from '../design/memory'
 import { useDesign } from '../design/system'
+import { contextLines } from '../design/taste'
 import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
 import { inTauri } from '../state/settings'
@@ -752,6 +753,9 @@ export function designLines(project: string | null): string[] {
         .map((p) => `${p.name} (#${p.frame}${p.note ? `: ${p.note}` : ''})`)
         .join(', ')}`,
     )
+  // The active taste, compact (D-159): every agent designs in it without reading the board.
+  const taste = (sys?.tastes ?? []).find((t) => t.active)
+  if (taste) out.push(...contextLines(taste))
   return out
 }
 
