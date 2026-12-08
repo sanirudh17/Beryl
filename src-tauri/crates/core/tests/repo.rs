@@ -53,3 +53,15 @@ fn scan_env_repo() {
         println!("  {} [{}] {} props: {}", c.name, c.export, c.path, c.props.iter().map(|p| format!("{}{}:{}", p.name, if p.optional { "?" } else { "" }, p.ty)).collect::<Vec<_>>().join(", "));
     }
 }
+
+#[test]
+fn writable_paths_stay_in_the_repo() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    assert!(repo::writable(root, "src/components/Hero.tsx").is_ok(), "a new folder is fine");
+    assert!(repo::writable(root, "/src/App.tsx").is_ok());
+    for bad in ["../x.ts", "src/../../x.ts", ".git/config", "node_modules/a/index.js", "dist/app.js", "pnpm-lock.yaml", ".env.local", "C:/Windows/x", "src"] {
+        assert!(repo::writable(root, bad).is_err(), "{bad} must be refused");
+    }
+}

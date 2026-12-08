@@ -320,6 +320,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             devserver::dev_start,
             devserver::dev_stop,
             repo::repo_get,
+            repo::repo_changes,
+            repo::repo_undo,
             repo::repo_link,
             repo::repo_unlink,
             repo::repo_update,

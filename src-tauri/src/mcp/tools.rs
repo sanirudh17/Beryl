@@ -336,6 +336,18 @@ fn defs() -> Vec<Def> {
         d("pull_section_from_app", "repo", false, false,
           "Bring a section of the running app onto the canvas as an editable frame: the element matching `selector` (CSS; default body) on `path`, read at `width` with its computed styles inlined and images copied. Use it to start a redesign from what ships. ::before/::after content and hover states are not copied.",
           schema(json!({"selector": s("CSS selector, e.g. header, main > section:nth-of-type(2), #pricing (default body)"), "path": s("Route on the app (default /)"), "width": n("Viewport width (default 1440)"), "name": s("Frame name"), "x": n("Canvas x"), "y": n("Canvas y")}), &[], true)),
+        d("push_to_code", "repo", false, false,
+          "Write a layer or frame into the linked repo as a component file (format tailwind, jsx or html, as get_code makes it). Needs the user's consent (\"Let agents change code\"). An existing file is replaced only with overwrite: true. Every write can be undone with undo_repo_changes. Edit the result with write_repo_file to use the repo's own components.",
+          schema(json!({"id": s("Layer or frame id"), "path": s("File path in the repo, e.g. src/components/Hero.tsx"), "format": s("tailwind (default), jsx or html"), "name": s("Component name (default: the layer's name)"), "overwrite": {"type": "boolean", "description": "Replace the file if it exists"}}), &["id", "path"], true)),
+        d("write_repo_file", "repo", false, false,
+          "Write a text file in the linked repo (the whole new content). Needs the user's consent. Never .git, node_modules, build output, lockfiles or .env. Recorded so undo_repo_changes can take it back.",
+          schema(json!({"path": s("File path in the repo"), "content": s("The complete new content")}), &["path", "content"], true)),
+        d("list_repo_changes", "repo", false, true,
+          "Files Beryl and agents wrote in the linked repo, newest first: id, who, path, lines added and removed, undone.",
+          schema(json!({"limit": n("At most this many (default 30)")}), &[], true)),
+        d("undo_repo_changes", "repo", false, false,
+          "Take back repo writes: the given ids, or else your latest run of writes. A file goes back only if nobody changed it since; those are listed as kept.",
+          schema(json!({"ids": {"type": "array", "items": {"type": "number"}, "description": "Change ids from list_repo_changes"}}), &[], true)),
         d("link_repo", "repo", false, false,
           "Link this project to a local code repo (read-only until the user allows running its dev server or writing to it). Returns its frameworks, styling, dev scripts and token and component counts.",
           schema(json!({"path": s("The repo folder on this machine"), "devCommand": s("Command that starts its dev server (default: the package manager's `dev` script)")}), &["path"], true)),
@@ -1877,6 +1889,58 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             }
             merge(&mut out, ops_out(&r));
             Ok(Out::Json(out))
+        }
+
+        "push_to_code" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let path = req(a, "path")?;
+            let fmt = opt(a, "format").unwrap_or_else(|| "tailwind".into());
+            let format = beryl_core::codegen::Format::parse(&fmt).ok_or("format is html, jsx or tailwind")?;
+            let link = crate::repo::linked(&ws, &project)?;
+            let target = beryl_core::repo::writable(std::path::Path::new(&link.path), &path)?;
+            if target.exists() && !a.get("overwrite").and_then(|v| v.as_bool()).unwrap_or(false) {
+                return Err(format!("{path} exists; pass overwrite: true to replace it, or pick another path"));
+            }
+            let mut code = ws.with(&project, |p| p.code(&page, &id, format))?;
+            if let Some(name) = opt(a, "name") {
+                let from = code.split_once('(').map(|(h, _)| h.trim_start_matches("export function ").to_owned()).unwrap_or_default();
+                let to: String = name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(|w| w[..1].to_ascii_uppercase() + &w[1..]).collect();
+                if !from.is_empty() && !to.is_empty() && format != beryl_core::codegen::Format::Html {
+                    code = code.replacen(&format!("export function {from}("), &format!("export function {to}("), 1);
+                }
+            }
+            let assets = code.matches("beryl-asset:").count();
+            let c = crate::repo::write_file(&ws, &project, &ctx.client, &path, &code)?;
+            let mut out = json!({"change": c.id, "path": c.path, "created": c.created, "added": c.added, "removed": c.removed});
+            if assets > 0 {
+                out["note"] = json!(format!("{assets} image(s) point at beryl-asset: ids; copy those images into the repo (e.g. public/) and change the src"));
+            }
+            Ok(Out::Json(out))
+        }
+
+        "write_repo_file" => {
+            let (project, _) = ctx.target(a)?;
+            let content = a.get("content").and_then(|v| v.as_str()).ok_or("missing content")?;
+            let c = crate::repo::write_file(&ws, &project, &ctx.client, &req(a, "path")?, content)?;
+            Ok(Out::Json(json!({"change": c.id, "path": c.path, "created": c.created, "added": c.added, "removed": c.removed})))
+        }
+
+        "list_repo_changes" => {
+            let (project, _) = ctx.target(a)?;
+            let limit = num(a, "limit").unwrap_or(30.0).clamp(1.0, 200.0) as u32;
+            let list: Vec<Value> = ws.repo_changes(&project, limit).into_iter().filter_map(|(id, j)| {
+                let c: crate::repo::RepoChange = serde_json::from_str(&j).ok()?;
+                Some(json!({"id": id, "by": c.by, "at": c.at, "path": c.path, "created": c.created, "added": c.added, "removed": c.removed, "undone": c.undone}))
+            }).collect();
+            Ok(Out::Json(json!({"changes": list})))
+        }
+
+        "undo_repo_changes" => {
+            let (project, _) = ctx.target(a)?;
+            let ids: Vec<i64> = a.get("ids").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_f64()).map(|x| x as i64).collect()).unwrap_or_default();
+            let r = crate::repo::undo(&ws, &project, (!ids.is_empty()).then_some(ids.as_slice()), Some(&ctx.client))?;
+            Ok(Out::Json(serde_json::to_value(r).map_err(|e| e.to_string())?))
         }
 
         "link_repo" => {

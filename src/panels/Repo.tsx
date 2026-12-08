@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { commands, type DevStatus, type RepoSummary } from '../bindings'
+import { commands, type DevStatus, type RepoChange_Serialize, type RepoSummary } from '../bindings'
 import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
@@ -130,6 +130,71 @@ function DevServer({
   )
 }
 
+/** Files agents wrote in the repo (D-171), newest first, each with Undo. */
+function CodeChanges({ project }: { project: string }) {
+  const [list, setList] = useState<RepoChange_Serialize[]>([])
+  const [note, setNote] = useState<string | null>(null)
+  useEffect(() => {
+    let gone = false
+    const tick = () => void commands.repoChanges(project).then((v) => !gone && setList(v))
+    tick()
+    const t = setInterval(tick, 3000)
+    return () => {
+      gone = true
+      clearInterval(t)
+    }
+  }, [project])
+  const shown = list.slice(0, 8)
+  if (shown.length === 0) return null
+  const undo = async (ids: number[] | null) => {
+    try {
+      const r = await commands.repoUndo(project, ids)
+      const done = r.restored.length + r.deleted.length
+      setNote(
+        `${done ? `Undid ${done} file${done === 1 ? '' : 's'}.` : 'Nothing undone.'}${
+          r.kept.length ? ` Kept ${r.kept.map(([p, why]) => `${p} (${why})`).join(', ')}.` : ''
+        }`,
+      )
+      setList(await commands.repoChanges(project))
+    } catch (e) {
+      setNote(String(e))
+    }
+  }
+  return (
+    <div className="space-y-1" data-repo-changes>
+      <div className="flex items-center justify-between">
+        <p className="t-secondary text-ink-2">Code changes</p>
+        {list.some((c) => !c.undone) && (
+          <Button size="sm" variant="ghost" onClick={() => void undo(null)}>
+            Undo latest
+          </Button>
+        )}
+      </div>
+      <ul className="space-y-0.5">
+        {shown.map((c) => (
+          <li key={c.id} className="flex items-center gap-2" data-repo-change={c.id}>
+            <span
+              className={`t-secondary min-w-0 flex-1 truncate font-mono ${c.undone ? 'text-ink-3 line-through' : 'text-ink'}`}
+              title={`${c.path} · ${c.by}`}
+            >
+              {c.path.split('/').slice(-2).join('/')}
+            </span>
+            <span className="t-secondary shrink-0 text-ink-3 tabular-nums">
+              {c.kept ? 'kept' : c.created ? 'new' : `+${c.added} −${c.removed}`}
+            </span>
+            {!c.undone && (
+              <Button size="sm" variant="ghost" onClick={() => c.id != null && void undo([c.id])}>
+                Undo
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {note && <p className="t-secondary text-ink-2">{note}</p>}
+    </div>
+  )
+}
+
 export function RepoSection() {
   const project = useDoc((s) => s.project?.id)
   const [repo, setRepo] = useState<RepoSummary | null>(null)
@@ -163,14 +228,21 @@ export function RepoSection() {
     repo &&
     run(async () => {
       const l = { ...repo.link, ...patch }
-      const saved = await commands.repoUpdate(
-        project,
-        l.devCommand ?? null,
-        l.devUrl ?? null,
-        !!l.allowDev,
-        !!l.allowWrite,
-      )
-      setRepo({ ...repo, link: saved })
+      // Shown at once; the saved link replaces it (or the old one comes back on an error).
+      setRepo({ ...repo, link: l })
+      try {
+        const saved = await commands.repoUpdate(
+          project,
+          l.devCommand ?? null,
+          l.devUrl ?? null,
+          !!l.allowDev,
+          !!l.allowWrite,
+        )
+        setRepo({ ...repo, link: saved })
+      } catch (e) {
+        setRepo(repo)
+        throw e
+      }
     })
 
   if (!inTauri)
@@ -286,6 +358,7 @@ export function RepoSection() {
           url={repo.link.devUrl ?? null}
           onUrl={() => void commands.repoGet(project).then(setRepo)}
         />
+        <CodeChanges project={project} />
         {note && <p className="t-secondary text-ink-2">{note}</p>}
       </div>
     </Section>

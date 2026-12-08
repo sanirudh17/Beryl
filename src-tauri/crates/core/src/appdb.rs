@@ -41,7 +41,13 @@ impl AppDb {
              CREATE TABLE IF NOT EXISTS repo_links (
                project TEXT PRIMARY KEY,
                link    TEXT NOT NULL
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS repo_changes (
+               id      INTEGER PRIMARY KEY AUTOINCREMENT,
+               project TEXT NOT NULL,
+               change  TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS repo_changes_project ON repo_changes (project, id);",
         )?;
         Ok(AppDb { conn })
     }
@@ -85,6 +91,24 @@ impl AppDb {
             None => self.conn.execute("DELETE FROM repo_links WHERE project = ?1", [project])?,
         };
         Ok(())
+    }
+
+    /// Records a file Beryl wrote in a linked repo (D-171); returns its id.
+    pub fn add_repo_change(&self, project: &str, change: &str) -> rusqlite::Result<i64> {
+        self.conn.execute("INSERT INTO repo_changes (project, change) VALUES (?1, ?2)", params![project, change])?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn set_repo_change(&self, id: i64, change: &str) -> rusqlite::Result<()> {
+        self.conn.execute("UPDATE repo_changes SET change = ?2 WHERE id = ?1", params![id, change])?;
+        Ok(())
+    }
+
+    /// The project's changes, newest first.
+    pub fn repo_changes(&self, project: &str, limit: u32) -> rusqlite::Result<Vec<(i64, String)>> {
+        let mut stmt = self.conn.prepare("SELECT id, change FROM repo_changes WHERE project = ?1 ORDER BY id DESC LIMIT ?2")?;
+        let rows = stmt.query_map(params![project, limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect()
     }
 
     /// Pinned first, then most recent.

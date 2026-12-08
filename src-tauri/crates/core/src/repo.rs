@@ -1129,6 +1129,42 @@ pub fn usages(root: &Path, name: &str, limit: usize) -> Vec<String> {
 }
 
 /// A path inside the repo, refusing anything that escapes it.
+/// Where a file may be written in the repo: inside it (through its nearest existing folder, so a
+/// link cannot lead out), never under `.git`, dependencies or build output, never a lockfile.
+pub fn writable(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let rel = relative.trim().trim_start_matches(['/', '\\']);
+    if rel.is_empty() || rel.contains(':') {
+        return Err("give a path relative to the repo, e.g. src/components/Hero.tsx".into());
+    }
+    let parts: Vec<&str> = rel.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    if parts.iter().any(|p| *p == ".." || *p == ".") {
+        return Err("paths must stay inside the linked repo".into());
+    }
+    if parts.iter().any(|p| matches!(*p, ".git" | "node_modules" | ".next" | "dist" | "build" | ".svelte-kit" | ".turbo" | "target")) {
+        return Err(format!("{relative}: Beryl does not write in .git, dependencies or build output"));
+    }
+    let file = parts.last().copied().unwrap_or_default();
+    if matches!(file, "package-lock.json" | "pnpm-lock.yaml" | "yarn.lock" | "bun.lockb" | "bun.lock") || file.starts_with(".env") {
+        return Err(format!("{relative}: Beryl does not write lockfiles or environment files"));
+    }
+    let root_c = root.canonicalize().map_err(|e| e.to_string())?;
+    let target = parts.iter().fold(root_c.clone(), |p, s| p.join(s));
+    let mut probe = target.clone();
+    while !probe.exists() {
+        if !probe.pop() {
+            return Err("paths must stay inside the linked repo".into());
+        }
+    }
+    let probe_c = probe.canonicalize().map_err(|e| e.to_string())?;
+    if !probe_c.starts_with(&root_c) {
+        return Err("paths must stay inside the linked repo".into());
+    }
+    if target.is_dir() {
+        return Err(format!("{relative} is a folder"));
+    }
+    Ok(target)
+}
+
 pub fn inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let rel = relative.trim_start_matches(['/', '\\']);
     if rel.split(['/', '\\']).any(|p| p == "..") {

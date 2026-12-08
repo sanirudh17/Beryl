@@ -164,7 +164,200 @@ pub fn import_tokens(ws: &Workspace, project: &str, names: Option<&[String]>, or
     Ok(out)
 }
 
+// --- Writing to the repo (D-171) ---------------------------------------------------------------
+
+/// One file Beryl wrote. `before` is what was there (None: the file was new), `after` the hash
+/// of what Beryl wrote, so an undo only restores a file nobody has changed since.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoChange {
+    #[serde(default)]
+    #[specta(type = f64)]
+    pub id: i64,
+    /// Who wrote it: an agent client, or the user.
+    pub by: String,
+    #[specta(type = f64)]
+    pub at: i64,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(skip)]
+    pub before: Option<String>,
+    pub created: bool,
+    pub after: String,
+    #[specta(type = f64)]
+    pub added: u32,
+    #[specta(type = f64)]
+    pub removed: u32,
+    pub undone: bool,
+    /// An undo left it as it was (changed since): later "undo latest" runs pass it by.
+    #[serde(default)]
+    pub kept: bool,
+}
+
+const MAX_WRITE: usize = 1024 * 1024;
+
+fn hash(s: &str) -> String {
+    use sha2::{Digest as _, Sha256};
+    Sha256::digest(s.as_bytes()).iter().take(12).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Lines in one text and not the other, counted with multiplicity (a cheap, honest diff size).
+fn line_delta(before: &str, after: &str) -> (u32, u32) {
+    let mut count: HashMap<&str, i64> = HashMap::new();
+    for l in before.lines() {
+        *count.entry(l).or_default() += 1;
+    }
+    let mut added = 0u32;
+    for l in after.lines() {
+        let c = count.entry(l).or_default();
+        if *c > 0 {
+            *c -= 1;
+        } else {
+            added += 1;
+        }
+    }
+    let removed = count.values().filter(|c| **c > 0).sum::<i64>() as u32;
+    (added, removed)
+}
+
+fn changes(ws: &Workspace, project: &str, limit: u32) -> Vec<RepoChange> {
+    ws.repo_changes(project, limit)
+        .into_iter()
+        .filter_map(|(id, json)| serde_json::from_str::<RepoChange>(&json).ok().map(|mut c| {
+            c.id = id;
+            c
+        }))
+        .collect()
+}
+
+/// Writes a text file in the linked repo, with the user's consent, and records it for undo.
+pub fn write_file(ws: &Workspace, project: &str, by: &str, rel: &str, content: &str) -> Result<RepoChange, String> {
+    let link = linked(ws, project)?;
+    if !link.allow_write {
+        return Err("the user has not allowed agents to change this repo's code. Ask them to tick \"Let agents change code\" under Linked repo in the Code tab.".into());
+    }
+    if content.len() > MAX_WRITE {
+        return Err("files Beryl writes are at most 1 MB".into());
+    }
+    let root = Path::new(&link.path);
+    let target = repo::writable(root, rel)?;
+    let before = match std::fs::read(&target) {
+        Ok(b) => Some(String::from_utf8(b).map_err(|_| format!("{rel} is not a text file"))?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    if before.as_deref() == Some(content) {
+        return Err(format!("{rel} already has this content"));
+    }
+    if let Some(dir) = target.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&target, content).map_err(|e| format!("could not write {rel}: {e}"))?;
+    let (added, removed) = line_delta(before.as_deref().unwrap_or_default(), content);
+    let shown = repo::rel(&root.canonicalize().map_err(|e| e.to_string())?, &target);
+    let mut c = RepoChange { id: 0, by: by.to_owned(), at: beryl_core::store::now_ms(), path: shown, created: before.is_none(), before, after: hash(content), added, removed, undone: false, kept: false };
+    c.id = ws.add_repo_change(project, &serde_json::to_string(&c).map_err(|e| e.to_string())?)?;
+    Ok(c)
+}
+
+/// The changes an undo without ids takes back: `by`'s latest run of writes (none undone, at most
+/// 30 minutes apart), or the latest run by anyone.
+fn last_run(all: &[RepoChange], by: Option<&str>) -> Vec<i64> {
+    let mut out = Vec::new();
+    let mut who: Option<&str> = by;
+    let mut prev: Option<i64> = None;
+    for c in all.iter().filter(|c| !c.undone && !c.kept) {
+        let w = *who.get_or_insert(c.by.as_str());
+        if c.by != w {
+            if out.is_empty() {
+                continue;
+            }
+            break;
+        }
+        if prev.is_some_and(|p| p - c.at > 30 * 60 * 1000) {
+            break;
+        }
+        prev = Some(c.at);
+        out.push(c.id);
+    }
+    out
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoResult {
+    pub restored: Vec<String>,
+    pub deleted: Vec<String>,
+    /// [path, why]: files changed since Beryl wrote them, left as they are.
+    pub kept: Vec<(String, String)>,
+}
+
+/// Undoes changes (newest first). A file goes back only if it still holds what Beryl wrote.
+pub fn undo(ws: &Workspace, project: &str, ids: Option<&[i64]>, by: Option<&str>) -> Result<UndoResult, String> {
+    let link = linked(ws, project)?;
+    let root = Path::new(&link.path);
+    let all = changes(ws, project, 500);
+    let want: Vec<i64> = match ids {
+        Some(i) if !i.is_empty() => i.to_vec(),
+        _ => last_run(&all, by),
+    };
+    if want.is_empty() {
+        return Err("there is nothing to undo".into());
+    }
+    let mut out = UndoResult { restored: vec![], deleted: vec![], kept: vec![] };
+    for c in all.iter().filter(|c| want.contains(&c.id) && !c.undone) {
+        let target = match repo::writable(root, &c.path) {
+            Ok(t) => t,
+            Err(e) => {
+                out.kept.push((c.path.clone(), e));
+                let mut k = c.clone();
+                k.kept = true;
+                ws.set_repo_change(c.id, &serde_json::to_string(&k).map_err(|e| e.to_string())?)?;
+                continue;
+            }
+        };
+        let now = std::fs::read_to_string(&target).ok();
+        if now.as_deref().map(hash).as_deref() != Some(c.after.as_str()) {
+            out.kept.push((c.path.clone(), if now.is_none() { "it was deleted since".into() } else { "it was changed since Beryl wrote it".into() }));
+            let mut k = c.clone();
+            k.kept = true;
+            ws.set_repo_change(c.id, &serde_json::to_string(&k).map_err(|e| e.to_string())?)?;
+            continue;
+        }
+        match &c.before {
+            Some(b) => {
+                std::fs::write(&target, b).map_err(|e| e.to_string())?;
+                out.restored.push(c.path.clone());
+            }
+            None => {
+                std::fs::remove_file(&target).map_err(|e| e.to_string())?;
+                out.deleted.push(c.path.clone());
+            }
+        }
+        let mut done = c.clone();
+        done.undone = true;
+        ws.set_repo_change(c.id, &serde_json::to_string(&done).map_err(|e| e.to_string())?)?;
+    }
+    Ok(out)
+}
+
 // --- Commands --------------------------------------------------------------------------------
+
+#[tauri::command]
+#[specta::specta]
+pub fn repo_changes(ws: Ws<'_>, project: String) -> Vec<RepoChange> {
+    changes(&ws, &project, 50).into_iter().map(|mut c| {
+        c.before = None;
+        c
+    }).collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn repo_undo(ws: Ws<'_>, project: String, ids: Option<Vec<f64>>) -> Result<UndoResult, String> {
+    let ids: Option<Vec<i64>> = ids.map(|v| v.into_iter().map(|x| x as i64).collect());
+    undo(&ws, &project, ids.as_deref(), None)
+}
 
 /// A layer as code, for the Code tab's copy buttons (D-168).
 #[tauri::command]
@@ -222,4 +415,26 @@ pub fn repo_import_tokens(app: AppHandle, ws: Ws<'_>, project: String, names: Op
     let out = import_tokens(&ws, &project, names.as_deref(), crate::documents::LOCAL_USER)?;
     crate::design::changed(&app, &project, "tokens");
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ch(id: i64, by: &str, at: i64, undone: bool) -> RepoChange {
+        RepoChange { id, by: by.into(), at, path: format!("f{id}"), before: None, created: true, after: String::new(), added: 1, removed: 0, undone, kept: false }
+    }
+
+    #[test]
+    fn undo_takes_the_latest_run() {
+        assert_eq!(line_delta("a\nb\nc", "a\nc\nd\ne"), (2, 1));
+        let min = 60 * 1000;
+        // Newest first: claude wrote 5, 4 (and 3 an hour earlier); codex wrote 2.
+        let all = vec![ch(5, "claude", 100 * min, false), ch(4, "claude", 99 * min, false), ch(3, "claude", 30 * min, false), ch(2, "codex", 29 * min, false)];
+        assert_eq!(last_run(&all, Some("claude")), vec![5, 4]);
+        assert_eq!(last_run(&all, Some("codex")), vec![2]);
+        assert_eq!(last_run(&all, None), vec![5, 4]);
+        let undone = vec![ch(5, "claude", 100 * min, true), ch(4, "claude", 99 * min, false)];
+        assert_eq!(last_run(&undone, Some("claude")), vec![4]);
+    }
 }

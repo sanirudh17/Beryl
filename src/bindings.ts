@@ -120,6 +120,8 @@ export const commands = {
 	devStart: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("dev_start", { project }, options),
 	devStop: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("dev_stop", { project }, options),
 	repoGet: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<RepoSummary_Serialize | null>("repo_get", { project }, options),
+	repoChanges: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<RepoChange_Serialize[]>("repo_changes", { project }, options),
+	repoUndo: (project: string, ids: (number | null)[] | null, options?: InvokeOptions) => __TAURI_INVOKE<UndoResult>("repo_undo", { project, ids }, options),
 	repoLink: (project: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<RepoSummary_Serialize>("repo_link", { project, path }, options),
 	repoUnlink: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("repo_unlink", { project }, options),
 	/**  Saves the editable parts of the link: the dev command and URL, and the two consents. */
@@ -1564,6 +1566,50 @@ export type Reply = {
 	at: number | null,
 };
 
+/**
+ *  One file Beryl wrote. `before` is what was there (None: the file was new), `after` the hash
+ *  of what Beryl wrote, so an undo only restores a file nobody has changed since.
+ */
+export type RepoChange = RepoChange_Serialize | RepoChange_Deserialize;
+
+/**
+ *  One file Beryl wrote. `before` is what was there (None: the file was new), `after` the hash
+ *  of what Beryl wrote, so an undo only restores a file nobody has changed since.
+ */
+export type RepoChange_Deserialize = {
+	id?: number | null,
+	/**  Who wrote it: an agent client, or the user. */
+	by: string,
+	at: number | null,
+	path: string,
+	created: boolean,
+	after: string,
+	added: number | null,
+	removed: number | null,
+	undone: boolean,
+	/**  An undo left it as it was (changed since): later "undo latest" runs pass it by. */
+	kept?: boolean,
+};
+
+/**
+ *  One file Beryl wrote. `before` is what was there (None: the file was new), `after` the hash
+ *  of what Beryl wrote, so an undo only restores a file nobody has changed since.
+ */
+export type RepoChange_Serialize = {
+	id: number | null,
+	/**  Who wrote it: an agent client, or the user. */
+	by: string,
+	at: number | null,
+	path: string,
+	created: boolean,
+	after: string,
+	added: number | null,
+	removed: number | null,
+	undone: boolean,
+	/**  An undo left it as it was (changed since): later "undo latest" runs pass it by. */
+	kept: boolean,
+};
+
 export type RepoComponent = RepoComponent_Serialize | RepoComponent_Deserialize;
 
 export type RepoComponent_Deserialize = {
@@ -2283,6 +2329,13 @@ export type TypeStyle_Serialize = {
 	lineHeight: string,
 	/**  e.g. `-0.01em`; empty for normal. */
 	tracking: string,
+};
+
+export type UndoResult = {
+	restored: string[],
+	deleted: string[],
+	/**  [path, why]: files changed since Beryl wrote them, left as they are. */
+	kept: ([string, string])[],
 };
 
 /**  What a combination of variant values changes (`when` lists property = value). */

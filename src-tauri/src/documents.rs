@@ -69,6 +69,21 @@ impl Workspace {
         db.set_repo_link(project, json.as_deref()).map_err(|e| e.to_string())
     }
 
+    pub(crate) fn add_repo_change(&self, project: &str, change: &str) -> Result<i64, String> {
+        let db = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        db.add_repo_change(project, change).map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn set_repo_change(&self, id: i64, change: &str) -> Result<(), String> {
+        let db = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        db.set_repo_change(id, change).map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn repo_changes(&self, project: &str, limit: u32) -> Vec<(i64, String)> {
+        let db = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        db.repo_changes(project, limit).unwrap_or_default()
+    }
+
     /// Runs `f` on an open project.
     pub(crate) fn with<T>(
         &self,
