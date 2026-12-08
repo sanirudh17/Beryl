@@ -293,6 +293,12 @@ fn defs() -> Vec<Def> {
         d("export_design_md", "taste", true, false,
           "Write DESIGN.md (tokens, the active taste's rules, approved rules, style guides, screens, component conventions) so coding agents outside Beryl build in the same style. Default location: the project folder. Returns the text.",
           schema(json!({"path": s("File or folder (optional)")}), &[], true)),
+        d("list_motions", "system", false, true,
+          "Motions a layer's `animation` can name: built-ins (fade-in, rise, scale-in, slide-in, pulse, float, spin, blink, shimmer, wiggle, bar) and the project's own. Use them as `animation: rise 320ms var(--ease, ease-out) both` or `animation: pulse 2s ease-in-out infinite`. @keyframes in a <style> block you write are kept as project motions too.",
+          schema(json!({}), &[], true)),
+        d("add_motion", "system", true, false,
+          "Add or replace a project motion: name (lowercase-dashes) and keyframes (the body of @keyframes, e.g. `from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}`). Every declaration is checked like any style.",
+          schema(json!({"name": s("Motion name"), "keyframes": s("Body of @keyframes"), "note": s("What it is for (optional)")}), &["name", "keyframes"], true)),
         d("list_libraries", "system", false, true,
           "Libraries this project subscribes to, and updates waiting for the user.",
           schema(json!({}), &[], true)),
@@ -1618,6 +1624,21 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             })))
         }
 
+        "list_motions" => {
+            let (project, _) = ctx.target(a)?;
+            let list = ws.with(&project, |p| Ok(p.all_motions()))?;
+            Ok(Out::Json(json!({"motions": list.iter().map(|m| json!({"name": m.name, "keyframes": m.keyframes, "note": m.note, "builtin": m.builtin})).collect::<Vec<_>>()})))
+        }
+
+        "add_motion" => {
+            let (project, _) = ctx.target(a)?;
+            let (name, keyframes) = (req(a, "name")?, req(a, "keyframes")?);
+            let note = opt(a, "note").unwrap_or_default();
+            let m = ws.with(&project, |p| p.put_motion(&name, &keyframes, &note, &ctx.origin()))?;
+            crate::design::changed(&ctx.app, &project, "motions");
+            Ok(Out::Json(json!({"name": m.name, "keyframes": m.keyframes, "use": format!("animation: {} 400ms ease-out both", m.name)})))
+        }
+
         "list_tastes" => {
             let (project, _) = ctx.target(a)?;
             let list = ws.with(&project, |p| Ok(p.tastes()))?;
@@ -1935,6 +1956,9 @@ fn apply(
     let req = OpsRequest { frame: frame.to_owned(), rev, ops, mutation_id };
     let r = ctx.ws().with(project, |p| p.apply_ops(page, &req, &ctx.origin()))?;
     ctx.touch(&r);
+    if r.applied && req.ops.iter().any(|o| matches!(o, Op::InsertHtml { html, .. } | Op::ReplaceHtml { html, .. } if html.contains("@keyframes"))) {
+        crate::design::changed(&ctx.app, project, "motions");
+    }
     Ok(r)
 }
 

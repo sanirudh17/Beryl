@@ -4,6 +4,7 @@
 
 pub mod appdb;
 pub mod components;
+pub mod motion;
 pub mod taste;
 pub mod css;
 pub mod design;

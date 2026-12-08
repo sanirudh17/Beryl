@@ -94,6 +94,9 @@ export const commands = {
 	designSystem: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignSystem_Serialize>("design_system", { project }, options),
 	/**  Adds or edits a token (`was` names it before a rename). */
 	tokenPut: (project: string, token: Token_Deserialize, was: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Token_Serialize>("token_put", { project, token, was }, options),
+	/**  Adds or replaces a project motion: `keyframes` is the body of an `@keyframes` rule. */
+	motionPut: (project: string, name: string, keyframes: string, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Motion_Serialize>("motion_put", { project, name, keyframes, note }, options),
+	motionRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("motion_remove", { project, name }, options),
 	tokenRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("token_remove", { project, name }, options),
 	screensSet: (project: string, screens: Screen_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<Screen_Serialize[]>("screens_set", { project, screens }, options),
 	/**  The project's theme as text for the clipboard. */
@@ -727,6 +730,8 @@ export type DesignSystem_Deserialize = {
 	libraries: Library_Deserialize[],
 	/**  Taste boards' records (D-159). */
 	tastes: Taste_Deserialize[],
+	/**  Built-in and project motions (D-160). */
+	motions: Motion_Deserialize[],
 };
 
 export type DesignSystem_Serialize = {
@@ -738,6 +743,8 @@ export type DesignSystem_Serialize = {
 	libraries: Library_Serialize[],
 	/**  Taste boards' records (D-159). */
 	tastes: Taste_Serialize[],
+	/**  Built-in and project motions (D-160). */
+	motions: Motion_Serialize[],
 };
 
 /**
@@ -980,6 +987,29 @@ export type MirrorInfo = {
 	frame: string,
 	width: number | null,
 	height: number | null,
+};
+
+/**  One named animation: the body of an `@keyframes` rule, every declaration validated. */
+export type Motion = Motion_Serialize | Motion_Deserialize;
+
+/**  One named animation: the body of an `@keyframes` rule, every declaration validated. */
+export type Motion_Deserialize = {
+	name: string,
+	/**  `from{…} 50%{…} to{…}`: the inside of `@keyframes name { … }`, normalized. */
+	keyframes: string,
+	/**  What it is for, in a few words (built-ins carry one). */
+	note?: string,
+	builtin?: boolean,
+};
+
+/**  One named animation: the body of an `@keyframes` rule, every declaration validated. */
+export type Motion_Serialize = {
+	name: string,
+	/**  `from{…} 50%{…} to{…}`: the inside of `@keyframes name { … }`, normalized. */
+	keyframes: string,
+	/**  What it is for, in a few words (built-ins carry one). */
+	note: string,
+	builtin: boolean,
 };
 
 export type NodeChange = {

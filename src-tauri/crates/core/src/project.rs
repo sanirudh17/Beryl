@@ -170,6 +170,7 @@ pub const PROJECT_MAPS: &[&str] = &[
     "pins",
     "rules",
     "libraries",
+    "motions",
 ];
 
 impl ProjectDoc {
@@ -653,6 +654,17 @@ impl Project {
         self.page(page_id)?;
         let owner = author_of(origin).to_owned();
         let marks = self.override_marks(page_id, req);
+        // `@keyframes` in written HTML become project motions rather than being dropped (D-160).
+        let found: Vec<(String, crate::motion::Motion)> = req
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                ops::Op::InsertHtml { html, .. } | ops::Op::ReplaceHtml { html, .. } if html.contains("@keyframes") => Some(crate::motion::in_html(html)),
+                _ => None,
+            })
+            .flatten()
+            .map(|m| (m.name.clone(), m))
+            .collect();
         let result = {
             let claims = ClaimView(&self.pdoc, now);
             let page = self.pages.get_mut(page_id).expect("loaded above");
@@ -680,6 +692,9 @@ impl Project {
             };
             self.after_write(page_id, &ch, origin)?;
             self.after_instance_edits(page_id, req, &result, &marks, origin)?;
+            if !found.is_empty() {
+                self.put_entries("motions", &found, &[], origin)?;
+            }
         }
         if let Some(m) = &req.mutation_id {
             self.mutations.insert(m.clone(), (now, result.clone()));
@@ -1971,7 +1986,35 @@ impl Project {
 
     /// The design CSS frames get: tokens, then component states.
     pub fn design_css(&self) -> String {
-        format!("{}{}", self.tokens_css(), comp::states_css(&self.components()))
+        format!("{}{}{}", self.tokens_css(), comp::states_css(&self.components()), crate::motion::css(&self.motions()))
+    }
+
+    // ---------- motion (step 11, D-160) ----------
+
+    /// The project's own motions (built-ins are not stored).
+    pub fn motions(&self) -> Vec<crate::motion::Motion> {
+        let mut v: Vec<crate::motion::Motion> = self.entries("motions").unwrap_or_default();
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v
+    }
+
+    /// Built-ins, then the project's (which replace a built-in of the same name).
+    pub fn all_motions(&self) -> Vec<crate::motion::Motion> {
+        let own = self.motions();
+        let mut all: Vec<_> = crate::motion::builtins().into_iter().filter(|b| !own.iter().any(|m| m.name == b.name)).collect();
+        all.extend(own);
+        all
+    }
+
+    pub fn put_motion(&mut self, name: &str, keyframes: &str, note: &str, origin: &str) -> Result<crate::motion::Motion> {
+        let keyframes = crate::motion::normalize(name, keyframes).map_err(ProjectError::Invalid)?;
+        let m = crate::motion::Motion { name: name.to_owned(), keyframes, note: note.trim().to_owned(), builtin: false };
+        self.put_entry("motions", name, &m, origin)?;
+        Ok(m)
+    }
+
+    pub fn remove_motion(&mut self, name: &str, origin: &str) -> Result<()> {
+        self.remove_entry("motions", name, origin)
     }
 
     // ---------- design memory (step 10, D-157) ----------

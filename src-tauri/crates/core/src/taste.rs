@@ -1202,6 +1202,44 @@ pub fn board(t: &Taste) -> Vec<Piece> {
         });
     }
 
+    // Motion: the taste's ease playing in loops (built-in motions, D-160). Still on the canvas until
+    // the frame is selected.
+    {
+        let (dur, timing) = ease.split_once(' ').unwrap_or((ease.as_str(), "ease-out"));
+        let ms = dur.strip_suffix("ms").and_then(|d| d.trim().parse::<f64>().ok()).unwrap_or(160.0).clamp(80.0, 900.0);
+        let timing = timing.trim();
+        let demo = |title: &str, inner: String| {
+            format!(r#"<div style="display: flex; flex-direction: column; gap: 10px; flex: 1 1 0; min-width: 0">{}<div style="display: flex; align-items: center; justify-content: center; height: 96px; border-radius: {radius}; background: {panel}; box-shadow: inset 0 0 0 1px {line}; overflow: hidden">{inner}</div></div>"#, label(title))
+        };
+        let entrance = demo(
+            "Entrance",
+            format!(r#"<div style="width: 96px; height: 48px; border-radius: {radius}; background: {ground}; box-shadow: inset 0 0 0 1px {line}; animation: rise {}ms {timing} infinite both"></div>"#, (ms * 8.0).round()),
+        );
+        let press = demo(
+            "Press",
+            format!(r#"<div style="display: flex; align-items: center; height: 36px; padding: 0 16px; border-radius: {radius}; background: {accent}; color: {on_accent}; font: 500 13px/1 {}; animation: pulse {}ms {timing} infinite both">Save</div>"#, font(&sans), (ms * 6.0).round()),
+        );
+        let progress = demo(
+            "Progress",
+            format!(r#"<div style="width: 70%; height: 6px; border-radius: 3px; background: {line}; overflow: hidden"><div style="height: 100%; background: {accent}; transform-origin: left; animation: bar {}ms {timing} infinite both"></div></div>"#, (ms * 10.0).round()),
+        );
+        let loading = demo(
+            "Loading",
+            format!(r#"<div style="width: 70%; height: 12px; border-radius: 6px; background: linear-gradient(90deg, {line} 0%, {panel} 50%, {line} 100%); background-size: 200% 100%; animation: shimmer {}ms linear infinite"></div>"#, (ms * 9.0).round()),
+        );
+        let note = if t.motion.is_empty() { String::new() } else { format!(" · {}", t.motion.join(" · ")) };
+        pieces.push(Piece {
+            name: format!("Motion · {} · {}", ease, t.name),
+            w: 640.0,
+            h: 196.0,
+            ground: canvas.into(),
+            html: format!(
+                r#"<div style="display: flex; flex-direction: column; gap: 16px; padding: 24px">{}<div style="display: flex; gap: 12px">{entrance}{press}{progress}{loading}</div></div>"#,
+                label(&format!("Ease {ease}{note}. Select the frame to play."))
+            ),
+        });
+    }
+
     // Application: the taste somewhere the source never went, from values and rules only.
     let toggle = |on: bool| {
         format!(

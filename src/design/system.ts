@@ -16,6 +16,7 @@ import {
 import { inTauri } from '../state/settings'
 import { statesCss } from './componentEngine'
 import { type Component, type Library, previewComponentList } from './components'
+import { BUILTIN_MOTIONS, type Motion, motionsCss } from './motion'
 import { previewTastes, type Taste } from './taste'
 
 export type { Screen, Token, TypeStyle }
@@ -27,6 +28,7 @@ export interface DesignSystem {
   components: Component[]
   libraries: Library[]
   tastes: Taste[]
+  motions: Motion[]
 }
 
 export const DEFAULT_SCREENS: Screen[] = [
@@ -127,10 +129,11 @@ const previewSystem = (p: string): DesignSystem => {
   return {
     tokens,
     screens: m.screens ?? DEFAULT_SCREENS,
-    css: tokensCss(tokens) + statesCss(components),
+    css: tokensCss(tokens) + statesCss(components) + motionsCss(BUILTIN_MOTIONS),
     components,
     libraries: [],
     tastes: [...previewTastes(p)].sort((a, b) => a.name.localeCompare(b.name)),
+    motions: BUILTIN_MOTIONS,
   }
 }
 
@@ -208,7 +211,15 @@ export async function changeDesign<T>(project: string, f: () => Promise<T>): Pro
   return out
 }
 
-const EMPTY: DesignSystem = { tokens: [], screens: DEFAULT_SCREENS, css: '', components: [], libraries: [], tastes: [] }
+const EMPTY: DesignSystem = {
+  tokens: [],
+  screens: DEFAULT_SCREENS,
+  css: '',
+  components: [],
+  libraries: [],
+  tastes: [],
+  motions: BUILTIN_MOTIONS,
+}
 
 /** The design system of a project (empty until it loads). */
 export function useSystem(project: string | null | undefined): DesignSystem {

@@ -18,6 +18,7 @@ import { Segmented } from '../ui/kit'
 import { ComponentSection } from './ComponentPanel'
 import { FontPicker } from './FontPicker'
 import { ColorField, NumField, Prop, Row, Section, TextField } from './fields'
+import { MotionSection } from './MotionSection'
 import { FrameSystem, TextStyleField } from './System'
 
 const COMPUTED = [
@@ -270,6 +271,8 @@ export function Design() {
           />
         </Section>
       )}
+
+      {!isTopFrame && <MotionSection declared={declared.animation} onCommit={set('animation')} />}
 
       {!many && <Declarations ids={ids} node={n} />}
     </div>

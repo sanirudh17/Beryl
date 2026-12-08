@@ -631,9 +631,8 @@ fn collect_rules(sheets: &[String], notes: &mut Notes) -> Vec<Rule> {
                 CssRule::Media(_) => {
                     notes.rules.insert("@media (frames are a fixed size; set styles directly)".into());
                 }
-                CssRule::Keyframes(_) => {
-                    notes.rules.insert("@keyframes (frames are static)".into());
-                }
+                // Kept as project motions by Project::apply_ops (D-160).
+                CssRule::Keyframes(_) => {}
                 CssRule::FontFace(_) => {
                     notes.rules.insert("@font-face (upload fonts to the project instead)".into());
                 }

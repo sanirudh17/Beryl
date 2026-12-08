@@ -22,6 +22,8 @@ export type ToFrame =
   | { t: 'fonts'; faces: { family: string; weight: string; style: string; data: ArrayBuffer }[] }
   | { t: 'tokens'; css: string }
   | { t: 'live'; on: boolean }
+  /** Still frames (D-160): a frame plays its motion while selected and holds it 1 s after it settles otherwise. */
+  | { t: 'play'; on: boolean }
 
 /** Messages from a frame to the canvas. */
 export type FromFrame =
@@ -427,8 +429,17 @@ export function frameRuntime(): void {
       frameId = m.frame as string
       for (const id of [...els.keys()]) drop(id)
       apply(m.nodes as N[], [])
-    } else if (m.t === 'patch') apply(m.put as N[], m.del as string[])
-    else if (m.t === 'preview') {
+      hold()
+    } else if (m.t === 'patch') {
+      apply(m.put as N[], m.del as string[])
+      hold()
+    } else if (m.t === 'play') {
+      playing = !!m.on
+      if (playing) {
+        clearTimeout(holdTimer)
+        for (const a of document.getAnimations()) a.play()
+      } else hold()
+    } else if (m.t === 'preview') {
       const el = els.get(m.id as string)
       const n = nodes.get(m.id as string)
       if (el && n) {
@@ -462,6 +473,7 @@ export function frameRuntime(): void {
       if (tag.textContent !== m.css) {
         tag.textContent = m.css as string
         measure()
+        hold()
       }
     } else if (m.t === 'fonts') {
       // Faces arrive as bytes: the frame itself never fetches anything.
@@ -483,6 +495,20 @@ export function frameRuntime(): void {
   })
   // A design on the canvas is a picture: nothing in it takes focus until a text is edited.
   document.body.inert = true
+
+  // Still frames (D-160): unselected frames let motion settle for a second, then hold it, so a
+  // canvas full of animated frames costs nothing while idle. Selecting a frame plays it.
+  let playing = false
+  let holdTimer = 0
+  function hold() {
+    clearTimeout(holdTimer)
+    if (playing) return
+    holdTimer = window.setTimeout(() => {
+      if (playing) return
+      for (const a of document.getAnimations()) a.pause()
+      for (const v of document.querySelectorAll('video,audio')) (v as HTMLMediaElement).pause()
+    }, 1000)
+  }
   post({ t: 'ready' })
 }
 

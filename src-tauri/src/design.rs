@@ -42,6 +42,8 @@ pub struct DesignSystem {
     pub libraries: Vec<Library>,
     /// Taste boards' records (D-159).
     pub tastes: Vec<beryl_core::taste::Taste>,
+    /// Built-in and project motions (D-160).
+    pub motions: Vec<beryl_core::motion::Motion>,
 }
 
 #[tauri::command]
@@ -55,8 +57,28 @@ pub fn design_system(ws: Ws<'_>, project: String) -> Result<DesignSystem, String
             components: p.components(),
             libraries: p.libraries(),
             tastes: p.tastes(),
+            motions: p.all_motions(),
         })
     })
+}
+
+/// Adds or replaces a project motion: `keyframes` is the body of an `@keyframes` rule.
+#[tauri::command]
+#[specta::specta]
+pub fn motion_put(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, name: String, keyframes: String, note: Option<String>) -> Result<beryl_core::motion::Motion, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let m = ws.with(&project, |p| p.put_motion(&name, &keyframes, note.as_deref().unwrap_or(""), USER))?;
+    changed(&app, &project, "motions");
+    Ok(m)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn motion_remove(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, name: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.remove_motion(&name, USER))?;
+    changed(&app, &project, "motions");
+    Ok(())
 }
 
 /// Adds or edits a token (`was` names it before a rename).

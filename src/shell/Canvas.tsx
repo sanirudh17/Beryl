@@ -43,6 +43,7 @@ import { useDoc } from '../doc/store'
 import { placeComponent } from '../panels/ComponentPanel'
 import { useUi } from '../state/ui'
 import { firstVisit } from '../state/workspace'
+import { canDropTaste, TasteDropCard, tasteSource, useTasteDrop } from './TasteDrop'
 
 const NONE: string[] = []
 const GRID = 20
@@ -268,14 +269,25 @@ export function Canvas({
         ...(inset ? { left: inset.left, right: inset.right, top: inset.y, bottom: inset.y } : null),
       }}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('application/x-beryl-component')) {
+        if (e.dataTransfer.types.includes('application/x-beryl-component') || canDropTaste(e.dataTransfer)) {
           e.preventDefault()
           e.dataTransfer.dropEffect = 'copy'
         }
       }}
       onDrop={(e) => {
         const cid = e.dataTransfer.getData('application/x-beryl-component')
-        if (!cid) return
+        if (!cid) {
+          // A picture, a video or a link: offer to extract its taste (D-160).
+          const source = tasteSource(e.dataTransfer)
+          if (!source) return
+          e.preventDefault()
+          const l = local(e)
+          const r = ref.current?.getBoundingClientRect()
+          useTasteDrop
+            .getState()
+            .offer({ x: Math.min(l.x, (r?.width ?? 1e4) - 296), y: Math.min(l.y, (r?.height ?? 1e4) - 200) }, source)
+          return
+        }
         e.preventDefault()
         // The deepest layer under the drop that can hold it (D-158).
         const w = world(e)
@@ -367,6 +379,7 @@ export function Canvas({
         }}
       />
       <PresenceLayer />
+      <TasteDropCard />
       {showRulers && (
         <Rulers left={viewport.left} right={viewport.right} top={viewport.top} width={size.w} height={size.h} />
       )}

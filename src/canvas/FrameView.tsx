@@ -95,6 +95,7 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
   const live = useLive((s) => s.boxes.get(id))
   const editingHere = useSel((s) => (s.editing ? useDoc.getState().nodes.get(s.editing)?.root === id : false))
   const liveHere = useUi((s) => s.liveFrame === id)
+  const selectedHere = useSel((s) => s.ids.some((x) => x === id || useDoc.getState().nodes.get(x)?.root === id))
 
   useEffect(() => {
     const iframe = ref.current
@@ -223,6 +224,10 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
     windows.get(id)?.postMessage({ t: 'live', on: liveHere } satisfies ToFrame, '*')
     if (liveHere) ref.current?.focus()
   }, [id, liveHere])
+
+  useEffect(() => {
+    windows.get(id)?.postMessage({ t: 'play', on: selectedHere || liveHere } satisfies ToFrame, '*')
+  }, [id, selectedHere, liveHere])
 
   if (!node) return null
   const box = live ?? toBox(node.frame)

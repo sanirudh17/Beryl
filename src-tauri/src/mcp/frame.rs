@@ -26,7 +26,7 @@ pub struct FrameDoc {
 pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<FrameDoc, String> {
     let ws = app.state::<Arc<Workspace>>();
     let (body, b, project_dir, tokens) = ws.with(project, |p| {
-        let tokens = p.design_css();
+        let tokens = format!("{}{}", p.design_css(), beryl_core::motion::SETTLED_CSS);
         let pg = p.page(page)?;
         let node = pg.node(frame).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no layer {frame}")))?;
         let b = node.frame.ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{frame} is not a frame")))?;

@@ -301,6 +301,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             board::task_reserve,
             design::design_system,
             design::token_put,
+            design::motion_put,
+            design::motion_remove,
             design::token_remove,
             design::screens_set,
             design::theme_copy,

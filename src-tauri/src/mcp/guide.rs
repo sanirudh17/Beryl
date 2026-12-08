@@ -124,7 +124,7 @@ Build components the way a mature component library does, with real anatomy and 
 
 const MOTION: &str = r#"# Motion
 
-Designs are static here, but prototypes and specs describe motion. When you specify it:
+Frames can move (D-160): set a layer's `animation` to a motion from `list_motions` (built-ins: fade-in, rise, scale-in, slide-in, pulse, float, spin, blink, shimmer, wiggle, bar), e.g. `animation: rise 320ms cubic-bezier(.22,1,.36,1) both`, or write `@keyframes` in a `<style>` block (kept as project motions; `add_motion` adds one directly). Unselected frames hold their motion a second after it settles, and screenshots show the settled end state, so a loop never makes a capture blurry. When you add motion:
 
 - Motion explains a change; it is never decoration. If nothing changed, nothing moves.
 - Durations: 120–200 ms for hovers and small state changes, 200–300 ms for panels and dialogs, never over 400 ms for UI.
