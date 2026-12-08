@@ -16,7 +16,15 @@ import { layerName, type NodeData, styleOf } from '../doc/types'
 import { I } from '../ui/icons'
 import { Segmented } from '../ui/kit'
 import { ComponentSection } from './ComponentPanel'
-import { AlignFields, Constraints, EffectsSection, FillField, Resizing } from './DesignExtras'
+import {
+  AlignFields,
+  CombineSection,
+  Constraints,
+  EffectsSection,
+  FillField,
+  Resizing,
+  VectorSection,
+} from './DesignExtras'
 import { FontPicker } from './FontPicker'
 import { ColorField, NumField, Prop, Row, Section, TextField } from './fields'
 import { MotionSection } from './MotionSection'
@@ -125,6 +133,9 @@ export function Design() {
       </div>
 
       {!many && !isTopFrame && <ComponentSection node={n} />}
+
+      {many && <CombineSection ids={ids} />}
+      {!many && n.kind === 'svg' && <VectorSection id={first} />}
 
       {isTopFrame && !many ? <FrameBoxSection node={n} /> : <SizeSection ids={ids} node={n} declared={declared} />}
       {!many && !isTopFrame && declared.position === 'absolute' && (

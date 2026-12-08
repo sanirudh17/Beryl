@@ -400,7 +400,15 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
       }
       break
     }
-    case 'replace_html':
+    case 'replace_html': {
+      // The preview replaces a vector's markup in place (edited anchors, fill, stroke; D-161).
+      const n = need(op.id)
+      if (n.kind === 'svg' && /^<svg[\s>]/i.test(op.html.trim())) {
+        n.svg = op.html.trim()
+        result.changed.push(op.id)
+      }
+      break
+    }
     case 'set_material':
       break
   }

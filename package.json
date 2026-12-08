@@ -49,6 +49,7 @@
     "@tauri-apps/api": "^2.13.0",
     "cmdk": "^1.1.1",
     "geist": "^1.9.2",
+    "polygon-clipping": "^0.15.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

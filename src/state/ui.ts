@@ -37,6 +37,9 @@ interface UiState {
   leftTab: LeftTab
   /** The frame whose working controls respond to the pointer and keyboard (D-158). */
   liveFrame: string | null
+  /** The vector whose anchors are being edited (D-161). */
+  pathEditing: string | null
+  setPathEditing: (id: string | null) => void
   rightTab: RightTab
   settingsOpen: boolean
   settingsSection: SettingsSection
@@ -83,6 +86,8 @@ export const useUi = create<UiState>((set) => {
     setTool: (tool) => set({ tool }),
     setLeftTab: (leftTab) => set({ leftTab }),
     liveFrame: null,
+    pathEditing: null,
+    setPathEditing: (pathEditing) => set({ pathEditing }),
     setLiveFrame: (liveFrame) => set({ liveFrame }),
     setRightTab: (rightTab) => set({ rightTab }),
     openSettings: (section) =>

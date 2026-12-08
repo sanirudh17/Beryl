@@ -92,6 +92,10 @@ ibelick/skills — https://github.com/ibelick/skills — MIT
   numeric rules, and the board's pieces) in src-tauri/crates/core/src/taste.rs, and measure.mjs's
   page digest, consent click and palette k-means in src-tauri/src/taste.rs and taste.rs (core).
 
+polygon-clipping — https://github.com/mfogel/polygon-clipping — MIT
+  Copyright (c) 2018 Mike Fogel; portions (c) 2016 Alexander Milevski (w8r/martinez).
+  Used (step 11, D-161) for boolean operations on shapes in src/canvas/vector.ts.
+
 Bundled icon sets (src-tauri/assets/icons/, built by scripts/build-icons.mjs), offered to agents:
   Lucide — https://lucide.dev — ISC. Copyright (c) Lucide Contributors; parts (c) Cole Bemis (Feather, MIT).
   Tabler Icons — https://tabler.io/icons — MIT. Copyright (c) 2020-2026 Paweł Kuna.

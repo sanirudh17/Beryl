@@ -5,11 +5,15 @@
  * layers; gradient fills; effects (shadow, blur, backdrop blur, filters, blend mode).
  */
 
-import { worldRect } from '../canvas/selection'
+import { useState } from 'react'
+import { combine } from '../canvas/Pen'
+import { rootOf, worldRect } from '../canvas/selection'
+import type { BoolOp } from '../canvas/vector'
 import { useDoc } from '../doc/store'
 import { styleOf } from '../doc/types'
+import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Segmented } from '../ui/kit'
+import { Button, Segmented } from '../ui/kit'
 import { Choice, ColorField, NumField, Prop, Row, Section, TextField } from './fields'
 
 type Set = (prop: string) => (val: string | null) => void
@@ -535,6 +539,98 @@ export function EffectsSection({ declared, set }: { declared: Record<string, str
           onChange={(v) => set('mix-blend-mode')(v === 'normal' ? null : v)}
         />
       </Prop>
+    </Section>
+  )
+}
+
+// ---------- vectors and booleans ----------
+
+const BOOLS: { op: BoolOp; label: string }[] = [
+  { op: 'union', label: 'Union' },
+  { op: 'subtract', label: 'Subtract' },
+  { op: 'intersect', label: 'Intersect' },
+  { op: 'exclude', label: 'Exclude' },
+]
+
+export function CombineSection({ ids }: { ids: string[] }) {
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <Section title="Combine">
+      <div className="grid grid-cols-2 gap-1.5">
+        {BOOLS.map((b) => (
+          <Button
+            key={b.op}
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setError(null)
+              combine(b.op, ids).catch((e) => setError(String(e instanceof Error ? e.message : e)))
+            }}
+          >
+            {b.label}
+          </Button>
+        ))}
+      </div>
+      {error && (
+        <p role="alert" className="mt-2 text-[11.5px] leading-[16px] text-danger">
+          {error}
+        </p>
+      )}
+    </Section>
+  )
+}
+
+/** Fill and stroke of a vector, on its root `<svg>` (paths inherit them). */
+export function VectorSection({ id }: { id: string }) {
+  const n = useDoc((s) => s.nodes.get(id))
+  if (!n?.svg) return null
+  const tpl = document.createElement('template')
+  tpl.innerHTML = n.svg
+  const svg = tpl.content.querySelector('svg')
+  if (!svg) return null
+  const attr = (k: string) => svg.getAttribute(k) ?? undefined
+  const write = (k: string, v: string | null) => {
+    const frame = rootOf(useDoc.getState().nodes, id)
+    if (!frame) return
+    if (v === null) svg.removeAttribute(k)
+    else svg.setAttribute(k, v)
+    void useDoc.getState().ops(frame, [{ op: 'replace_html', id, html: svg.outerHTML }])
+  }
+  const paths = svg.querySelectorAll('path').length
+  return (
+    <Section title="Vector">
+      <ColorField
+        label="Fill"
+        value={attr('fill') === 'none' ? undefined : attr('fill')}
+        computed={false}
+        onCommit={(v) => write('fill', v ?? 'none')}
+      />
+      <ColorField
+        label="Stroke"
+        value={attr('stroke') === 'none' ? undefined : attr('stroke')}
+        computed={false}
+        onCommit={(v) => write('stroke', v)}
+      />
+      <NumField
+        label="Stroke"
+        ariaLabel="Stroke width"
+        min={0}
+        step={0.5}
+        value={attr('stroke-width')}
+        placeholder="1"
+        onCommit={(v) => write('stroke-width', v ? String(Number.parseFloat(v)) : null)}
+      />
+      {paths === 1 && (
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={I.pen}
+          className="w-full"
+          onClick={() => useUi.getState().setPathEditing(id)}
+        >
+          Edit points
+        </Button>
+      )}
     </Section>
   )
 }

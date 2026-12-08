@@ -481,6 +481,11 @@ export function doubleClick(p: Pt) {
   const path = hitPath(p.x, p.y)
   if (!path.length) return
   const current = sel.ids.find((id) => path.includes(id)) ?? null
+  // A selected vector opens its anchors (D-161).
+  if (current && nodes.get(current)?.kind === 'svg' && !nodes.get(current)?.locked) {
+    useUi.getState().setPathEditing(current)
+    return
+  }
   const next = current && nodes.get(current)?.kind === 'text' ? current : (deeper(path, current) ?? current)
   if (!next) return
   sel.set([next])

@@ -35,6 +35,7 @@ import {
 import { pickSelection } from '../canvas/grab'
 import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
+import { PathEditor, PenLayer } from '../canvas/Pen'
 import { PresenceLayer } from '../canvas/PresenceLayer'
 import { Rulers } from '../canvas/Rulers'
 import { hitPath, useSel } from '../canvas/selection'
@@ -380,6 +381,8 @@ export function Canvas({
         }}
       />
       <EditBars />
+      <PenLayer />
+      <PathEditor />
       <PresenceLayer />
       <TasteDropCard />
       {showRulers && (
