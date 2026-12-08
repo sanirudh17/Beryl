@@ -72,6 +72,7 @@ function frame(id: string, name: string, order: string, box: NodeData['frame'], 
     locked: false,
     frame: box,
     mat: [],
+    link: [],
   }
 }
 

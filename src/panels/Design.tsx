@@ -17,6 +17,7 @@ import { I } from '../ui/icons'
 import { Segmented } from '../ui/kit'
 import { FontPicker } from './FontPicker'
 import { ColorField, NumField, Prop, Row, Section, TextField } from './fields'
+import { FrameSystem, TextStyleField } from './System'
 
 const COMPUTED = [
   'display',
@@ -206,6 +207,7 @@ export function Design() {
 
       {isText && (
         <Section title="Text">
+          <TextStyleField value={declared.font} onApply={(s) => void setStyles(ids, s)} />
           <FontPicker value={v('font-family').value} onCommit={set('font-family')} />
           <Row>
             <NumField
@@ -302,6 +304,7 @@ function FrameBoxSection({ node }: { node: NodeData }) {
         <NumField label="W" unit="" min={1} value={String(b.w)} onPreview={prev('w')} onCommit={done('w')} />
         <NumField label="H" unit="" min={1} value={String(b.h)} onPreview={prev('h')} onCommit={done('h')} />
       </Row>
+      <FrameSystem node={node} />
     </Section>
   )
 }

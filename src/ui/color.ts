@@ -183,3 +183,62 @@ export function toneGrey(hex: string, tone: ToneName): string {
   const edge = Math.min(o.l, 1 - o.l) / 0.15
   return oklchToHex({ l: o.l, c: t.chroma * Math.min(1, edge + 0.35), h: t.hue })
 }
+
+// ---------- the OKLCH picker (D-156) ----------
+
+export type Oklcha = Oklch & { a: number }
+
+/** True when an OKLCH colour sits inside sRGB (the picker shades the rest). */
+export function oklchInGamut({ l, c, h }: Oklch): boolean {
+  const rad = (h * Math.PI) / 180
+  return inGamut(oklabToLinear([l, c * Math.cos(rad), c * Math.sin(rad)]))
+}
+
+const num = (s: string | undefined, pct = 1) => {
+  if (s === undefined) return Number.NaN
+  const t = s.trim()
+  return t.endsWith('%') ? (Number.parseFloat(t) / 100) * pct : Number.parseFloat(t)
+}
+
+/** Reads `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()/rgba()` and `oklch()` into OKLCH + alpha. */
+export function parseColor(css: string): Oklcha | null {
+  const v = css.trim().toLowerCase()
+  let m = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(v)
+  if (m) {
+    let h = m[1] as string
+    if (h.length <= 4) h = [...h].map((c) => c + c).join('')
+    const a = h.length === 8 ? Number.parseInt(h.slice(6), 16) / 255 : 1
+    return { ...hexToOklch(`#${h.slice(0, 6)}`), a }
+  }
+  m = /^oklch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+)(?:deg)?\s*(?:\/\s*([\d.]+%?))?\s*\)$/.exec(v)
+  if (m) {
+    const lightness = num(m[1])
+    const c = (m[2] as string).endsWith('%') ? num(m[2], 0.4) : num(m[2])
+    const out = { l: lightness, c, h: num(m[3]) % 360, a: m[4] ? num(m[4]) : 1 }
+    return [out.l, out.c, out.h, out.a].every(Number.isFinite) ? out : null
+  }
+  m = /^rgba?\(\s*([\d.]+%?)[\s,]+([\d.]+%?)[\s,]+([\d.]+%?)\s*(?:[,/]\s*([\d.]+%?))?\s*\)$/.exec(v)
+  if (m) {
+    const ch = [m[1], m[2], m[3]].map((x) => ((x as string).endsWith('%') ? num(x) : num(x) / 255))
+    if (!ch.every(Number.isFinite)) return null
+    return { ...hexToOklch(toHex(ch as unknown as Rgb)), a: m[4] ? num(m[4]) : 1 }
+  }
+  return null
+}
+
+const round = (v: number, d: number) => Number(v.toFixed(d))
+
+/** `oklch(L C H)` with an alpha only when it is not 1. */
+export function formatOklch({ l, c, h, a }: Oklcha): string {
+  const body = `${round(l, 3)} ${round(c, 3)} ${round(c < 1e-4 ? 0 : h, 1)}`
+  return a < 1 ? `oklch(${body} / ${round(a, 2)})` : `oklch(${body})`
+}
+
+/** `#rrggbb`, or `#rrggbbaa` when translucent; out-of-gamut colours lose chroma first. */
+export function formatHex({ l, c, h, a }: Oklcha): string {
+  const hex = oklchToHex({ l, c, h })
+  if (a >= 1) return hex
+  return `${hex}${Math.round(Math.min(1, Math.max(0, a)) * 255)
+    .toString(16)
+    .padStart(2, '0')}`
+}

@@ -25,15 +25,17 @@ pub struct FrameDoc {
 /// what the browser sees back to ids.
 pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<FrameDoc, String> {
     let ws = app.state::<Arc<Workspace>>();
-    let (body, b, project_dir) = ws.with(project, |p| {
+    let (body, b, project_dir, tokens) = ws.with(project, |p| {
+        let tokens = p.tokens_css();
         let pg = p.page(page)?;
         let node = pg.node(frame).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no layer {frame}")))?;
         let b = node.frame.ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{frame} is not a frame")))?;
-        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, PathBuf::from(p.info().path)))
+        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, PathBuf::from(p.info().path), tokens))
     })?;
     let body = assets::resolve_beryl_assets(&project_dir, &body);
     let render_assets = app.state::<Arc<Mcp>>().assets();
-    let lower = body.to_ascii_lowercase();
+    // Fonts the body or its tokens name.
+    let lower = format!("{body} {tokens}").to_ascii_lowercase();
     let mut faces = String::new();
     for f in &render_assets.fonts {
         if f.family == "Inter" || lower.contains(&f.family.to_ascii_lowercase()) {
@@ -55,7 +57,7 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
         }
     }
     let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{faces}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}}</style></head><body>{body}</body></html>",
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{faces}{tokens}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}}</style></head><body>{body}</body></html>",
         render_assets.base_css
     );
     Ok(FrameDoc { html, w: b.w, h: b.h })

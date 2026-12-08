@@ -10,6 +10,7 @@ import { AskDialog, useMcpBridge } from '../agents/bridge'
 import { ensureTaskRunner } from '../agents/taskRunner'
 import { grabSelection } from '../canvas/grab'
 import { ensureCollab } from '../collab/store'
+import { ensureDesign } from '../design/system'
 import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
@@ -111,6 +112,7 @@ export function Shell() {
     // Agents on the canvas and the task board run whether or not the dock is open (BUILD §9).
     ensureTaskRunner()
     ensureCollab()
+    void ensureDesign()
   }, [])
   const home = useWorkspace((s) => s.ready && s.activeId === null)
   const activeId = useWorkspace((s) => s.activeId)

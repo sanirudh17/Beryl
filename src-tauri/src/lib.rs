@@ -6,6 +6,7 @@ pub mod agents;
 pub mod appearance;
 pub mod board;
 pub mod collab;
+pub mod design;
 pub mod documents;
 pub mod harness;
 pub mod mcp;
@@ -293,6 +294,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             board::task_place,
             board::task_assign,
             board::task_reserve,
+            design::design_system,
+            design::token_put,
+            design::token_remove,
+            design::screens_set,
+            design::theme_copy,
+            design::theme_paste,
             board::task_settle,
             board::claims_list,
             collab::room_state,

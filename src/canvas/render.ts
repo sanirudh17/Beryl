@@ -6,6 +6,7 @@
  */
 
 import { commands } from '../bindings'
+import { tokenFamilies, useDesign } from '../design/system'
 import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
 import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily } from './fonts'
@@ -44,8 +45,15 @@ export async function frameDocument(frameId: string): Promise<{ html: string; w:
   if (!project || !pageId) throw new Error('no document open')
   const box = frameBox(nodes.get(frameId))
   const body = await backend.html(project.id, pageId, frameId, false)
-  const fonts = await fontFaces(body)
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${BASE_CSS}body>*:first-child{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}</style></head><body>${body}</body></html>`
+  const system = useDesign.getState().byProject[project.id]
+  const tokens = system?.css ?? ''
+  const fonts = await fontFaces(
+    body +
+      tokenFamilies(system?.tokens ?? [])
+        .map((f) => ` font-family: ${f};`)
+        .join(''),
+  )
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${tokens}${BASE_CSS}body>*:first-child{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden}</style></head><body>${body}</body></html>`
   return { html, w: box.w, h: box.h }
 }
 

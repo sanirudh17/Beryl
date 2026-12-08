@@ -309,6 +309,9 @@ impl CollabManager {
                         if maps.iter().any(|m| m == "tasks" || m == "claims") {
                             crate::board::changed(&app, &project_id);
                         }
+                        for m in maps.iter().filter(|m| crate::design::MAPS.contains(&m.as_str())) {
+                            crate::design::changed(&app, &project_id, m);
+                        }
                         if maps.iter().any(|m| m == "pages") {
                             let _ = app.emit_to(
                                 "main",

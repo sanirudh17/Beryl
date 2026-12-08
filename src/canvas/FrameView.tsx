@@ -7,6 +7,7 @@
 
 import { memo, useEffect, useRef, useState } from 'react'
 import { commands } from '../bindings'
+import { tokenFamilies, useDesign } from '../design/system'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
 import { inTauri } from '../state/settings'
@@ -101,6 +102,8 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
     /** Sends the library faces these nodes name (and the default) that the frame lacks. */
     const sendFonts = async (nodes: NodeData[]) => {
       const want = new Set<string>([DEFAULT_FONT])
+      const project = useDoc.getState().project?.id
+      if (project) for (const f of tokenFamilies(useDesign.getState().byProject[project]?.tokens ?? [])) want.add(f)
       for (const n of nodes) {
         for (const [k, val] of n.style)
           if (k === 'font-family' || k === 'font') for (const f of familiesIn(val)) want.add(f)
@@ -120,6 +123,12 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
       }
       if (faces.length) windows.get(id)?.postMessage({ t: 'fonts', faces } satisfies ToFrame, '*')
     }
+    /** The project's tokens as custom properties (D-156). */
+    const sendTokens = () => {
+      const project = useDoc.getState().project?.id
+      const css = project ? (useDesign.getState().byProject[project]?.css ?? '') : ''
+      windows.get(id)?.postMessage({ t: 'tokens', css } satisfies ToFrame, '*')
+    }
     const init = () => {
       const w = iframe.contentWindow
       if (!w) return
@@ -132,6 +141,7 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
         windows.get(id)?.postMessage({ t: 'init', frame: id, nodes: resolved } satisfies ToFrame, '*')
       })
       void sendFonts(nodes)
+      sendTokens()
       // Shown when it first reports its layout; this only guards a frame that never does.
       setTimeout(() => setPainted(true), 600)
     }
@@ -184,10 +194,18 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
     const offFonts = useProjectFonts.subscribe(() => {
       void sendFonts(subtreeNodes(id))
     })
+    const offTokens = useDesign.subscribe((s, prev) => {
+      const project = useDoc.getState().project?.id
+      if (project && s.byProject[project] !== prev.byProject[project]) {
+        sendTokens()
+        void sendFonts(subtreeNodes(id))
+      }
+    })
     return () => {
       window.removeEventListener('message', onMessage)
       off()
       offFonts()
+      offTokens()
       windows.delete(id)
       useMeasure.getState().drop(id)
     }

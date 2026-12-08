@@ -4,6 +4,7 @@
 
 pub mod appdb;
 pub mod css;
+pub mod design;
 pub mod history;
 pub mod html;
 pub mod id;

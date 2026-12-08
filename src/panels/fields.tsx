@@ -5,7 +5,10 @@
  * Values that use a token (`var(--x)`) show as a chip until you edit them.
  */
 
+import * as Menu from '@radix-ui/react-dropdown-menu'
+import * as Popover from '@radix-ui/react-popover'
 import { useEffect, useRef, useState } from 'react'
+import { ColorPicker } from './ColorPicker'
 
 export function Row({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 gap-2.5">{children}</div>
@@ -205,16 +208,7 @@ export function NumField({
   )
 }
 
-function toHex(c: string): string | null {
-  const s = c.trim()
-  if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase()
-  if (/^#[0-9a-f]{3}$/i.test(s)) return `#${[...s.slice(1)].map((ch) => ch + ch).join('')}`.toLowerCase()
-  const m = /^rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(s)
-  if (m) return `#${[m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, '0')).join('')}`
-  return null
-}
-
-/** A colour: swatch (opens the system picker) and the written value. */
+/** A colour: swatch (opens the OKLCH picker, D-156) and the written value or its token. */
 export function ColorField({
   label,
   value,
@@ -229,63 +223,73 @@ export function ColorField({
   onCommit: (v: string | null) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const token = TOKEN.exec(value ?? '')?.[1]
-  const hex = toHex(value ?? '')
-  const picked = useRef<string | null>(null)
   // A new value from the document replaces any picker preview.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the value changes
   useEffect(() => setDraft(null), [value])
   return (
-    <div className="flex h-[30px] min-w-0 items-center gap-1.5 rounded-control bg-surface-2 pr-2 pl-1 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
-      <label className="relative size-5 shrink-0 cursor-pointer" title={`${label} colour`}>
-        <span
-          className="block size-5 rounded-[5px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--text)_14%,transparent)]"
-          style={{ background: draft ?? value ?? 'transparent' }}
-          aria-hidden
-        />
-        <input
-          type="color"
-          aria-label={`${label} colour`}
-          className="absolute inset-0 cursor-pointer opacity-0"
-          value={hex ?? '#000000'}
-          onInput={(e) => {
-            picked.current = e.currentTarget.value
-            setDraft(e.currentTarget.value)
-            onPreview?.(e.currentTarget.value)
-          }}
-          onChange={(e) => {
-            picked.current = e.currentTarget.value
-          }}
-          onBlur={() => {
-            if (picked.current && picked.current !== hex) onCommit(picked.current)
-            picked.current = null
-          }}
-        />
-      </label>
-      {token ? (
-        <span className="token-chip flex h-5 min-w-0 items-center truncate rounded-[5px] px-1.5 text-[11px] font-medium">
-          {token}
-        </span>
-      ) : (
-        <input
-          aria-label={label}
-          className={`t-num h-full min-w-0 flex-1 bg-transparent text-[12px] outline-none ${computed ? 'text-ink-3' : 'text-ink'}`}
-          value={draft ?? value ?? ''}
-          placeholder={`No ${label.toLowerCase()}`}
-          onChange={(e) => setDraft(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-            if (e.key === 'Escape') setDraft(null)
-          }}
-          onBlur={(e) => {
-            const v = e.currentTarget.value.trim()
-            setDraft(null)
-            if (v !== (value ?? '')) onCommit(v || null)
-          }}
-        />
-      )}
-    </div>
+    <Popover.Root
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o)
+        if (!o) setDraft(null)
+      }}
+    >
+      <div className="flex h-[30px] min-w-0 items-center gap-1.5 rounded-control bg-surface-2 pr-2 pl-1 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label={`${label} colour`}
+            title={`${label} colour`}
+            className="relative size-5 shrink-0 cursor-pointer rounded-[5px] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
+          >
+            <span
+              className="checker block size-5 rounded-[5px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--text)_14%,transparent)]"
+              style={{ background: draft ?? value ?? 'transparent' }}
+              aria-hidden
+            />
+          </button>
+        </Popover.Trigger>
+        {token ? (
+          <TokenChip name={token} onEdit={() => setOpen(true)} />
+        ) : (
+          <input
+            aria-label={label}
+            className={`t-num h-full min-w-0 flex-1 bg-transparent text-[12px] outline-none ${computed ? 'text-ink-3' : 'text-ink'}`}
+            value={draft ?? value ?? ''}
+            placeholder={`No ${label.toLowerCase()}`}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') setDraft(null)
+            }}
+            onBlur={(e) => {
+              const v = e.currentTarget.value.trim()
+              setDraft(null)
+              if (v !== (value ?? '')) onCommit(v || null)
+            }}
+          />
+        )}
+      </div>
+      <Popover.Portal>
+        <Popover.Content side="left" align="start" sideOffset={12} className="pop island z-50" data-picker-for={label}>
+          <ColorPicker
+            value={value}
+            label={label}
+            onPreview={(v) => {
+              setDraft(v)
+              onPreview?.(v)
+            }}
+            onCommit={(v) => {
+              setDraft(null)
+              if (v !== (value ?? null)) onCommit(v)
+            }}
+          />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }
 
@@ -326,5 +330,72 @@ export function TextField({
         }}
       />
     </label>
+  )
+}
+
+/** A field-styled dropdown of named choices (screen, text style, token kind). */
+export function Choice<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder = 'None',
+}: {
+  label: string
+  value: T | null
+  options: { value: T; label: string; hint?: string }[]
+  onChange: (v: T) => void
+  placeholder?: string
+}) {
+  const current = options.find((o) => o.value === value)
+  return (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <button
+          type="button"
+          aria-label={`${label}: ${current?.label ?? placeholder}`}
+          className="flex h-[30px] w-full min-w-0 items-center gap-2 rounded-control bg-surface-2 pr-1.5 pl-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] outline-none hover:shadow-[inset_0_0_0_1px_var(--border)] focus-visible:shadow-[inset_0_0_0_1px_var(--selection)] data-[state=open]:shadow-[inset_0_0_0_1px_var(--selection)]"
+        >
+          <span className={`min-w-0 flex-1 truncate text-[12px] ${current ? 'text-ink' : 'text-ink-3'}`}>
+            {current?.label ?? placeholder}
+          </span>
+          {current?.hint && <span className="t-num shrink-0 text-[11px] text-ink-3">{current.hint}</span>}
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className="shrink-0 text-ink-3">
+            <path
+              d="M2.5 3.75L5 6.25l2.5-2.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content side="bottom" align="start" sideOffset={6} className="pop glass-pop z-[60] min-w-52 p-1.5">
+          <Menu.RadioGroup value={value ?? ''} onValueChange={(v) => onChange(v as T)}>
+            {options.map((o) => (
+              <Menu.RadioItem key={o.value} value={o.value} className="menu-row">
+                <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                {o.hint && <span className="t-num shrink-0 text-[11px] text-ink-3">{o.hint}</span>}
+                <span className="w-3.5 shrink-0">
+                  <Menu.ItemIndicator>
+                    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="text-accent">
+                      <path
+                        d="M3 7.5l2.5 2.5L11 4.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </Menu.ItemIndicator>
+                </span>
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }

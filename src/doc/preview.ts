@@ -254,6 +254,7 @@ function build(el: Element, parent: string, root: string, order: string, id: () 
     locked: false,
     frame: null,
     mat: [],
+    link: [],
   }
   if (tag === 'svg') {
     out.push({ ...base, kind: 'svg', svg: el.outerHTML })
@@ -383,6 +384,20 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
       const style = new Map(n.style)
       style.set(op.property, `var(--${op.token.replace(/^--/, '')})`)
       n.style = [...style]
+      break
+    }
+    case 'set_link': {
+      for (const id of op.ids) {
+        const n = need(id)
+        const link = new Map(n.link ?? [])
+        for (const [k, v] of Object.entries(op.link)) {
+          if (!['screen', 'theme', 'taste', 'slot'].includes(k)) throw new Error(`"${k}" is not a link`)
+          if (k === 'theme' && v && v !== 'light' && v !== 'dark') throw new Error('theme is light or dark')
+          v == null || v === '' ? link.delete(k) : link.set(k, v)
+        }
+        n.link = [...link].sort(([a], [b]) => (a < b ? -1 : 1))
+        result.changed.push(id)
+      }
       break
     }
     case 'replace_html':
@@ -533,6 +548,7 @@ export const previewBackend: DocBackend = {
         locked: false,
         frame: box,
         mat: [],
+        link: [],
       })
       return id
     })

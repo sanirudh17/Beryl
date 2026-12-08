@@ -28,6 +28,7 @@ pub mod f {
     pub const FLAGS: &str = "flags";
     pub const FRAME: &str = "frame";
     pub const MAT: &str = "mat";
+    pub const LINK: &str = "link";
 }
 
 /// The tag of an anonymous text run between blocks: serialized as bare text.
@@ -138,6 +139,11 @@ pub struct NodeData {
     pub locked: bool,
     pub frame: Option<FrameBox>,
     pub mat: Vec<(String, String)>,
+    /// Design-system links, sorted by name (D-156): on a frame `screen`, `theme`, `taste`; on a
+    /// main component's root `component`; on an instance's root `instance` and `overrides`; on
+    /// a node inside an instance `src` (the main's node it mirrors); on a slot `slot`.
+    #[serde(default)]
+    pub link: Vec<(String, String)>,
 }
 
 impl NodeData {
@@ -159,6 +165,7 @@ impl NodeData {
             locked: false,
             frame: None,
             mat: Vec::new(),
+            link: Vec::new(),
         }
     }
 }
@@ -288,6 +295,7 @@ pub fn read_node<T: ReadTxn>(txn: &T, nodes: &MapRef, id: &str) -> Option<NodeDa
         locked: flags.as_ref().is_some_and(|fl| bool_of(fl.get(txn, "locked"))),
         frame,
         mat: sorted_strings(txn, sub_map(txn, &m, f::MAT)),
+        link: sorted_strings(txn, sub_map(txn, &m, f::LINK)),
     })
 }
 
@@ -425,6 +433,9 @@ pub fn write_node(txn: &mut TransactionMut, nodes: &MapRef, n: &NodeData) {
     if !n.mat.is_empty() {
         fields.push((f::MAT, In::Map(string_map(&n.mat))));
     }
+    if !n.link.is_empty() {
+        fields.push((f::LINK, In::Map(string_map(&n.link))));
+    }
     let m = nodes.insert(txn, n.id.as_str(), MapPrelim::from_iter(fields));
     if n.kind == Kind::Text {
         let t = m.insert(txn, f::TEXT, TextPrelim::new(""));
@@ -482,6 +493,11 @@ pub fn set_attr(txn: &mut TransactionMut, m: &MapRef, name: &str, value: Option<
 pub fn set_mat(txn: &mut TransactionMut, m: &MapRef, name: &str, value: Option<&str>) {
     let mat = ensure_sub(txn, m, f::MAT);
     set_str(txn, &mat, name, value);
+}
+
+pub fn set_link(txn: &mut TransactionMut, m: &MapRef, name: &str, value: Option<&str>) {
+    let link = ensure_sub(txn, m, f::LINK);
+    set_str(txn, &link, name, value);
 }
 
 pub fn set_flag(txn: &mut TransactionMut, m: &MapRef, name: &str, value: bool) {
@@ -558,5 +574,13 @@ pub fn overwrite_node(txn: &mut TransactionMut, nodes: &MapRef, n: &NodeData) {
     }
     for (k, v) in &n.mat {
         set_mat(txn, &m, k, Some(v));
+    }
+    for (k, _) in &cur.link {
+        if !n.link.iter().any(|(nk, _)| nk == k) {
+            set_link(txn, &m, k, None);
+        }
+    }
+    for (k, v) in &n.link {
+        set_link(txn, &m, k, Some(v));
     }
 }

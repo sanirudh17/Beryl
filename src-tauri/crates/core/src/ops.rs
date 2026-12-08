@@ -160,6 +160,12 @@ pub enum Op {
         ids: Vec<String>,
         material: Entries,
     },
+    /// Design-system links (D-156): `screen`, `theme` (`light` | `dark`) and `taste` on frames,
+    /// `slot` on a layer inside a main component. `null` clears one.
+    SetLink {
+        ids: Vec<String>,
+        link: Entries,
+    },
 }
 
 impl Op {
@@ -179,6 +185,7 @@ impl Op {
             Op::SetFlags { .. } => "set_flags",
             Op::ApplyToken { .. } => "apply_token",
             Op::SetMaterial { .. } => "set_material",
+            Op::SetLink { .. } => "set_link",
         }
     }
 
@@ -206,7 +213,9 @@ impl Op {
             | Op::ApplyToken { id, .. } => vec![id.as_str()],
             Op::InsertHtml { parent, .. } => vec![parent.as_str()],
             Op::Reparent { id, parent, .. } => vec![id.as_str(), parent.as_str()],
-            Op::Delete { ids } | Op::SetMaterial { ids, .. } => ids.iter().map(String::as_str).collect(),
+            Op::Delete { ids } | Op::SetMaterial { ids, .. } | Op::SetLink { ids, .. } => {
+                ids.iter().map(String::as_str).collect()
+            }
         }
     }
 }
@@ -424,6 +433,7 @@ enum Act {
     Role { id: String, v: Option<String> },
     Flag { id: String, k: &'static str, v: bool },
     Mat { id: String, k: String, v: Option<String> },
+    Link { id: String, k: String, v: Option<String> },
     Delete(String),
 }
 
@@ -485,6 +495,11 @@ fn run_acts(txn: &mut TransactionMut, nodes: &MapRef, acts: &[Act]) {
             Act::Mat { id, k, v } => {
                 if let Some(m) = map(txn, id) {
                     model::set_mat(txn, &m, k, v.as_deref());
+                }
+            }
+            Act::Link { id, k, v } => {
+                if let Some(m) = map(txn, id) {
+                    model::set_link(txn, &m, k, v.as_deref());
                 }
             }
             Act::Delete(id) => {
@@ -831,6 +846,26 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
                         return Err(e(format!("{k:?} is not a material setting")));
                     }
                     plan.acts.push(Act::Mat { id: id.clone(), k: k.clone(), v: v.clone() });
+                }
+            }
+        }
+        Op::SetLink { ids, link } => {
+            for id in ids {
+                need(sim, id)?;
+                for (k, v) in &link.0 {
+                    let v = v.as_deref().map(str::trim).filter(|v| !v.is_empty());
+                    let ok_value = |v: &str| v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+                    match (k.as_str(), v) {
+                        ("theme", Some(v)) if v != "light" && v != "dark" => {
+                            return Err(e(format!("theme is light or dark, not {v:?}")));
+                        }
+                        ("screen" | "theme" | "taste" | "slot", Some(v)) if !ok_value(v) => {
+                            return Err(e(format!("{v:?} is not a {k} id")));
+                        }
+                        ("screen" | "theme" | "taste" | "slot", _) => {}
+                        _ => return Err(e(format!("{k:?} is not a link (screen, theme, taste or slot)"))),
+                    }
+                    plan.acts.push(Act::Link { id: id.clone(), k: k.clone(), v: v.map(str::to_owned) });
                 }
             }
         }

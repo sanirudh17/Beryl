@@ -91,6 +91,7 @@ pub fn changed_fields(a: &NodeData, b: &NodeData) -> Vec<String> {
     keyed_diff("attrs", &a.attrs, &b.attrs, &mut f);
     keyed_diff("style", &a.style, &b.style, &mut f);
     keyed_diff("mat", &a.mat, &b.mat, &mut f);
+    keyed_diff("link", &a.link, &b.link, &mut f);
     f
 }
 
@@ -235,6 +236,7 @@ pub fn revert(page: &mut Page, before: &Snapshot, after: &Snapshot, origin: &str
                     n.attrs = pick_keyed(&cur.attrs, &b.attrs, &a.attrs);
                     n.style = pick_keyed(&cur.style, &b.style, &a.style);
                     n.mat = pick_keyed(&cur.mat, &b.mat, &a.mat);
+                    n.link = pick_keyed(&cur.link, &b.link, &a.link);
                     if n != *cur {
                         model::overwrite_node(txn, nodes, &n);
                     }

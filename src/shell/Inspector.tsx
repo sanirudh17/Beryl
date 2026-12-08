@@ -7,6 +7,7 @@ import { grabSelection } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
 import { Design } from '../panels/Design'
 import { Prop, Section } from '../panels/fields'
+import { SystemPanel } from '../panels/System'
 import { useSettings } from '../state/settings'
 import { type RightTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
@@ -104,11 +105,7 @@ export function Inspector() {
                   />
                 </Prop>
               </Section>
-              <div className="border-t border-hairline">
-                <Empty art={<IconTile icon={I.move} />} title="Nothing selected">
-                  Select a layer to edit its layout, fill and type.
-                </Empty>
-              </div>
+              <SystemPanel />
             </>
           )}
         </Tabs.Content>

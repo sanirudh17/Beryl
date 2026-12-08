@@ -91,6 +91,18 @@ export const commands = {
 	 *  two peers never run the same card (D-155). `stale` names a runner that has left the room.
 	 */
 	taskReserve: (project: string, id: string, runner: string, stale: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize>("task_reserve", { project, id, runner, stale }, options),
+	designSystem: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignSystem_Serialize>("design_system", { project }, options),
+	/**  Adds or edits a token (`was` names it before a rename). */
+	tokenPut: (project: string, token: Token_Deserialize, was: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Token_Serialize>("token_put", { project, token, was }, options),
+	tokenRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("token_remove", { project, name }, options),
+	screensSet: (project: string, screens: Screen_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<Screen_Serialize[]>("screens_set", { project, screens }, options),
+	/**  The project's theme as text for the clipboard. */
+	themeCopy: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("theme_copy", { project }, options),
+	/**
+	 *  Pastes a copied theme: merge keeps tokens the theme lacks, replace removes them. Returns the
+	 *  names a replace removed.
+	 */
+	themePaste: (project: string, text: string, replace: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("theme_paste", { project, text, replace }, options),
 	/**  When an agent's turn ends without `complete_task`: done if it changed the canvas, else failed. */
 	taskSettle: (project: string, id: string, owner: string, failed: boolean, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize | null>("task_settle", { project, id, owner, failed, note }, options),
 	/**  Claims still in force, for the canvas outlines. */
@@ -497,6 +509,22 @@ export type DesignPatternPayload = {
 	html: string,
 };
 
+export type DesignSystem = DesignSystem_Serialize | DesignSystem_Deserialize;
+
+export type DesignSystem_Deserialize = {
+	tokens: Token_Deserialize[],
+	screens: Screen_Deserialize[],
+	/**  The custom properties every frame gets. */
+	css: string,
+};
+
+export type DesignSystem_Serialize = {
+	tokens: Token_Serialize[],
+	screens: Screen_Serialize[],
+	/**  The custom properties every frame gets. */
+	css: string,
+};
+
 /**
  *  Node-level changes for every open view (D-008): whole nodes that were created or changed,
  *  and ids that were removed. Views key their DOM by `data-b-id` and never receive HTML.
@@ -707,6 +735,12 @@ export type NodeData_Deserialize = {
 	locked: boolean,
 	frame?: FrameBox | null,
 	mat: ([string, string])[],
+	/**
+	 *  Design-system links, sorted by name (D-156): on a frame `screen`, `theme`, `taste`; on a
+	 *  main component's root `component`; on an instance's root `instance` and `overrides`; on
+	 *  a node inside an instance `src` (the main's node it mirrors); on a slot `slot`.
+	 */
+	link?: ([string, string])[],
 };
 
 /**
@@ -731,6 +765,12 @@ export type NodeData_Serialize = {
 	locked: boolean,
 	frame: FrameBox | null,
 	mat: ([string, string])[],
+	/**
+	 *  Design-system links, sorted by name (D-156): on a frame `screen`, `theme`, `taste`; on a
+	 *  main component's root `component`; on an instance's root `instance` and `overrides`; on
+	 *  a node inside an instance `src` (the main's node it mirrors); on a slot `slot`.
+	 */
+	link: ([string, string])[],
 };
 
 export type Op = Op_Serialize | Op_Deserialize;
@@ -743,7 +783,12 @@ export type Op_Deserialize = { op: "set_styles"; id: string; styles: { [key in s
 /**  Copies a subtree (after the original by default); returns its idMap. */
 { op: "duplicate"; id: string; position?: Position | null } | { op: "delete"; ids: string[] } | { op: "rename"; id: string; name?: string | null } | { op: "set_role"; id: string; role?: string | null } | { op: "set_flags"; id: string; hidden?: boolean | null; locked?: boolean | null } | 
 /**  Sets `property: var(--token)`. */
-{ op: "apply_token"; id: string; property: string; token: string } | { op: "set_material"; ids: string[]; material: { [key in string]: string | null } };
+{ op: "apply_token"; id: string; property: string; token: string } | { op: "set_material"; ids: string[]; material: { [key in string]: string | null } } | 
+/**
+ *  Design-system links (D-156): `screen`, `theme` (`light` | `dark`) and `taste` on frames,
+ *  `slot` on a layer inside a main component. `null` clears one.
+ */
+{ op: "set_link"; ids: string[]; link: { [key in string]: string | null } };
 
 export type Op_Serialize = { op: "set_styles"; id: string; styles: { [key in string]: string | null } } | 
 /**  Plain `text` (newlines become line breaks) or formatted `runs`. */
@@ -753,7 +798,12 @@ export type Op_Serialize = { op: "set_styles"; id: string; styles: { [key in str
 /**  Copies a subtree (after the original by default); returns its idMap. */
 { op: "duplicate"; id: string; position: Position | null } | { op: "delete"; ids: string[] } | { op: "rename"; id: string; name: string | null } | { op: "set_role"; id: string; role: string | null } | { op: "set_flags"; id: string; hidden: boolean | null; locked: boolean | null } | 
 /**  Sets `property: var(--token)`. */
-{ op: "apply_token"; id: string; property: string; token: string } | { op: "set_material"; ids: string[]; material: { [key in string]: string | null } };
+{ op: "apply_token"; id: string; property: string; token: string } | { op: "set_material"; ids: string[]; material: { [key in string]: string | null } } | 
+/**
+ *  Design-system links (D-156): `screen`, `theme` (`light` | `dark`) and `taste` on frames,
+ *  `slot` on a layer inside a main component. `null` clears one.
+ */
+{ op: "set_link"; ids: string[]; link: { [key in string]: string | null } };
 
 export type OpsRequest = OpsRequest_Serialize | OpsRequest_Deserialize;
 
@@ -945,6 +995,31 @@ export type Run_Serialize = {
 	marks?: { [key in string]: string },
 };
 
+/**  A target width the design system declares (Design Studio, D-145). Frames record theirs. */
+export type Screen = Screen_Serialize | Screen_Deserialize;
+
+/**  A target width the design system declares (Design Studio, D-145). Frames record theirs. */
+export type Screen_Deserialize = {
+	id: string,
+	name: string,
+	width: number | null,
+	/**  A starting height for new frames. */
+	height: number | null,
+	/**  Sort position in the list. */
+	order?: number | null,
+};
+
+/**  A target width the design system declares (Design Studio, D-145). Frames record theirs. */
+export type Screen_Serialize = {
+	id: string,
+	name: string,
+	width: number | null,
+	/**  A starting height for new frames. */
+	height: number | null,
+	/**  Sort position in the list. */
+	order: number | null,
+};
+
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
 /**  Sent to every window when settings change, so all views stay in step. */
@@ -1095,12 +1170,85 @@ export type ThreadSummary = {
 	updated: number | null,
 };
 
+/**  One design token. `name` is the CSS custom property without `--`. */
+export type Token = Token_Serialize | Token_Deserialize;
+
+/**  What a token holds; decides how its value is checked and how the inspector offers it. */
+export type TokenKind = "color" | 
+/**  A length: spacing, radius, sizes. */
+"dimension" | "number" | 
+/**  A font family stack. */
+"font" | "shadow" | 
+/**  A text style: family, size, weight, line height and tracking together. */
+"typography" | 
+/**  A material preset (glass etc., step 11). */
+"material" | "other";
+
+/**  One design token. `name` is the CSS custom property without `--`. */
+export type Token_Deserialize = {
+	name: string,
+	kind: TokenKind,
+	/**  The value in light mode (and in every mode when `dark` is empty). */
+	light?: string,
+	dark?: string | null,
+	/**  Typography tokens keep their parts here; `light` holds the `font` shorthand. */
+	typography?: TypeStyle_Deserialize | null,
+	/**  A folder in the token list: `brand`, `taste-linear`, … */
+	group?: string | null,
+	description?: string | null,
+	updated?: number | null,
+	by?: string | null,
+};
+
+/**  One design token. `name` is the CSS custom property without `--`. */
+export type Token_Serialize = {
+	name: string,
+	kind: TokenKind,
+	/**  The value in light mode (and in every mode when `dark` is empty). */
+	light: string,
+	dark: string | null,
+	/**  Typography tokens keep their parts here; `light` holds the `font` shorthand. */
+	typography: TypeStyle_Serialize | null,
+	/**  A folder in the token list: `brand`, `taste-linear`, … */
+	group: string | null,
+	description: string | null,
+	updated: number | null,
+	by: string | null,
+};
+
 export type Tone = "neutral" | "cool" | "warm";
 
 /**  A one-line-per-node outline, as `get_tree_summary` returns it (BUILD §7 rule 2). */
 export type TreeLine = {
 	depth: number,
 	line: string,
+};
+
+/**  A typography token's parts. */
+export type TypeStyle = TypeStyle_Serialize | TypeStyle_Deserialize;
+
+/**  A typography token's parts. */
+export type TypeStyle_Deserialize = {
+	family: string,
+	/**  CSS length, e.g. `15px`. */
+	size: string,
+	weight: string,
+	/**  Unitless ratio or a length, e.g. `1.5` or `24px`. */
+	lineHeight: string,
+	/**  e.g. `-0.01em`; empty for normal. */
+	tracking?: string,
+};
+
+/**  A typography token's parts. */
+export type TypeStyle_Serialize = {
+	family: string,
+	/**  CSS length, e.g. `15px`. */
+	size: string,
+	weight: string,
+	/**  Unitless ratio or a length, e.g. `1.5` or `24px`. */
+	lineHeight: string,
+	/**  e.g. `-0.01em`; empty for normal. */
+	tracking: string,
 };
 
 export type Viewport = {

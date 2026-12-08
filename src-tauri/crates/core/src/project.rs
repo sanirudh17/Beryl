@@ -6,6 +6,7 @@
 //! ARCHITECTURE §2.1) and the pages, loaded on first use. Every write goes through here so it is
 //! persisted (update log + ops log), compacted, and broadcast as a `DocPatch` to subscribers.
 
+use crate::design::{self, Screen, Theme, Token};
 use crate::history::{self, NodeChange, Snapshot};
 use crate::html::SerializeOpts;
 use crate::model::{FrameBox, NodeData};
@@ -161,6 +162,11 @@ pub const PROJECT_MAPS: &[&str] = &[
     "annotations",
     "tasks",
     "links",
+    "screens",
+    "brief",
+    "pins",
+    "rules",
+    "libraries",
 ];
 
 impl ProjectDoc {
@@ -1018,6 +1024,144 @@ impl Project {
         let t = self.task(id).ok_or_else(|| ProjectError::Invalid(format!("no task {id}")))?;
         let t = f(t, now_ms()).map_err(|e| ProjectError::Invalid(e.to_string()))?;
         self.put_task(t, origin)
+    }
+
+    // ---------- JSON entries: the design system and design memory (step 10, D-156) ----------
+
+    fn json_map(&self, map: &str) -> Result<MapRef> {
+        if !PROJECT_MAPS.contains(&map) {
+            return Err(ProjectError::Invalid(format!("no project map {map}")));
+        }
+        Ok(self.pdoc.doc.get_or_insert_map(map))
+    }
+
+    /// Every `(key, json)` entry of a project map, sorted by key.
+    pub fn entries_json(&self, map: &str) -> Result<Vec<(String, String)>> {
+        let m = self.json_map(map)?;
+        let txn = self.pdoc.doc.transact();
+        let mut out: Vec<(String, String)> = m
+            .iter(&txn)
+            .filter_map(|(k, v)| match v {
+                Out::Any(Any::String(s)) => Some((k.to_owned(), s.to_string())),
+                _ => None,
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(out)
+    }
+
+    /// The typed entries of a project map; entries that no longer parse are skipped.
+    pub fn entries<T: serde::de::DeserializeOwned>(&self, map: &str) -> Result<Vec<T>> {
+        Ok(self.entries_json(map)?.into_iter().filter_map(|(_, j)| serde_json::from_str(&j).ok()).collect())
+    }
+
+    pub fn entry<T: serde::de::DeserializeOwned>(&self, map: &str, key: &str) -> Result<Option<T>> {
+        let m = self.json_map(map)?;
+        let txn = self.pdoc.doc.transact();
+        Ok(match m.get(&txn, key) {
+            Some(Out::Any(Any::String(s))) => serde_json::from_str(&s).ok(),
+            _ => None,
+        })
+    }
+
+    /// Writes several entries of one map in one transaction (one undo step, one sync update).
+    pub fn put_entries<T: Serialize>(&mut self, map: &str, items: &[(String, T)], removed: &[String], origin: &str) -> Result<()> {
+        let m = self.json_map(map)?;
+        {
+            let mut txn = self.pdoc.doc.transact_mut_with(format!("{origin}/{map}").as_str());
+            for (k, v) in items {
+                let json = serde_json::to_string(v).map_err(|e| ProjectError::Invalid(e.to_string()))?;
+                m.insert(&mut txn, k.as_str(), Any::from(json));
+            }
+            for k in removed {
+                m.remove(&mut txn, k);
+            }
+        }
+        self.flush_project()
+    }
+
+    pub fn put_entry<T: Serialize>(&mut self, map: &str, key: &str, value: &T, origin: &str) -> Result<()> {
+        let v = serde_json::to_value(value).map_err(|e| ProjectError::Invalid(e.to_string()))?;
+        self.put_entries(map, &[(key.to_owned(), v)], &[], origin)
+    }
+
+    pub fn remove_entry(&mut self, map: &str, key: &str, origin: &str) -> Result<()> {
+        self.put_entries::<()>(map, &[], &[key.to_owned()], origin)
+    }
+
+    /// The design tokens, by name.
+    pub fn tokens(&self) -> Vec<Token> {
+        let mut v: Vec<Token> = self.entries("tokens").unwrap_or_default();
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v
+    }
+
+    /// Adds or replaces a token after checking it. Renaming passes the old name in `was`.
+    pub fn put_token(&mut self, t: Token, was: Option<&str>, origin: &str) -> Result<Token> {
+        let mut t = design::validate(t).map_err(ProjectError::Invalid)?;
+        t.updated = now_ms();
+        t.by = Some(author_of(origin).to_owned());
+        let removed: Vec<String> = was.filter(|w| *w != t.name).map(|w| vec![w.trim_start_matches("--").to_owned()]).unwrap_or_default();
+        self.put_entries("tokens", &[(t.name.clone(), &t)], &removed, origin)?;
+        Ok(t)
+    }
+
+    pub fn remove_token(&mut self, name: &str, origin: &str) -> Result<()> {
+        self.remove_entry("tokens", name.trim_start_matches("--"), origin)
+    }
+
+    /// The CSS custom properties every frame of this project gets.
+    pub fn tokens_css(&self) -> String {
+        design::tokens_css(&self.tokens())
+    }
+
+    /// The screens the design system declares; the defaults until the project sets its own.
+    pub fn screens(&self) -> Vec<Screen> {
+        let mut v: Vec<Screen> = self.entries("screens").unwrap_or_default();
+        if v.is_empty() {
+            return design::default_screens();
+        }
+        v.sort_by(|a, b| a.order.total_cmp(&b.order).then(a.width.total_cmp(&b.width)));
+        v
+    }
+
+    /// Replaces the project's screens.
+    pub fn set_screens(&mut self, screens: Vec<Screen>, origin: &str) -> Result<Vec<Screen>> {
+        let mut seen = Vec::new();
+        for s in &screens {
+            if s.name.trim().is_empty() || !(s.width >= 1.0 && s.width <= 20_000.0) || !(s.height >= 1.0 && s.height <= 50_000.0) {
+                return Err(ProjectError::Invalid(format!("{:?} is not a usable screen", s.name)));
+            }
+            if seen.contains(&s.id) {
+                return Err(ProjectError::Invalid(format!("two screens share the id {}", s.id)));
+            }
+            seen.push(s.id.clone());
+        }
+        let old: Vec<String> = self.entries_json("screens")?.into_iter().map(|(k, _)| k).filter(|k| !seen.contains(k)).collect();
+        let items: Vec<(String, Screen)> = screens.into_iter().map(|s| (s.id.clone(), s)).collect();
+        self.put_entries("screens", &items, &old, origin)?;
+        Ok(self.screens())
+    }
+
+    /// The theme to copy into another project.
+    pub fn theme(&self) -> Theme {
+        Theme::new(self.tokens(), self.screens())
+    }
+
+    /// Pastes a theme: tokens merge (or replace), screens are taken when the theme has them.
+    /// Returns the names of tokens a replace removed.
+    pub fn apply_theme(&mut self, theme: &Theme, replace: bool, origin: &str) -> Result<Vec<String>> {
+        let mut incoming = Vec::new();
+        for t in &theme.tokens {
+            incoming.push(design::validate(t.clone()).map_err(ProjectError::Invalid)?);
+        }
+        let (tokens, removed) = design::merge_tokens(&self.tokens(), &incoming, replace);
+        let items: Vec<(String, Token)> = tokens.into_iter().map(|t| (t.name.clone(), t)).collect();
+        self.put_entries("tokens", &items, &removed, origin)?;
+        if !theme.screens.is_empty() {
+            self.set_screens(theme.screens.clone(), origin)?;
+        }
+        Ok(removed)
     }
 
     // ---------- comments (raw JSON entries in project doc; full review layer arrives in step 11) ----------

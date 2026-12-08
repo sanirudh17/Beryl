@@ -275,6 +275,17 @@ fn open_tag(n: &NodeData, tag: &str, opts: SerializeOpts, extra: &str, out: &mut
         if n.hidden {
             out.push_str(" data-b-hidden=\"\"");
         }
+        // Design-system links agents can read (D-156); incoming `data-b-*` is dropped, so these
+        // never round-trip into attributes.
+        for (k, v) in &n.link {
+            if matches!(k.as_str(), "screen" | "taste" | "component" | "instance" | "slot") {
+                out.push_str(&format!(" data-b-{k}=\"{}\"", escape_attr(v)));
+            }
+        }
+    }
+    // A dark frame switches the tokens' values (`[data-b-theme="dark"]`), in every output.
+    if let Some((_, v)) = n.link.iter().find(|(k, _)| k == "theme") {
+        out.push_str(&format!(" data-b-theme=\"{}\"", escape_attr(v)));
     }
     for (k, v) in &n.attrs {
         out.push(' ');

@@ -151,7 +151,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"selector": s("CSS selector"), "frame": s("Frame id (default: every frame on the page, up to 10)"), "limit": n("Max results (default 50)")}), &["selector"], true)),
         d("create_frame", "writing", true, false,
           "Create a frame (a screen or artboard), optionally with starting HTML. Placed right of the page's frames unless x/y are given.",
-          schema(json!({"name": s("Frame name"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default 1440)"), "h": n("Height (default 1024)"), "html": s("HTML to put inside"), "verdict": s("One-line review verdict after your last screenshot")}), &[], true)),
+          schema(json!({"name": s("Frame name"), "screen": s("A screen of the design system (id or name, e.g. Phone): sets the width and records it"), "theme": s("light or dark: which token values the frame uses"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default: the screen's, else 1440)"), "h": n("Height (default: the screen's, else 1024)"), "html": s("HTML to put inside"), "verdict": s("One-line review verdict after your last screenshot")}), &[], true)),
         d("update_frame", "writing", true, false,
           "Move, resize or rename a frame.",
           schema(json!({"id": s("Frame id"), "x": n("x"), "y": n("y"), "w": n("Width"), "h": n("Height"), "name": s("New name")}), &["id"], true)),
@@ -227,6 +227,12 @@ fn defs() -> Vec<Def> {
         d("set_guidelines", "memory", false, false,
           "Replace the project's guidelines (only when the user asks).",
           schema(json!({"text": s("Guidelines, markdown")}), &["text"], true)),
+        d("get_design_system", "system", true, true,
+          "The project's design system: tokens (name, kind, light and dark values; use them with apply_token or var(--name)), typography tokens, and the screens frames are made for. Read it before designing.",
+          schema(json!({}), &[], true)),
+        d("set_tokens", "system", false, false,
+          "Add, change or remove design tokens. kind: color, dimension, number, font, shadow, typography (with typography: {family, size, weight, lineHeight, tracking}) or other; dark is optional.",
+          schema(json!({"tokens": json!({"type": "array", "items": {"type": "object"}, "description": "Tokens: {name, kind, light, dark?, group?, description?, typography?}"}), "remove": ids("Token names to remove")}), &[], true)),
         d("save_decision", "memory", true, false,
           "Record a design decision the user made, so later threads follow it.",
           schema(json!({"what": s("The decision"), "why": s("The reason")}), &["what"], true)),
@@ -463,26 +469,11 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     let has_verdict = opt(args, "verdict").is_some_and(|v| !v.trim().is_empty());
     // Enforce local room permission for canvas-mutating agent tools (BUILD §9: agents inherit
     // their owner's access level in a room).
-    if matches!(
-        tool.as_str(),
-        "create_frame"
-            | "update_frame"
-            | "delete_frames"
-            | "duplicate_frames"
-            | "write_html"
-            | "stream_html"
-            | "apply_ops"
-            | "fix_lint"
-            | "create_page"
-            | "rename_page"
-            | "delete_page"
-            | "undo"
-            | "redo"
-            | "claim_nodes"
-            | "release_nodes"
-            | "claim_task"
-            | "complete_task"
-    ) && let Ok((ref project, _)) = ctx.target(&probe)
+    // Every write except the ones that only move this machine's view (D-155, D-156).
+    let writes = all().iter().any(|d| d.name == tool && !d.read_only);
+    if writes
+        && !matches!(tool.as_str(), "open_canvas" | "set_status" | "show_page" | "select_nodes" | "zoom_to")
+        && let Ok((ref project, _)) = ctx.target(&probe)
     {
         ctx.app
             .state::<Arc<crate::collab::CollabManager>>()
@@ -882,8 +873,22 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "create_frame" => {
             let (project, page) = ctx.target(a)?;
-            let w = num(a, "w").unwrap_or(1440.0).clamp(1.0, 20_000.0);
-            let h = num(a, "h").unwrap_or(1024.0).clamp(1.0, 50_000.0);
+            let screen = match opt(a, "screen") {
+                Some(want) => {
+                    let screens = ws.with(&project, |p| Ok(p.screens()))?;
+                    let w = want.trim().to_lowercase();
+                    Some(screens.into_iter().find(|s| s.id == w || s.name.to_lowercase() == w).ok_or_else(|| {
+                        format!("no screen {want:?}: get_design_system lists the project's screens")
+                    })?)
+                }
+                None => None,
+            };
+            let theme = opt(a, "theme");
+            if theme.as_deref().is_some_and(|t| t != "light" && t != "dark") {
+                return Err("theme is light or dark".into());
+            }
+            let w = num(a, "w").or(screen.as_ref().map(|s| s.width)).unwrap_or(1440.0).clamp(1.0, 20_000.0);
+            let h = num(a, "h").or(screen.as_ref().map(|s| s.height)).unwrap_or(1024.0).clamp(1.0, 50_000.0);
             let (x, y) = match (num(a, "x"), num(a, "y")) {
                 (Some(x), Some(y)) => (x, y),
                 (px, py) => {
@@ -902,6 +907,18 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let name = opt(a, "name");
             let id = ws.with(&project, |p| p.create_frame(&page, &origin, name.as_deref(), FrameBox { x, y, w, h }))?;
             let mut out = json!({"id": id, "x": x, "y": y, "w": w, "h": h});
+            let mut link: Vec<(String, Option<String>)> = Vec::new();
+            if let Some(s) = &screen {
+                link.push(("screen".into(), Some(s.id.clone())));
+                out["screen"] = json!(s.name);
+            }
+            if let Some(t) = &theme {
+                link.push(("theme".into(), Some(t.clone())));
+                out["theme"] = json!(t);
+            }
+            if !link.is_empty() {
+                apply(ctx, &project, &page, &id, None, vec![Op::SetLink { ids: vec![id.clone()], link: beryl_core::ops::Entries(link) }], None)?;
+            }
             if let Some(html) = opt(a, "html") {
                 let r = apply(ctx, &project, &page, &id, None, vec![Op::InsertHtml { parent: id.clone(), html, position: Position::Last }], None)?;
                 merge(&mut out, ops_out(&r));
@@ -1262,6 +1279,62 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let text = req(a, "text")?;
             ws.with(&project, |p| p.set_note("guidelines", &text))?;
             Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "get_design_system" => {
+            let (project, _) = ctx.target(a)?;
+            let (tokens, screens) = ws.with(&project, |p| Ok((p.tokens(), p.screens())))?;
+            let tokens: Vec<Value> = tokens
+                .iter()
+                .map(|t| {
+                    let mut v = json!({"name": t.name, "kind": t.kind, "light": t.light});
+                    if let Some(d) = &t.dark {
+                        v["dark"] = json!(d);
+                    }
+                    if let Some(g) = &t.group {
+                        v["group"] = json!(g);
+                    }
+                    if let Some(ty) = &t.typography {
+                        v["typography"] = json!(ty);
+                        v["use"] = json!(format!("font: var(--{0}); letter-spacing: var(--{0}-tracking)", t.name));
+                    }
+                    if let Some(d) = &t.description {
+                        v["description"] = json!(d);
+                    }
+                    v
+                })
+                .collect();
+            let note = if tokens.is_empty() {
+                "No tokens yet. If the user wants a system, propose one and add it with set_tokens."
+            } else {
+                "Use these tokens instead of raw values. Dark values apply inside frames with theme dark."
+            };
+            Ok(Out::Json(json!({"tokens": tokens, "screens": screens, "note": note})))
+        }
+
+        "set_tokens" => {
+            let (project, _) = ctx.target(a)?;
+            let list: Vec<beryl_core::design::Token> = match a.get("tokens") {
+                Some(v) if !v.is_null() => serde_json::from_value(v.clone()).map_err(|e| format!("tokens: {e}"))?,
+                _ => Vec::new(),
+            };
+            let remove: Vec<String> = a
+                .get("remove")
+                .and_then(|v| v.as_array())
+                .map(|r| r.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default();
+            let (saved, removed) = ws.with(&project, |p| {
+                let mut saved = Vec::new();
+                for t in list {
+                    saved.push(p.put_token(t, None, &origin)?.name);
+                }
+                for r in &remove {
+                    p.remove_token(r, &origin)?;
+                }
+                Ok((saved, remove.clone()))
+            })?;
+            crate::design::changed(&ctx.app, &project, "tokens");
+            Ok(Out::Json(json!({"saved": saved, "removed": removed})))
         }
 
         "save_decision" => {

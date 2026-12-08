@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
-import { contrast, customAccent, hexToOklch, inkOn, oklchToHex, toneGrey } from './color'
+import {
+  contrast,
+  customAccent,
+  formatHex,
+  formatOklch,
+  hexToOklch,
+  inkOn,
+  type Oklcha,
+  oklchInGamut,
+  oklchToHex,
+  parseColor,
+  toneGrey,
+} from './color'
 import type { Settings } from './theme'
 import { ACCENT_PRESETS, chromeVars, GREYS } from './theme'
 
@@ -101,5 +113,25 @@ describe('Graphite', () => {
     const v = chromeVars({ ...base, accent: { preset: 'graphite', customHue: 0 } }, 'light')
     expect(v['--accent']).toBe('#111315')
     expect(v['--selection']).toBe(ACCENT_PRESETS.cobalt.light)
+  })
+})
+
+describe('the OKLCH picker maths (D-156)', () => {
+  it('reads hex, rgb and oklch, and writes them back', () => {
+    const red = parseColor('#ff0000')
+    expect(red).not.toBeNull()
+    expect(formatHex(red as Oklcha)).toBe('#ff0000')
+    expect(parseColor('rgb(255 0 0)')?.h).toBeCloseTo(red?.h ?? 0, 3)
+    const ok = parseColor('oklch(0.62 0.19 259 / 0.5)') as Oklcha
+    expect(ok.a).toBe(0.5)
+    expect(formatOklch(ok)).toBe('oklch(0.62 0.19 259 / 0.5)')
+    expect(formatHex(ok)).toMatch(/^#[0-9a-f]{8}$/)
+    expect(parseColor('#11223380')?.a).toBeCloseTo(0.5, 2)
+    expect(parseColor('var(--ink)')).toBeNull()
+    expect(parseColor('nonsense')).toBeNull()
+  })
+  it('knows the sRGB gamut', () => {
+    expect(oklchInGamut({ l: 0.6, c: 0.05, h: 250 })).toBe(true)
+    expect(oklchInGamut({ l: 0.6, c: 0.35, h: 250 })).toBe(false)
   })
 })

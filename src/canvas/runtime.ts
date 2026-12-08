@@ -20,6 +20,7 @@ export type ToFrame =
   | { t: 'endEdit' }
   | { t: 'computed'; id: string; props: string[] }
   | { t: 'fonts'; faces: { family: string; weight: string; style: string; data: ArrayBuffer }[] }
+  | { t: 'tokens'; css: string }
 
 /** Messages from a frame to the canvas. */
 export type FromFrame =
@@ -42,6 +43,7 @@ export function frameRuntime(): void {
     svg: string | null
     hidden: boolean
     root?: string | null
+    link?: [string, string][]
   }
   const MARKS = ['a', 'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'small', 'sub', 'sup', 'code', 'span']
   const host = window.parent
@@ -94,6 +96,10 @@ export function frameRuntime(): void {
     }
     if (n.hidden) el.setAttribute('data-b-hidden', '')
     else el.removeAttribute('data-b-hidden')
+    // A dark frame switches its tokens to their dark values (D-156).
+    const theme = n.link?.find(([k]) => k === 'theme')?.[1]
+    if (theme) el.setAttribute('data-b-theme', theme)
+    else el.removeAttribute('data-b-theme')
   }
 
   function renderRuns(el: Element, runs: N['text']) {
@@ -347,6 +353,18 @@ export function frameRuntime(): void {
         const values: Record<string, string> = {}
         for (const p of m.props as string[]) values[p] = cs.getPropertyValue(p)
         post({ t: 'computed', id: m.id, values })
+      }
+    } else if (m.t === 'tokens') {
+      // The project's design tokens as custom properties.
+      let tag = document.getElementById('b-tokens')
+      if (!tag) {
+        tag = document.createElement('style')
+        tag.id = 'b-tokens'
+        document.head.appendChild(tag)
+      }
+      if (tag.textContent !== m.css) {
+        tag.textContent = m.css as string
+        measure()
       }
     } else if (m.t === 'fonts') {
       // Faces arrive as bytes: the frame itself never fetches anything.
