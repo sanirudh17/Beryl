@@ -16,6 +16,7 @@ import { layerName, type NodeData, styleOf } from '../doc/types'
 import { I } from '../ui/icons'
 import { Segmented } from '../ui/kit'
 import { ComponentSection } from './ComponentPanel'
+import { AlignFields, Constraints, EffectsSection, FillField, Resizing } from './DesignExtras'
 import { FontPicker } from './FontPicker'
 import { ColorField, NumField, Prop, Row, Section, TextField } from './fields'
 import { MotionSection } from './MotionSection'
@@ -126,6 +127,9 @@ export function Design() {
       {!many && !isTopFrame && <ComponentSection node={n} />}
 
       {isTopFrame && !many ? <FrameBoxSection node={n} /> : <SizeSection ids={ids} node={n} declared={declared} />}
+      {!many && !isTopFrame && declared.position === 'absolute' && (
+        <Constraints id={first} declared={declared} setMany={(s) => void setStyles(ids, s)} />
+      )}
 
       {isContainer && !many && (
         <Section title="Layout">
@@ -159,15 +163,10 @@ export function Design() {
             </Prop>
           )}
           {(flex || grid) && (
-            <Row>
+            <>
+              <AlignFields declared={declared} computed={computed} grid={grid} set={set} />
               <NumField label="Gap" min={0} {...v('gap', 'row-gap')} onPreview={prev('gap')} onCommit={set('gap')} />
-              <TextField
-                label="Align"
-                value={v('align-items').value}
-                placeholder="normal"
-                onCommit={set('align-items')}
-              />
-            </Row>
+            </>
           )}
           <PaddingFields ids={ids} declared={declared} computed={computed} />
         </Section>
@@ -193,21 +192,25 @@ export function Design() {
             onCommit={set('border-radius')}
           />
         </Row>
-        <ColorField
-          label="Fill"
+        <FillField
           {...(declared.background !== undefined
             ? { value: declared.background, computed: false }
             : v('background-color'))}
-          onPreview={prev('background')}
-          onCommit={(val) =>
+          onCommit={(val, gradient) =>
             void setStyles(
               ids,
-              declared.background !== undefined || !val ? { background: val } : { 'background-color': val },
+              gradient
+                ? { background: val, 'background-color': null }
+                : declared.background !== undefined || !val
+                  ? { background: val }
+                  : { 'background-color': val },
             )
           }
         />
         <TextField label="Border" value={declared.border} placeholder="none" onCommit={set('border')} wide />
       </Section>
+
+      <EffectsSection declared={declared} set={set} />
 
       {isText && (
         <Section title="Text">
@@ -342,6 +345,9 @@ function SizeSection({ ids, node, declared }: { ids: string[]; node: NodeData; d
         <NumField label="W" min={0} {...size('width', r?.w)} onPreview={prev('width')} onCommit={set('width')} />
         <NumField label="H" min={0} {...size('height', r?.h)} onPreview={prev('height')} onCommit={set('height')} />
       </Row>
+      {ids.length === 1 && !abs && (
+        <Resizing id={node.id} declared={declared} setMany={(s) => void setStyles(ids, s)} />
+      )}
     </Section>
   )
 }

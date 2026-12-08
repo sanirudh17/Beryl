@@ -24,6 +24,13 @@ export type ToFrame =
   | { t: 'live'; on: boolean }
   /** Still frames (D-160): a frame plays its motion while selected and holds it 1 s after it settles otherwise. */
   | { t: 'play'; on: boolean }
+  /** Rich text while editing (D-161): a mark on the selection; `keep` holds the edit while the host takes focus. */
+  | {
+      t: 'format'
+      cmd: 'bold' | 'italic' | 'underline' | 'strike' | 'code' | 'link' | 'unlink' | 'color'
+      value?: string
+    }
+  | { t: 'keep' }
 
 /** Messages from a frame to the canvas. */
 export type FromFrame =
@@ -400,8 +407,48 @@ export function frameRuntime(): void {
     if (n) renderRuns(el, n.text)
   }
 
+  // Rich text (D-161). Marks are tags, which runsFrom reads back into runs.
+  let keep: Range | null = null
+  function format(cmd: string, value?: string) {
+    const el = editing ? els.get(editing) : null
+    if (!el) return
+    if (keep) {
+      ;(el as HTMLElement).focus()
+      const sel = getSelection()
+      sel?.removeAllRanges()
+      sel?.addRange(keep)
+      keep = null
+    }
+    document.execCommand('styleWithCSS', false, cmd === 'color' ? 'true' : 'false')
+    if (cmd === 'strike') document.execCommand('strikeThrough')
+    else if (cmd === 'link') {
+      if (value) document.execCommand('createLink', false, value)
+    } else if (cmd === 'color') {
+      if (value) document.execCommand('foreColor', false, value)
+    } else if (cmd === 'code') {
+      const sel = getSelection()
+      const at = sel?.anchorNode
+      const code = (at?.nodeType === 1 ? (at as Element) : at?.parentElement)?.closest('code')
+      if (code && el.contains(code)) code.replaceWith(...code.childNodes)
+      else if (sel && !sel.isCollapsed) {
+        const r = sel.getRangeAt(0)
+        const c = document.createElement('code')
+        c.appendChild(r.extractContents())
+        r.insertNode(c)
+      }
+    } else document.execCommand(cmd)
+    measure()
+  }
+
   document.addEventListener('keydown', (e) => {
     if (!editing) return
+    const mod = e.ctrlKey || e.metaKey
+    const k = e.key.toLowerCase()
+    if (mod && !e.altKey && (k === 'b' || k === 'i' || k === 'u' || k === 'e' || (e.shiftKey && k === 'x'))) {
+      e.preventDefault()
+      format(k === 'b' ? 'bold' : k === 'i' ? 'italic' : k === 'u' ? 'underline' : k === 'e' ? 'code' : 'strike')
+      return
+    }
     if (e.key === 'Escape') {
       e.preventDefault()
       endEdit()
@@ -414,7 +461,9 @@ export function frameRuntime(): void {
     }
   })
   document.addEventListener('input', () => measure())
-  window.addEventListener('blur', () => endEdit())
+  window.addEventListener('blur', () => {
+    if (!keep) endEdit()
+  })
   // Designs are pictures here: links and forms never navigate.
   document.addEventListener('click', (e) => e.preventDefault(), true)
   document.addEventListener('submit', (e) => e.preventDefault(), true)
@@ -487,6 +536,10 @@ export function frameRuntime(): void {
           () => {},
         )
       }
+    } else if (m.t === 'format') format(m.cmd as string, m.value as string | undefined)
+    else if (m.t === 'keep') {
+      const sel = getSelection()
+      keep = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null
     } else if (m.t === 'edit') startEdit(m.id as string)
     else if (m.t === 'endEdit') {
       pendingEdit = null

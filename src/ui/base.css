@@ -1024,6 +1024,33 @@
   font-size: 10.5px;
   line-height: 16px;
 }
+/* Padding and gap handles (D-161): a hatched band, a pill to drag. */
+.spacing-band {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in oklab, var(--spacing-mark) 22%, transparent) 0 1px,
+    transparent 1px 5px
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--spacing-mark) 35%, transparent);
+}
+.spacing-handle {
+  border-radius: 3px;
+  background: var(--spacing-mark);
+  box-shadow: 0 0 0 1.5px var(--surface, #fff);
+  opacity: 0.9;
+}
+.spacing-handle:hover {
+  opacity: 1;
+  transform: scale(1.15);
+}
+.spacing-handle::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+}
+:root {
+  --spacing-mark: oklch(0.66 0.2 350);
+}
 .frame-view {
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.06),

@@ -19,6 +19,7 @@ import {
   zoomToFit,
   zoomToSelection,
 } from '../canvas/commands'
+import { EditBars } from '../canvas/EditBars'
 import { FrameView, sendToFrame } from '../canvas/FrameView'
 import {
   doubleClick,
@@ -378,6 +379,7 @@ export function Canvas({
           downHandle(world(e), local(e), h)
         }}
       />
+      <EditBars />
       <PresenceLayer />
       <TasteDropCard />
       {showRulers && (
