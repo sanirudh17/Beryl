@@ -394,6 +394,7 @@ dependencies = [
  "image 0.25.10",
  "miniz_oxide 0.8.9",
  "rand 0.9.5",
+ "regex",
  "rmcp",
  "rusqlite",
  "serde",

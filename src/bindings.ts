@@ -116,6 +116,9 @@ export const commands = {
 	checkpointFrameHtml: (project: string, checkpoint: string, frame: string, options?: InvokeOptions) => __TAURI_INVOKE<FrameAt | null>("checkpoint_frame_html", { project, checkpoint, frame }, options),
 	/**  A layer as code, for the Code tab's copy buttons (D-168). */
 	codeOf: (project: string, page: string, id: string, format: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("code_of", { project, page, id, format }, options),
+	devStatus: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("dev_status", { project }, options),
+	devStart: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("dev_start", { project }, options),
+	devStop: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DevStatus_Serialize>("dev_stop", { project }, options),
 	repoGet: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<RepoSummary_Serialize | null>("repo_get", { project }, options),
 	repoLink: (project: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<RepoSummary_Serialize>("repo_link", { project, path }, options),
 	repoUnlink: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("repo_unlink", { project }, options),
@@ -881,6 +884,38 @@ export type DesignSystem_Serialize = {
 	motions: Motion_Serialize[],
 	/**  Dial panels, one per frame (D-163). */
 	dials: Dials_Serialize[],
+};
+
+export type DevStatus = DevStatus_Serialize | DevStatus_Deserialize;
+
+export type DevStatus_Deserialize = {
+	/**  Beryl started it and it is still running. */
+	running: boolean,
+	/**  Something answers at the URL (Beryl's server or the user's own). */
+	reachable: boolean,
+	url?: string | null,
+	command?: string | null,
+	pid?: number | null,
+	/**  Seconds since Beryl started it. */
+	uptime?: number | null,
+	/**  How it ended, when it stopped by itself. */
+	exited?: string | null,
+	log: string[],
+};
+
+export type DevStatus_Serialize = {
+	/**  Beryl started it and it is still running. */
+	running: boolean,
+	/**  Something answers at the URL (Beryl's server or the user's own). */
+	reachable: boolean,
+	url: string | null,
+	command: string | null,
+	pid: number | null,
+	/**  Seconds since Beryl started it. */
+	uptime: number | null,
+	/**  How it ended, when it stopped by itself. */
+	exited: string | null,
+	log: string[],
 };
 
 /**  Dials (D-163): live controls bound to a frame's values, tuned on a floating panel. */

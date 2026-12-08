@@ -58,6 +58,7 @@ pub enum Out {
     Json(Value),
     Text(String),
     Image { png: Vec<u8>, note: String },
+    Images { pngs: Vec<Vec<u8>>, note: String },
 }
 
 impl Out {
@@ -69,6 +70,12 @@ impl Out {
                 ContentBlock::image(base64::engine::general_purpose::STANDARD.encode(png), "image/png"),
                 ContentBlock::text(note),
             ]),
+            Out::Images { pngs, note } => CallToolResult::success(
+                pngs.into_iter()
+                    .map(|p| ContentBlock::image(base64::engine::general_purpose::STANDARD.encode(p), "image/png"))
+                    .chain(std::iter::once(ContentBlock::text(note)))
+                    .collect(),
+            ),
         }
     }
 }
@@ -314,6 +321,18 @@ fn defs() -> Vec<Def> {
         d("get_code", "seeing", true, true,
           "A layer as code: `html` (clean, no Beryl markers), `jsx` (a React component with style objects) or `tailwind` (JSX with Tailwind v4 classes; anything without a clean class stays in style). Tokens stay var(--name), so code linked to the repo's tokens matches.",
           schema(json!({"id": s("Layer or frame id"), "format": s("html, jsx or tailwind (default)")}), &["id"], true)),
+        d("start_dev_server", "repo", false, false,
+          "Start the linked repo's dev server (its dev command, in the repo folder) and wait until its address answers. Needs the user's consent (\"Run the dev server\" in the Code tab); if they run the app themselves, its URL is used instead. Returns the URL and the last output lines.",
+          schema(json!({"wait": n("Seconds to wait for the address (default 90)")}), &[], true)),
+        d("dev_server_status", "repo", false, true,
+          "The dev server's state: running, reachable, URL, and its last output lines (build errors show here).",
+          schema(json!({"lines": n("Output lines to return (default 40, at most 300)")}), &[], true)),
+        d("stop_dev_server", "repo", false, false,
+          "Stop the dev server Beryl started (with its child processes). A server the user runs themselves is left alone.",
+          schema(json!({}), &[], true)),
+        d("preview_app", "repo", false, true,
+          "Screenshots of the running app (the linked repo's dev server, started if allowed) at each width, with console errors, sideways overflow (and the elements that stick out) and the page title. Use it to compare the app with a frame, or to check a change you made in code.",
+          schema(json!({"path": s("Route or URL on the app, e.g. /pricing (default /)"), "widths": {"type": "array", "items": {"type": "number"}, "description": "Viewport widths in px (default [1440]; e.g. [375, 768, 1440])"}, "height": n("Viewport height (default 900)"), "full": {"type": "boolean", "description": "Capture the whole page, up to 8000 px tall"}}), &[], true)),
         d("link_repo", "repo", false, false,
           "Link this project to a local code repo (read-only until the user allows running its dev server or writing to it). Returns its frameworks, styling, dev scripts and token and component counts.",
           schema(json!({"path": s("The repo folder on this machine"), "devCommand": s("Command that starts its dev server (default: the package manager's `dev` script)")}), &["path"], true)),
@@ -1777,6 +1796,52 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let fmt = opt(a, "format").unwrap_or_else(|| "tailwind".into());
             let format = beryl_core::codegen::Format::parse(&fmt).ok_or("format is html, jsx or tailwind")?;
             Ok(Out::Text(ws.with(&project, |p| p.code(&page, &id, format))?))
+        }
+
+        "start_dev_server" => {
+            let (project, _) = ctx.target(a)?;
+            let wait = num(a, "wait").unwrap_or(90.0).clamp(1.0, 300.0);
+            let s = crate::devserver::start(&ws, &project, std::time::Duration::from_secs_f64(wait)).await?;
+            Ok(Out::Json(serde_json::to_value(s).map_err(|e| e.to_string())?))
+        }
+
+        "dev_server_status" => {
+            let (project, _) = ctx.target(a)?;
+            let lines = num(a, "lines").unwrap_or(40.0).clamp(0.0, 300.0) as usize;
+            Ok(Out::Json(serde_json::to_value(crate::devserver::status(&ws, &project, lines)).map_err(|e| e.to_string())?))
+        }
+
+        "stop_dev_server" => {
+            let (project, _) = ctx.target(a)?;
+            let stopped = crate::devserver::stop(&project);
+            Ok(Out::Json(json!({"stopped": stopped, "status": crate::devserver::status(&ws, &project, 10)})))
+        }
+
+        "preview_app" => {
+            let (project, _) = ctx.target(a)?;
+            let base = crate::devserver::ensure(&ws, &project).await?;
+            let url = crate::devserver::at(&base, opt(a, "path").as_deref())?;
+            let mut widths: Vec<u32> = a.get("widths").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_f64()).map(|x| x.clamp(240.0, 2560.0) as u32).collect()).unwrap_or_default();
+            if widths.is_empty() {
+                widths.push(1440);
+            }
+            widths.truncate(4);
+            let height = num(a, "height").unwrap_or(900.0).clamp(240.0, 2000.0) as u32;
+            let full = a.get("full").and_then(|v| v.as_bool()).unwrap_or(false);
+            let p = crate::devserver::preview(&ctx.app, &url, &widths, height, full).await?;
+            let mut note = format!("{} \u{2014} {}", p.url, if p.title.is_empty() { "(no title)" } else { &p.title });
+            for s in &p.shots {
+                note.push_str(&format!("\n{}\u{00d7}{}", s.width, s.height));
+                if s.overflow > 0 {
+                    note.push_str(&format!(": scrolls sideways by {} px ({})", s.overflow, s.wide.join(", ")));
+                }
+            }
+            if p.errors.is_empty() {
+                note.push_str("\nNo console errors.");
+            } else {
+                note.push_str(&format!("\nConsole errors:\n- {}", p.errors.join("\n- ")));
+            }
+            Ok(Out::Images { pngs: p.shots.into_iter().map(|s| s.png).collect(), note })
         }
 
         "link_repo" => {

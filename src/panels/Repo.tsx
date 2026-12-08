@@ -5,8 +5,8 @@
  * its dev server, let agent turns change files). Agents do the rest through the repo tools.
  */
 
-import { useEffect, useState } from 'react'
-import { commands, type RepoSummary } from '../bindings'
+import { useEffect, useRef, useState } from 'react'
+import { commands, type DevStatus, type RepoSummary } from '../bindings'
 import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
@@ -32,6 +32,101 @@ function Consent({
         <span className="t-secondary block text-ink-3">{hint}</span>
       </span>
     </label>
+  )
+}
+
+/** The dev server: what runs, where, and its last lines; polled while the panel is open. */
+function DevServer({
+  project,
+  allowed,
+  url,
+  onUrl,
+}: {
+  project: string
+  allowed: boolean
+  url: string | null
+  onUrl: () => void
+}) {
+  const [s, setS] = useState<DevStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    let gone = false
+    const tick = () => void commands.devStatus(project).then((v) => !gone && setS(v))
+    tick()
+    const t = setInterval(tick, 2000)
+    return () => {
+      gone = true
+      clearInterval(t)
+    }
+  }, [project])
+  // The address the server printed is saved on the link: show it in the URL field.
+  const found = s?.reachable && s.running ? s.url : null
+  const asked = useRef<string | null>(null)
+  useEffect(() => {
+    if (found && found !== url && asked.current !== found) {
+      asked.current = found
+      onUrl()
+    }
+  }, [found, url, onUrl])
+  const act = async (f: () => Promise<DevStatus>) => {
+    setBusy(true)
+    setErr(null)
+    try {
+      setS(await f())
+    } catch (e) {
+      setErr(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const state = s?.running
+    ? s.reachable
+      ? `Running at ${s.url}`
+      : 'Starting…'
+    : s?.reachable
+      ? `Running at ${s.url} (not started by Beryl)`
+      : s?.exited
+        ? `Stopped: ${s.exited}`
+        : 'Not running'
+  return (
+    <div className="space-y-1.5" data-dev-server>
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden
+          className="size-1.5 shrink-0 rounded-full"
+          style={{ background: s?.reachable ? 'var(--success, #16a34a)' : 'var(--ink-4, #888)' }}
+        />
+        <p className="t-secondary min-w-0 flex-1 truncate text-ink-2" title={state}>
+          {state}
+        </p>
+        {s?.running ? (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => commands.devStop(project))}>
+            Stop
+          </Button>
+        ) : (
+          !s?.reachable && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy || !allowed}
+              onClick={() => void act(() => commands.devStart(project))}
+            >
+              {busy ? 'Starting…' : 'Start'}
+            </Button>
+          )
+        )}
+      </div>
+      {err && <p className="t-secondary text-ink-2">{err}</p>}
+      {s && s.log.length > 0 && (
+        <details>
+          <summary className="t-secondary cursor-pointer text-ink-3">Output</summary>
+          <pre className="mt-1 max-h-[180px] overflow-auto rounded-control bg-surface-2 p-2 font-mono text-[10.5px] leading-[15px] whitespace-pre-wrap text-ink-2">
+            {s.log.slice(-40).join('\n')}
+          </pre>
+        </details>
+      )}
+    </div>
   )
 }
 
@@ -185,6 +280,12 @@ export function RepoSection() {
             onChange={(v) => void update({ allowWrite: v })}
           />
         </div>
+        <DevServer
+          project={project}
+          allowed={!!repo.link.allowDev}
+          url={repo.link.devUrl ?? null}
+          onUrl={() => void commands.repoGet(project).then(setRepo)}
+        />
         {note && <p className="t-secondary text-ink-2">{note}</p>}
       </div>
     </Section>

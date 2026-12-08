@@ -7,6 +7,7 @@ pub mod appearance;
 pub mod board;
 pub mod collab;
 pub mod design;
+pub mod devserver;
 pub mod documents;
 pub mod harness;
 pub mod mcp;
@@ -315,6 +316,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             review::checkpoint_revert_some,
             review::checkpoint_frame_html,
             repo::code_of,
+            devserver::dev_status,
+            devserver::dev_start,
+            devserver::dev_stop,
             repo::repo_get,
             repo::repo_link,
             repo::repo_unlink,
@@ -468,8 +472,14 @@ pub fn run() {
             watch_environment(app.handle().clone(), state);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Beryl");
+        .build(tauri::generate_context!())
+        .expect("error while running Beryl")
+        .run(|_, e| {
+            // Dev servers Beryl started end with it (D-169).
+            if let tauri::RunEvent::Exit = e {
+                devserver::stop_all();
+            }
+        });
 }
 
 /// Re-probes the OS every two seconds; on a change, re-applies the material and tells the views.
