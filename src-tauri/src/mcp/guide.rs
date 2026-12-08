@@ -33,7 +33,20 @@ pub const TOPICS: &[(&str, &str)] = &[
     ("dashboards", DASHBOARDS),
     ("assets", ASSETS),
     ("app", APP),
+    ("repo", REPO),
 ];
+
+const REPO: &str = r#"# Designing against a linked code repo
+
+Tools: `find_tools("repo")`. A project links to a folder on this machine; `list_projects` shows it.
+
+1. **Read first.** `get_repo` (frameworks, styling, counts). If nothing is linked, `link_repo(path)` (reading is free; ask the user for the path if you do not know it). `read_repo_tokens(import: true)` brings the code's tokens into the design system under the code's names, so `var(--color-brand)` in a frame is the app's brand colour. `list_repo_components(query)` and `read_repo_component(name)` show what exists (props with types and defaults, source, where it is used): design with the repo's parts and vocabulary, not new ones.
+2. **See the app.** `preview_app(path, widths: [375, 1440])` screenshots the running app and reports console errors and sideways overflow. It starts the dev server only if the user allowed it ("Run the dev server" in the Code tab). If it is refused, ask the user to tick it or to run the app themselves. `dev_server_status` shows the server's output when something fails to build.
+3. **Start from what ships.** `pull_section_from_app(selector, path, width)` turns a section of the app into an editable frame (computed styles, images copied, colours that match tokens as `var(--…)`). Redesign it there.
+4. **Back to code.** `get_code(id, format: "tailwind" | "jsx" | "html")` shows a layer as code. With the user's consent ("Let agents change code"), `push_to_code(id, path)` writes it as a component file and `write_repo_file(path, content)` edits files (whole new content). Then make the code the repo's own: import its components instead of raw markup, use its tokens and class conventions, keep its file layout. Check with `preview_app`.
+5. **Undo is per write.** `list_repo_changes` shows what you wrote; `undo_repo_changes()` takes back your latest run. A file the user changed since is kept, not overwritten. Never ask to write `.git`, lockfiles, `.env` or build output: Beryl refuses them.
+
+Tell the user what you changed in code, file by file, in your reply."#;
 
 const WORKFLOW: &str = r#"# Working on the Beryl canvas
 

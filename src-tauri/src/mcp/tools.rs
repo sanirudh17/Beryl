@@ -124,7 +124,7 @@ fn defs() -> Vec<Def> {
     let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
     vec![
         d("canvas_guide", "orientation", true, true,
-          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets.",
+          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, repo (a linked code repo).",
           schema(json!({"topic": s("A topic name")}), &[], false)),
         d("list_projects", "orientation", true, true,
           "Open and recent projects, with their pages, and which one the user is looking at.",
@@ -318,6 +318,18 @@ fn defs() -> Vec<Def> {
         d("ask_user", "review", true, false,
           "Ask the user a question pinned to a layer, with optional quick replies, and wait for the answer (up to `wait` seconds, default 300). Use it for real decisions only (which of two directions, a missing fact), not for permission to continue.",
           schema(json!({"frame": s("Frame id"), "node": s("Layer id (optional)"), "question": s("The question"), "choices": {"type": "array", "items": {"type": "string"}}, "wait": {"type": "number"}}), &["frame", "question"], true)),
+        d("get_comment", "review", false, true,
+          "One comment in full: text, anchor (and whether its layer still exists, with the layer's name), status, the context captured when it was written, the drawing's points, every reply with its time, and the checkpoints of the turn that worked on it (pass the comment to get_turn_diff).",
+          schema(json!({"id": s("Comment id or number")}), &["id"], true)),
+        d("resolve_comment", "review", false, false,
+          "Mark a comment resolved (or reopen it with status: reopened), optionally with a closing reply. Resolve only what is done; the user can reopen it.",
+          schema(json!({"id": s("Comment id or number"), "text": s("Closing reply (optional)"), "status": s("resolved (default) or reopened")}), &["id"], true)),
+        d("create_annotation", "review", false, false,
+          "Draw on a frame for the user: an arrow, box, pen line, marker or callout, in frame coordinates, with an optional note. Use it to point at what you mean, or at a problem you found as a critic.",
+          schema(json!({"frame": s("Frame id"), "tool": s("arrow, box, pen, marker or callout"), "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "[[x, y], …] in frame coordinates: arrow from first to last, box by two corners"}, "text": s("Note (optional)"), "color": s("CSS colour (default the review colour)")}), &["frame", "tool", "points"], true)),
+        d("get_turn_diff", "review", false, true,
+          "What a turn changed, layer by layer, grouped (added, removed, text, layout, colour, other) with the fields that changed. Pass a comment (its turn), a turn id, or before/after checkpoint ids; with none, the page's latest finished turn.",
+          schema(json!({"comment": s("Comment id or number"), "turn": s("Turn id"), "before": s("Checkpoint id"), "after": s("Checkpoint id")}), &[], true)),
         d("get_code", "seeing", true, true,
           "A layer as code: `html` (clean, no Beryl markers), `jsx` (a React component with style objects) or `tailwind` (JSX with Tailwind v4 classes; anything without a clean class stays in style). Tokens stay var(--name), so code linked to the repo's tokens matches.",
           schema(json!({"id": s("Layer or frame id"), "format": s("html, jsx or tailwind (default)")}), &["id"], true)),
@@ -1175,8 +1187,15 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "apply_ops" => {
             let (project, page) = ctx.target(a)?;
-            let ops: Vec<Op> = serde_json::from_value(a.get("ops").cloned().unwrap_or(json!([])))
-                .map_err(|e| format!("ops: {e}. Each op is an object like {{\"op\":\"set_text\",\"id\":\"…\",\"text\":\"…\"}}"))?;
+            // Parsed one by one, so an error names the op (agents mix up `id` and `ids`).
+            let raw = a.get("ops").and_then(|v| v.as_array()).cloned().ok_or("ops is a list of op objects")?;
+            let mut ops: Vec<Op> = Vec::with_capacity(raw.len());
+            for (i, o) in raw.into_iter().enumerate() {
+                let kind = o.get("op").and_then(|v| v.as_str()).unwrap_or("?").to_owned();
+                ops.push(serde_json::from_value(o).map_err(|e| {
+                    format!("ops[{i}] ({kind}): {e}. delete and set_material take `ids` (a list); insert_html takes `parent`; every other op takes one `id`")
+                })?);
+            }
             if ops.is_empty() {
                 return Err("no ops".into());
             }
@@ -1803,6 +1822,138 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 Some(answer) => Ok(Out::Json(json!({"id": id, "answer": answer}))),
                 None => Ok(Out::Json(json!({"id": id, "answer": null, "next": "No answer yet. The question stays pinned; carry on with what does not depend on it, and read it later with list_comments."}))),
             }
+        }
+
+        "get_comment" | "resolve_comment" => {
+            let (project, _) = ctx.target(a)?;
+            let key = req(a, "id")?;
+            let find = |p: &mut beryl_core::project::Project| -> beryl_core::project::Result<beryl_core::review::Comment> {
+                let n: Option<u32> = key.trim_start_matches('#').parse().ok();
+                p.comments().into_iter().find(|c| c.id == key || n.is_some_and(|n| c.number == n)).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no comment {key}: list_comments lists them")))
+            };
+            if name == "resolve_comment" {
+                let status = opt(a, "status").unwrap_or_else(|| "resolved".into());
+                if status != "resolved" && status != "reopened" {
+                    return Err("status is resolved or reopened".into());
+                }
+                let origin = ctx.origin();
+                let text = opt(a, "text");
+                let c = ws.with(&project, |p| {
+                    let mut c = find(p)?;
+                    if let Some(t) = text {
+                        c.replies.push(beryl_core::review::Reply { author: origin.clone(), text: t, at: beryl_core::store::now_ms() as f64 });
+                    }
+                    c.status = status;
+                    p.put_comment(c, &origin)
+                })?;
+                crate::review::changed(&ctx.app, &project);
+                return Ok(Out::Json(json!({"id": c.id, "number": c.number, "status": c.status})));
+            }
+            let v = ws.with(&project, |p| {
+                let c = find(p)?;
+                let layer = c.anchor.node.as_ref().and_then(|n| p.page(&c.page).ok().and_then(|pg| pg.node(n)));
+                Ok(json!({
+                    "id": c.id, "number": c.number, "kind": c.kind, "status": c.status, "text": c.text, "author": c.author,
+                    "anchor": c.anchor, "layer": layer.as_ref().map(|l| json!({"id": l.id, "name": l.name, "tag": l.tag})),
+                    "layer_removed": c.anchor.node.is_some() && layer.is_none(),
+                    "context": c.context, "handoff": c.handoff, "choices": c.choices, "answer": c.answer,
+                    "drawing": c.drawing, "agent": c.agent, "before": c.before, "after": c.after,
+                    "created": c.created, "updated": c.updated,
+                    "replies": c.replies.iter().map(|r| json!({"author": r.author, "text": r.text, "at": r.at})).collect::<Vec<_>>(),
+                }))
+            })?;
+            Ok(Out::Json(v))
+        }
+
+        "create_annotation" => {
+            let (project, page) = ctx.target(a)?;
+            let frame = req(a, "frame")?;
+            let tool = req(a, "tool")?;
+            if !matches!(tool.as_str(), "arrow" | "box" | "pen" | "marker" | "callout") {
+                return Err("tool is arrow, box, pen, marker or callout".into());
+            }
+            let points: Vec<(f64, f64)> = a.get("points").and_then(|v| v.as_array()).map(|v| {
+                v.iter().filter_map(|p| {
+                    let p = p.as_array()?;
+                    Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?))
+                }).filter(|(x, y)| x.is_finite() && y.is_finite()).collect()
+            }).unwrap_or_default();
+            let need = if matches!(tool.as_str(), "pen" | "marker") { 2 } else if tool == "callout" { 1 } else { 2 };
+            if points.len() < need || points.len() > 2000 {
+                return Err(format!("{tool} needs at least {need} points [x, y] (at most 2000)"));
+            }
+            let exists = ws.with(&project, |p| Ok(p.page(&page)?.node(&frame).is_some_and(|n| n.frame.is_some())))?;
+            if !exists {
+                return Err(format!("{frame} is not a frame on this page"));
+            }
+            let (minx, miny) = points.iter().fold((f64::INFINITY, f64::INFINITY), |(a, b), (x, y)| (a.min(*x), b.min(*y)));
+            let (maxx, maxy) = points.iter().fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(a, b), (x, y)| (a.max(*x), b.max(*y)));
+            let anchor = beryl_core::review::Anchor { kind: "region".into(), frame, node: None, x: minx, y: miny, w: (maxx - minx).max(1.0), h: (maxy - miny).max(1.0) };
+            let c = beryl_core::review::Comment {
+                id: format!("c{}", beryl_core::id::new_id()),
+                page,
+                anchor,
+                kind: "annotation".into(),
+                text: opt(a, "text").unwrap_or_default(),
+                author: ctx.origin(),
+                status: "open".into(),
+                drawing: Some(beryl_core::review::Drawing { tool, points, color: opt(a, "color").unwrap_or_default() }),
+                ..Default::default()
+            };
+            let c = ws.with(&project, |p| p.put_comment(c, &ctx.origin()))?;
+            crate::review::changed(&ctx.app, &project);
+            Ok(Out::Json(json!({"id": c.id, "number": c.number})))
+        }
+
+        "get_turn_diff" => {
+            let (project, page) = ctx.target(a)?;
+            let comment = opt(a, "comment");
+            let turn = opt(a, "turn");
+            let v = ws.with(&project, |p| {
+                let bad = |m: String| beryl_core::project::ProjectError::Invalid(m);
+                let (before, after, page_id) = if let Some(key) = &comment {
+                    let n: Option<u32> = key.trim_start_matches('#').parse().ok();
+                    let c = p.comments().into_iter().find(|c| &c.id == key || n.is_some_and(|n| c.number == n)).ok_or_else(|| bad(format!("no comment {key}")))?;
+                    match (c.before, c.after) {
+                        (Some(b), Some(a)) => (b, a, c.page),
+                        _ => return Err(bad(format!("comment {key} has no finished turn yet"))),
+                    }
+                } else if let (Some(b), Some(af)) = (opt(a, "before"), opt(a, "after")) {
+                    (b, af, page.clone())
+                } else {
+                    let cps = p.checkpoints(&page)?;
+                    let want = match &turn {
+                        Some(t) => t.clone(),
+                        None => {
+                            // The latest turn with both checkpoints.
+                            let mut seen: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+                            for c in &cps {
+                                if let Some(t) = &c.turn_id {
+                                    *seen.entry(t.clone()).or_default() += 1;
+                                }
+                            }
+                            cps.iter().filter(|c| c.turn_id.as_ref().is_some_and(|t| seen[t] >= 2)).max_by_key(|c| c.ts).and_then(|c| c.turn_id.clone()).ok_or_else(|| bad("no finished turn on this page yet".into()))?
+                        }
+                    };
+                    let mut mine: Vec<_> = cps.iter().filter(|c| c.turn_id.as_deref() == Some(want.as_str())).collect();
+                    mine.sort_by_key(|c| (c.ts, c.upto_seq));
+                    match (mine.first(), mine.last()) {
+                        (Some(b), Some(l)) if mine.len() >= 2 => (b.id.clone(), l.id.clone(), page.clone()),
+                        _ => return Err(bad(format!("turn {want} is still running or unknown"))),
+                    }
+                };
+                let changes = p.diff(&before, &after)?;
+                let pg = p.page(&page_id)?;
+                let mut counts: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+                let list: Vec<Value> = changes.iter().map(|c| {
+                    let g = serde_json::to_value(c.group).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+                    *counts.entry(g.clone()).or_default() += 1;
+                    let n = pg.node(&c.id);
+                    json!({"id": c.id, "name": n.as_ref().and_then(|n| n.name.clone()), "tag": n.as_ref().map(|n| n.tag.clone()), "group": g, "fields": c.fields})
+                }).collect();
+                Ok(json!({"before": before, "after": after, "counts": counts, "changes": list}))
+            })?;
+            Ok(Out::Json(v))
         }
 
         "get_code" => {
