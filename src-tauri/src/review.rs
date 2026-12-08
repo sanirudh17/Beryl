@@ -84,7 +84,10 @@ pub fn comment_markdown(ws: Ws<'_>, project: String) -> Result<String, String> {
             if let Ok(pg) = p.page(&c.page) {
                 for id in [c.anchor.node.clone(), Some(c.anchor.frame.clone())].into_iter().flatten() {
                     if let Some(n) = pg.node(&id) {
-                        names.insert(id.clone(), n.name.clone().unwrap_or_else(|| format!("<{}>", n.tag)));
+                        // Named as the layers panel names it: its name, else its text, else its tag.
+                        let text = beryl_core::components::text_of(&n).split_whitespace().collect::<Vec<_>>().join(" ");
+                        let label = n.name.clone().unwrap_or_else(|| if text.is_empty() { format!("<{}>", n.tag) } else { text.chars().take(40).collect() });
+                        names.insert(id.clone(), label);
                     }
                 }
             }

@@ -190,6 +190,8 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 - **Batch send.** One agent sequentially, or N agents in parallel, each claiming its anchor's subtree.
 - **Change review per turn.** Diff the before/after checkpoints into changes grouped as text / layout / colour / added / removed (by which style keys changed). Rejecting one change writes the inverse of that node-field delta as a new `system:reject` transaction.
 
+**As built (D-166).** The shape above was simplified in step 11. One `comments` project map holds JSON entries (`review::Comment`), and a drawing is part of its comment (`drawing: { tool, points, text }`), not a separate `annotations` map. Anchors are in frame coordinates, and the crop is a JPEG data URL. Revert uses the turn's checkpoints (`checkpoint_revert`, D-148) instead of an origin-scoped UndoManager, and per-change reject uses `revert_some`, which puts back only the chosen layers from the before snapshot. The agent tools are `list_comments`, `reply_comment`, `add_comment` and `ask_user`.
+
 ## 8. Figma import / export
 
 - **Decoder** = vendored `open-pencil-fig` (Rust, MIT), in `src-tauri/crates/fig`. Clipboard: parse the `(figmeta)` and `(figma)` comment payloads from `text/html` (port of OpenPencil `packages/core/src/clipboard/fig-import.ts`), base64 → the same archive reader.

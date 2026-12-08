@@ -393,7 +393,7 @@ export function Canvas({
       <TasteDropCard />
       <DialsPanel />
       <ReviewLayer />
-      <ReviewPanel />
+      <ReviewPanel right={viewport.right} />
       {showRulers && (
         <Rulers left={viewport.left} right={viewport.right} top={viewport.top} width={size.w} height={size.h} />
       )}

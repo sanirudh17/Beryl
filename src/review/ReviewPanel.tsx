@@ -75,7 +75,8 @@ async function markdown(): Promise<string> {
   ].join('\n')
 }
 
-export function ReviewPanel() {
+/** `right`: how far the inspector overlaps the canvas, so the panel stays beside it. */
+export function ReviewPanel({ right = 0 }: { right?: number }) {
   const { panel, comments, filter, active } = useReview()
   const pageId = useDoc((s) => s.pageId)
   // Layer names and "removed" follow the document.
@@ -112,7 +113,8 @@ export function ReviewPanel() {
       aria-label="Review"
       data-review-panel
       onPointerDown={(e) => e.stopPropagation()}
-      className="absolute top-14 right-3 z-30 flex max-h-[calc(100%-80px)] w-[320px] flex-col rounded-[12px] bg-surface text-ink shadow-[0_0_0_1px_var(--hairline),0_12px_40px_rgb(0_0_0/0.18)]"
+      style={{ right: right + 12 }}
+      className="absolute top-14 z-30 flex max-h-[calc(100%-80px)] w-[360px] flex-col rounded-[12px] bg-surface text-ink shadow-[0_0_0_1px_var(--hairline),0_12px_40px_rgb(0_0_0/0.18)]"
     >
       <div className="flex items-center gap-2 px-3 pt-3">
         <span className="text-[13px] font-semibold">Review</span>

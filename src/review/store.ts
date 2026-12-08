@@ -58,6 +58,9 @@ export const useReview = create<ReviewState>((set, get) => ({
   async put(c) {
     const project = get().project
     if (!project) return null
+    // Shown at once; the stored copy (with its number) replaces it when Rust answers.
+    if (get().comments.some((x) => x.id === c.id))
+      set({ comments: get().comments.map((x) => (x.id === c.id ? { ...c, number: x.number } : x)) })
     let out: Comment
     if (inTauri) out = await commands.commentPut(project, c)
     else {

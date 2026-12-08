@@ -214,7 +214,7 @@ export function ReviewLayer() {
   }
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" data-review-layer>
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" data-review-layer>
       {capturing && (
         <div
           ref={surface}
