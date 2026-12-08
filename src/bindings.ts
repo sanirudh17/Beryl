@@ -116,6 +116,30 @@ export const commands = {
 	ruleSet: (project: string, id: string, status: RuleStatus, text: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Rule_Serialize>("rule_set", { project, id, status, text }, options),
 	/**  Looks through the project's chats and decisions for feedback the user repeated. */
 	rulesDistill: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Rule_Serialize[]>("rules_distill", { project }, options),
+	/**  Makes a layer a main component. */
+	componentCreate: (project: string, page: string, node: string, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Component_Serialize>("component_create", { project, page, node, name }, options),
+	/**  Edits a component's definition; its instances follow. */
+	componentPut: (project: string, component: Component_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Component_Serialize>("component_put", { project, component }, options),
+	componentRemove: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("component_remove", { project, id }, options),
+	/**  Places an instance in `parent` (at `index`, else last); returns its root's id. */
+	instanceCreate: (project: string, page: string, parent: string, component: string, index: number | null, values: ([string, string])[], options?: InvokeOptions) => __TAURI_INVOKE<string>("instance_create", { project, page, parent, component, index, values }, options),
+	/**
+	 *  Sets an instance's property values (`null` restores the default) and its state
+	 *  (`default` clears it).
+	 */
+	instanceProps: (project: string, page: string, root: string, values: ([string, string | null])[], state: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("instance_props", { project, page, root, values, state }, options),
+	/**  Drops an instance's overrides (all, or one layer's). */
+	instanceReset: (project: string, page: string, root: string, only: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("instance_reset", { project, page, root, only }, options),
+	instanceDetach: (project: string, page: string, root: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("instance_detach", { project, page, root }, options),
+	instanceSwap: (project: string, page: string, root: string, component: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("instance_swap", { project, page, root, component }, options),
+	/**  Saves an instance's overrides as its variant (or, with `state`, as that state). */
+	instanceCapture: (project: string, page: string, root: string, state: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Component_Serialize>("instance_capture", { project, page, root, state }, options),
+	/**  Writes the project's `library.json` for other projects. */
+	libraryPublish: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Published>("library_publish", { project }, options),
+	/**  Subscribes to another project's library (its folder or its `library.json`). */
+	librarySubscribe: (project: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<Library_Serialize>("library_subscribe", { project, path }, options),
+	libraryUpdates: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryUpdate[]>("library_updates", { project }, options),
+	libraryAccept: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Library_Serialize>("library_accept", { project, id }, options),
 	/**  When an agent's turn ends without `complete_task`: done if it changed the canvas, else failed. */
 	taskSettle: (project: string, id: string, owner: string, failed: boolean, note: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Task_Serialize | null>("task_settle", { project, id, owner, failed, note }, options),
 	/**  Claims still in force, for the canvas outlines. */
@@ -438,6 +462,9 @@ export type BackgroundItem = {
 	css: string,
 };
 
+/**  A working control (OpenPencil): what the instance does when tried live or exported. */
+export type Behaviour = "button" | "switch" | "checkbox" | "slider" | "tabs" | "textfield" | "select" | "dialog";
+
 /**  The project brief (Design Studio, D-145): goals, audience, assumptions, decisions, questions. */
 export type Brief = Brief_Serialize | Brief_Deserialize;
 
@@ -502,6 +529,63 @@ export type Claim = {
 	until: number | null,
 };
 
+/**  A component backed by the linked repo's code (rendered live from step 12; D-158). */
+export type CodeRef = CodeRef_Serialize | CodeRef_Deserialize;
+
+/**  A component backed by the linked repo's code (rendered live from step 12; D-158). */
+export type CodeRef_Deserialize = {
+	/**  The file in the repo, e.g. `src/components/Button.tsx`. */
+	path: string,
+	/**  The export, e.g. `Button`. */
+	export: string,
+	props?: string[],
+};
+
+/**  A component backed by the linked repo's code (rendered live from step 12; D-158). */
+export type CodeRef_Serialize = {
+	/**  The file in the repo, e.g. `src/components/Button.tsx`. */
+	path: string,
+	/**  The export, e.g. `Button`. */
+	export: string,
+	props: string[],
+};
+
+export type Component = Component_Serialize | Component_Deserialize;
+
+export type Component_Deserialize = {
+	id: string,
+	name: string,
+	/**  The page and layer of the main component. */
+	page: string,
+	main: string,
+	description?: string | null,
+	props?: PropDef_Deserialize[],
+	variants?: Variant_Deserialize[],
+	states?: StateDef_Deserialize[],
+	behaviour?: Behaviour | null,
+	code?: CodeRef_Deserialize | null,
+	library?: LibraryRef | null,
+	updated?: number | null,
+	by?: string | null,
+};
+
+export type Component_Serialize = {
+	id: string,
+	name: string,
+	/**  The page and layer of the main component. */
+	page: string,
+	main: string,
+	description: string | null,
+	props: PropDef_Serialize[],
+	variants: Variant_Serialize[],
+	states: StateDef_Serialize[],
+	behaviour: Behaviour | null,
+	code: CodeRef_Serialize | null,
+	library: LibraryRef | null,
+	updated: number | null,
+	by: string | null,
+};
+
 export type Conflict = {
 	op: number,
 	id: string,
@@ -527,6 +611,25 @@ export type Decision_Serialize = {
 	why: string | null,
 	by: string | null,
 	at: number | null,
+};
+
+/**  A change to one layer of the main: styles (an empty value removes one), text, visibility. */
+export type Delta = Delta_Serialize | Delta_Deserialize;
+
+/**  A change to one layer of the main: styles (an empty value removes one), text, visibility. */
+export type Delta_Deserialize = {
+	node: string,
+	styles?: ([string, string])[],
+	text?: string | null,
+	hidden?: boolean | null,
+};
+
+/**  A change to one layer of the main: styles (an empty value removes one), text, visibility. */
+export type Delta_Serialize = {
+	node: string,
+	styles: ([string, string])[],
+	text: string | null,
+	hidden: boolean | null,
 };
 
 export type DesignKit = {
@@ -587,15 +690,19 @@ export type DesignSystem = DesignSystem_Serialize | DesignSystem_Deserialize;
 export type DesignSystem_Deserialize = {
 	tokens: Token_Deserialize[],
 	screens: Screen_Deserialize[],
-	/**  The custom properties every frame gets. */
+	/**  The custom properties and component states every frame gets. */
 	css: string,
+	components: Component_Deserialize[],
+	libraries: Library_Deserialize[],
 };
 
 export type DesignSystem_Serialize = {
 	tokens: Token_Serialize[],
 	screens: Screen_Serialize[],
-	/**  The custom properties every frame gets. */
+	/**  The custom properties and component states every frame gets. */
 	css: string,
+	components: Component_Serialize[],
+	libraries: Library_Serialize[],
 };
 
 /**
@@ -747,6 +854,56 @@ export type LanRoomAdvert = {
 	projectName: string,
 	hostName: string,
 	addr: string,
+};
+
+/**  A library this project subscribes to. */
+export type Library = Library_Serialize | Library_Deserialize;
+
+/**  Where a component subscribed from another project's library came from. */
+export type LibraryRef = {
+	library: string,
+	version: number,
+};
+
+/**  What accepting a library's newer version would change. */
+export type LibraryUpdate = {
+	library: string,
+	name: string,
+	from: number,
+	to: number,
+	added: string[],
+	changed: string[],
+	removed: string[],
+	/**  Tokens the update adds or changes. */
+	tokens: string[],
+};
+
+/**  A library this project subscribes to. */
+export type Library_Deserialize = {
+	id: string,
+	name: string,
+	/**  Where its `library.json` is. */
+	path: string,
+	/**  The version accepted here. */
+	version: number,
+	/**  The page its main components live on in this project. */
+	page: string,
+	/**  Each component's fingerprint at that version. */
+	hashes?: ([string, string])[],
+};
+
+/**  A library this project subscribes to. */
+export type Library_Serialize = {
+	id: string,
+	name: string,
+	/**  Where its `library.json` is. */
+	path: string,
+	/**  The version accepted here. */
+	version: number,
+	/**  The page its main components live on in this project. */
+	page: string,
+	/**  Each component's fingerprint at that version. */
+	hashes: ([string, string])[],
 };
 
 export type Material = "solid" | "glass";
@@ -1001,6 +1158,44 @@ export type ProjectInfo = {
 	path: string,
 };
 
+export type PropDef = PropDef_Serialize | PropDef_Deserialize;
+
+export type PropDef_Deserialize = {
+	name: string,
+	kind: PropKind,
+	default?: string,
+	/**  A variant property's values. */
+	options?: string[],
+	/**  The main's layers it acts on (boolean, text, swap). */
+	targets?: string[],
+};
+
+export type PropDef_Serialize = {
+	name: string,
+	kind: PropKind,
+	default: string,
+	/**  A variant property's values. */
+	options: string[],
+	/**  The main's layers it acts on (boolean, text, swap). */
+	targets: string[],
+};
+
+export type PropKind = 
+/**  One of `options`; variants say what each value changes. */
+"variant" | 
+/**  `true` / `false`: `false` hides the targets. */
+"boolean" | 
+/**  Replaces the targets' text. */
+"text" | 
+/**  A component id: the target (a nested instance in the main) becomes that component. */
+"swap";
+
+export type Published = {
+	path: string,
+	version: number,
+	components: number,
+};
+
 /**  A recent project as the home screen and switcher show it. */
 export type RecentEntry = RecentEntry_Serialize | RecentEntry_Deserialize;
 
@@ -1204,6 +1399,21 @@ export type Settings_Serialize = {
 	onlineAssets: boolean,
 	/**  How many agent turns run at once (BUILD §9 process manager); 1–8, default 4. More wait their turn. */
 	agentLimit: number,
+};
+
+/**  An interaction state's styles (hover, focus, pressed, disabled…), as CSS every frame gets. */
+export type StateDef = StateDef_Serialize | StateDef_Deserialize;
+
+/**  An interaction state's styles (hover, focus, pressed, disabled…), as CSS every frame gets. */
+export type StateDef_Deserialize = {
+	state: string,
+	deltas?: Delta_Deserialize[],
+};
+
+/**  An interaction state's styles (hover, focus, pressed, disabled…), as CSS every frame gets. */
+export type StateDef_Serialize = {
+	state: string,
+	deltas: Delta_Serialize[],
 };
 
 /**  A named style guide: brand rules in markdown. Active guides reach every agent. */
@@ -1413,6 +1623,21 @@ export type TypeStyle_Serialize = {
 	lineHeight: string,
 	/**  e.g. `-0.01em`; empty for normal. */
 	tracking: string,
+};
+
+/**  What a combination of variant values changes (`when` lists property = value). */
+export type Variant = Variant_Serialize | Variant_Deserialize;
+
+/**  What a combination of variant values changes (`when` lists property = value). */
+export type Variant_Deserialize = {
+	when: ([string, string])[],
+	deltas?: Delta_Deserialize[],
+};
+
+/**  What a combination of variant values changes (`when` lists property = value). */
+export type Variant_Serialize = {
+	when: ([string, string])[],
+	deltas: Delta_Serialize[],
 };
 
 export type Viewport = {

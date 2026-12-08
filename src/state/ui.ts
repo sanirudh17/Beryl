@@ -35,6 +35,8 @@ export interface View {
 interface UiState {
   tool: Tool
   leftTab: LeftTab
+  /** The frame whose working controls respond to the pointer and keyboard (D-158). */
+  liveFrame: string | null
   rightTab: RightTab
   settingsOpen: boolean
   settingsSection: SettingsSection
@@ -50,6 +52,7 @@ interface UiState {
 
   setTool: (t: Tool) => void
   setLeftTab: (t: LeftTab) => void
+  setLiveFrame: (id: string | null) => void
   setRightTab: (t: RightTab) => void
   openSettings: (section?: SettingsSection) => void
   setSettingsOpen: (open: boolean) => void
@@ -79,6 +82,8 @@ export const useUi = create<UiState>((set) => {
 
     setTool: (tool) => set({ tool }),
     setLeftTab: (leftTab) => set({ leftTab }),
+    liveFrame: null,
+    setLiveFrame: (liveFrame) => set({ liveFrame }),
     setRightTab: (rightTab) => set({ rightTab }),
     openSettings: (section) =>
       set((s) => ({ settingsOpen: true, paletteOpen: false, settingsSection: section ?? s.settingsSection })),

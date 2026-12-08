@@ -517,6 +517,7 @@ export const previewBackend: DocBackend = {
       replayed: false,
     }
     change(pageId, (nodes) => {
+      const marks = opsHook?.before(nodes, ops) ?? null
       ops.forEach((op, i) => {
         try {
           applyOp(nodes, op, frame, result)
@@ -524,7 +525,9 @@ export const previewBackend: DocBackend = {
           throw new Error(`ops[${i}]: ${(e as Error).message}`)
         }
       })
+      opsHook?.after(nodes, ops, result, marks)
     })
+    opsHook?.settled(pageId)
     return result
   },
   async createFrame(_project, pageId, name, box) {
@@ -578,6 +581,26 @@ export const previewBackend: DocBackend = {
   },
 }
 
+/** The component engine's view of the preview's pages (D-158; registered by design/components). */
+export interface OpsHook {
+  before: (nodes: Map<string, NodeData>, ops: Op[]) => unknown
+  after: (nodes: Map<string, NodeData>, ops: Op[], result: OpsResult, marks: unknown) => void
+  /** After a change on a page settles (ops, undo, redo): mains that changed re-sync instances. */
+  settled: (pageId: string) => void
+}
+let opsHook: OpsHook | null = null
+export const previewPages = {
+  setHook(h: OpsHook) {
+    opsHook = h
+  },
+  ids: () => [...pages.keys()],
+  nodes: (pageId: string) => page(pageId).nodes,
+  change,
+  newId,
+  subtree: (pageId: string, id: string) => subtree(page(pageId), id),
+  kids: (pageId: string, id: string) => kids(page(pageId), id),
+}
+
 function step(pageId: string, dir: 'undo' | 'redo'): boolean {
   const s = page(pageId)
   const from = dir === 'undo' ? s.undo : s.redo
@@ -588,6 +611,7 @@ function step(pageId: string, dir: 'undo' | 'redo'): boolean {
   const before = s.nodes
   s.nodes = snap
   emit(pageId, diff(pageId, before, s.nodes))
+  opsHook?.settled(pageId)
   return true
 }
 

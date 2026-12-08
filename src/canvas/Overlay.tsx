@@ -38,7 +38,10 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
   useMeasure((s) => s.v)
   const top = useDoc((s) => s.children.get('') ?? NONE)
   const nodes = useDoc((s) => s.nodes)
-  const { ids, hover, editing } = useSel()
+  const { ids, hover, editing: textEditing } = useSel()
+  // A live frame (D-158) takes the pointer like text editing does: no handles over it.
+  const liveFrame = useUi((s) => s.liveFrame)
+  const editing = textEditing ?? liveFrame
   const live = useLive()
 
   const toScreen = (r: Rect): Rect => ({ x: panX + r.x * zoom, y: panY + r.y * zoom, w: r.w * zoom, h: r.h * zoom })

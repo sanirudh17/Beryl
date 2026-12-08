@@ -57,6 +57,16 @@ export async function frameDocument(frameId: string): Promise<{ html: string; w:
   return { html, w: box.w, h: box.h }
 }
 
+/** One layer (a main component) as a static document centred in its tile, for thumbnails. */
+export async function layerDocument(pageId: string, id: string): Promise<string> {
+  const { project } = useDoc.getState()
+  if (!project) throw new Error('no document open')
+  const body = await backend.html(project.id, pageId, id, false)
+  const tokens = useDesign.getState().byProject[project.id]?.css ?? ''
+  const fonts = await fontFaces(body)
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${fonts}${tokens}${BASE_CSS}html,body{height:100%;margin:0;background:transparent}body{display:flex;align-items:center;justify-content:center;overflow:hidden}body>*{zoom:.5;max-width:200%;flex:none;position:relative!important;left:auto!important;top:auto!important}</style></head><body>${body}</body></html>`
+}
+
 /** Renders a frame to PNG bytes in the hidden render window. Desktop only. */
 export async function renderFrame(frameId: string, scale = 2): Promise<Blob> {
   const { html, w, h } = await frameDocument(frameId)

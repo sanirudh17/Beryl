@@ -278,9 +278,40 @@ fn open_tag(n: &NodeData, tag: &str, opts: SerializeOpts, extra: &str, out: &mut
         // Design-system links agents can read (D-156); incoming `data-b-*` is dropped, so these
         // never round-trip into attributes.
         for (k, v) in &n.link {
-            if matches!(k.as_str(), "screen" | "taste" | "component" | "instance" | "slot") {
+            if matches!(k.as_str(), "screen" | "taste" | "component" | "slot") {
                 out.push_str(&format!(" data-b-{k}=\"{}\"", escape_attr(v)));
             }
+        }
+    }
+    // Instances in every output (D-158): states are CSS on these, behaviours work from them.
+    let mut behaviour = None;
+    let mut state = None;
+    for (k, v) in &n.link {
+        match k.as_str() {
+            "instance" | "src" => out.push_str(&format!(" data-b-{k}=\"{}\"", escape_attr(v))),
+            "state" => {
+                state = Some(v.as_str());
+                out.push_str(&format!(" data-b-state=\"{}\"", escape_attr(v)));
+            }
+            "behaviour" => {
+                behaviour = Some(v.as_str());
+                out.push_str(&format!(" data-b-behaviour=\"{}\"", escape_attr(v)));
+            }
+            _ => {}
+        }
+    }
+    if let Some(b) = behaviour {
+        let has = |a: &str| n.attrs.iter().any(|(k, _)| k == a);
+        if let Some(role) = crate::components::Behaviour::role(b)
+            && !has("role")
+        {
+            out.push_str(&format!(" role=\"{role}\""));
+        }
+        if !has("tabindex") && b != "textfield" {
+            out.push_str(" tabindex=\"0\"");
+        }
+        if matches!(b, "switch" | "checkbox") && !has("aria-checked") {
+            out.push_str(&format!(" aria-checked=\"{}\"", state == Some("checked")));
         }
     }
     // A dark frame switches the tokens' values (`[data-b-theme="dark"]`), in every output.

@@ -14,6 +14,8 @@ import {
   type TypeStyle_Serialize as TypeStyle,
 } from '../bindings'
 import { inTauri } from '../state/settings'
+import { statesCss } from './componentEngine'
+import { type Component, type Library, previewComponentList } from './components'
 
 export type { Screen, Token, TypeStyle }
 
@@ -21,6 +23,8 @@ export interface DesignSystem {
   tokens: Token[]
   screens: Screen[]
   css: string
+  components: Component[]
+  libraries: Library[]
 }
 
 export const DEFAULT_SCREENS: Screen[] = [
@@ -117,7 +121,14 @@ const mem = (p: string) => {
 const previewSystem = (p: string): DesignSystem => {
   const m = mem(p)
   const tokens = [...m.tokens].sort((a, b) => (a.name < b.name ? -1 : 1))
-  return { tokens, screens: m.screens ?? DEFAULT_SCREENS, css: tokensCss(tokens) }
+  const components = previewComponentList()
+  return {
+    tokens,
+    screens: m.screens ?? DEFAULT_SCREENS,
+    css: tokensCss(tokens) + statesCss(components),
+    components,
+    libraries: [],
+  }
 }
 
 export const THEME_KIND = 'beryl-theme'
@@ -194,7 +205,7 @@ export async function changeDesign<T>(project: string, f: () => Promise<T>): Pro
   return out
 }
 
-const EMPTY: DesignSystem = { tokens: [], screens: DEFAULT_SCREENS, css: '' }
+const EMPTY: DesignSystem = { tokens: [], screens: DEFAULT_SCREENS, css: '', components: [], libraries: [] }
 
 /** The design system of a project (empty until it loads). */
 export function useSystem(project: string | null | undefined): DesignSystem {

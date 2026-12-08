@@ -6,8 +6,9 @@
  */
 
 import * as Popover from '@radix-ui/react-popover'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Token_Deserialize, TokenKind } from '../bindings'
+import { componentsApi, type Library, type LibraryUpdate } from '../design/components'
 import { changeMemory, memoryApi, useProjectMemory } from '../design/memory'
 import { changeDesign, designApi, type Screen, type Token, useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
@@ -525,7 +526,107 @@ export function SystemPanel() {
       </Section>
       <ScreensSection project={project} screens={system.screens} />
       <ThemeSection project={project} />
+      <LibrariesSection
+        project={project}
+        libraries={system.libraries}
+        own={system.components.filter((c) => !c.library).length}
+      />
     </div>
+  )
+}
+
+/** Libraries across projects (D-158): publish this one, subscribe to others, take updates. */
+function LibrariesSection({ project, libraries, own }: { project: string; libraries: Library[]; own: number }) {
+  const [path, setPath] = useState('')
+  const [note, setNote] = useState<string | null>(null)
+  const [updates, setUpdates] = useState<LibraryUpdate[]>([])
+  const refresh = () => void componentsApi.updates(project).then(setUpdates, () => setUpdates([]))
+  // biome-ignore lint/correctness/useExhaustiveDependencies: look again when the list changes
+  useEffect(refresh, [project, libraries.length])
+  const fail = (e: unknown) => setNote(String(e instanceof Error ? e.message : e))
+  return (
+    <Section title="Libraries" count={libraries.length} collapsible={libraries.length === 0 && updates.length === 0}>
+      <div className="space-y-2.5" data-libraries>
+        {updates.map((u) => (
+          <div
+            key={u.library}
+            data-library-update={u.name}
+            className="space-y-1.5 rounded-[10px] bg-accent-subtle/60 p-2.5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--accent)_22%,transparent)]"
+          >
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">Updates in {u.name}</span>
+              <span className="t-num text-[11px] text-ink-3">
+                v{u.from} → v{u.to}
+              </span>
+            </div>
+            <ul className="text-[11.5px] leading-[16px] text-ink-2">
+              {u.changed.length > 0 && <li>Changed: {u.changed.join(', ')}</li>}
+              {u.added.length > 0 && <li>New: {u.added.join(', ')}</li>}
+              {u.removed.length > 0 && <li>Removed (instances detach): {u.removed.join(', ')}</li>}
+              {u.tokens.length > 0 && <li>Tokens: {u.tokens.join(', ')}</li>}
+            </ul>
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={() =>
+                  void changeDesign(project, () => componentsApi.accept(project, u.library)).then(refresh, fail)
+                }
+              >
+                Accept update
+              </Button>
+            </div>
+          </div>
+        ))}
+        {libraries.map((l) => (
+          <div key={l.id} className="flex h-7 items-center gap-2 px-1">
+            <I.assets size={13} className="shrink-0 text-ink-3" />
+            <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{l.name}</span>
+            <span className="t-num text-[11px] text-ink-3">v{l.version}</span>
+          </div>
+        ))}
+        <form
+          className="flex gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!path.trim()) return
+            void changeDesign(project, () => componentsApi.subscribe(project, path.trim())).then(() => {
+              setPath('')
+              setNote(null)
+            }, fail)
+          }}
+        >
+          <input
+            aria-label="Library folder"
+            placeholder="Another project's folder"
+            className="h-7 min-w-0 flex-1 rounded-control bg-surface-2 px-2 text-[12px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none placeholder:text-ink-3 focus:shadow-[inset_0_0_0_1px_var(--selection)]"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+          />
+          <Button size="sm" type="submit">
+            Subscribe
+          </Button>
+        </form>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={I.share}
+          className="w-full"
+          disabled={own === 0}
+          onClick={() =>
+            void componentsApi
+              .publish(project)
+              .then(
+                (r) => setNote(`Published ${r.components} component${r.components === 1 ? '' : 's'} as v${r.version}.`),
+                fail,
+              )
+          }
+        >
+          Publish this project as a library
+        </Button>
+        {note && <p className="text-[11px] text-ink-3">{note}</p>}
+      </div>
+    </Section>
   )
 }
 

@@ -8,6 +8,7 @@ import { useRunner } from './agents/taskRunner'
 import { commands } from './bindings'
 import { useSel } from './canvas/selection'
 import { useCollab } from './collab/store'
+import { componentsApi } from './design/components'
 import { memoryApi, useMemory } from './design/memory'
 import { designApi, useDesign } from './design/system'
 import { useDoc } from './doc/store'
@@ -139,6 +140,7 @@ if (!inTauri) {
     useMemory,
     memoryApi,
     designLines,
+    componentsApi,
   }
 }
 

@@ -62,11 +62,13 @@ interface Row {
 }
 
 function iconFor(n: NodeData) {
+  // Components (D-158): a main and an instance read apart at a glance, like Figma's.
+  if (n.link?.some(([k]) => k === 'component')) return I.component
+  if (n.link?.some(([k]) => k === 'instance')) return I.instance
   if (n.kind === 'frame') return I.frame
   if (n.kind === 'text') return I.text
   if (n.kind === 'svg') return I.pen
   if (n.tag === 'img') return I.image
-  if (n.kind === 'instance') return I.assets
   return I.rect
 }
 

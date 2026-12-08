@@ -110,6 +110,8 @@ const COLOR: &str = r#"# Color
 
 const COMPONENTS: &str = r#"# Components
 
+**Reuse first.** `list_components` before writing markup: place existing ones with `create_instance` and set their properties with `set_instance_overrides`. When markup repeats (a second card, a second button), make the first a main with `create_component`, then place instances; editing the main updates every instance, and edits you make inside an instance are kept as its overrides. Define properties (`variant`, `boolean` to show or hide a layer, `text`, `swap`), variants as deltas over the main (`add_variant`), states (hover, focus, pressed, disabled…) as style deltas, and a `behaviour` (switch, checkbox, slider, tabs, select, dialog, textfield, button) so the instance works when tried live. Mark a layer where instances take their own content as a slot (`set_link` slot).
+
 Build components the way a mature component library does, with real anatomy and every state:
 
 - **Button:** 32/36/40 px heights; label 13–15 px at 500; horizontal padding ≈ 1.25× height/3; radius from the ladder. Variants: primary (accent or inverted ink), secondary (surface + hairline), ghost (text only, fill on hover), destructive. Icon 16 px, 6–8 px from the label.

@@ -36,10 +36,11 @@ import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
 import { PresenceLayer } from '../canvas/PresenceLayer'
 import { Rulers } from '../canvas/Rulers'
-import { useSel } from '../canvas/selection'
+import { hitPath, useSel } from '../canvas/selection'
 import { useAgentReveal } from '../canvas/useAgentReveal'
 import { reportLocalCursor, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
+import { placeComponent } from '../panels/ComponentPanel'
 import { useUi } from '../state/ui'
 import { firstVisit } from '../state/workspace'
 
@@ -266,7 +267,24 @@ export function Canvas({
         backgroundImage: 'none',
         ...(inset ? { left: inset.left, right: inset.right, top: inset.y, bottom: inset.y } : null),
       }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('application/x-beryl-component')) {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }
+      }}
+      onDrop={(e) => {
+        const cid = e.dataTransfer.getData('application/x-beryl-component')
+        if (!cid) return
+        e.preventDefault()
+        // The deepest layer under the drop that can hold it (D-158).
+        const w = world(e)
+        const path = hitPath(w.x, w.y)
+        void placeComponent(cid, path[path.length - 1] ?? null)
+      }}
       onPointerDown={(e) => {
+        // Clicking the canvas ends a live try-out (D-158).
+        if (useUi.getState().liveFrame) useUi.getState().setLiveFrame(null)
         if (e.button === 1 || (e.button === 0 && (space.current || tool === 'hand'))) {
           e.currentTarget.setPointerCapture(e.pointerId)
           pan.current = { x: e.clientX, y: e.clientY, px: panX, py: panY }

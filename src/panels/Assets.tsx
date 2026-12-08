@@ -8,13 +8,17 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { type BackgroundItem, commands, type DesignKit, type DesignPatternMeta } from '../bindings'
+import { layerDocument } from '../canvas/render'
 import { useSel } from '../canvas/selection'
+import type { Component } from '../design/components'
+import { useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
 import { inTauri, useSettings } from '../state/settings'
 import { I } from '../ui/icons'
 import { cx, Segmented } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
+import { placeComponent } from './ComponentPanel'
 
 const PREVIEW_KITS: DesignKit[] = [
   {
@@ -107,7 +111,9 @@ export function Assets() {
   const settings = useSettings((s) => s.settings)
   const env = useSettings((s) => s.env)
   const appTheme = resolveTheme(settings, env)
-  const [view, setView] = useState<'kits' | 'grounds'>('kits')
+  const project = useDoc((s) => s.project?.id ?? null)
+  const components = useSystem(project).components
+  const [view, setView] = useState<'components' | 'kits' | 'grounds'>('components')
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>(appTheme)
   const [query, setQuery] = useState('')
   const [kits, setKits] = useState<DesignKit[]>(inTauri ? [] : PREVIEW_KITS)
@@ -235,9 +241,10 @@ export function Assets() {
             size="sm"
             stretch
             value={view}
-            onChange={(v) => setView(v as 'kits' | 'grounds')}
+            onChange={(v) => setView(v as 'components' | 'kits' | 'grounds')}
             options={[
-              { value: 'kits', label: 'Design kits' },
+              { value: 'components', label: 'Components' },
+              { value: 'kits', label: 'Kits' },
               { value: 'grounds', label: 'Grounds' },
             ]}
           />
@@ -257,7 +264,9 @@ export function Assets() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
-        {view === 'kits' ? (
+        {view === 'components' ? (
+          <ComponentAssets components={components} query={query} />
+        ) : view === 'kits' ? (
           filteredPatterns.length === 0 ? (
             <p className="px-2 py-6 text-center text-[12px] text-ink-3">No patterns match “{query}”.</p>
           ) : (
@@ -320,7 +329,13 @@ export function Assets() {
         <label className="flex h-8 items-center gap-2 rounded-control bg-surface-2 px-2.5 text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
           <I.search size={14} />
           <input
-            placeholder={view === 'kits' ? 'Search kits & patterns' : 'Filter backgrounds'}
+            placeholder={
+              view === 'components'
+                ? 'Search components'
+                : view === 'kits'
+                  ? 'Search kits & patterns'
+                  : 'Filter backgrounds'
+            }
             aria-label="Search assets"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -328,6 +343,89 @@ export function Assets() {
           />
         </label>
       </div>
+    </div>
+  )
+}
+
+/** A component's main, drawn small. */
+function Thumb({ c }: { c: Component }) {
+  const [doc, setDoc] = useState<string | null>(null)
+  const rev = useDoc((s) => (s.pageId === c.page ? s.nodes.get(c.main) : null))
+  // biome-ignore lint/correctness/useExhaustiveDependencies: redraw when the main changes
+  useEffect(() => {
+    let alive = true
+    void layerDocument(c.page, c.main)
+      .then((d) => alive && setDoc(d))
+      .catch(() => alive && setDoc(null))
+    return () => {
+      alive = false
+    }
+  }, [c.page, c.main, c.updated, rev])
+  return doc ? (
+    <iframe
+      title={`${c.name} preview`}
+      sandbox=""
+      srcDoc={doc}
+      className="pointer-events-none block h-[72px] w-full border-0"
+      tabIndex={-1}
+    />
+  ) : (
+    <div className="flex h-[72px] items-center justify-center text-ink-3">
+      <I.component size={18} />
+    </div>
+  )
+}
+
+function ComponentAssets({ components, query }: { components: Component[]; query: string }) {
+  const q = query.trim().toLowerCase()
+  const shown = components.filter(
+    (c) => !q || c.name.toLowerCase().includes(q) || c.description?.toLowerCase().includes(q),
+  )
+  if (!components.length)
+    return (
+      <p className="px-2 py-6 text-center text-[12px] leading-[18px] text-ink-3">
+        No components yet. Select a layer and press <span className="font-medium text-ink-2">Ctrl+Alt+K</span>.
+      </p>
+    )
+  if (!shown.length)
+    return <p className="px-2 py-6 text-center text-[12px] text-ink-3">No components match “{query}”.</p>
+  const groups = new Map<string, Component[]>()
+  for (const c of shown) {
+    const g = c.library ? `lib:${c.library.library}` : 'local'
+    groups.set(g, [...(groups.get(g) ?? []), c])
+  }
+  return (
+    <div className="flex flex-col gap-3" data-component-assets>
+      {[...groups].map(([g, list]) => (
+        <div key={g}>
+          <div className="t-label mb-1.5 px-1 text-ink-3">{g === 'local' ? 'This project' : 'Library'}</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {list.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                draggable
+                data-component={c.name}
+                aria-label={`Place ${c.name}`}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('application/x-beryl-component', c.id)
+                  e.dataTransfer.effectAllowed = 'copy'
+                }}
+                onClick={() => void placeComponent(c.id)}
+                className="group flex flex-col overflow-hidden rounded-[9px] bg-surface-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:shadow-[inset_0_0_0_1px_var(--border)]"
+              >
+                <span className="block border-b border-hairline bg-[var(--canvas,transparent)]">
+                  <Thumb c={c} />
+                </span>
+                <span className="flex items-center gap-1.5 px-2 py-1.5">
+                  <I.component size={11} className="shrink-0 text-ink-3" />
+                  <span className="truncate text-[11.5px] font-medium text-ink">{c.name}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }

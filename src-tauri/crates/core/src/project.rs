@@ -6,6 +6,7 @@
 //! ARCHITECTURE §2.1) and the pages, loaded on first use. Every write goes through here so it is
 //! persisted (update log + ops log), compacted, and broadcast as a `DocPatch` to subscribers.
 
+use crate::components::{self as comp, Component, l as cl};
 use crate::design::{self, Screen, Theme, Token};
 use crate::memory::{self, Brief, Decision, Pin, Rule, RuleStatus, StyleGuide};
 use crate::history::{self, NodeChange, Snapshot};
@@ -268,7 +269,15 @@ pub struct Project {
     sync_sinks: Vec<(u64, SyncSink)>,
     next_sub: u64,
     since_snapshot: HashMap<String, u32>,
+    /// Components being synced right now (their instance writes do not trigger them again).
+    syncing: Vec<String>,
 }
+
+/// A layer and the links to set on it (`None` clears one).
+type LinkWrite = (String, Vec<(String, Option<String>)>);
+
+/// The origin of writes that bring instances in line with their main components.
+pub const SYNC_ORIGIN: &str = "system:components";
 
 fn load_into(
     store: &Store,
@@ -379,6 +388,7 @@ impl Project {
             sync_sinks: Vec::new(),
             next_sub: 1,
             since_snapshot: HashMap::new(),
+            syncing: Vec::new(),
         }
     }
 
@@ -559,6 +569,10 @@ impl Project {
         }
         if !ch.is_empty() {
             self.broadcast(page_id, ch);
+            // A local edit inside a main component reaches its instances (peers sync their own).
+            if !fallback.starts_with("remote:") && !fallback.starts_with("system:load") {
+                self.follow_components(page_id, ch)?;
+            }
         }
         Ok(())
     }
@@ -637,6 +651,7 @@ impl Project {
         }
         self.page(page_id)?;
         let owner = author_of(origin).to_owned();
+        let marks = self.override_marks(page_id, req);
         let result = {
             let claims = ClaimView(&self.pdoc, now);
             let page = self.pages.get_mut(page_id).expect("loaded above");
@@ -663,6 +678,7 @@ impl Project {
                 frames: vec![(req.frame.clone(), result.rev)],
             };
             self.after_write(page_id, &ch, origin)?;
+            self.after_instance_edits(page_id, req, &result, &marks, origin)?;
         }
         if let Some(m) = &req.mutation_id {
             self.mutations.insert(m.clone(), (now, result.clone()));
@@ -1165,6 +1181,796 @@ impl Project {
             self.set_screens(theme.screens.clone(), origin)?;
         }
         Ok(removed)
+    }
+
+    // ---------- components (step 10, D-158) ----------
+
+    pub fn components(&self) -> Vec<Component> {
+        let mut v: Vec<Component> = self.entries("components").unwrap_or_default();
+        v.sort_by_key(|c| c.name.to_lowercase());
+        v
+    }
+
+    pub fn component(&self, id: &str) -> Option<Component> {
+        self.entry("components", id).ok().flatten()
+    }
+
+    /// The main's layers, root first, parents before children (empty when the main is gone).
+    pub fn main_tree(&mut self, c: &Component) -> Result<Vec<NodeData>> {
+        let page = self.page(&c.page)?;
+        if !page.exists(&c.main) {
+            return Ok(Vec::new());
+        }
+        Ok(page.subtree(&c.main).iter().filter_map(|id| page.node(id)).collect())
+    }
+
+    /// The main as an instance with `values` sees it, with swapped-in components.
+    fn resolved(&mut self, c: &Component, values: &[(String, String)], depth: u32) -> Result<Vec<NodeData>> {
+        let main = self.main_tree(c)?;
+        let mut r = comp::resolve(&main, c, values);
+        if depth > 4 {
+            return Ok(r);
+        }
+        for p in c.props.iter().filter(|p| p.kind == comp::PropKind::Swap) {
+            let v = comp::value(p, values).to_owned();
+            if v.is_empty() || v == c.id {
+                continue;
+            }
+            let Some(other) = self.component(&v) else { continue };
+            let with = self.resolved(&other, &[], depth + 1)?;
+            for t in &p.targets {
+                r = comp::swap_in(r, t, &with);
+            }
+        }
+        Ok(r)
+    }
+
+    /// The component whose main holds `id` (the main's root or any layer in it).
+    pub fn main_of(&mut self, page_id: &str, id: &str) -> Result<Option<String>> {
+        let page = self.page(page_id)?;
+        let mut cur = Some(id.to_owned());
+        while let Some(c) = cur {
+            let Some(n) = page.node(&c) else { break };
+            if let Some(cid) = comp::link(&n, cl::COMPONENT) {
+                return Ok(Some(cid.to_owned()));
+            }
+            cur = n.parent;
+        }
+        Ok(None)
+    }
+
+    /// The instance root at or above `id`, if any.
+    pub fn instance_of(&mut self, page_id: &str, id: &str) -> Result<Option<(String, String)>> {
+        let page = self.page(page_id)?;
+        let mut cur = Some(id.to_owned());
+        while let Some(c) = cur {
+            let Some(n) = page.node(&c) else { break };
+            if let Some(cid) = comp::link(&n, cl::INSTANCE) {
+                return Ok(Some((c, cid.to_owned())));
+            }
+            cur = n.parent;
+        }
+        Ok(None)
+    }
+
+    /// Whether `cid`'s main (or what it nests) uses component `other`.
+    fn uses(&mut self, cid: &str, other: &str, depth: u32) -> Result<bool> {
+        if cid == other {
+            return Ok(true);
+        }
+        let Some(c) = self.component(cid) else { return Ok(false) };
+        if depth > 8 {
+            return Ok(true);
+        }
+        let nested: Vec<String> =
+            self.main_tree(&c)?.iter().filter_map(|n| comp::link(n, cl::INSTANCE).map(str::to_owned)).collect();
+        for n in nested {
+            if self.uses(&n, other, depth + 1)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Makes a layer a main component.
+    pub fn create_component(&mut self, page_id: &str, node: &str, name: Option<&str>, origin: &str) -> Result<Component> {
+        let n = self.page(page_id)?.node(node).ok_or_else(|| ProjectError::Invalid(format!("no layer {node}")))?;
+        if n.kind == crate::model::Kind::Frame {
+            return Err(ProjectError::Invalid("make a component from a layer inside a frame, not the frame".into()));
+        }
+        if ops::is_text_run(&n) {
+            return Err(ProjectError::Invalid("make a component from an element, not a bare text run".into()));
+        }
+        if let Some(c) = self.main_of(page_id, node)? {
+            return Err(ProjectError::Invalid(format!("{node} is already part of the main component {c}")));
+        }
+        if self.instance_of(page_id, node)?.is_some() {
+            return Err(ProjectError::Invalid(format!("{node} is in an instance; detach it first")));
+        }
+        let cid = format!("c{}", crate::id::new_id());
+        let name = name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or(n.name.clone())
+            .unwrap_or_else(|| {
+                let mut t = n.tag.clone();
+                if let Some(f) = t.get_mut(..1) {
+                    f.make_ascii_uppercase();
+                }
+                t
+            });
+        let ((), ch) = self.page(page_id)?.write(origin, |txn, nodes| {
+            if let Some(m) = crate::model::node_map(txn, nodes, node) {
+                crate::model::set_link(txn, &m, cl::COMPONENT, Some(&cid));
+            }
+        });
+        let c = Component {
+            id: cid.clone(),
+            name,
+            page: page_id.to_owned(),
+            main: node.to_owned(),
+            description: None,
+            props: Vec::new(),
+            variants: Vec::new(),
+            states: Vec::new(),
+            behaviour: None,
+            code: None,
+            library: None,
+            updated: now_ms(),
+            by: Some(author_of(origin).to_owned()),
+        };
+        self.put_entry("components", &cid, &c, origin)?;
+        self.after_write(page_id, &ch, origin)?;
+        Ok(c)
+    }
+
+    /// Edits a component's name, description, properties, variants, states, behaviour or code
+    /// link (its main stays where it is), then brings its instances in line.
+    pub fn put_component(&mut self, mut c: Component, origin: &str) -> Result<Component> {
+        let cur = self.component(&c.id).ok_or_else(|| ProjectError::Invalid(format!("no component {}", c.id)))?;
+        c.page = cur.page.clone();
+        c.main = cur.main.clone();
+        c.library = cur.library.clone();
+        let ids: Vec<String> = self.main_tree(&c)?.into_iter().map(|n| n.id).collect();
+        comp::validate(&c, &ids).map_err(ProjectError::Invalid)?;
+        for p in c.props.iter().filter(|p| p.kind == comp::PropKind::Swap) {
+            if !p.default.is_empty() && self.uses(&p.default, &c.id, 0)? {
+                return Err(ProjectError::Invalid(format!("{}: a component cannot swap in itself", p.name)));
+            }
+        }
+        c.updated = now_ms();
+        c.by = Some(author_of(origin).to_owned());
+        self.put_entry("components", &c.id.clone(), &c, origin)?;
+        self.sync_component(&c.id)?;
+        Ok(c)
+    }
+
+    /// Forgets a component: its main becomes a plain layer and its instances are detached.
+    pub fn remove_component(&mut self, cid: &str, origin: &str) -> Result<()> {
+        let Some(c) = self.component(cid) else { return Ok(()) };
+        if self.page(&c.page)?.exists(&c.main) {
+            let ((), ch) = self.page(&c.page)?.write(origin, |txn, nodes| {
+                if let Some(m) = crate::model::node_map(txn, nodes, &c.main) {
+                    crate::model::set_link(txn, &m, cl::COMPONENT, None);
+                }
+            });
+            self.after_write(&c.page.clone(), &ch, origin)?;
+        }
+        for (page_id, root) in self.instances_of(cid)? {
+            self.detach_instance(&page_id, &root, origin)?;
+        }
+        self.remove_entry("components", cid, origin)?;
+        Ok(())
+    }
+
+    /// Every instance of `cid`: `(page, root)`.
+    pub fn instances_of(&mut self, cid: &str) -> Result<Vec<(String, String)>> {
+        let mut out = Vec::new();
+        for p in self.pages() {
+            let page = self.page(&p.id)?;
+            for (id, n) in page.snapshot() {
+                if comp::link(&n, cl::INSTANCE) == Some(cid) {
+                    out.push((p.id.clone(), id));
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    /// Places an instance of `cid` in `parent` (at `index` among its children, else last).
+    pub fn create_instance(
+        &mut self,
+        page_id: &str,
+        parent: &str,
+        cid: &str,
+        index: Option<usize>,
+        values: &[(String, String)],
+        origin: &str,
+    ) -> Result<String> {
+        let c = self.component(cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        let p = self.page(page_id)?.node(parent).ok_or_else(|| ProjectError::Invalid(format!("no layer {parent}")))?;
+        if p.kind == crate::model::Kind::Text || p.kind == crate::model::Kind::Svg {
+            return Err(ProjectError::Invalid(format!("{parent} cannot hold an instance")));
+        }
+        if let Some(host) = self.main_of(page_id, parent)?
+            && self.uses(cid, &host, 0)?
+        {
+            return Err(ProjectError::Invalid(format!("{} would contain itself", c.name)));
+        }
+        let resolved = self.resolved(&c, values, 0)?;
+        if resolved.is_empty() {
+            return Err(ProjectError::Invalid(format!("the main component of {} was deleted", c.name)));
+        }
+        let page = self.page(page_id)?;
+        let frame = page.frame_of(parent).unwrap_or_else(|| parent.to_owned());
+        let kids = page.child_orders(Some(parent));
+        let at = index.unwrap_or(kids.len()).min(kids.len());
+        let before = at.checked_sub(1).and_then(|i| kids.get(i)).map(|(o, _)| o.as_str());
+        let after = kids.get(at).map(|(o, _)| o.as_str());
+        let order = crate::order::between(before, after);
+        let mut used = std::collections::HashSet::new();
+        let mut fresh = || loop {
+            let id = page.fresh_id();
+            if used.insert(id.clone()) {
+                break id;
+            }
+        };
+        let nodes = comp::materialize(cid, c.behaviour, &resolved, comp::At { parent, frame: &frame, order: &order }, values, &mut fresh);
+        let root = nodes[0].id.clone();
+        let ((), ch) = page.write(origin, |txn, map| {
+            for n in &nodes {
+                crate::model::write_node(txn, map, n);
+            }
+        });
+        self.store.log(page_id, origin, "create_instance", &serde_json::json!({ "component": cid, "id": root }).to_string())?;
+        self.after_write(page_id, &ch, origin)?;
+        Ok(root)
+    }
+
+    /// Sets an instance's property values (`None` goes back to the default) and its state.
+    pub fn set_instance_props(
+        &mut self,
+        page_id: &str,
+        root: &str,
+        values: &[(String, Option<String>)],
+        state: Option<Option<&str>>,
+        origin: &str,
+    ) -> Result<()> {
+        let n = self.page(page_id)?.node(root).ok_or_else(|| ProjectError::Invalid(format!("no layer {root}")))?;
+        let cid = comp::link(&n, cl::INSTANCE).ok_or_else(|| ProjectError::Invalid(format!("{root} is not an instance")))?.to_owned();
+        let c = self.component(&cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        for (k, v) in values {
+            let p = c.props.iter().find(|p| &p.name == k).ok_or_else(|| ProjectError::Invalid(format!("{} has no property {k}", c.name)))?;
+            if let Some(v) = v {
+                match p.kind {
+                    comp::PropKind::Variant if !p.options.contains(v) => {
+                        return Err(ProjectError::Invalid(format!("{k} is one of {}", p.options.join(", "))));
+                    }
+                    comp::PropKind::Boolean if !matches!(v.as_str(), "true" | "false") => {
+                        return Err(ProjectError::Invalid(format!("{k} is true or false")));
+                    }
+                    comp::PropKind::Swap if !v.is_empty() && (self.component(v).is_none() || self.uses(v, &cid, 0)?) => {
+                        return Err(ProjectError::Invalid(format!("{v} cannot be swapped into {}", c.name)));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if let Some(Some(s)) = state
+            && !comp::STATES.contains(&s)
+            && s != "default"
+        {
+            return Err(ProjectError::Invalid(format!("{s} is not a state")));
+        }
+        let ((), ch) = self.page(page_id)?.write(origin, |txn, nodes| {
+            if let Some(m) = crate::model::node_map(txn, nodes, root) {
+                for (k, v) in values {
+                    crate::model::set_link(txn, &m, &format!("{}{k}", cl::PROP), v.as_deref());
+                }
+                if let Some(s) = state {
+                    crate::model::set_link(txn, &m, cl::STATE, s.filter(|s| *s != "default"));
+                }
+            }
+        });
+        self.after_write(page_id, &ch, origin)?;
+        self.sync_instance(page_id, root, &c)?;
+        Ok(())
+    }
+
+    /// Drops an instance's overrides (all of them, or on one layer) and re-syncs it.
+    pub fn reset_instance(&mut self, page_id: &str, root: &str, only: Option<&str>, origin: &str) -> Result<()> {
+        let n = self.page(page_id)?.node(root).ok_or_else(|| ProjectError::Invalid(format!("no layer {root}")))?;
+        let cid = comp::link(&n, cl::INSTANCE).ok_or_else(|| ProjectError::Invalid(format!("{root} is not an instance")))?.to_owned();
+        let c = self.component(&cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        let page = self.page(page_id)?;
+        let ids: Vec<String> = match only {
+            Some(one) => vec![one.to_owned()],
+            None => page.subtree(root),
+        };
+        let ((), ch) = page.write(origin, |txn, nodes| {
+            for id in &ids {
+                if let Some(m) = crate::model::node_map(txn, nodes, id) {
+                    crate::model::set_link(txn, &m, cl::OV, None);
+                }
+            }
+        });
+        self.after_write(page_id, &ch, origin)?;
+        self.sync_instance_as(page_id, root, &c, origin)?;
+        Ok(())
+    }
+
+    /// Saves an instance's overrides into its component: as the variant its variant values
+    /// name, or (with `state`) as that state's styles. The instance then drops them.
+    pub fn capture_instance(&mut self, page_id: &str, root: &str, state: Option<&str>, origin: &str) -> Result<Component> {
+        let page = self.page(page_id)?;
+        let inst: Vec<NodeData> = page.subtree(root).iter().filter_map(|id| page.node(id)).collect();
+        let r = inst.first().ok_or_else(|| ProjectError::Invalid(format!("no layer {root}")))?;
+        let cid = comp::link(r, cl::INSTANCE).ok_or_else(|| ProjectError::Invalid(format!("{root} is not an instance")))?.to_owned();
+        let mut c = self.component(&cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        let deltas = comp::capture(&c.main, &inst, state.is_some());
+        if deltas.is_empty() {
+            return Err(ProjectError::Invalid("the instance has no overrides to save".into()));
+        }
+        match state {
+            Some(s) => match c.states.iter_mut().find(|x| x.state == s) {
+                Some(x) => comp::merge_deltas(&mut x.deltas, deltas),
+                None => c.states.push(comp::StateDef { state: s.to_owned(), deltas }),
+            },
+            None => {
+                let values = comp::instance_values(r);
+                let when: Vec<(String, String)> = c
+                    .props
+                    .iter()
+                    .filter(|p| p.kind == comp::PropKind::Variant)
+                    .map(|p| (p.name.clone(), comp::value(p, &values).to_owned()))
+                    .collect();
+                if when.is_empty() {
+                    return Err(ProjectError::Invalid("add a variant property first".into()));
+                }
+                match c.variants.iter_mut().find(|v| v.when == when) {
+                    Some(v) => comp::merge_deltas(&mut v.deltas, deltas),
+                    None => c.variants.push(comp::Variant { when, deltas }),
+                }
+            }
+        }
+        let page = self.page(page_id)?;
+        let ids = page.subtree(root);
+        let ((), ch) = page.write(origin, |txn, nodes| {
+            for id in &ids {
+                if let Some(m) = crate::model::node_map(txn, nodes, id) {
+                    crate::model::set_link(txn, &m, cl::OV, None);
+                }
+            }
+        });
+        self.after_write(page_id, &ch, origin)?;
+        self.put_component(c, origin)
+    }
+
+    /// Makes an instance plain layers.
+    pub fn detach_instance(&mut self, page_id: &str, root: &str, origin: &str) -> Result<()> {
+        let page = self.page(page_id)?;
+        let ids = page.subtree(root);
+        let snapshot: Vec<NodeData> = ids.iter().filter_map(|id| page.node(id)).collect();
+        let ((), ch) = page.write(origin, |txn, nodes| {
+            for n in &snapshot {
+                if let Some(m) = crate::model::node_map(txn, nodes, &n.id) {
+                    for (k, _) in &n.link {
+                        if matches!(k.as_str(), cl::INSTANCE | cl::SRC | cl::OV | cl::STATE | cl::BEHAVIOUR) || k.starts_with(cl::PROP) {
+                            crate::model::set_link(txn, &m, k, None);
+                        }
+                    }
+                }
+            }
+        });
+        self.after_write(page_id, &ch, origin)?;
+        Ok(())
+    }
+
+    /// Makes an instance one of another component (overrides are dropped).
+    pub fn swap_instance(&mut self, page_id: &str, root: &str, cid: &str, origin: &str) -> Result<()> {
+        let c = self.component(cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        if let Some(host) = self.main_of(page_id, root)?
+            && self.uses(cid, &host, 0)?
+        {
+            return Err(ProjectError::Invalid(format!("{} would contain itself", c.name)));
+        }
+        let page = self.page(page_id)?;
+        let n = page.node(root).ok_or_else(|| ProjectError::Invalid(format!("no layer {root}")))?;
+        if comp::link(&n, cl::INSTANCE).is_none() {
+            return Err(ProjectError::Invalid(format!("{root} is not an instance")));
+        }
+        let ids = page.subtree(root);
+        let ((), ch) = page.write(origin, |txn, nodes| {
+            if let Some(m) = crate::model::node_map(txn, nodes, root) {
+                for (k, _) in &n.link {
+                    if k.starts_with(cl::PROP) || k == cl::STATE {
+                        crate::model::set_link(txn, &m, k, None);
+                    }
+                }
+                crate::model::set_link(txn, &m, cl::INSTANCE, Some(cid));
+                crate::model::set_str(txn, &m, crate::model::f::NAME, Some(&c.name));
+            }
+            for id in &ids {
+                if let Some(m) = crate::model::node_map(txn, nodes, id) {
+                    crate::model::set_link(txn, &m, cl::OV, None);
+                }
+            }
+        });
+        self.after_write(page_id, &ch, origin)?;
+        self.sync_instance_as(page_id, root, &c, origin)
+    }
+
+    fn sync_instance(&mut self, page_id: &str, root: &str, c: &Component) -> Result<()> {
+        self.sync_instance_as(page_id, root, c, SYNC_ORIGIN)
+    }
+
+    fn sync_instance_as(&mut self, page_id: &str, root: &str, c: &Component, origin: &str) -> Result<()> {
+        let page = self.page(page_id)?;
+        let inst: Vec<NodeData> = page.subtree(root).iter().filter_map(|id| page.node(id)).collect();
+        let Some(r) = inst.first() else { return Ok(()) };
+        let values = comp::instance_values(r);
+        let resolved = self.resolved(c, &values, 0)?;
+        if resolved.is_empty() {
+            return Ok(());
+        }
+        let page = self.page(page_id)?;
+        let mut used = std::collections::HashSet::new();
+        let mut fresh = || loop {
+            let id = page.fresh_id();
+            if used.insert(id.clone()) {
+                break id;
+            }
+        };
+        let plan = comp::reconcile(&c.id, c.behaviour, &inst, &resolved, &mut fresh);
+        if plan.put.is_empty() && plan.delete.is_empty() {
+            return Ok(());
+        }
+        let ((), ch) = page.write(origin, |txn, nodes| {
+            for n in &plan.put {
+                crate::model::overwrite_node(txn, nodes, n);
+            }
+            for d in &plan.delete {
+                nodes.remove(txn, d);
+            }
+        });
+        self.syncing.push(c.id.clone());
+        let r = self.after_write(page_id, &ch, origin);
+        self.syncing.pop();
+        r
+    }
+
+    /// Brings every instance of `cid` in line with its main.
+    pub fn sync_component(&mut self, cid: &str) -> Result<()> {
+        if self.syncing.iter().any(|c| c == cid) {
+            return Ok(());
+        }
+        let Some(c) = self.component(cid) else { return Ok(()) };
+        for (page_id, root) in self.instances_of(cid)? {
+            self.sync_instance(&page_id, &root, &c)?;
+        }
+        Ok(())
+    }
+
+    /// After a local write: components whose main was touched re-sync their instances.
+    fn follow_components(&mut self, page_id: &str, ch: &Changes) -> Result<()> {
+        let mut todo = Vec::new();
+        for c in self.components() {
+            if c.page != page_id || self.syncing.contains(&c.id) {
+                continue;
+            }
+            let page = self.page(page_id)?;
+            if !page.exists(&c.main) {
+                continue;
+            }
+            let ids: std::collections::HashSet<String> = page.subtree(&c.main).into_iter().collect();
+            if ch.put.iter().any(|id| ids.contains(id)) || !ch.del.is_empty() {
+                todo.push(c.id);
+            }
+        }
+        for cid in todo {
+            self.syncing.push(cid.clone());
+            let r = (|| -> Result<()> {
+                let Some(c) = self.component(&cid) else { return Ok(()) };
+                for (page_id, root) in self.instances_of(&cid)? {
+                    self.sync_instance(&page_id, &root, &c)?;
+                }
+                Ok(())
+            })();
+            self.syncing.pop();
+            r?;
+        }
+        Ok(())
+    }
+
+    /// What an op batch will change on instance layers, so those fields become overrides.
+    fn override_marks(&mut self, page_id: &str, req: &OpsRequest) -> Vec<(String, Vec<String>)> {
+        use crate::ops::Op;
+        let Ok(page) = self.page(page_id) else { return Vec::new() };
+        let mut out: Vec<(String, Vec<String>)> = Vec::new();
+        let in_instance = |id: &str| {
+            page.node(id).is_some_and(|n| comp::link(&n, cl::SRC).is_some() || comp::link(&n, cl::INSTANCE).is_some())
+        };
+        for op in &req.ops {
+            let (id, fields): (&str, Vec<String>) = match op {
+                Op::SetStyles { id, styles } => (id, styles.0.iter().map(|(k, _)| format!("style:{k}")).collect()),
+                Op::ApplyToken { id, property, .. } => (id, vec![format!("style:{property}")]),
+                Op::SetText { id, .. } => (id, vec!["text".into()]),
+                Op::SetAttributes { id, attributes } => (id, attributes.0.iter().map(|(k, _)| format!("attr:{k}")).collect()),
+                Op::SetFlags { id, hidden: Some(_), .. } => (id, vec!["hidden".into()]),
+                Op::Rename { id, .. } => (id, vec!["name".into()]),
+                Op::SetRole { id, .. } => (id, vec!["role".into()]),
+                Op::SetMaterial { ids, .. } => {
+                    for i in ids {
+                        if in_instance(i) {
+                            out.push((i.clone(), vec!["mat".into()]));
+                        }
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            if in_instance(id) {
+                out.push((id.to_owned(), fields));
+            }
+        }
+        out
+    }
+
+    fn after_instance_edits(
+        &mut self,
+        page_id: &str,
+        req: &OpsRequest,
+        result: &OpsResult,
+        marks: &[(String, Vec<String>)],
+        origin: &str,
+    ) -> Result<()> {
+        use crate::ops::Op;
+        // Duplicating a main component makes an instance of it.
+        let mut dup_mains: Vec<(String, String)> = Vec::new();
+        for op in &req.ops {
+            if let Op::Duplicate { id, .. } = op
+                && let Some(n) = self.page(page_id)?.node(id)
+                && let Some(cid) = comp::link(&n, cl::COMPONENT)
+            {
+                dup_mains.push((id.clone(), cid.to_owned()));
+            }
+        }
+        let page = self.page(page_id)?;
+        let mut writes: Vec<LinkWrite> = Vec::new();
+        for (id, fields) in marks {
+            if let Some(n) = page.node(id)
+                && let Some(ov) = comp::add_overrides(&n, fields)
+            {
+                writes.push((id.clone(), vec![(cl::OV.to_owned(), Some(ov))]));
+            }
+        }
+        for (main, cid) in &dup_mains {
+            let subtree: std::collections::HashSet<String> = page.subtree(main).into_iter().collect();
+            for (old, new) in &result.id_map {
+                if !subtree.contains(old) {
+                    continue;
+                }
+                if old == main {
+                    writes.push((new.clone(), vec![(cl::COMPONENT.to_owned(), None), (cl::INSTANCE.to_owned(), Some(cid.clone()))]));
+                } else {
+                    let mut w = vec![(cl::SRC.to_owned(), Some(old.clone()))];
+                    if let Some(n) = page.node(new)
+                        && comp::link(&n, cl::INSTANCE).is_some()
+                    {
+                        // A nested instance inside the main is copied as plain layers of this one.
+                        w.push((cl::INSTANCE.to_owned(), None));
+                    }
+                    writes.push((new.clone(), w));
+                }
+            }
+        }
+        if writes.is_empty() {
+            return Ok(());
+        }
+        let ((), ch) = page.write(origin, |txn, nodes| {
+            for (id, links) in &writes {
+                if let Some(m) = crate::model::node_map(txn, nodes, id) {
+                    for (k, v) in links {
+                        crate::model::set_link(txn, &m, k, v.as_deref());
+                    }
+                }
+            }
+        });
+        self.after_write(page_id, &ch, origin)
+    }
+
+    // ---------- libraries (D-158) ----------
+
+    /// Writes `library.json` beside the project: its own components and its tokens.
+    pub fn publish_library(&mut self) -> Result<(PathBuf, u32)> {
+        let version = self.note("library_version")?.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) + 1;
+        let mut components = Vec::new();
+        for c in self.components().into_iter().filter(|c| c.library.is_none()) {
+            let nodes = self.main_tree(&c)?;
+            if !nodes.is_empty() {
+                components.push(comp::LibraryComponent { component: c, nodes });
+            }
+        }
+        let file = comp::LibraryFile {
+            kind: comp::LIBRARY_KIND.into(),
+            id: self.file.id.clone(),
+            name: self.file.name.clone(),
+            version,
+            tokens: self.tokens(),
+            components,
+        };
+        let path = self.dir.join("library.json");
+        std::fs::write(&path, serde_json::to_string_pretty(&file).map_err(|e| ProjectError::Invalid(e.to_string()))?)?;
+        self.set_note("library_version", &version.to_string())?;
+        Ok((path, version))
+    }
+
+    pub fn libraries(&self) -> Vec<comp::Library> {
+        self.entries("libraries").unwrap_or_default()
+    }
+
+    fn read_library(path: &Path) -> Result<comp::LibraryFile> {
+        let path = if path.is_dir() { path.join("library.json") } else { path.to_owned() };
+        let text = std::fs::read_to_string(&path).map_err(|e| ProjectError::Invalid(format!("cannot read {}: {e}", path.display())))?;
+        let f: comp::LibraryFile = serde_json::from_str(&text).map_err(|e| ProjectError::Invalid(format!("not a Beryl library: {e}")))?;
+        if f.kind != comp::LIBRARY_KIND {
+            return Err(ProjectError::Invalid("not a Beryl library".into()));
+        }
+        Ok(f)
+    }
+
+    /// Subscribes to another project's library (its folder or `library.json`): its components
+    /// arrive on a page of their own and its tokens merge in.
+    pub fn subscribe_library(&mut self, path: &Path, origin: &str) -> Result<comp::Library> {
+        let f = Self::read_library(path)?;
+        if f.id == self.file.id {
+            return Err(ProjectError::Invalid("a project cannot subscribe to its own library".into()));
+        }
+        if let Some(l) = self.libraries().into_iter().find(|l| l.id == f.id) {
+            return Ok(l);
+        }
+        let page = self.create_page(&format!("Library · {}", f.name))?;
+        let lib = comp::Library {
+            id: f.id.clone(),
+            name: f.name.clone(),
+            path: path.display().to_string(),
+            version: 0,
+            page: page.id,
+            hashes: Vec::new(),
+        };
+        self.put_entry("libraries", &lib.id.clone(), &lib, origin)?;
+        self.import_library(lib, &f, origin)
+    }
+
+    /// Libraries whose file has a newer version than the one accepted here.
+    pub fn library_updates(&mut self) -> Vec<comp::LibraryUpdate> {
+        let mut out = Vec::new();
+        let tokens = self.tokens();
+        for lib in self.libraries() {
+            let Ok(f) = Self::read_library(Path::new(&lib.path)) else { continue };
+            if f.version <= lib.version {
+                continue;
+            }
+            let mut u = comp::LibraryUpdate {
+                library: lib.id.clone(),
+                name: lib.name.clone(),
+                from: lib.version,
+                to: f.version,
+                added: Vec::new(),
+                changed: Vec::new(),
+                removed: Vec::new(),
+                tokens: Vec::new(),
+            };
+            for lc in &f.components {
+                match lib.hashes.iter().find(|(id, _)| *id == lc.component.id) {
+                    None => u.added.push(lc.component.name.clone()),
+                    Some((_, h)) if *h != comp::fingerprint(lc) => u.changed.push(lc.component.name.clone()),
+                    _ => {}
+                }
+            }
+            for (id, _) in &lib.hashes {
+                if !f.components.iter().any(|lc| &lc.component.id == id) {
+                    u.removed.push(self.component(id).map_or_else(|| id.clone(), |c| c.name));
+                }
+            }
+            for t in &f.tokens {
+                if tokens.iter().find(|x| x.name == t.name).is_none_or(|x| x.light != t.light || x.dark != t.dark || x.typography != t.typography) {
+                    u.tokens.push(t.name.clone());
+                }
+            }
+            out.push(u);
+        }
+        out
+    }
+
+    /// Takes a library's current version: components added, changed (instances follow) and
+    /// removed (their instances are detached), tokens merged.
+    pub fn accept_library_update(&mut self, id: &str, origin: &str) -> Result<comp::Library> {
+        let lib = self.libraries().into_iter().find(|l| l.id == id).ok_or_else(|| ProjectError::Invalid(format!("no library {id}")))?;
+        let f = Self::read_library(Path::new(&lib.path))?;
+        self.import_library(lib, &f, origin)
+    }
+
+    fn import_library(&mut self, mut lib: comp::Library, f: &comp::LibraryFile, origin: &str) -> Result<comp::Library> {
+        self.apply_theme(&Theme { kind: design::THEME_KIND.into(), version: 1, tokens: f.tokens.clone(), screens: Vec::new() }, false, origin)?;
+        // The library's page holds one frame for its mains.
+        let page_id = lib.page.clone();
+        let frame = match self.page(&page_id)?.frames().into_iter().next() {
+            Some(fr) => fr,
+            None => self.create_frame(&page_id, origin, Some(&format!("{} components", f.name)), FrameBox { x: 0.0, y: 0.0, w: 1200.0, h: 900.0 })?,
+        };
+        for (cid, _) in &lib.hashes {
+            if !f.components.iter().any(|lc| &lc.component.id == cid) {
+                if let Some(c) = self.component(cid) {
+                    for (pg, root) in self.instances_of(cid)? {
+                        self.detach_instance(&pg, &root, origin)?;
+                    }
+                    let main = c.main.clone();
+                    let ids = self.page(&page_id)?.subtree(&main);
+                    let ((), ch) = self.page(&page_id)?.write(origin, |txn, nodes| {
+                        for i in &ids {
+                            nodes.remove(txn, i);
+                        }
+                    });
+                    self.after_write(&page_id, &ch, origin)?;
+                }
+                self.remove_entry("components", cid, origin)?;
+            }
+        }
+        let orders = crate::order::n_between(self.page(&page_id)?.child_orders(Some(&frame)).last().map(|(o, _)| o.as_str()), None, f.components.len().max(1));
+        let mut hashes = Vec::new();
+        for (i, lc) in f.components.iter().enumerate() {
+            let cid = lc.component.id.clone();
+            let existing = self.component(&cid);
+            let Some(root) = lc.nodes.first() else { continue };
+            let page = self.page(&page_id)?;
+            let mut nodes = lc.nodes.clone();
+            let (parent, order) = match &existing {
+                Some(c) if page.exists(&c.main) => {
+                    let cur = page.node(&c.main).expect("exists");
+                    (cur.parent.unwrap_or_else(|| frame.clone()), cur.order)
+                }
+                _ => (frame.clone(), orders.get(i).cloned().unwrap_or_else(|| crate::order::between(None, None))),
+            };
+            for n in &mut nodes {
+                n.root = Some(frame.clone());
+            }
+            nodes[0].parent = Some(parent);
+            nodes[0].order = order;
+            let keep: std::collections::HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+            let stale: Vec<String> = match &existing {
+                Some(c) => page.subtree(&c.main).into_iter().filter(|id| !keep.contains(id.as_str())).collect(),
+                None => Vec::new(),
+            };
+            let ((), ch) = page.write(origin, |txn, map| {
+                for n in &nodes {
+                    crate::model::overwrite_node(txn, map, n);
+                }
+                for s in &stale {
+                    map.remove(txn, s);
+                }
+            });
+            let mut c = lc.component.clone();
+            c.page = page_id.clone();
+            c.main = root.id.clone();
+            c.library = Some(comp::LibraryRef { library: lib.id.clone(), version: f.version });
+            self.put_entry("components", &cid, &c, origin)?;
+            self.after_write(&page_id, &ch, origin)?;
+            self.sync_component(&cid)?;
+            hashes.push((cid, comp::fingerprint(lc)));
+        }
+        lib.version = f.version;
+        lib.name = f.name.clone();
+        lib.hashes = hashes;
+        self.put_entry("libraries", &lib.id.clone(), &lib, origin)?;
+        Ok(lib)
+    }
+
+    /// The design CSS frames get: tokens, then component states.
+    pub fn design_css(&self) -> String {
+        format!("{}{}", self.tokens_css(), comp::states_css(&self.components()))
     }
 
     // ---------- design memory (step 10, D-157) ----------

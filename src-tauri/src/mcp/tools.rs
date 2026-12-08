@@ -242,6 +242,39 @@ fn defs() -> Vec<Def> {
         d("set_tokens", "system", false, false,
           "Add, change or remove design tokens. kind: color, dimension, number, font, shadow, typography (with typography: {family, size, weight, lineHeight, tracking}) or other; dark is optional.",
           schema(json!({"tokens": json!({"type": "array", "items": {"type": "object"}, "description": "Tokens: {name, kind, light, dark?, group?, description?, typography?}"}), "remove": ids("Token names to remove")}), &[], true)),
+        d("list_components", "system", true, true,
+          "The project's components: id, name, properties (variant, boolean, text, swap), variants, states, behaviour, code link, library, and how many instances. Use them before writing new markup.",
+          schema(json!({}), &[], true)),
+        d("get_component", "system", false, true,
+          "One component in full: its definition and its main's HTML (data-b-id on each layer, for property targets and deltas).",
+          schema(json!({"id": s("Component id or name")}), &["id"], true)),
+        d("create_component", "system", false, false,
+          "Make a layer (not a frame) a main component. Its instances then follow every change to it.",
+          schema(json!({"id": s("The layer"), "name": s("Component name")}), &["id"], true)),
+        d("set_component_props", "system", false, false,
+          "Change a component's definition: props [{name, kind: variant|boolean|text|swap, default, options?, targets?: main layer ids}], variants [{when: [[prop, value]], deltas: [{node, styles: [[k, v]], text?, hidden?}]}], states [{state: hover|focus|pressed|disabled|loading|empty|error|checked|selected|open, deltas}], behaviour (button, switch, checkbox, slider, tabs, textfield, select, dialog, or null), description, code {path, export, props} for a repo component. Fields you leave out stay.",
+          schema(json!({"id": s("Component id or name"), "props": json!({"type": "array"}), "variants": json!({"type": "array"}), "states": json!({"type": "array"}), "behaviour": s("A behaviour or null"), "description": s("What it is for"), "code": json!({"type": "object"}), "name": s("New name")}), &["id"], true)),
+        d("add_variant", "system", false, false,
+          "Add what a combination of variant values changes: when [[prop, value]], deltas [{node, styles: [[k, v]], text?, hidden?}] on the main's layers.",
+          schema(json!({"id": s("Component id or name"), "when": json!({"type": "array"}), "deltas": json!({"type": "array"})}), &["id", "when", "deltas"], true)),
+        d("create_instance", "system", true, false,
+          "Place an instance of a component in a layer or frame. Prefer this over writing the same markup again.",
+          schema(json!({"component": s("Component id or name"), "parent": s("Layer or frame to put it in"), "index": json!({"type": "integer", "description": "Position among the parent's children (default last)"}), "values": json!({"type": "object", "description": "Property values, e.g. {\"Size\": \"lg\"}"})}), &["component", "parent"], true)),
+        d("set_instance_overrides", "system", false, false,
+          "Set an instance's property values (null restores the default) and its state (default, hover, disabled…). Edit its layers with apply_ops for anything else; those edits are kept as overrides.",
+          schema(json!({"id": s("The instance's root"), "values": json!({"type": "object"}), "state": s("A state, or default")}), &["id"], true)),
+        d("swap_instance", "system", false, false,
+          "Make an instance one of another component.",
+          schema(json!({"id": s("The instance's root"), "component": s("Component id or name")}), &["id", "component"], true)),
+        d("detach_instance", "system", false, false,
+          "Turn an instance into plain layers (it stops following the main).",
+          schema(json!({"id": s("The instance's root")}), &["id"], true)),
+        d("reset_instance", "system", false, false,
+          "Drop an instance's overrides so it matches its main again.",
+          schema(json!({"id": s("The instance's root")}), &["id"], true)),
+        d("list_libraries", "system", false, true,
+          "Libraries this project subscribes to, and updates waiting for the user.",
+          schema(json!({}), &[], true)),
         d("save_decision", "memory", true, false,
           "Record a design decision the user made, so later threads follow it.",
           schema(json!({"what": s("The decision"), "why": s("The reason")}), &["what"], true)),
@@ -332,6 +365,14 @@ pub fn listed() -> Vec<Tool> {
 }
 
 // ---------- arguments ----------
+
+/// A component by id or (case-insensitive) name.
+fn find_component(ws: &crate::documents::Workspace, project: &str, key: &str) -> Result<beryl_core::components::Component, String> {
+    ws.with(project, |p| Ok(p.components()))?
+        .into_iter()
+        .find(|c| c.id == key || c.name.eq_ignore_ascii_case(key))
+        .ok_or_else(|| format!("no component {key}; list_components shows them"))
+}
 
 fn opt(a: &Value, k: &str) -> Option<String> {
     a.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned)
@@ -1385,7 +1426,143 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             } else {
                 "Use these tokens instead of raw values. Dark values apply inside frames with theme dark."
             };
-            Ok(Out::Json(json!({"tokens": tokens, "screens": screens, "note": note})))
+            let comps: Vec<Value> = ws
+                .with(&project, |p| Ok(p.components()))?
+                .iter()
+                .map(|c| json!({"id": c.id, "name": c.name, "props": c.props.iter().map(|p| &p.name).collect::<Vec<_>>()}))
+                .collect();
+            Ok(Out::Json(json!({"tokens": tokens, "screens": screens, "components": comps, "note": note})))
+        }
+
+        "list_components" => {
+            let (project, _) = ctx.target(a)?;
+            let list = ws.with(&project, |p| {
+                let mut out = Vec::new();
+                for c in p.components() {
+                    let n = p.instances_of(&c.id)?.len();
+                    out.push(json!({
+                        "id": c.id, "name": c.name, "description": c.description, "main": c.main, "page": c.page,
+                        "props": c.props, "variants": c.variants.len(), "states": c.states.iter().map(|s| &s.state).collect::<Vec<_>>(),
+                        "behaviour": c.behaviour, "code": c.code, "library": c.library.as_ref().map(|l| &l.library), "instances": n,
+                    }));
+                }
+                Ok(out)
+            })?;
+            let note = if list.is_empty() { "No components yet. When markup repeats, make it a component with create_component." } else { "Place them with create_instance; edit the main to change every instance." };
+            Ok(Out::Json(json!({"components": list, "note": note})))
+        }
+
+        "get_component" => {
+            let (project, _) = ctx.target(a)?;
+            let c = find_component(&ws, &project, &req(a, "id")?)?;
+            let html = ws.with(&project, |p| p.html(&c.page, &c.main, true))?;
+            Ok(Out::Json(json!({"component": c, "html": html})))
+        }
+
+        "create_component" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let c = ws.with(&project, |p| p.create_component(&page, &id, opt(a, "name").as_deref(), &origin))?;
+            crate::design::changed(&ctx.app, &project, "components");
+            Ok(Out::Json(json!({"id": c.id, "name": c.name, "main": c.main})))
+        }
+
+        "set_component_props" | "add_variant" => {
+            let (project, _) = ctx.target(a)?;
+            let mut c = find_component(&ws, &project, &req(a, "id")?)?;
+            let field = |k: &str| a.get(k).filter(|v| !v.is_null()).cloned();
+            if name == "add_variant" {
+                let v = beryl_core::components::Variant {
+                    when: serde_json::from_value(field("when").unwrap_or_default()).map_err(|e| format!("when: {e}"))?,
+                    deltas: serde_json::from_value(field("deltas").unwrap_or_default()).map_err(|e| format!("deltas: {e}"))?,
+                };
+                c.variants.retain(|x| x.when != v.when);
+                c.variants.push(v);
+            } else {
+                if let Some(v) = field("props") {
+                    c.props = serde_json::from_value(v).map_err(|e| format!("props: {e}"))?;
+                }
+                if let Some(v) = field("variants") {
+                    c.variants = serde_json::from_value(v).map_err(|e| format!("variants: {e}"))?;
+                }
+                if let Some(v) = field("states") {
+                    c.states = serde_json::from_value(v).map_err(|e| format!("states: {e}"))?;
+                }
+                if a.get("behaviour").is_some() {
+                    c.behaviour = serde_json::from_value(a["behaviour"].clone()).map_err(|e| format!("behaviour: {e}"))?;
+                }
+                if a.get("code").is_some() {
+                    c.code = serde_json::from_value(a["code"].clone()).map_err(|e| format!("code: {e}"))?;
+                }
+                if let Some(d) = opt(a, "description") {
+                    c.description = Some(d);
+                }
+                if let Some(n) = opt(a, "name") {
+                    c.name = n;
+                }
+            }
+            let c = ws.with(&project, |p| p.put_component(c, &origin))?;
+            crate::design::changed(&ctx.app, &project, "components");
+            Ok(Out::Json(json!({"ok": true, "id": c.id, "variants": c.variants.len()})))
+        }
+
+        "create_instance" => {
+            let (project, page) = ctx.target(a)?;
+            let c = find_component(&ws, &project, &req(a, "component")?)?;
+            let parent = req(a, "parent")?;
+            let values: Vec<(String, String)> = a
+                .get("values")
+                .and_then(|v| v.as_object())
+                .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_owned))).collect())
+                .unwrap_or_default();
+            let index = a.get("index").and_then(Value::as_u64).map(|i| i as usize);
+            let id = ws.with(&project, |p| p.create_instance(&page, &parent, &c.id, index, &values, &origin))?;
+            Ok(Out::Json(json!({"id": id, "component": c.name})))
+        }
+
+        "set_instance_overrides" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let values: Vec<(String, Option<String>)> = a
+                .get("values")
+                .and_then(|v| v.as_object())
+                .map(|o| {
+                    o.iter()
+                        .map(|(k, v)| (k.clone(), if v.is_null() { None } else { Some(v.as_str().map_or_else(|| v.to_string(), str::to_owned)) }))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let state = opt(a, "state");
+            ws.with(&project, |p| p.set_instance_props(&page, &id, &values, state.as_deref().map(Some), &origin))?;
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "swap_instance" => {
+            let (project, page) = ctx.target(a)?;
+            let c = find_component(&ws, &project, &req(a, "component")?)?;
+            let id = req(a, "id")?;
+            ws.with(&project, |p| p.swap_instance(&page, &id, &c.id, &origin))?;
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "detach_instance" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            ws.with(&project, |p| p.detach_instance(&page, &id, &origin))?;
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "reset_instance" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            ws.with(&project, |p| p.reset_instance(&page, &id, None, &origin))?;
+            Ok(Out::Json(json!({"ok": true})))
+        }
+
+        "list_libraries" => {
+            let (project, _) = ctx.target(a)?;
+            let (libs, ups) = ws.with(&project, |p| Ok((p.libraries(), p.library_updates())))?;
+            Ok(Out::Json(json!({"libraries": libs.iter().map(|l| json!({"id": l.id, "name": l.name, "version": l.version})).collect::<Vec<_>>(), "updates": ups})))
         }
 
         "set_tokens" => {

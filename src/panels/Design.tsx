@@ -15,6 +15,7 @@ import { frameBox, useDoc } from '../doc/store'
 import { layerName, type NodeData, styleOf } from '../doc/types'
 import { I } from '../ui/icons'
 import { Segmented } from '../ui/kit'
+import { ComponentSection } from './ComponentPanel'
 import { FontPicker } from './FontPicker'
 import { ColorField, NumField, Prop, Row, Section, TextField } from './fields'
 import { FrameSystem, TextStyleField } from './System'
@@ -120,6 +121,8 @@ export function Design() {
         )}
         {locked && <I.lock size={14} className="text-ink-3" />}
       </div>
+
+      {!many && !isTopFrame && <ComponentSection node={n} />}
 
       {isTopFrame && !many ? <FrameBoxSection node={n} /> : <SizeSection ids={ids} node={n} declared={declared} />}
 

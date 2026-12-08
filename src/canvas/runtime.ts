@@ -21,6 +21,7 @@ export type ToFrame =
   | { t: 'computed'; id: string; props: string[] }
   | { t: 'fonts'; faces: { family: string; weight: string; style: string; data: ArrayBuffer }[] }
   | { t: 'tokens'; css: string }
+  | { t: 'live'; on: boolean }
 
 /** Messages from a frame to the canvas. */
 export type FromFrame =
@@ -100,7 +101,98 @@ export function frameRuntime(): void {
     const theme = n.link?.find(([k]) => k === 'theme')?.[1]
     if (theme) el.setAttribute('data-b-theme', theme)
     else el.removeAttribute('data-b-theme')
+    // Instances (D-158): states are CSS on these; behaviours make them work when live.
+    const linkOf = (k: string) => n.link?.find(([x]) => x === k)?.[1]
+    for (const k of ['instance', 'src', 'state', 'behaviour']) {
+      const v = linkOf(k)
+      if (v) el.setAttribute(`data-b-${k}`, v)
+      else el.removeAttribute(`data-b-${k}`)
+    }
+    const b = linkOf('behaviour')
+    if (b) {
+      const role = ROLES[b]
+      if (role && !keep.has('role')) el.setAttribute('role', role)
+      if (b !== 'textfield' && !keep.has('tabindex')) el.setAttribute('tabindex', '0')
+      if ((b === 'switch' || b === 'checkbox') && !keep.has('aria-checked'))
+        el.setAttribute('aria-checked', String(linkOf('state') === 'checked'))
+    }
   }
+
+  const ROLES: Record<string, string> = {
+    button: 'button',
+    switch: 'switch',
+    checkbox: 'checkbox',
+    slider: 'slider',
+    tabs: 'tablist',
+    textfield: 'textbox',
+    select: 'combobox',
+    dialog: 'dialog',
+  }
+
+  // ---------- live: working controls (D-158) ----------
+
+  let live = false
+  const setState = (e: Element, s: string) =>
+    s ? e.setAttribute('data-b-state', s) : e.removeAttribute('data-b-state')
+  const sliderTo = (r: HTMLElement, v: number) => {
+    const x = Math.max(0, Math.min(100, Math.round(v)))
+    r.setAttribute('aria-valuenow', String(x))
+    r.style.setProperty('--b-value', String(x))
+  }
+  document.addEventListener(
+    'click',
+    (ev) => {
+      if (!live) return
+      const t = ev.target as Element
+      const r = t.closest('[data-b-behaviour]') as HTMLElement | null
+      if (!r) return
+      const b = r.getAttribute('data-b-behaviour')
+      if (b === 'switch' || b === 'checkbox') {
+        const on = r.getAttribute('data-b-state') !== 'checked'
+        setState(r, on ? 'checked' : '')
+        r.setAttribute('aria-checked', String(on))
+      } else if (b === 'tabs') {
+        let tab: Element | null = t
+        while (tab && tab.parentElement !== r) tab = tab.parentElement
+        if (tab)
+          for (const c of r.children) {
+            setState(c, c === tab ? 'selected' : '')
+            c.setAttribute('aria-selected', String(c === tab))
+          }
+      } else if (b === 'select' || b === 'dialog') setState(r, r.getAttribute('data-b-state') === 'open' ? '' : 'open')
+      else if (b === 'slider') {
+        const box = r.getBoundingClientRect()
+        sliderTo(r, ((ev.clientX - box.left) / Math.max(1, box.width)) * 100)
+      } else if (b === 'textfield') {
+        const field = (r.querySelector('[data-b-src]') as HTMLElement | null) ?? r
+        field.setAttribute('contenteditable', 'plaintext-only')
+        field.focus()
+      } else if (b === 'button') {
+        setState(r, 'pressed')
+        setTimeout(() => setState(r, ''), 160)
+      }
+    },
+    true,
+  )
+  document.addEventListener(
+    'keydown',
+    (ev) => {
+      if (!live) return
+      const r = (ev.target as Element).closest?.('[data-b-behaviour]') as HTMLElement | null
+      if (!r) return
+      const b = r.getAttribute('data-b-behaviour')
+      if (ev.key === 'Escape' && r.getAttribute('data-b-state') === 'open') setState(r, '')
+      if ((ev.key === ' ' || ev.key === 'Enter') && ev.target === r && b !== 'textfield') {
+        ev.preventDefault()
+        r.click()
+      }
+      if (b === 'slider' && (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft')) {
+        ev.preventDefault()
+        sliderTo(r, Number(r.getAttribute('aria-valuenow') ?? 50) + (ev.key === 'ArrowRight' ? 5 : -5))
+      }
+    },
+    true,
+  )
 
   function renderRuns(el: Element, runs: N['text']) {
     el.textContent = ''
@@ -296,7 +388,7 @@ export function frameRuntime(): void {
     const id = editing
     if (!id) return
     editing = null
-    document.body.inert = true
+    document.body.inert = !live
     const el = els.get(id) as HTMLElement | undefined
     if (!el) return
     el.removeAttribute('contenteditable')
@@ -354,6 +446,11 @@ export function frameRuntime(): void {
         for (const p of m.props as string[]) values[p] = cs.getPropertyValue(p)
         post({ t: 'computed', id: m.id, values })
       }
+    } else if (m.t === 'live') {
+      live = !!m.on
+      document.documentElement.toggleAttribute('data-b-live', live)
+      // Live controls take focus and input; otherwise the design stays a picture.
+      if (!editing) document.body.inert = !live
     } else if (m.t === 'tokens') {
       // The project's design tokens as custom properties.
       let tag = document.getElementById('b-tokens')

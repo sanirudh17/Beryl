@@ -5,6 +5,7 @@
 
 use crate::collab::Cm;
 use crate::documents::Workspace;
+use beryl_core::components::{Component, Library, LibraryUpdate};
 use beryl_core::design::{Screen, Theme, Token};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -35,14 +36,24 @@ pub fn changed(app: &AppHandle, project: &str, what: &str) {
 pub struct DesignSystem {
     pub tokens: Vec<Token>,
     pub screens: Vec<Screen>,
-    /// The custom properties every frame gets.
+    /// The custom properties and component states every frame gets.
     pub css: String,
+    pub components: Vec<Component>,
+    pub libraries: Vec<Library>,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn design_system(ws: Ws<'_>, project: String) -> Result<DesignSystem, String> {
-    ws.with(&project, |p| Ok(DesignSystem { tokens: p.tokens(), screens: p.screens(), css: p.tokens_css() }))
+    ws.with(&project, |p| {
+        Ok(DesignSystem {
+            tokens: p.tokens(),
+            screens: p.screens(),
+            css: p.design_css(),
+            components: p.components(),
+            libraries: p.libraries(),
+        })
+    })
 }
 
 /// Adds or edits a token (`was` names it before a rename).
@@ -241,4 +252,149 @@ pub fn rules_distill(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String) ->
         changed(&app, &project, "rules");
     }
     Ok(found)
+}
+
+// ---------- components (D-158) ----------
+
+/// Makes a layer a main component.
+#[tauri::command]
+#[specta::specta]
+pub fn component_create(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, node: String, name: Option<String>) -> Result<Component, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let c = ws.with(&project, |p| p.create_component(&page, &node, name.as_deref(), USER))?;
+    changed(&app, &project, "components");
+    Ok(c)
+}
+
+/// Edits a component's definition; its instances follow.
+#[tauri::command]
+#[specta::specta]
+pub fn component_put(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, component: Component) -> Result<Component, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let c = ws.with(&project, |p| p.put_component(component, USER))?;
+    changed(&app, &project, "components");
+    Ok(c)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn component_remove(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, id: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.remove_component(&id, USER))?;
+    changed(&app, &project, "components");
+    Ok(())
+}
+
+/// Places an instance in `parent` (at `index`, else last); returns its root's id.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::too_many_arguments)] // a Tauri command: arguments are the IPC payload
+pub fn instance_create(
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    page: String,
+    parent: String,
+    component: String,
+    index: Option<u32>,
+    values: Vec<(String, String)>,
+) -> Result<String, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.create_instance(&page, &parent, &component, index.map(|i| i as usize), &values, USER))
+}
+
+/// Sets an instance's property values (`null` restores the default) and its state
+/// (`default` clears it).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::too_many_arguments)] // a Tauri command: arguments are the IPC payload
+pub fn instance_props(
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    page: String,
+    root: String,
+    values: Vec<(String, Option<String>)>,
+    state: Option<String>,
+) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.set_instance_props(&page, &root, &values, state.as_deref().map(Some), USER))
+}
+
+/// Drops an instance's overrides (all, or one layer's).
+#[tauri::command]
+#[specta::specta]
+pub fn instance_reset(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, root: String, only: Option<String>) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.reset_instance(&page, &root, only.as_deref(), USER))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn instance_detach(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, root: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.detach_instance(&page, &root, USER))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn instance_swap(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, root: String, component: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.swap_instance(&page, &root, &component, USER))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Published {
+    pub path: String,
+    pub version: u32,
+    pub components: u32,
+}
+
+/// Writes the project's `library.json` for other projects.
+#[tauri::command]
+#[specta::specta]
+pub fn library_publish(ws: Ws<'_>, project: String) -> Result<Published, String> {
+    ws.with(&project, |p| {
+        let (path, version) = p.publish_library()?;
+        let components = p.components().iter().filter(|c| c.library.is_none()).count() as u32;
+        Ok(Published { path: path.display().to_string(), version, components })
+    })
+}
+
+/// Subscribes to another project's library (its folder or its `library.json`).
+#[tauri::command]
+#[specta::specta]
+pub fn library_subscribe(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, path: String) -> Result<Library, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let l = ws.with(&project, |p| p.subscribe_library(std::path::Path::new(&path), USER))?;
+    changed(&app, &project, "libraries");
+    changed(&app, &project, "tokens");
+    Ok(l)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn library_updates(ws: Ws<'_>, project: String) -> Result<Vec<LibraryUpdate>, String> {
+    ws.with(&project, |p| Ok(p.library_updates()))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn library_accept(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, id: String) -> Result<Library, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let l = ws.with(&project, |p| p.accept_library_update(&id, USER))?;
+    changed(&app, &project, "libraries");
+    changed(&app, &project, "tokens");
+    Ok(l)
+}
+
+/// Saves an instance's overrides as its variant (or, with `state`, as that state).
+#[tauri::command]
+#[specta::specta]
+pub fn instance_capture(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, root: String, state: Option<String>) -> Result<Component, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let c = ws.with(&project, |p| p.capture_instance(&page, &root, state.as_deref(), USER))?;
+    changed(&app, &project, "components");
+    Ok(c)
 }

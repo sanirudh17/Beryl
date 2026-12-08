@@ -10,6 +10,7 @@ import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { rootOf, useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
+import { createComponentFromSelection } from '../panels/ComponentPanel'
 import { inTauri, useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
@@ -152,6 +153,15 @@ function useActions(): Action[] {
         }),
       ),
 
+    {
+      id: 'create-component',
+      group: 'Tools',
+      label: 'Create component from selection',
+      icon: I.component,
+      keys: 'Ctrl Alt K',
+      keywords: ['main', 'symbol', 'reuse'],
+      run: () => void createComponentFromSelection(),
+    },
     ...TOOLS.map(
       (t): Action => ({
         id: `tool-${t.id}`,
@@ -328,6 +338,11 @@ export function CommandPalette() {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setPaletteOpen(!useUi.getState().paletteOpen)
+      }
+      // Ctrl+Alt+K: the selection becomes a main component (D-158).
+      if (e.ctrlKey && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        void createComponentFromSelection()
       }
     }
     window.addEventListener('keydown', onKey)

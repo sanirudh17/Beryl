@@ -11,6 +11,7 @@ import { tokenFamilies, useDesign } from '../design/system'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
 import { inTauri } from '../state/settings'
+import { useUi } from '../state/ui'
 import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily, useProjectFonts } from './fonts'
 import { useLive } from './live'
 import { useMeasure } from './measure'
@@ -93,6 +94,7 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
   const node = useDoc((s) => s.nodes.get(id))
   const live = useLive((s) => s.boxes.get(id))
   const editingHere = useSel((s) => (s.editing ? useDoc.getState().nodes.get(s.editing)?.root === id : false))
+  const liveHere = useUi((s) => s.liveFrame === id)
 
   useEffect(() => {
     const iframe = ref.current
@@ -216,6 +218,12 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
     if (editingHere) ref.current?.focus()
   }, [editingHere])
 
+  // Working controls respond only in the live frame (D-158).
+  useEffect(() => {
+    windows.get(id)?.postMessage({ t: 'live', on: liveHere } satisfies ToFrame, '*')
+    if (liveHere) ref.current?.focus()
+  }, [id, liveHere])
+
   if (!node) return null
   const box = live ?? toBox(node.frame)
   return (
@@ -232,7 +240,7 @@ export const FrameView = memo(function FrameView({ id }: { id: string }) {
         transform: `translate3d(${box.x}px, ${box.y}px, 0)`,
         width: Math.max(1, box.w),
         height: Math.max(1, box.h),
-        pointerEvents: editingHere ? 'auto' : 'none',
+        pointerEvents: editingHere || liveHere ? 'auto' : 'none',
         visibility: node.hidden ? 'hidden' : 'visible',
         // A frame shows once it has drawn its content, never as a blank white box first.
         opacity: painted ? 1 : 0,
