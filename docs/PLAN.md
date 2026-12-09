@@ -130,8 +130,9 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 - [ ] **Figma**: vendored decoder (D-020); clipboard `(figmeta)`/`(figma)` parsing; mapper per BUILD §11 table with per-node `exact/approximated/rasterized/failed`; honest import report (click → select); missing-font dialog; `.pen` and `.sketch` readers; Rust encoder port for Copy for Figma and `.fig` export
 - [ ] **Fidelity corpus** `evals/figma/` ≥ 20 files with Figma reference exports (D-021: needs the user's files or exports); pixel diff < 1%, ≥ 95% exact nodes; paste of a 1,000-node frame < 1.5 s — in CI
-- [ ] Share as one HTML file (Design Studio, D-145): a page or the whole project with frames, states and prototype links, openable offline in any browser
-- [ ] HTML paste, website import (ask first), PPTX, Storybook stories, PNG/JPG/WebP/AVIF 1–3× and custom, vector + combined PDF (glass regions rasterized if needed), SVG, JSX + Tailwind, semantic HTML (with glass `@supports` fallback)
+- [x] Share as one HTML file (Design Studio, D-145): a page or the whole project with frames, states and prototype links, openable offline in any browser (D-173)
+- [x] Export: PPTX, Storybook stories, PNG/JPG/WebP/AVIF 1–3× and custom, vector + combined PDF (glass regions rasterized), SVG, JSX + Tailwind, semantic HTML (with glass `@supports` fallback); Export dialog and `export` tool (D-173; e2e/export.spec.ts)
+- [ ] Import: HTML paste, website import (ask first), images and SVG
 
 ## Step 14 — Connect AI and onboarding
 

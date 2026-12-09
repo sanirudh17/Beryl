@@ -9,6 +9,8 @@ pub mod collab;
 pub mod design;
 pub mod devserver;
 pub mod documents;
+pub mod export;
+pub mod figma;
 pub mod harness;
 pub mod mcp;
 pub mod render;
@@ -279,6 +281,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::doc_unsubscribe,
             documents::doc_views_reset,
             render::render_html,
+            export::export_frames,
+            export::export_preview,
+            export::export_reveal,
             documents::project_pin,
             documents::project_forget,
             documents::project_set_thumbnail,

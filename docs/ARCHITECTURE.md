@@ -201,6 +201,11 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 - **Preview and pull:** one hidden window (`beryl-preview`) pinned to the app's origin, with an init script that collects console errors. `preview_app` captures it at each width. `pull_section_from_app` runs `pull.js`, which inlines computed styles that differ from defaults (taken from a clean iframe), copies images as PNG data, and maps exact token colours to `var(--…)`; the result goes through the normal sanitizer into a new frame.
 - **Writes** (`src-tauri/src/repo.rs`): only Beryl's tools write. Each write is journaled in app.db (`repo_changes`: before content, hash after, who). Undo restores or deletes a file only if it still holds what Beryl wrote. Paths are checked through the nearest existing folder, and `.git`, dependencies, build output, lockfiles and `.env*` are refused.
 
+## 7b. Export (step 13, D-173)
+
+- `src-tauri/src/export/`: `mod.rs` (formats, the `export_frames`/`export_preview`/`export_reveal` commands, pictures, PDF through a hidden print window and `Page.printToPDF`, HTML and code files), `scene.js` (the walker, run in the render window), `share.rs` (the one-file player), `pptx_impl.rs` (OOXML with `zip`), `storybook.rs` (CSF3).
+- `crates/core/src/scene.rs`: the scene types, the raster report and `to_svg`. The MCP `export` tool and the Export dialog (`src/shell/ExportDialog.tsx`) both build an `ExportRequest`.
+
 ## 8. Figma import / export
 
 - **Decoder** = vendored `open-pencil-fig` (Rust, MIT), in `src-tauri/crates/fig`. Clipboard: parse the `(figmeta)` and `(figma)` comment payloads from `text/html` (port of OpenPencil `packages/core/src/clipboard/fig-import.ts`), base64 → the same archive reader.

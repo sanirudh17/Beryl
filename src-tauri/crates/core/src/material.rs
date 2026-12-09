@@ -109,9 +109,50 @@ pub fn resolve(mat: &[(String, String)], tokens: &[crate::design::Token]) -> Vec
 
 /// The fallback CSS for one node's resolved material (no SVG displacement).
 pub fn fallback_css(id: &str, m: &[(String, String)]) -> String {
+    let d = decls(m);
+    if d.is_empty() {
+        return String::new();
+    }
+    format!("[data-b-id=\"{id}\"]{{{}}}", d.iter().map(|x| format!("{x} !important")).collect::<Vec<_>>().join(";"))
+}
+
+/// A material for exported code (step 13): the backdrop blur inside `@supports`, and without it
+/// a near-opaque surface in the tint, so text stays legible in every browser. `sel` is the CSS
+/// selector of the layer.
+pub fn export_css(sel: &str, m: &[(String, String)]) -> String {
+    let d = decls(m);
+    if d.is_empty() {
+        return String::new();
+    }
+    let (glass, plain): (Vec<String>, Vec<String>) = d.into_iter().partition(|x| x.starts_with("backdrop-filter") || x.starts_with("background-color: color-mix"));
+    let mut out = String::new();
+    let kind = get(m, "kind").unwrap_or("");
+    let tint = get(m, "tint").unwrap_or("#ffffff");
+    let mut base = plain;
+    if !glass.is_empty() {
+        let amount = num(m, "tint-amount", if kind == "tinted" { 35.0 } else { 20.0 });
+        base.insert(0, format!("background-color: color-mix(in oklab, {tint} {:.0}%, transparent)", (amount + 60.0).min(94.0)));
+        base.insert(0, "background-color: rgb(255 255 255 / 0.88)".into());
+    }
+    out.push_str(&format!("{sel}{{{}}}", base.join(";")));
+    if !glass.is_empty() {
+        let mut g: Vec<String> = Vec::new();
+        for x in glass {
+            if let Some(v) = x.strip_prefix("backdrop-filter: ") {
+                g.push(format!("-webkit-backdrop-filter: {v}"));
+            }
+            g.push(x);
+        }
+        out.push_str(&format!("@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){{{sel}{{{}}}}}", g.join(";")));
+    }
+    out
+}
+
+/// A material's declarations, as the canvas draws it without its displacement.
+fn decls(m: &[(String, String)]) -> Vec<String> {
     let kind = get(m, "kind").unwrap_or("");
     if kind.is_empty() {
-        return String::new();
+        return Vec::new();
     }
     let mut d: Vec<String> = Vec::new();
     let tint = get(m, "tint").unwrap_or("#ffffff");
@@ -153,7 +194,7 @@ pub fn fallback_css(id: &str, m: &[(String, String)]) -> String {
         d.push(format!("background-image: {}", grain_url(g)));
         d.push("background-blend-mode: overlay".into());
     }
-    format!("[data-b-id=\"{id}\"]{{{}}}", d.iter().map(|x| format!("{x} !important")).collect::<Vec<_>>().join(";"))
+    d
 }
 
 /// Film grain as an SVG noise tile.
@@ -194,6 +235,9 @@ mod tests {
         let css = fallback_css("n1", &r);
         assert!(css.contains("backdrop-filter: blur(40px) saturate(150%) !important"), "{css}");
         assert!(css.starts_with("[data-b-id=\"n1\"]{"));
+        let ex = export_css(".nav", &r);
+        assert!(ex.starts_with(".nav{background-color: rgb(255 255 255 / 0.88)"), "{ex}");
+        assert!(ex.contains("@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){.nav{-webkit-backdrop-filter: blur(40px) saturate(150%);backdrop-filter"), "{ex}");
         // Every built-in preset is valid setting by setting.
         for (_, v) in PRESETS {
             for (k, v) in parse_preset(v) {

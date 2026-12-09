@@ -18,6 +18,7 @@ import { I, type IconType } from '../ui/icons'
 import { Kbd } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS } from '../ui/theme'
 import { useDiagramDialog } from './DiagramDialog'
+import { useExportDialog } from './ExportDialog'
 import { openVersions } from './Versions'
 
 interface Action {
@@ -172,6 +173,26 @@ function useActions(): Action[] {
             icon: I.diagram,
             keywords: ['mermaid', 'flowchart', 'sequence', 'state', 'journey'],
             run: () => useDiagramDialog.getState().set(true),
+          } satisfies Action,
+          {
+            id: 'export',
+            group: 'Tools',
+            label: 'Export…',
+            icon: I.export,
+            keywords: [
+              'png',
+              'svg',
+              'pdf',
+              'html',
+              'react',
+              'pptx',
+              'powerpoint',
+              'storybook',
+              'figma',
+              'share',
+              'download',
+            ],
+            run: () => useExportDialog.getState().show(),
           } satisfies Action,
         ]
       : []),

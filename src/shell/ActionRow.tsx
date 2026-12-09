@@ -15,6 +15,7 @@ import { useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
 import { Button, IconButton, Kbd, Tip } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
+import { useExportDialog } from './ExportDialog'
 import { firstFrame, usePlayer } from './Player'
 import { ShareButton } from './ShareDialog'
 import { SavePill } from './Versions'
@@ -317,14 +318,25 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
         </MenuButton>
         <MenuButton icon={I.export} label="Export">
           <Menu.Label className="menu-label">Export as</Menu.Label>
-          <Item icon={I.image} disabled hint="Not yet">
-            PNG, WebP or SVG
+          <Item
+            icon={I.image}
+            hint="PNG · JPG · WebP · AVIF"
+            onSelect={() => useExportDialog.getState().show('picture')}
+          >
+            Picture
           </Item>
-          <Item icon={I.page} disabled hint="Not yet">
-            PDF
+          <Item icon={I.page} hint="SVG · PDF" onSelect={() => useExportDialog.getState().show('vector')}>
+            Vector
           </Item>
-          <Item icon={I.code} disabled hint="Not yet">
-            HTML, Tailwind or React
+          <Item icon={I.code} hint="HTML · React · Storybook" onSelect={() => useExportDialog.getState().show('code')}>
+            Code
+          </Item>
+          <Item
+            icon={I.share}
+            hint="One file · PowerPoint · Figma"
+            onSelect={() => useExportDialog.getState().show('share')}
+          >
+            File to share
           </Item>
         </MenuButton>
         <ShareButton />

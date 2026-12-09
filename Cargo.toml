@@ -29,6 +29,11 @@ debug = false
 # Image codecs run per screenshot; unoptimised they dominate dev timings (D-113).
 [profile.dev.package.image]
 opt-level = 3
+# AVIF export encodes in seconds instead of minutes in dev builds.
+[profile.dev.package.rav1e]
+opt-level = 3
+[profile.dev.package.ravif]
+opt-level = 3
 [profile.dev.package.png]
 opt-level = 3
 [profile.dev.package.fdeflate]

@@ -14,7 +14,7 @@ import { PeerAvatar } from '../collab/PeerAvatar'
 import { parseInviteLink, type Room, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
 import { I } from '../ui/icons'
-import { Button, cx, IconButton, Segmented, Tip } from '../ui/kit'
+import { Button, IconButton, Segmented, SwitchRow, Tip } from '../ui/kit'
 
 type ShareRole = 'view' | 'comment' | 'edit'
 
@@ -29,49 +29,6 @@ const ROLE_SHORT: Record<ShareRole, string> = {
   view: 'View',
   comment: 'Comment',
   edit: 'Edit',
-}
-
-function SwitchRow({
-  label,
-  hint,
-  checked,
-  onChange,
-  disabled,
-}: {
-  label: string
-  hint?: string
-  checked: boolean
-  onChange: (next: boolean) => void
-  disabled?: boolean
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 py-1">
-      <div className="min-w-0 flex-1">
-        <div className="text-[12.5px] font-medium text-ink">{label}</div>
-        {hint && <div className="text-[11px] leading-snug text-ink-3">{hint}</div>}
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={cx(
-          'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors motion disabled:opacity-45',
-          checked ? 'bg-accent' : 'bg-[var(--hairline)]',
-        )}
-      >
-        <span
-          aria-hidden
-          className={cx(
-            'size-4 rounded-full bg-white shadow-sm transition-transform motion',
-            checked ? 'translate-x-4' : 'translate-x-0',
-          )}
-        />
-      </button>
-    </div>
-  )
 }
 
 function PeerRow({

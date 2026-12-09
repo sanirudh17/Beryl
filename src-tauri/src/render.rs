@@ -114,7 +114,7 @@ pub(crate) mod platform {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Controller3, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
     };
-    use webview2_com::{CapturePreviewCompletedHandler, ExecuteScriptCompletedHandler};
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler, ExecuteScriptCompletedHandler};
     use windows062::core::{Interface, HSTRING};
     use windows062::Win32::Foundation::RECT;
     use windows062::Win32::System::Com::{IStream, STATFLAG_NONAME, STREAM_SEEK_SET};
@@ -169,6 +169,29 @@ pub(crate) mod platform {
         rx.recv().await.unwrap_or_else(|| Err("render window closed".into()))
     }
 
+    /// Calls a DevTools protocol method on the window's page and returns its JSON result.
+    pub async fn devtools(w: &tauri::WebviewWindow, method: &str, params: &str) -> Result<String, String> {
+        let (tx, mut rx) = channel::<Result<String, String>>(1);
+        let method = HSTRING::from(method);
+        let params = HSTRING::from(params);
+        w.with_webview(move |pw| {
+            let tx2 = tx.clone();
+            let r = (|| -> windows062::core::Result<()> {
+                let core = unsafe { pw.controller().CoreWebView2()? };
+                let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |res, out: String| {
+                    let _ = tx2.try_send(res.map(|_| out).map_err(|e| e.to_string()));
+                    Ok(())
+                }));
+                unsafe { core.CallDevToolsProtocolMethod(&method, &params, &handler) }
+            })();
+            if let Err(e) = r {
+                let _ = tx.try_send(Err(e.to_string()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv().await.unwrap_or_else(|| Err("window closed".into()))
+    }
+
     pub async fn capture(w: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
         let (tx, mut rx) = channel::<Result<Vec<u8>, String>>(1);
         w.with_webview(move |pw| {
@@ -215,6 +238,9 @@ pub(crate) mod platform {
         Err("rendering is only available on Windows for now".into())
     }
     pub async fn capture(_: &tauri::WebviewWindow) -> Result<Vec<u8>, String> {
+        Err("rendering is only available on Windows for now".into())
+    }
+    pub async fn devtools(_: &tauri::WebviewWindow, _: &str, _: &str) -> Result<String, String> {
         Err("rendering is only available on Windows for now".into())
     }
 }

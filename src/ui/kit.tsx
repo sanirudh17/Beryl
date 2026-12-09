@@ -377,3 +377,129 @@ export function IconTile({ icon: Icon, size = 36 }: { icon: IconType; size?: num
     </span>
   )
 }
+
+/** An on/off switch: the track fills with the accent, the knob slides (reduced motion: no slide). */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+  className,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  /** Read by screen readers; a visible label sits beside it in `SwitchRow`. */
+  label: string
+  disabled?: boolean
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cx(
+        'switch relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full p-[2px] transition-colors motion disabled:pointer-events-none disabled:opacity-45',
+        checked ? 'bg-accent' : 'bg-[var(--switch-off)] hover:bg-[var(--switch-off-hover)]',
+        className,
+      )}
+    >
+      <span
+        aria-hidden
+        className={cx(
+          'size-[14px] rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.18)] transition-transform motion',
+          checked ? 'translate-x-[14px]' : 'translate-x-0',
+        )}
+      />
+    </button>
+  )
+}
+
+/**
+ * A setting that is on or off: its name, one line on what it means, the switch on the right.
+ * The whole row toggles, so the target is the row, not the 32 px switch.
+ */
+export function SwitchRow({
+  label,
+  hint,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string
+  hint?: ReactNode
+  checked: boolean
+  onChange: (next: boolean) => void
+  disabled?: boolean
+}) {
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the switch inside is the keyboard target; the row only widens the pointer target
+    // biome-ignore lint/a11y/noStaticElementInteractions: as above
+    <div
+      className={cx('switch-row flex items-start gap-3 rounded-[7px] py-1.5', !disabled && 'cursor-pointer')}
+      onClick={(e) => {
+        if (disabled || (e.target as HTMLElement).closest('button,a')) return
+        onChange(!checked)
+      }}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="t-body text-ink">{label}</div>
+        {hint && <div className="t-secondary text-ink-3">{hint}</div>}
+      </div>
+      <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} className="mt-[1px]" />
+    </div>
+  )
+}
+
+/** A checkbox in the kit's look: a 14 px box, accent-filled with a tick when on. */
+export function Check({
+  checked,
+  onChange,
+  label,
+  indeterminate,
+  disabled,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  label: string
+  indeterminate?: boolean
+  disabled?: boolean
+}) {
+  const on = checked || indeterminate
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a styled checkbox; a native one cannot take the kit's look
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={indeterminate ? 'mixed' : checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cx(
+        'check grid size-[14px] shrink-0 place-items-center rounded-[4px] transition-[background-color,box-shadow] motion disabled:opacity-45',
+        on
+          ? 'bg-accent text-on-accent'
+          : 'bg-surface shadow-[inset_0_0_0_1px_var(--check-ring)] hover:shadow-[inset_0_0_0_1px_var(--text-3)]',
+      )}
+    >
+      {indeterminate ? (
+        <span aria-hidden className="h-[1.5px] w-[8px] rounded-full bg-current" />
+      ) : (
+        checked && (
+          <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="none">
+            <path
+              d="M2 5.2 4.1 7.2 8 3"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )
+      )}
+    </button>
+  )
+}

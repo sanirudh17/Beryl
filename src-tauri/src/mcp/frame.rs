@@ -21,16 +21,46 @@ pub struct FrameDoc {
     pub h: f64,
 }
 
+/// A frame's pieces: its `@font-face` rules, its CSS (tokens, motions, breakpoints, materials),
+/// its body HTML (with `data-b-*` markers) and its size.
+pub struct FrameParts {
+    pub faces: String,
+    pub css: String,
+    pub body: String,
+    pub w: f64,
+    pub h: f64,
+    pub name: String,
+}
+
 /// Builds the document for `frame` on `page`. Layers keep their `data-b-id`, so reads can map
 /// what the browser sees back to ids.
 pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<FrameDoc, String> {
+    let p = parts(app, project, page, frame)?;
+    let html = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{}{}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}}</style></head><body>{}</body></html>",
+        p.faces,
+        p.css,
+        base_css(app),
+        p.body
+    );
+    Ok(FrameDoc { html, w: p.w, h: p.h })
+}
+
+/// The frame runtime's base styles (the same reset the canvas uses).
+pub fn base_css(app: &AppHandle) -> String {
+    app.state::<Arc<Mcp>>().assets().base_css.clone()
+}
+
+/// The pieces of `frame`'s document (see [`FrameParts`]).
+pub fn parts(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<FrameParts, String> {
     let ws = app.state::<Arc<Workspace>>();
-    let (body, b, project_dir, tokens) = ws.with(project, |p| {
+    let (body, b, name, project_dir, tokens) = ws.with(project, |p| {
         let tokens = format!("{}{}", p.design_css(), beryl_core::motion::SETTLED_CSS);
         let all_tokens = p.tokens();
         let pg = p.page(page)?;
         let node = pg.node(frame).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no layer {frame}")))?;
         let b = node.frame.ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{frame} is not a frame")))?;
+        let name = node.name.clone().unwrap_or_else(|| "Frame".into());
         // Breakpoint overrides as container queries on the frame root (D-162).
         let nodes: Vec<(String, Vec<(String, String)>)> = pg.subtree(frame).into_iter().filter_map(|id| pg.node(&id).map(|n| (id, n.link))).collect();
         let responsive = beryl_core::motion::responsive_css(nodes.iter().map(|(id, l)| (id.as_str(), l.as_slice())));
@@ -38,12 +68,52 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
         let mats: Vec<(String, Vec<(String, String)>)> = pg.subtree(frame).into_iter().filter_map(|id| pg.node(&id).filter(|n| !n.mat.is_empty()).map(|n| (id, n.mat))).collect();
         let materials = beryl_core::material::css(mats.iter().map(|(id, m)| (id.as_str(), m.as_slice())), &all_tokens);
         let tokens = format!("{tokens}{responsive}{materials}");
-        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, PathBuf::from(p.info().path), tokens))
+        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, name, PathBuf::from(p.info().path), tokens))
     })?;
     let body = assets::resolve_beryl_assets(&project_dir, &body);
+    let faces = font_faces(app, &project_dir, &format!("{body} {tokens}"));
+    Ok(FrameParts { faces, css: tokens, body, w: b.w, h: b.h, name })
+}
+
+/// As [`font_faces`], with every font inlined as a data URL, for files that leave Beryl.
+pub fn font_faces_inline(app: &AppHandle, project_dir: &std::path::Path, text: &str) -> String {
+    let faces = font_faces(app, project_dir, text);
+    let re = regex::Regex::new(r"url\((https?://[^)]+|tauri://[^)]+)\)").unwrap_or_else(|_| unreachable!());
+    re.replace_all(&faces, |c: &regex::Captures| match inline_font(app, &c[1]) {
+        Some(d) => format!("url({d})"),
+        None => c[0].to_owned(),
+    })
+    .into_owned()
+}
+
+/// A bundled font's bytes as a data URL: from the app's assets in a release build, from the dev
+/// server in development. Cached per URL.
+fn inline_font(app: &AppHandle, url: &str) -> Option<String> {
+    use base64::Engine;
+    static CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> = std::sync::Mutex::new(None);
+    if let Some(hit) = CACHE.lock().ok()?.get_or_insert_with(Default::default).get(url) {
+        return Some(hit.clone());
+    }
+    let path = url.split_once("://").map(|(_, r)| r).and_then(|r| r.split_once('/')).map(|(_, p)| format!("/{p}"))?;
+    let bytes = match app.asset_resolver().get(path.clone()) {
+        Some(a) => a.bytes().to_vec(),
+        None if url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1") => {
+            let mut body = ureq::get(url).call().ok()?.into_body();
+            body.with_config().limit(16 << 20).read_to_vec().ok()?
+        }
+        None => return None,
+    };
+    let mime = if path.ends_with(".woff2") { "font/woff2" } else if path.ends_with(".woff") { "font/woff" } else { "font/ttf" };
+    let d = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
+    CACHE.lock().ok()?.get_or_insert_with(Default::default).insert(url.to_owned(), d.clone());
+    Some(d)
+}
+
+/// `@font-face` rules for the families `text` names, plus the default. Bundled fonts point at
+/// the app's own URLs (fine inside Beryl); project fonts are data URLs.
+pub fn font_faces(app: &AppHandle, project_dir: &std::path::Path, text: &str) -> String {
     let render_assets = app.state::<Arc<Mcp>>().assets();
-    // Fonts the body or its tokens name.
-    let lower = format!("{body} {tokens}").to_ascii_lowercase();
+    let lower = text.to_ascii_lowercase();
     let mut faces = String::new();
     for f in &render_assets.fonts {
         if f.family == "Inter" || lower.contains(&f.family.to_ascii_lowercase()) {
@@ -53,7 +123,7 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
             ));
         }
     }
-    for pf in assets::list_project_fonts(&project_dir) {
+    for pf in assets::list_project_fonts(project_dir) {
         if lower.contains(&pf.family.to_ascii_lowercase()) {
             faces.push_str(&format!(
                 "@font-face{{font-family:\"{}\";src:url({});font-weight:{};font-style:{};font-display:block}}",
@@ -64,11 +134,7 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
             ));
         }
     }
-    let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{faces}{tokens}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}}</style></head><body>{body}</body></html>",
-        render_assets.base_css
-    );
-    Ok(FrameDoc { html, w: b.w, h: b.h })
+    faces
 }
 
 /// Loads a frame into the render window at `scale`.

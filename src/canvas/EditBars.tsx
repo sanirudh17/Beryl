@@ -158,6 +158,8 @@ function SpacingHandles() {
   const computedAll = useMeasure((s) => s.computed)
   useMeasure((s) => s.v)
   const zoom = useUi((s) => s.zoom)
+  // A live frame (D-158) takes the pointer: no handles over it, as in the overlay.
+  const liveFrame = useUi((s) => s.liveFrame)
   const toScreen = useScreen()
   const drag = useRef<Drag | null>(null)
   const [value, setValue] = useState<{ text: string; x: number; y: number } | null>(null)
@@ -172,7 +174,7 @@ function SpacingHandles() {
   if (!display.includes('flex') && !display.includes('grid')) return null
   const r = worldRect(id)
   const frame = rootOf(nodes, id)
-  if (!r || !frame || r.w * zoom < 48 || r.h * zoom < 32) return null
+  if (!r || !frame || frame === liveFrame || r.w * zoom < 48 || r.h * zoom < 32) return null
 
   const pad = draft?.pad ?? [
     px(computed['padding-top']),

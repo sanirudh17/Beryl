@@ -24,6 +24,7 @@ import { Canvas } from './Canvas'
 import { CanvasExtras } from './CanvasExtras'
 import { CommandPalette } from './CommandPalette'
 import { DiagramDialog } from './DiagramDialog'
+import { ExportDialog } from './ExportDialog'
 import { Home } from './Home'
 import { Inspector } from './Inspector'
 import { LeftIsland } from './LeftIsland'
@@ -184,6 +185,7 @@ export function Shell() {
       <div className="flex h-full flex-col bg-window">
         <Player />
         <DiagramDialog />
+        <ExportDialog />
         <ChangeReview />
         <TitleBar />
         <main

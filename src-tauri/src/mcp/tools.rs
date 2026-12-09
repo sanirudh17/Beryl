@@ -446,8 +446,8 @@ fn defs() -> Vec<Def> {
           "Copy whole frames with their content, each placed to the right of its original. Returns the new ids.",
           schema(json!({"ids": json!({"type": "array", "items": {"type": "string"}})}), &["ids"], true)),
         d("export", "seeing", false, true,
-          "Export a frame as PNG (scale default 2) or as a static HTML document.",
-          schema(json!({"id": s("Frame id"), "format": s("png or html"), "scale": n("Scale for png")}), &["id"], true)),
+          "Export frames to files: png, jpg, webp, avif (scale or width), svg (vector), pdf (one page per frame), html (standalone page, glass fallback), jsx, tailwind, pptx, storybook, share (one offline HTML file with states and prototype links). Writes to `path` (default: the project's exports folder); returns the files and what was rasterized. png without path returns the image.",
+          schema(json!({"id": s("Frame id"), "ids": ids("Frame ids (several)"), "format": s("png (default), jpg, webp, avif, svg, pdf, html, jsx, tailwind, pptx, storybook, share"), "scale": n("Pictures: pixels per CSS pixel, 0.1-4 (default 2)"), "width": n("Pictures: output width in px instead of scale"), "quality": n("jpg, webp, avif: 1-100 (default 90)"), "path": s("File or folder to write"), "wholeProject": {"type": "boolean", "description": "share: every page, not only this one"}}), &[], true)),
     ]
 }
 
@@ -1229,14 +1229,54 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(Out::Json(json!({"ok": true})))
         }
 
-        "get_screenshot" | "export" => {
+        "export" => {
+            let (project, page) = ctx.target(a)?;
+            let fmt_name = opt(a, "format").unwrap_or_else(|| "png".into());
+            let format = crate::export::Format::parse(&fmt_name).ok_or("format is png, jpg, webp, avif, svg, pdf, html, jsx, tailwind, pptx, storybook or share")?;
+            let mut frames: Vec<String> = list(a, "ids");
+            if let Some(id) = opt(a, "id") {
+                frames.insert(0, id);
+            }
+            let whole = a.get("wholeProject").and_then(Value::as_bool).unwrap_or(false);
+            if frames.is_empty() && !matches!(format, crate::export::Format::Share | crate::export::Format::Pdf | crate::export::Format::Pptx) {
+                return Err("give id or ids (frames to export)".into());
+            }
+            let mut fs = Vec::new();
+            for id in &frames {
+                fs.push(ctx.frame_of(&project, &page, id)?);
+            }
+            let path = opt(a, "path");
+            if format == crate::export::Format::Png && path.is_none() && fs.len() == 1 {
+                return screenshot(ctx, &project, &page, &fs[0], &fs[0], num(a, "scale"), true).await;
+            }
+            let dest = match path {
+                Some(p) => p,
+                None => {
+                    let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?.join("exports");
+                    format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)
+                }
+            };
+            let req = crate::export::ExportRequest {
+                project,
+                page,
+                frames: fs,
+                format,
+                scale: num(a, "scale"),
+                width: num(a, "width"),
+                quality: num(a, "quality").map(|q| q.clamp(1.0, 100.0) as u8),
+                combine: None,
+                whole_project: Some(whole),
+                dest: Some(dest),
+            };
+            let r = crate::export::run(&ctx.app, req).await?;
+            Ok(Out::Json(serde_json::to_value(r).map_err(|e| e.to_string())?))
+        }
+
+        "get_screenshot" => {
             let (project, page) = ctx.target(a)?;
             let id = req(a, "id")?;
             let f = ctx.frame_of(&project, &page, &id)?;
-            if name == "export" && opt(a, "format").as_deref() == Some("html") {
-                return Ok(Out::Text(frame::document(&ctx.app, &project, &page, &f)?.html));
-            }
-            screenshot(ctx, &project, &page, &f, &id, num(a, "scale"), name == "export").await
+            screenshot(ctx, &project, &page, &f, &id, num(a, "scale"), false).await
         }
 
         "inspect_frame" => {

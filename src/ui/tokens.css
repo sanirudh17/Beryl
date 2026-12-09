@@ -53,6 +53,10 @@
   --surface-3: #edeff1;
   --border: #e1e4e8;
   --hairline: #eceef1;
+  /* Switch tracks and check rings: visible controls (3:1 for the ring against the surface). */
+  --switch-off: #c9cdd2;
+  --switch-off-hover: #b8bdc3;
+  --check-ring: #8a9097;
 
   /* Ink */
   --text: #111315;
@@ -129,6 +133,9 @@
   --surface-3: #232323;
   --border: rgb(255 255 255 / 0.1);
   --hairline: rgb(255 255 255 / 0.06);
+  --switch-off: rgb(255 255 255 / 0.17);
+  --switch-off-hover: rgb(255 255 255 / 0.24);
+  --check-ring: rgb(255 255 255 / 0.36);
 
   --text: #ededed;
   --text-2: #a3a3a3;

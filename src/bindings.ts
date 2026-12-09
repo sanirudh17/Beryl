@@ -41,6 +41,12 @@ export const commands = {
 	docViewsReset: (options?: InvokeOptions) => __TAURI_INVOKE<void>("doc_views_reset", undefined, options),
 	/**  Renders a static HTML document to PNG bytes (see [`load`]). */
 	renderHtml: (html: string, width: number | null, height: number | null, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("render_html", { html, width, height, scale }, options),
+	/**  Exports frames (the Export dialog). Asks where to save unless `dest` is given. */
+	exportFrames: (req: ExportRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ExportResult_Serialize>("export_frames", { req }, options),
+	/**  A picture of a frame for the Export dialog's preview, as PNG bytes at `scale`. */
+	exportPreview: (project: string, page: string, frame: string, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("export_preview", { project, page, frame, scale }, options),
+	/**  Opens Explorer with the exported file selected. */
+	exportReveal: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("export_reveal", { path }, options),
 	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
 	/**  Removes a project from the recent list. The folder on disk is left alone. */
 	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
@@ -1045,6 +1051,68 @@ export type Drawing_Serialize = {
 	color: string,
 };
 
+export type ExportRequest = ExportRequest_Serialize | ExportRequest_Deserialize;
+
+export type ExportRequest_Deserialize = {
+	project: string,
+	page: string,
+	/**  Frames to export, in order. Empty with `whole_project` (Share) means every page's frames. */
+	frames: string[],
+	format: Format,
+	/**  Device pixels per CSS pixel for pictures (default 2). */
+	scale?: number | null,
+	/**  A width in pixels for pictures, instead of a scale. */
+	width?: number | null,
+	/**  JPG, WebP (lossy when below 100) and AVIF quality, 1–100 (default 90). */
+	quality?: number | null,
+	/**  PDF: every frame in one file, a page each (default true). */
+	combine?: boolean | null,
+	/**  Share: every page of the project, not only this one. */
+	wholeProject?: boolean | null,
+	/**  A file (one output) or a folder; when absent the user is asked. */
+	dest?: string | null,
+};
+
+export type ExportRequest_Serialize = {
+	project: string,
+	page: string,
+	/**  Frames to export, in order. Empty with `whole_project` (Share) means every page's frames. */
+	frames: string[],
+	format: Format,
+	/**  Device pixels per CSS pixel for pictures (default 2). */
+	scale: number | null,
+	/**  A width in pixels for pictures, instead of a scale. */
+	width: number | null,
+	/**  JPG, WebP (lossy when below 100) and AVIF quality, 1–100 (default 90). */
+	quality: number | null,
+	/**  PDF: every frame in one file, a page each (default true). */
+	combine: boolean | null,
+	/**  Share: every page of the project, not only this one. */
+	wholeProject: boolean | null,
+	/**  A file (one output) or a folder; when absent the user is asked. */
+	dest: string | null,
+};
+
+export type ExportResult = ExportResult_Serialize | ExportResult_Deserialize;
+
+export type ExportResult_Deserialize = {
+	files: string[],
+	/**  For SVG, PPTX and Figma: what came across as vector and what was cropped in as a picture. */
+	report?: SceneReport_Deserialize | null,
+	notes: string[],
+	/**  The user closed the save dialog. */
+	cancelled: boolean,
+};
+
+export type ExportResult_Serialize = {
+	files: string[],
+	/**  For SVG, PPTX and Figma: what came across as vector and what was cropped in as a picture. */
+	report: SceneReport_Serialize | null,
+	notes: string[],
+	/**  The user closed the save dialog. */
+	cancelled: boolean,
+};
+
 /**  Where the user is looking, as the main window reports it. */
 export type Focus = Focus_Serialize | Focus_Deserialize;
 
@@ -1090,6 +1158,8 @@ export type FontUse_Serialize = {
 	swap: string | null,
 	weights: number[],
 };
+
+export type Format = "png" | "jpg" | "webp" | "avif" | "svg" | "pdf" | "html" | "jsx" | "tailwind" | "pptx" | "storybook" | "share" | "fig";
 
 export type FrameAt = {
 	html: string,
@@ -1534,6 +1604,20 @@ export type Published = {
 	components: number,
 };
 
+export type RasterLine = RasterLine_Serialize | RasterLine_Deserialize;
+
+export type RasterLine_Deserialize = {
+	id?: string | null,
+	name?: string | null,
+	why: string,
+};
+
+export type RasterLine_Serialize = {
+	id: string | null,
+	name: string | null,
+	why: string,
+};
+
 /**  A recent project as the home screen and switcher show it. */
 export type RecentEntry = RecentEntry_Serialize | RecentEntry_Deserialize;
 
@@ -1879,6 +1963,20 @@ export type Run_Serialize = {
 	text: string,
 	br?: boolean,
 	marks?: { [key in string]: string },
+};
+
+export type SceneReport = SceneReport_Serialize | SceneReport_Deserialize;
+
+export type SceneReport_Deserialize = {
+	vector: number,
+	rasterized: RasterLine_Deserialize[],
+	truncated: boolean,
+};
+
+export type SceneReport_Serialize = {
+	vector: number,
+	rasterized: RasterLine_Serialize[],
+	truncated: boolean,
 };
 
 /**  A target width the design system declares (Design Studio, D-145). Frames record theirs. */

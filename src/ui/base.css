@@ -1305,3 +1305,65 @@
     transition: none;
   }
 }
+
+/* The dev server's state dot (Code tab): running, starting, stopped, not running (hollow). */
+.dev-dot {
+  background: var(--text-3);
+}
+.dev-dot[data-tone="ok"] {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--success) 18%, transparent);
+}
+.dev-dot[data-tone="busy"] {
+  background: var(--warning);
+}
+.dev-dot[data-tone="idle"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+
+/* Export dialog (step 13): the preview sits in a well of the canvas tone, as frames do. */
+.export-well {
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root {
+  --danger-subtle: color-mix(in oklab, var(--danger) 10%, transparent);
+}
+
+/* A range input in the kit's look: a 4 px track filled with the accent, a white knob. */
+input.range {
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+input.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--v, 50%),
+    color-mix(in oklab, var(--text) 12%, transparent) var(--v, 50%)
+  );
+}
+input.range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--text) 18%, transparent),
+    0 1px 3px rgb(0 0 0 / 0.18);
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+input.range:focus-visible {
+  outline: none;
+}
+input.range:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--accent);
+}

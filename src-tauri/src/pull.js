@@ -29,27 +29,114 @@
     return defaults.get(tag)
   }
   const INHERITED = new Set([
-    'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing',
-    'text-align', 'text-transform', 'white-space', 'list-style-type', 'text-shadow', 'visibility',
+    'color',
+    'font-family',
+    'font-size',
+    'font-weight',
+    'font-style',
+    'line-height',
+    'letter-spacing',
+    'text-align',
+    'text-transform',
+    'white-space',
+    'list-style-type',
+    'text-shadow',
+    'visibility',
   ])
   const PROPS = [
-    'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index',
-    'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-self', 'align-content',
-    'row-gap', 'column-gap', 'flex-grow', 'flex-shrink', 'flex-basis', 'order',
-    'grid-template-columns', 'grid-template-rows', 'grid-column', 'grid-row', 'justify-items', 'justify-self',
-    'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-    'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
-    'overflow-x', 'overflow-y', 'box-sizing',
-    'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-align',
-    'text-transform', 'text-decoration-line', 'white-space', 'color', 'text-shadow', 'list-style-type', 'visibility',
-    'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat',
-    'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
-    'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
-    'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
-    'border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius',
-    'box-shadow', 'opacity', 'transform', 'object-fit', 'object-position', 'filter', 'backdrop-filter', 'aspect-ratio',
+    'display',
+    'position',
+    'top',
+    'right',
+    'bottom',
+    'left',
+    'z-index',
+    'flex-direction',
+    'flex-wrap',
+    'justify-content',
+    'align-items',
+    'align-self',
+    'align-content',
+    'row-gap',
+    'column-gap',
+    'flex-grow',
+    'flex-shrink',
+    'flex-basis',
+    'order',
+    'grid-template-columns',
+    'grid-template-rows',
+    'grid-column',
+    'grid-row',
+    'justify-items',
+    'justify-self',
+    'padding-top',
+    'padding-right',
+    'padding-bottom',
+    'padding-left',
+    'margin-top',
+    'margin-right',
+    'margin-bottom',
+    'margin-left',
+    'overflow-x',
+    'overflow-y',
+    'box-sizing',
+    'font-family',
+    'font-size',
+    'font-weight',
+    'font-style',
+    'line-height',
+    'letter-spacing',
+    'text-align',
+    'text-transform',
+    'text-decoration-line',
+    'white-space',
+    'color',
+    'text-shadow',
+    'list-style-type',
+    'visibility',
+    'background-color',
+    'background-image',
+    'background-size',
+    'background-position',
+    'background-repeat',
+    'border-top-width',
+    'border-right-width',
+    'border-bottom-width',
+    'border-left-width',
+    'border-top-style',
+    'border-right-style',
+    'border-bottom-style',
+    'border-left-style',
+    'border-top-color',
+    'border-right-color',
+    'border-bottom-color',
+    'border-left-color',
+    'border-top-left-radius',
+    'border-top-right-radius',
+    'border-bottom-right-radius',
+    'border-bottom-left-radius',
+    'box-shadow',
+    'opacity',
+    'transform',
+    'object-fit',
+    'object-position',
+    'filter',
+    'backdrop-filter',
+    'aspect-ratio',
   ]
-  const KEEP_ATTRS = new Set(['alt', 'href', 'role', 'title', 'type', 'placeholder', 'value', 'name', 'for', 'colspan', 'rowspan'])
+  const KEEP_ATTRS = new Set([
+    'alt',
+    'href',
+    'role',
+    'title',
+    'type',
+    'placeholder',
+    'value',
+    'name',
+    'for',
+    'colspan',
+    'rowspan',
+  ])
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'LINK', 'META'])
   const REPLACED = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS', 'PICTURE', 'INPUT', 'TEXTAREA', 'SELECT'])
   // Form controls do not inherit font in the browser's own styles: always write it.
@@ -87,7 +174,7 @@
     const decl = []
     const positioned = cs.position !== 'static'
     for (const p of PROPS) {
-      let v = cs.getPropertyValue(p)
+      const v = cs.getPropertyValue(p)
       if (!v) continue
       if (['top', 'right', 'bottom', 'left', 'z-index'].includes(p) && (!positioned || v === 'auto')) continue
       if (isRoot && p.startsWith('margin-')) continue
@@ -110,7 +197,7 @@
     // Sizes: replaced elements, empty boxes, and boxes narrower than their parent's content.
     const empty = !el.textContent.trim() && !el.querySelector('img,svg,video,canvas')
     const parent = el.parentElement
-    const pr = parent && parent.getBoundingClientRect()
+    const pr = parent?.getBoundingClientRect()
     const pcs = parent && getComputedStyle(parent)
     const inner = pr ? pr.width - parseFloat(pcs.paddingLeft) - parseFloat(pcs.paddingRight) : 0
     const inline = cs.display.startsWith('inline') && !REPLACED.has(tag)
@@ -119,7 +206,8 @@
     } else if (!inline && (REPLACED.has(tag) || empty || (pr && r.width < inner - 1) || cs.position === 'absolute')) {
       decl.push(['width', `${Math.round(r.width * 100) / 100}px`])
     }
-    if (!inline && !isRoot && (REPLACED.has(tag) || empty || cs.position === 'absolute')) decl.push(['height', `${Math.round(r.height * 100) / 100}px`])
+    if (!inline && !isRoot && (REPLACED.has(tag) || empty || cs.position === 'absolute'))
+      decl.push(['height', `${Math.round(r.height * 100) / 100}px`])
     return { cs, decl }
   }
 
@@ -183,5 +271,12 @@
   scrollTo(0, 0)
   const html = await walk(root, null, true)
   sandbox.remove()
-  out({ html, width: Math.round(r.width), height: Math.round(Math.max(r.height, 1)), title: document.title, images: images.length, notes: [...notes] })
+  out({
+    html,
+    width: Math.round(r.width),
+    height: Math.round(Math.max(r.height, 1)),
+    title: document.title,
+    images: images.length,
+    notes: [...notes],
+  })
 })(SELECTOR)

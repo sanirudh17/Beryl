@@ -5,33 +5,21 @@
  * its dev server, let agent turns change files). Agents do the rest through the repo tools.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { commands, type DevStatus, type RepoChange_Serialize, type RepoSummary } from '../bindings'
 import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
-import { Button } from '../ui/kit'
+import { Button, cx, SwitchRow, Tip } from '../ui/kit'
 import { Section, TextField } from './fields'
 
-function Consent({
-  label,
-  hint,
-  on,
-  onChange,
-}: {
-  label: string
-  hint: string
-  on: boolean
-  onChange: (v: boolean) => void
-}) {
+/** A group inside the repo section: a quiet label over its rows, a hairline above. */
+function Group({ title, children, data }: { title: string; children: ReactNode; data?: string }) {
   return (
-    <label className="flex cursor-pointer items-start gap-2 py-1">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.currentTarget.checked)} className="mt-[3px]" />
-      <span className="min-w-0">
-        <span className="t-body block text-ink">{label}</span>
-        <span className="t-secondary block text-ink-3">{hint}</span>
-      </span>
-    </label>
+    <div className="space-y-2 border-t border-[var(--hairline)] pt-3" data-group={data}>
+      <p className="t-label text-ink-3">{title}</p>
+      {children}
+    </div>
   )
 }
 
@@ -80,48 +68,74 @@ function DevServer({
       setBusy(false)
     }
   }
-  const state = s?.running
-    ? s.reachable
-      ? `Running at ${s.url}`
-      : 'Starting…'
-    : s?.reachable
-      ? `Running at ${s.url} (not started by Beryl)`
-      : s?.exited
-        ? `Stopped: ${s.exited}`
-        : 'Not running'
+  const running = !!s?.reachable
+  const starting = !!s?.running && !s.reachable
+  const tone = running ? 'ok' : starting ? 'busy' : s?.exited ? 'stopped' : 'idle'
+  const title = running ? 'Running' : starting ? 'Starting' : s?.exited ? 'Stopped' : 'Not running'
+  const detail = running
+    ? `${s?.url ?? ''}${s?.running ? '' : ' · started outside Beryl'}`
+    : s?.exited
+      ? s.exited
+      : allowed
+        ? 'Starts when an agent needs it'
+        : 'Or start it in your terminal'
   return (
-    <div className="space-y-1.5" data-dev-server>
-      <div className="flex items-center gap-2">
+    <div className="space-y-2" data-dev-server>
+      <div className="flex items-center gap-2.5 rounded-control bg-surface-2 py-2 pr-2 pl-3">
         <span
           aria-hidden
-          className="size-1.5 shrink-0 rounded-full"
-          style={{ background: s?.reachable ? 'var(--success, #16a34a)' : 'var(--ink-4, #888)' }}
+          data-tone={tone}
+          className={cx('dev-dot size-2 shrink-0 rounded-full', starting && 'motion-safe:animate-pulse')}
         />
-        <p className="t-secondary min-w-0 flex-1 truncate text-ink-2" title={state}>
-          {state}
-        </p>
+        <div className="min-w-0 flex-1">
+          <p className="t-body font-medium text-ink">{title}</p>
+          <p className={cx('t-secondary truncate text-ink-3', running && 'font-mono text-[11.5px]')} title={detail}>
+            {detail}
+          </p>
+        </div>
         {s?.running ? (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => commands.devStop(project))}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void act(() => commands.devStop(project))}
+          >
             Stop
           </Button>
         ) : (
-          !s?.reachable && (
+          !s?.reachable &&
+          (allowed ? (
             <Button
               size="sm"
               variant="secondary"
-              disabled={busy || !allowed}
+              disabled={busy}
               onClick={() => void act(() => commands.devStart(project))}
             >
               {busy ? 'Starting…' : 'Start'}
             </Button>
-          )
+          ) : (
+            <Tip label="Turn on “Allow Beryl to run it” first">
+              <span>
+                <Button size="sm" variant="secondary" disabled>
+                  Start
+                </Button>
+              </span>
+            </Tip>
+          ))
         )}
       </div>
-      {err && <p className="t-secondary text-ink-2">{err}</p>}
+      {err && (
+        <p role="alert" className="t-secondary text-danger">
+          {err}
+        </p>
+      )}
       {s && s.log.length > 0 && (
-        <details>
-          <summary className="t-secondary cursor-pointer text-ink-3">Output</summary>
-          <pre className="mt-1 max-h-[180px] overflow-auto rounded-control bg-surface-2 p-2 font-mono text-[10.5px] leading-[15px] whitespace-pre-wrap text-ink-2">
+        <details className="group">
+          <summary className="t-secondary flex cursor-pointer list-none items-center gap-1 text-ink-2 hover:text-ink">
+            <I.chevronRight size={12} className="transition-transform motion group-open:rotate-90" />
+            Output · last {Math.min(40, s.log.length)} lines
+          </summary>
+          <pre className="mt-1.5 max-h-[180px] overflow-auto rounded-control bg-surface-2 p-2 font-mono text-[10.5px] leading-[15px] whitespace-pre-wrap text-ink-2">
             {s.log.slice(-40).join('\n')}
           </pre>
         </details>
@@ -326,39 +340,41 @@ export function RepoSection() {
             Read again
           </Button>
         </div>
-        <TextField
-          label="Dev"
-          value={repo.link.devCommand ?? ''}
-          placeholder="pnpm dev"
-          onCommit={(v) => void update({ devCommand: v })}
-        />
-        <TextField
-          label="URL"
-          value={repo.link.devUrl ?? ''}
-          placeholder="Found when the server starts"
-          onCommit={(v) => void update({ devUrl: v })}
-        />
-        <div>
-          <Consent
-            label="Run the dev server"
-            hint="Beryl may start the command above to preview the app."
-            on={!!repo.link.allowDev}
+        <Group title="Dev server" data="dev">
+          <TextField
+            label="Run"
+            value={repo.link.devCommand ?? ''}
+            placeholder="pnpm dev"
+            onCommit={(v) => void update({ devCommand: v })}
+          />
+          <TextField
+            label="URL"
+            value={repo.link.devUrl ?? ''}
+            placeholder="Found when it starts"
+            onCommit={(v) => void update({ devUrl: v })}
+          />
+          <SwitchRow
+            label="Allow Beryl to run it"
+            hint="Agents can start the command above to preview the app. It stops when Beryl closes."
+            checked={!!repo.link.allowDev}
             onChange={(v) => void update({ allowDev: v })}
           />
-          <Consent
+          <DevServer
+            project={project}
+            allowed={!!repo.link.allowDev}
+            url={repo.link.devUrl ?? null}
+            onUrl={() => void commands.repoGet(project).then(setRepo)}
+          />
+        </Group>
+        <Group title="Code changes" data="code">
+          <SwitchRow
             label="Let agents change code"
-            hint="Each turn's file changes can be undone. Beryl never touches .git."
-            on={!!repo.link.allowWrite}
+            hint="Every change can be undone below. Beryl never touches .git."
+            checked={!!repo.link.allowWrite}
             onChange={(v) => void update({ allowWrite: v })}
           />
-        </div>
-        <DevServer
-          project={project}
-          allowed={!!repo.link.allowDev}
-          url={repo.link.devUrl ?? null}
-          onUrl={() => void commands.repoGet(project).then(setRepo)}
-        />
-        <CodeChanges project={project} />
+          <CodeChanges project={project} />
+        </Group>
         {note && <p className="t-secondary text-ink-2">{note}</p>}
       </div>
     </Section>

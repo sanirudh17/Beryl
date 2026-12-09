@@ -23,6 +23,7 @@ pub mod order;
 pub mod page;
 pub mod project;
 pub mod sanitize;
+pub mod scene;
 pub mod store;
 pub mod tailwind;
 pub mod tasks;
