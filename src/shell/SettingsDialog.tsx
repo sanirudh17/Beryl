@@ -958,7 +958,7 @@ function About() {
       </p>
       <div className="settings-card mt-6 grid w-full max-w-[360px] grid-cols-3 divide-x divide-hairline overflow-hidden">
         {[
-          ['Version', '0.1.0'],
+          ['Version', String(import.meta.env.VITE_APP_VERSION ?? '')],
           ['Licence', 'AGPL-3.0'],
           ['Storage', 'Local only'],
         ].map(([k, v]) => (

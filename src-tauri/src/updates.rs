@@ -25,7 +25,10 @@ pub struct UpdateInfo {
 pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
     let current = app.package_info().version.to_string();
     let updater = app.updater().map_err(|e| e.to_string())?;
-    let update = updater.check().await.map_err(|e| format!("could not reach the release feed: {e}"))?;
+    let update = updater.check().await.map_err(|e| {
+        tracing::warn!("update check failed: {e}");
+        "Couldn't check for updates. Beryl looks for them on GitHub Releases; check your connection and try again.".to_string()
+    })?;
     Ok(UpdateInfo { current, available: update.as_ref().map(|u| u.version.clone()), notes: update.and_then(|u| u.body) })
 }
 
@@ -35,6 +38,9 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
     let updater = app.updater().map_err(|e| e.to_string())?;
     let update = updater.check().await.map_err(|e| e.to_string())?.ok_or("Beryl is up to date")?;
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("the update did not install: {e}"))?;
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| {
+        tracing::warn!("update install failed: {e}");
+        "The update didn't install, and nothing was changed. Try again, or download it from GitHub Releases.".to_string()
+    })?;
     app.restart()
 }

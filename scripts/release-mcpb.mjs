@@ -9,8 +9,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const conf = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'))
-const version = conf.version
+const version = JSON.parse(readFileSync('package.json', 'utf8')).version
 const exe = 'target/release/beryl.exe'
 if (!existsSync(exe)) {
   console.error(`No ${exe}: run pnpm tauri build first.`)

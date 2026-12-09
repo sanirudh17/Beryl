@@ -2,6 +2,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import pkg from './package.json' with { type: 'json' }
 
 const host = process.env.TAURI_DEV_HOST
 const devPort = Number(process.env.BERYL_DEV_PORT ?? 5180)
@@ -18,5 +19,7 @@ export default defineConfig({
   // Only the app's own entry: the study material in _refs/ is never part of the build.
   optimizeDeps: { entries: ['index.html'] },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
+  // One version for the app: package.json (tauri.conf.json reads it too).
+  define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version) },
   build: { target: 'chrome120', sourcemap: true },
 })
