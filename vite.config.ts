@@ -4,12 +4,13 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 const host = process.env.TAURI_DEV_HOST
+const devPort = Number(process.env.BERYL_DEV_PORT ?? 5180)
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: {
-    port: 5180,
+    port: devPort,
     strictPort: true,
     host: host || false,
     watch: { ignored: ['**/src-tauri/**', '**/_refs/**', '**/target/**', '**/docs/**'] },
