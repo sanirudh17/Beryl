@@ -10,6 +10,7 @@
       "!src/bindings.ts",
       "!src-tauri/gen",
       "!docs",
+      "!skills",
       "!test-results",
       "!playwright-report",
       "!.impeccable",

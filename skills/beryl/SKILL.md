@@ -1,5 +1,4 @@
 ---
-
 name: beryl
 description: Design on the Beryl canvas through its MCP server, or read Beryl projects with the beryl command line. Use when the user asks you to design, edit, review, lint or export screens in Beryl, or names a .beryl project.
 ---
