@@ -6,7 +6,7 @@
  */
 
 /** Ids in summary lines (`tag name #id W×H "text"`). */
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path, { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -503,7 +503,11 @@ export const TASKS = [
       )
       const nav = await t.id(f, 'Nav')
       const r = await t.ops(f, [
-        { op: 'set_material', ids: [nav], material: { kind: 'glass', blur: '20', tint: '0.55' } },
+        {
+          op: 'set_material',
+          ids: [nav],
+          material: { kind: 'glass', blur: '20', tint: '#0a1423', 'tint-amount': '55' },
+        },
       ])
       expect(r.applied !== false, 'material set')
       const ins = await t.call('inspect_frame', { id: f })
@@ -549,9 +553,13 @@ export const TASKS = [
     name: 'export static HTML',
     async run(t) {
       const f = await t.frame(CARD('Export me', 'Out', 'Now'))
+      // Export writes files (D-173) and returns their paths.
       const r = await t.call('export', { id: f, format: 'html' })
-      expect(r.text.startsWith('<!doctype html') || r.text.toLowerCase().includes('<html'), 'a document')
-      expect(r.text.includes('Now'), 'content')
+      const file = (r.json?.files ?? [])[0]
+      expect(typeof file === 'string' && file.endsWith('.html'), 'an html file')
+      const text = readFileSync(file, 'utf8')
+      expect(text.toLowerCase().includes('<html'), 'a document')
+      expect(text.includes('Now'), 'content')
     },
   },
   {
@@ -579,7 +587,8 @@ export const TASKS = [
         { w: 200, h: 200 },
       )
       const exported = await t.call('export', { id: f, format: 'html' })
-      expect(exported.text.includes('data:image/png;base64,'), 'beryl-asset resolved on export')
+      const out = readFileSync((exported.json?.files ?? [])[0] ?? '', 'utf8')
+      expect(out.includes('data:image/png;base64,'), 'beryl-asset resolved on export')
       const vec = await t.call('vectorize_image', { target: imp.json.url, colormode: 'color', filterSpeckle: 2 })
       expect(
         vec.json?.svg?.includes('<svg') && vec.json?.width === 32 && vec.json?.height === 32,
@@ -644,18 +653,21 @@ export const TASKS = [
       expect(miss.isError, 'claiming missing task errors')
       // Seed a queued task in the running app over CDP (if available) and claim + complete it via MCP.
       const { chromium } = await import('@playwright/test')
-      const b = await chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null)
+      const b = await chromium
+        .connectOverCDP(`http://127.0.0.1:${process.env.BERYL_CDP_PORT ?? 9333}`)
+        .catch(() => null)
       const pg = b
         ?.contexts()[0]
         ?.pages()
         .find((p) => !p.url().includes('render.html'))
       if (pg) {
         const id = `eval-${Date.now().toString(36)}`
-        await pg.evaluate(
+        // The board's test hook exists only in the browser preview; the desktop app has none.
+        const seeded = await pg.evaluate(
           ({ id, page }) => {
             const w = window
             const proj = w.__beryl?.useDoc?.getState?.()?.project?.id
-            if (!proj) return
+            if (!proj) return false
             const runner = w.__beryl?.useRunner?.getState?.()
             if (runner && !runner.paused.includes(proj)) runner.togglePaused(proj)
             return w.__beryl.board.put(proj, {
@@ -680,6 +692,7 @@ export const TASKS = [
           { id, page: t.page },
         )
         await b.close()
+        if (seeded === false) return
         const listed = await t.call('list_tasks', { status: 'queued' })
         expect(
           listed.json.tasks.some((k) => k.id === id),

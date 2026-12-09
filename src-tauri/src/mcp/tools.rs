@@ -2789,9 +2789,15 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
     if w < 1.0 || h < 1.0 {
         return Err(format!("{id} has no size ({w}×{h})"));
     }
-    let scale = scale.unwrap_or((SHOT_EDGE / w.max(h)).min(2.0)).min(8192.0 / long);
-    let scale = loaded.rescale(doc.w, doc.h, scale).await?;
-    let png = frame::crop(&loaded.capture().await?, x, y, w, h, scale)?;
+    let scale = scale.unwrap_or((SHOT_EDGE / w.max(h)).min(2.0)).min(8192.0 / long).clamp(0.1, 4.0);
+    // Paint just the layer's box at the scale; fall back to re-rasterising the frame and cropping.
+    let png = match loaded.capture_clip(x, y, w, h, scale).await {
+        Ok(png) => png,
+        Err(_) => {
+            let scale = loaded.rescale(doc.w, doc.h, scale).await?;
+            frame::crop(&loaded.capture().await?, x, y, w, h, scale)?
+        }
+    };
     Ok(Out::Image {
         png,
         note: format!("Layer {id}, {}×{} at {:.2}×. Now write one line: \"Verdict: …\"", w.round(), h.round(), scale),

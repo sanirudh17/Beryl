@@ -74,7 +74,7 @@ function ctx() {
      */
     async allowed(name, args) {
       const { chromium } = await import('@playwright/test')
-      const b = await chromium.connectOverCDP('http://127.0.0.1:9333')
+      const b = await chromium.connectOverCDP(`http://127.0.0.1:${process.env.BERYL_CDP_PORT ?? 9333}`)
       const pg = b
         .contexts()[0]
         .pages()

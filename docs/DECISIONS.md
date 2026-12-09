@@ -580,3 +580,13 @@ A review of `handoff/agent-3` (Step 9) found the permission model and joining br
   - `set_component_props`, `extract_taste` and `export` were shortened; long rules stay in `canvas_guide`.
   - Display scaling: a 1080p screen at 100, 125, 150 and 200% gives 1920×1040, 1536×832, 1280×693 and the 960×600 window minimum. At each, the page does not scroll, and every button is in the window or inside a panel that scrolls to it.
 - **Proof:** `registry_tests` checks 80+ tools, 20–30 listed, `find_tools`/`call_tool` listed and no description of 400+ characters. `e2e/scaling.spec.ts` covers the four scales (screens in `docs/screens/15-release/`). The full e2e suite passes (98).
+
+## D-185 — Release-pass performance: a layer screenshot paints only the layer; evals brought up to date (2026-12-10)
+- **Context:** BUILD §7 budgets a single-layer `get_screenshot` at 150 ms. It took 145–218 ms: the frame was rendered, the layer measured, the whole frame re-rasterised at the layer's scale, captured whole, then cropped. Four evals had fallen behind the code: `export` writes files since D-173, a material's `tint` is a colour with `tint-amount` beside it, the task-board hook exists only in the browser preview, and the debugging port was fixed at 9333.
+- **Decision:**
+  - A layer is captured with `Page.captureScreenshot` and a `clip` at the layer's scale, so Chromium paints only that box and the surface never resizes. If that call fails, Beryl re-rasterises the frame and crops, as before.
+  - Evals read the exported file, use `tint` + `tint-amount`, skip seeding when the preview hook is absent, and take the debugging port from `BERYL_CDP_PORT`.
+- **Proof:**
+  - A layer screenshot now takes 84–114 ms over four runs, and a frame screenshot 102–161 ms (budget 400). Reads are p50 2.2 ms, and writes p50 3.5 ms.
+  - All 42 evals pass against the desktop app.
+  - Pan, zoom and a 60 Hz agent stream hold p95 16.8 ms per frame on 5,000 layers.

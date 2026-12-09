@@ -44,6 +44,23 @@ impl Loaded {
         platform::capture(&self.w).await
     }
 
+    /// Captures only the box `x, y, w, h` (CSS pixels) at `scale`, without resizing the surface:
+    /// Chromium paints just that area at the higher scale. Much faster than a rescale for a small
+    /// layer in a large frame.
+    pub async fn capture_clip(&self, x: f64, y: f64, w: f64, h: f64, scale: f64) -> Result<Vec<u8>, String> {
+        use base64::Engine as _;
+        let params = serde_json::json!({
+            "format": "png",
+            "fromSurface": true,
+            "captureBeyondViewport": true,
+            "clip": {"x": x, "y": y, "width": w, "height": h, "scale": scale},
+        });
+        let out = platform::devtools(&self.w, "Page.captureScreenshot", &params.to_string()).await?;
+        let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
+        let data = v["data"].as_str().ok_or("no image in the capture")?;
+        base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())
+    }
+
     /// Re-rasterises the loaded document at another scale without loading it again: layout is in
     /// CSS pixels, so boxes read at one scale still hold. Waits two frames for the repaint.
     pub async fn rescale(&self, width: f64, height: f64, scale: f64) -> Result<f64, String> {
