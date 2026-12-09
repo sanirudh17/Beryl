@@ -572,3 +572,11 @@ A review of `handoff/agent-3` (Step 9) found the permission model and joining br
   - Unit tests cover selectors, the offline lint and argument parsing.
   - Every command ran on a real project, offline and with `--app` (strict lint over MCP, an SVG export).
   - `curl /llms.txt` gives 200, and `/mcp` without a key gives 401.
+
+## D-184 — Core-25 tools by default, descriptions under 400 characters, display scaling checked (2026-12-09)
+- **Context:** BUILD §7 rule 9 asks for about 25 core tools by default and the rest behind `find_tools`/`call_tool`. Beryl listed 54 of its 111 tools, and three descriptions ran past 400 characters. BUILD §14 step 15 asks for checks at 100/125/150/200% scaling.
+- **Decision:**
+  - 25 core tools plus `find_tools` and `call_tool` (27 listed). They cover orientation, reading (`get_tree_summary`, `find_nodes`, `get_html`, `get_node_info`, `query_nodes`), seeing (`get_screenshot`), writing (`apply_ops`, `create_frame`, `write_html`, `stream_html`, `update_frame`, `delete_frames`, `claim_nodes`/`release_nodes`), quality (`lint`, `inspect_frame`), `get_design_system`, `get_brief`, `ask_user`, `set_status` and `undo`. Every other tool is still callable by name; the server instructions tell agents to use `find_tools`, then `call_tool`, for a tool a guide names that is not in their list.
+  - `set_component_props`, `extract_taste` and `export` were shortened; long rules stay in `canvas_guide`.
+  - Display scaling: a 1080p screen at 100, 125, 150 and 200% gives 1920×1040, 1536×832, 1280×693 and the 960×600 window minimum. At each, the page does not scroll, and every button is in the window or inside a panel that scrolls to it.
+- **Proof:** `registry_tests` checks 80+ tools, 20–30 listed, `find_tools`/`call_tool` listed and no description of 400+ characters. `e2e/scaling.spec.ts` covers the four scales (screens in `docs/screens/15-release/`). The full e2e suite passes (98).

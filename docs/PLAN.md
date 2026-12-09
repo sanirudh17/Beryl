@@ -47,7 +47,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 ## Step 4 — Projects and tabs
 
 - [x] Home screen (recent cards with thumbnails), project switcher (Ctrl+P, pinned, search), tabs across projects (Ctrl+1–9, middle-click, drag reorder), autosave state, version history with restore (D-089–D-093)
-- [ ] Running-agents count in the switcher and the tab activity dot → with agent sessions (D-094, steps 6–9)
+- [x] Running-agents count in the switcher and the tab activity dot (D-094; built with agent sessions in steps 6–9)
 
 ## Step 5 — MCP server and tool registry
 
@@ -55,7 +55,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [x] stdio shim `beryl mcp --client <name>` (D-107)
 - [x] per-session tokens: one in-memory token per turn, revoked when it ends (D-141)
 - [x] Core tools: orientation, reading, writing (incl. `stream_html`), screenshots, `inspect_frame`, `query_nodes`, memory, presence, `find_tools`/`call_tool`, `canvas_guide` topics, the Verdict rule (D-097–D-101)
-- [ ] Every §7 tool (80+), `canvas_guide` topics (workflow, layout, type, color, components, mobile, review, materials), core-25 default + `find_tools`/`call_tool`, descriptions < 400 chars, the Verdict rule
+- [x] Every §7 tool (80+), `canvas_guide` topics (workflow, layout, type, color, components, mobile, review, materials), core-25 default + `find_tools`/`call_tool`, descriptions < 400 chars, the Verdict rule (D-184)
 - [x] Bundled icons and logos: Lucide, Tabler, Phosphor (9,500+ icons) and Simple Icons (3,400+ logos), offline, as `search_icons` / `search_logos` (zlib indexes built by `scripts/build-icons.mjs`, warmed off the request path)
 - [x] Keyless assets, remaining: Material Symbols (via Iconify); online Iconify, svgl, Openverse, Wikimedia (switchable via Settings -> Online asset search); Beryl's own curated backgrounds library (`list_backgrounds`); `vectorize_image` via `vtracer`; read-only `view_website` (ask first, `<untrusted_web_content>` boundary)
 - [x] Bring-your-own assets through the agent (user request, 2026-12-07): `upload_font` / `import_asset(url)` let an agent that found a new open-source font or an image on the web add it to the project. The fetch asks first; fonts are accepted only with an embeddable licence (OFL, Apache, MIT…), stored in `assets/` with their licence, listed in the font picker under "Project", and sent to frames as bytes (D-084). Unlicensed or unknown fonts get the closest open swap instead. Images keep source and licence for attribution in exports. Agents design on the canvas with these assets like any other.
