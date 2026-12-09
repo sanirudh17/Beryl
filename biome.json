@@ -11,6 +11,7 @@
       "!src-tauri/gen",
       "!docs",
       "!skills",
+      "!README.md",
       "!test-results",
       "!playwright-report",
       "!.impeccable",

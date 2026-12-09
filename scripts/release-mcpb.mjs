@@ -35,6 +35,8 @@ writeFileSync(
       server: {
         type: 'binary',
         entry_point: 'beryl.exe',
+        // MCPB placeholders, filled in by the client that installs the bundle.
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: literal MCPB placeholders
         mcp_config: { command: '${__dirname}/beryl.exe', args: ['mcp', '--client', '${user_config.client}'] },
       },
       user_config: {
