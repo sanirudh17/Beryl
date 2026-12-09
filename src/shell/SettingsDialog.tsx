@@ -968,7 +968,55 @@ function About() {
           </div>
         ))}
       </div>
+      <Updates />
       <p className="mt-5 text-[11.5px] text-ink-3">No accounts · No telemetry · No cloud rendering</p>
+    </div>
+  )
+}
+
+/** Checks GitHub Releases for a newer Beryl when asked, never in the background. */
+function Updates() {
+  type State =
+    | { kind: 'idle' }
+    | { kind: 'busy'; text: string }
+    | { kind: 'latest' }
+    | { kind: 'found'; version: string }
+    | { kind: 'error'; text: string }
+  const [state, setState] = useState<State>({ kind: 'idle' })
+  if (!inTauri) return null
+  const check = async () => {
+    setState({ kind: 'busy', text: 'Checking…' })
+    try {
+      const r = await commands.updateCheck()
+      setState(r.available ? { kind: 'found', version: r.available } : { kind: 'latest' })
+    } catch (e) {
+      setState({ kind: 'error', text: String(e) })
+    }
+  }
+  const install = async () => {
+    setState({ kind: 'busy', text: 'Downloading the update…' })
+    try {
+      await commands.updateInstall()
+    } catch (e) {
+      setState({ kind: 'error', text: String(e) })
+    }
+  }
+  return (
+    <div className="mt-5 flex min-h-8 flex-col items-center gap-2" aria-live="polite">
+      {state.kind === 'found' ? (
+        <Button variant="ink" size="sm" icon={I.export} onClick={() => void install()}>
+          {`Install Beryl ${state.version}`}
+        </Button>
+      ) : (
+        <Button variant="secondary" size="sm" disabled={state.kind === 'busy'} onClick={() => void check()}>
+          {state.kind === 'busy' ? state.text : 'Check for updates'}
+        </Button>
+      )}
+      {state.kind === 'latest' && <p className="text-[11.5px] text-ink-3">Beryl is up to date.</p>}
+      {state.kind === 'found' && (
+        <p className="text-[11.5px] text-ink-3">Beryl closes to install it, then opens again.</p>
+      )}
+      {state.kind === 'error' && <p className="max-w-[44ch] text-[11.5px] text-ink-2">{state.text}</p>}
     </div>
   )
 }

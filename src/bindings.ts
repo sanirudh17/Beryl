@@ -256,6 +256,10 @@ export const commands = {
 	connectClient: (id: string, write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize>("connect_client", { id, write }, options),
 	/**  Disconnects a client: its token is forgotten and Beryl leaves its settings. */
 	disconnectClient: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize>("disconnect_client", { id }, options),
+	/**  Asks the release feed whether a newer Beryl is out. */
+	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo_Serialize>("update_check", undefined, options),
+	/**  Downloads the newer Beryl, checks its signature and runs its installer (which closes Beryl). */
+	updateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("update_install", undefined, options),
 	/**  The main window reports where the user is looking, so agents default to it. */
 	mcpFocus: (focus: Focus_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("mcp_focus", { focus }, options),
 	/**  The user's answer to an `mcp-ask` question. */
@@ -2686,6 +2690,26 @@ export type UndoResult = {
 	deleted: string[],
 	/**  [path, why]: files changed since Beryl wrote them, left as they are. */
 	kept: ([string, string])[],
+};
+
+export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
+
+export type UpdateInfo_Deserialize = {
+	/**  The running version. */
+	current: string,
+	/**  The newer version, when there is one. */
+	available?: string | null,
+	/**  Its release notes. */
+	notes?: string | null,
+};
+
+export type UpdateInfo_Serialize = {
+	/**  The running version. */
+	current: string,
+	/**  The newer version, when there is one. */
+	available: string | null,
+	/**  Its release notes. */
+	notes: string | null,
 };
 
 /**  What a combination of variant values changes (`when` lists property = value). */

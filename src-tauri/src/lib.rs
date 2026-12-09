@@ -22,6 +22,7 @@ pub mod repo;
 pub mod review;
 pub mod settings;
 pub mod taste;
+pub mod updates;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -401,6 +402,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             connect::connect_clients,
             connect::connect_client,
             connect::disconnect_client,
+            updates::update_check,
+            updates::update_install,
             mcp::mcp_focus,
             mcp::mcp_answer,
             mcp::render_set_assets,
@@ -453,6 +456,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
