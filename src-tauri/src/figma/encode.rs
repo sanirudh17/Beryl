@@ -1090,9 +1090,14 @@ fn build_ctx(frames: &[(String, Scene)]) -> EncodeCtx {
 }
 
 /// Encodes rendered Beryl scenes into a zipped `.fig` archive (`canvas.fig`, `meta.json`, `images/*`).
-pub fn encode_fig_archive(frames: &[(String, Scene)]) -> Result<Vec<u8>, String> {
+/// `thumbnail` is a PNG of the first frame; a plain one stands in when it is `None` or unreadable.
+pub fn encode_fig_archive(frames: &[(String, Scene)], thumbnail: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
     let ctx = build_ctx(frames);
     let canvas = encode_canvas(&ctx, None);
+    // Figma refuses a .fig without thumbnail.png ("Internal error during import"); any PNG will do.
+    let (thumb, tw, th) = thumbnail
+        .and_then(|png| image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok().map(|img| (png, img.width(), img.height())))
+        .unwrap_or_else(plain_thumbnail);
 
     let mut cur = std::io::Cursor::new(Vec::new());
     {
@@ -1105,14 +1110,17 @@ pub fn encode_fig_archive(frames: &[(String, Scene)]) -> Result<Vec<u8>, String>
         let meta = serde_json::json!({
             "client_meta": {
                 "background_color": { "r": 0.94, "g": 0.945, "b": 0.953, "a": 1.0 },
-                "thumbnail_size": { "width": 400, "height": 300 },
-                "render_coordinates": { "x": 0, "y": 0, "width": 400, "height": 300 }
+                "thumbnail_size": { "width": tw, "height": th },
+                "render_coordinates": { "x": 0, "y": 0, "width": tw, "height": th }
             },
             "file_name": frames.first().map(|(n, _)| n.as_str()).unwrap_or("Beryl Export"),
             "exported_at": "2026-12-09T00:00:00Z",
         });
         zw.start_file("meta.json", opts).map_err(|e| e.to_string())?;
         zw.write_all(meta.to_string().as_bytes()).map_err(|e| e.to_string())?;
+
+        zw.start_file("thumbnail.png", opts).map_err(|e| e.to_string())?;
+        zw.write_all(&thumb).map_err(|e| e.to_string())?;
 
         for (hex, bytes) in &ctx.images {
             zw.start_file(format!("images/{hex}"), opts).map_err(|e| e.to_string())?;
@@ -1121,6 +1129,15 @@ pub fn encode_fig_archive(frames: &[(String, Scene)]) -> Result<Vec<u8>, String>
         zw.finish().map_err(|e| e.to_string())?;
     }
     Ok(cur.into_inner())
+}
+
+/// A 400x300 PNG in the export's background colour, for when no frame could be rendered.
+fn plain_thumbnail() -> (Vec<u8>, u32, u32) {
+    let (w, h) = (400, 300);
+    let img = image::RgbImage::from_pixel(w, h, image::Rgb([240, 241, 243]));
+    let mut png = Vec::new();
+    let _ = img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+    (png, w, h)
 }
 
 /// Encodes rendered Beryl scenes into Figma's clipboard HTML (`(figmeta)` + `(figma)`).
@@ -1294,7 +1311,7 @@ mod tests {
     #[test]
     fn encodes_and_round_trips_fig_archive_and_clipboard() {
         let frames = vec![("Card".into(), sample_scene(2))];
-        let zip_bytes = encode_fig_archive(&frames).unwrap();
+        let zip_bytes = encode_fig_archive(&frames, None).unwrap();
         let doc = Document::open(&zip_bytes).unwrap();
         assert_eq!(doc.version, FIG_VERSION);
         assert_eq!(doc.index.pages.len(), 1);
@@ -1313,6 +1330,23 @@ mod tests {
         let clip = parse_clipboard_html(&html).unwrap();
         let clip_doc = Document::open(&clip.bytes).unwrap();
         assert_eq!(clip_doc.index.pages.len(), 1);
+    }
+
+    #[test]
+    fn fig_archive_always_carries_a_thumbnail_figma_requires() {
+        let frames = vec![("Card".into(), sample_scene(1))];
+        for thumb in [None, Some(b"not a png".to_vec())] {
+            let zip_bytes = encode_fig_archive(&frames, thumb).unwrap();
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes)).unwrap();
+            let mut png = Vec::new();
+            std::io::Read::read_to_end(&mut zip.by_name("thumbnail.png").unwrap(), &mut png).unwrap();
+            let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap();
+            let mut meta = String::new();
+            std::io::Read::read_to_string(&mut zip.by_name("meta.json").unwrap(), &mut meta).unwrap();
+            let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
+            assert_eq!(meta["client_meta"]["thumbnail_size"]["width"], img.width());
+            assert_eq!(meta["client_meta"]["thumbnail_size"]["height"], img.height());
+        }
     }
 
     #[test]

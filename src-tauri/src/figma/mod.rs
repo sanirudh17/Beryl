@@ -163,7 +163,12 @@ pub async fn export_fig(
         report.truncated |= rep.truncated;
         scenes.push((name.clone(), sc));
     }
-    let bytes = encode::encode_fig_archive(&scenes)?;
+    // Figma needs a thumbnail; the first frame at 400px wide, or a plain one when it will not render.
+    let thumbnail = match frames.first() {
+        Some((id, _)) => crate::export::picture(app, project, page, id, crate::export::Format::Png, None, Some(400.0), None).await.ok(),
+        None => None,
+    };
+    let bytes = encode::encode_fig_archive(&scenes, thumbnail)?;
     Ok((bytes, report))
 }
 
