@@ -29,7 +29,8 @@ writeFileSync(
       name: 'beryl',
       display_name: 'Beryl',
       version,
-      description: 'Design canvas for coding agents: read, write, lint and export real HTML/CSS screens in the Beryl app.',
+      description:
+        'Design canvas for coding agents: read, write, lint and export real HTML/CSS screens in the Beryl app.',
       author: { name: 'Sanirudh' },
       license: 'AGPL-3.0-only',
       server: {
@@ -43,7 +44,8 @@ writeFileSync(
         client: {
           type: 'string',
           title: 'Client id',
-          description: 'Your app as set up in Beryl › Settings › Connect AI (claude-code, codex, cursor…). Beryl must be open.',
+          description:
+            'Your app as set up in Beryl › Settings › Connect AI (claude-code, codex, cursor…). Beryl must be open.',
           required: true,
           default: 'claude-code',
         },
@@ -68,4 +70,6 @@ for (const p of server.packages) {
   p.fileSha256 = sha
 }
 writeFileSync('server.json', `${JSON.stringify(server, null, 2)}\n`)
-console.log(`${bundle}\nsha256 ${sha}\nserver.json updated for ${version}. Attach beryl.mcpb to the v${version} release, then publish.`)
+console.log(
+  `${bundle}\nsha256 ${sha}\nserver.json updated for ${version}. Attach beryl.mcpb to the v${version} release, then publish.`,
+)
