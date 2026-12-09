@@ -459,7 +459,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"ids": json!({"type": "array", "items": {"type": "string"}})}), &["ids"], true)),
         d("export", "seeing", false, true,
           "Export frames to files: png, jpg, webp, avif (scale or width), svg (vector), pdf (one page per frame), html (standalone page, glass fallback), jsx, tailwind, tokens (W3C DTCG tokens.json), pptx, fig (.fig archive), storybook, share (one offline HTML file with states and prototype links). Writes to `path` (default: the project's exports folder); returns the files and what was rasterized. png without path returns the image.",
-          schema(json!({"id": s("Frame id"), "ids": ids("Frame ids (several)"), "format": s("png (default), jpg, webp, avif, svg, pdf, html, jsx, tailwind, tokens, pptx, fig, storybook, share"), "scale": n("Pictures: pixels per CSS pixel, 0.1-4 (default 2)"), "width": n("Pictures: output width in px instead of scale"), "quality": n("jpg, webp, avif: 1-100 (default 90)"), "path": s("File or folder to write"), "wholeProject": {"type": "boolean", "description": "share: every page, not only this one"}}), &[], true)),
+          schema(json!({"id": s("Frame id"), "ids": ids("Frame ids (several)"), "format": s("png (default), jpg, webp, avif, svg, pdf, html, jsx, tailwind, tokens, pptx, fig, storybook, share"), "scale": n("Pictures: pixels per CSS pixel, 0.1-4 (default 2)"), "width": n("Pictures: output width in px instead of scale"), "quality": n("jpg, webp, avif: 1-100 (default 90)"), "path": s("File or folder to write (asks the user first; default: the project's exports folder)"), "wholeProject": {"type": "boolean", "description": "share: every page, not only this one"}}), &[], true)),
     ]
 }
 
@@ -1262,7 +1262,14 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 return screenshot(ctx, &project, &page, &fs[0], &fs[0], num(a, "scale"), true).await;
             }
             let dest = match path {
-                Some(p) => p,
+                Some(p) => {
+                    // A path the agent names can be anywhere and a named file is replaced: ask first.
+                    let ok = mcp.ask(&ctx.app, &ctx.client, "Write an export to this path?".into(), p.clone()).await;
+                    if !ok {
+                        return Err("the user did not allow writing to that path".into());
+                    }
+                    p
+                }
                 None => {
                     let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?.join("exports");
                     format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)
@@ -1492,9 +1499,13 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         "convert_design" => {
             let (project, _) = ctx.target(a)?;
             let input_path = req(a, "inputPath")?;
-            let ok = mcp
-                .ask(&ctx.app, &ctx.client, "Convert design file to .fig?".into(), input_path.clone())
-                .await;
+            let output = opt(a, "outputPath");
+            // Show both ends: the file read and, when the agent names it, the file written.
+            let detail = match &output {
+                Some(o) => format!("{input_path} → {o}"),
+                None => input_path.clone(),
+            };
+            let ok = mcp.ask(&ctx.app, &ctx.client, "Convert design file to .fig?".into(), detail).await;
             if !ok {
                 return Err("the user did not allow converting that design file".into());
             }
@@ -1508,7 +1519,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let temp_page = ws.with(&project, |p| p.create_page("__convert_tmp"))?.id;
             let res = async {
                 let rep = crate::figma::import_bytes_into(&ctx.app, &project, &temp_page, &label, &bytes, None, &origin)?;
-                let dest = match opt(a, "outputPath") {
+                let dest = match output {
                     Some(p) => p,
                     None => {
                         let dir = ws.with(&project, |p| Ok(std::path::PathBuf::from(p.info().path)))?.join("exports");
