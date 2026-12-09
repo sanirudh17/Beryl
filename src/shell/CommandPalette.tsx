@@ -8,7 +8,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { Command } from 'cmdk'
 import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { importPicked } from '../canvas/importing'
+import { copySelectionForFigma, importDesignPicked, importPicked } from '../canvas/importing'
 import { rootOf, useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { createComponentFromSelection } from '../panels/ComponentPanel'
@@ -142,6 +142,14 @@ function useActions(): Action[] {
             icon: I.image,
             run: () => void copyFramePng(),
           } satisfies Action,
+          {
+            id: 'copy-figma',
+            group: 'File',
+            label: 'Copy for Figma',
+            keywords: ['figma', 'clipboard', 'export', 'fig'],
+            icon: I.figma,
+            run: () => void copySelectionForFigma(),
+          } satisfies Action,
         ]
       : []),
     ...ws.tabs
@@ -195,6 +203,14 @@ function useActions(): Action[] {
               'download',
             ],
             run: () => useExportDialog.getState().show(),
+          } satisfies Action,
+          {
+            id: 'import-design',
+            group: 'Tools',
+            label: 'Import Figma, .pen or .sketch…',
+            icon: I.figma,
+            keywords: ['figma', 'fig', 'pen', 'sketch', 'import', 'file'],
+            run: () => void importDesignPicked(),
           } satisfies Action,
           {
             id: 'import-images',

@@ -6,7 +6,7 @@ import * as Popover from '@radix-ui/react-popover'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { clientLabel, useAgents } from '../agents/bridge'
 import { commands, type MirrorInfo } from '../bindings'
-import { importPicked } from '../canvas/importing'
+import { copySelectionForFigma, importDesignPicked, importPicked } from '../canvas/importing'
 import { useSel } from '../canvas/selection'
 import { canEditRole, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
@@ -308,8 +308,13 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
         <Presence />
         <MenuButton icon={I.import} label="Import">
           <Menu.Label className="menu-label">Bring in</Menu.Label>
-          <Item icon={I.figma} disabled hint="Not yet">
-            Figma file
+          <Item
+            icon={I.figma}
+            hint=".fig · .pen · .sketch"
+            disabled={!inTauri}
+            onSelect={() => void importDesignPicked()}
+          >
+            Figma, .pen or .sketch…
           </Item>
           <Item icon={I.image} hint="PNG · JPG · SVG" disabled={!inTauri} onSelect={() => void importPicked()}>
             Image or SVG…
@@ -333,8 +338,16 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
           <Item icon={I.code} hint="HTML · React · Storybook" onSelect={() => useExportDialog.getState().show('code')}>
             Code
           </Item>
-          <Item icon={I.share} hint="One file · PowerPoint" onSelect={() => useExportDialog.getState().show('share')}>
+          <Item
+            icon={I.share}
+            hint="One file · PowerPoint · Figma"
+            onSelect={() => useExportDialog.getState().show('share')}
+          >
             File to share
+          </Item>
+          <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
+          <Item icon={I.figma} hint="Clipboard" disabled={!inTauri} onSelect={() => void copySelectionForFigma()}>
+            Copy for Figma
           </Item>
         </MenuButton>
         <ShareButton />

@@ -34,7 +34,7 @@ import {
   up,
 } from '../canvas/gestures'
 import { pickSelection } from '../canvas/grab'
-import { pictureFiles } from '../canvas/importing'
+import { designFiles, importDesignFiles, pictureFiles } from '../canvas/importing'
 import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
 import { PathEditor, PenLayer } from '../canvas/Pen'
@@ -275,7 +275,11 @@ export function Canvas({
         ...(inset ? { left: inset.left, right: inset.right, top: inset.y, bottom: inset.y } : null),
       }}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('application/x-beryl-component') || canDropTaste(e.dataTransfer)) {
+        if (
+          e.dataTransfer.types.includes('application/x-beryl-component') ||
+          e.dataTransfer.types.includes('Files') ||
+          canDropTaste(e.dataTransfer)
+        ) {
           e.preventDefault()
           e.dataTransfer.dropEffect = 'copy'
         }
@@ -283,6 +287,13 @@ export function Canvas({
       onDrop={(e) => {
         const cid = e.dataTransfer.getData('application/x-beryl-component')
         if (!cid) {
+          // Dropped .fig, .pen or .sketch design files import directly with an honest report (D-176, D-178).
+          const designs = designFiles(e.dataTransfer.files)
+          if (designs.length) {
+            e.preventDefault()
+            void importDesignFiles(designs)
+            return
+          }
           // A picture, a video or a link: offer to extract its taste (D-160), or place pictures (D-174).
           const source = tasteSource(e.dataTransfer)
           if (!source) return

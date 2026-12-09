@@ -11,7 +11,6 @@ import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
 import { Button, Segmented } from '../ui/kit'
-import { Section } from './fields'
 import { RepoSection } from './Repo'
 
 type Format = 'tailwind' | 'jsx' | 'html'
@@ -52,33 +51,14 @@ export function CodePanel() {
   }, [id, project, pageId, format, nodes])
 
   return (
-    <div className="flex min-h-full flex-col">
-      <Section title="Copy as code">
-        {!id ? (
-          <p className="t-secondary text-ink-3">Select one layer to see it as Tailwind, React or HTML.</p>
-        ) : !inTauri ? (
-          <p className="t-secondary text-ink-3">Code is made by the desktop app.</p>
-        ) : (
-          <div className="space-y-2.5" data-code-panel>
-            <Segmented
-              label="Format"
-              value={format}
-              options={[
-                { value: 'tailwind', label: 'Tailwind' },
-                { value: 'jsx', label: 'JSX' },
-                { value: 'html', label: 'HTML' },
-              ]}
-              onChange={setFormat}
-            />
-            <pre
-              data-code
-              className="max-h-[360px] overflow-auto rounded-control bg-surface-2 p-2.5 font-mono text-[11px] leading-[16px] whitespace-pre text-ink shadow-[inset_0_0_0_1px_var(--hairline)]"
-            >
-              {error ?? code}
-            </pre>
+    <div className="flex min-h-full flex-col divide-y divide-[var(--hairline)]">
+      <section className="px-4 py-4">
+        <div className="mb-3 flex h-6 items-center justify-between gap-2">
+          <h3 className="t-label font-medium text-ink-2">Copy as code</h3>
+          {id && inTauri && (
             <Button
               size="sm"
-              variant="secondary"
+              variant="ghost"
               icon={copied ? I.check : I.copy}
               disabled={!code}
               onClick={() =>
@@ -90,9 +70,37 @@ export function CodePanel() {
             >
               {copied ? 'Copied' : 'Copy'}
             </Button>
+          )}
+        </div>
+        {!id ? (
+          <p className="t-secondary leading-[18px] text-ink-2">
+            Select a layer to copy it as Tailwind, React, or HTML.
+          </p>
+        ) : !inTauri ? (
+          <p className="t-secondary leading-[18px] text-ink-2">Code export runs in the desktop app.</p>
+        ) : (
+          <div className="space-y-3" data-code-panel>
+            <Segmented
+              label="Format"
+              size="sm"
+              stretch
+              value={format}
+              options={[
+                { value: 'tailwind', label: 'Tailwind' },
+                { value: 'jsx', label: 'JSX' },
+                { value: 'html', label: 'HTML' },
+              ]}
+              onChange={setFormat}
+            />
+            <pre
+              data-code
+              className="max-h-[280px] overflow-auto rounded-[9px] bg-surface-2 p-3 font-mono text-[11px] leading-[17px] whitespace-pre text-ink shadow-[inset_0_0_0_1px_var(--hairline)]"
+            >
+              {error ?? code}
+            </pre>
           </div>
         )}
-      </Section>
+      </section>
       <RepoSection />
     </div>
   )

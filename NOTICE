@@ -88,7 +88,9 @@ OpenPencil — https://github.com/open-pencil/open-pencil — MIT
   Inspiration (step 9b): packages/collab/ peer-to-peer Yjs/y-protocols presence and follow-mode
   patterns informed src-tauri/crates/sync/ (written from scratch in Rust on yrs::sync, str0m,
   mdns-sd and XChaCha20-Poly1305).
-  Planned (step 13): open-pencil-fig crate; packages/fig encoder port.
+  Vendored (step 13): `open-pencil-fig` crate (packages/fig/crate, MIT, licence in
+  LICENSES/MIT-open-pencil.txt) into src-tauri/crates/fig/, plus Kiwi encoder and `.pen`/`.sketch`
+  readers ported to Rust in src-tauri/src/figma/ and src-tauri/src/import.rs.
 
 ibelick/skills — https://github.com/ibelick/skills — MIT
   Copyright (c) 2026 Julien Thibeaut. MIT; full text in LICENSES/MIT-ibelick-skills.txt.

@@ -18,34 +18,54 @@
 }
 :root[data-material="glass"] {
   --bg-window: transparent;
-  --panel-glass: rgb(255 255 255 / clamp(0.04, calc(0.38 + (0.5 - var(--glass-t)) * 0.8), 0.9));
-  --panel-glass-ring: rgb(0 0 0 / 0.06);
-  --island-glass: rgb(255 255 255 / clamp(0.55, calc(0.9 + (0.5 - var(--glass-t)) * 0.6), 0.98));
-  --glass-base: rgb(255 255 255 / clamp(0.3, calc(0.62 + (0.5 - var(--glass-t)) * 0.6), 0.92));
+  --titlebar-glass: rgb(255 255 255 / clamp(0.64, calc(0.8 + (0.5 - var(--glass-t)) * 0.3), 0.95));
+  --panel-glass: rgb(255 255 255 / clamp(0.64, calc(0.82 + (0.5 - var(--glass-t)) * 0.28), 0.96));
+  --panel-glass-ring: rgb(17 19 21 / 0.12);
+  --island-glass: rgb(255 255 255 / clamp(0.72, calc(0.92 + (0.5 - var(--glass-t)) * 0.16), 0.98));
+  --glass-base: rgb(255 255 255 / clamp(0.72, calc(0.88 + (0.5 - var(--glass-t)) * 0.2), 0.97));
+  --glass-hairline: rgb(17 19 21 / 0.13);
   --glass-blur: blur(calc(12px + var(--glass-t) * 16px)) saturate(110%);
+  --border: rgb(17 19 21 / 0.18);
+  --hairline: rgb(17 19 21 / 0.12);
+  --switch-off: rgb(17 19 21 / 0.28);
+  --switch-off-hover: rgb(17 19 21 / 0.38);
+  --check-ring: rgb(17 19 21 / 0.5);
+  --hover: rgb(17 19 21 / 0.08);
+  --press: rgb(17 19 21 / 0.14);
 }
 :root[data-material="glass"][data-theme="dark"] {
+  --titlebar-glass: rgb(14 14 14 / clamp(0.56, calc(0.74 + (0.5 - var(--glass-t)) * 0.34), 0.94));
   --panel-glass:
     linear-gradient(rgb(255 255 255 / 0.035), rgb(255 255 255 / 0.035)),
-    rgb(16 16 16 / clamp(0, calc((0.5 - var(--glass-t)) * 1.5), 0.8));
-  --panel-glass-ring: rgb(255 255 255 / 0.07);
+    rgb(16 16 16 / clamp(0.52, calc(0.72 + (0.5 - var(--glass-t)) * 0.34), 0.94));
+  --panel-glass-ring: rgb(255 255 255 / 0.09);
   --island-glass: rgb(21 21 21 / clamp(0.55, calc(0.9 + (0.5 - var(--glass-t)) * 0.6), 0.98));
   --glass-base: rgb(14 14 14 / clamp(0.35, calc(0.68 + (0.5 - var(--glass-t)) * 0.6), 0.94));
+  --glass-hairline: rgb(255 255 255 / 0.07);
+  --border: rgb(255 255 255 / 0.1);
+  --hairline: rgb(255 255 255 / 0.06);
+  --switch-off: rgb(255 255 255 / 0.17);
+  --switch-off-hover: rgb(255 255 255 / 0.24);
+  --check-ring: rgb(255 255 255 / 0.36);
+  --hover: color-mix(in oklab, var(--text) 8%, transparent);
+  --press: color-mix(in oklab, var(--text) 12%, transparent);
 }
 
 :root[data-material="glass"] body {
   background: transparent;
 }
+:root[data-material="glass"] header[data-tauri-drag-region] {
+  background: var(--titlebar-glass);
+  box-shadow: inset 0 -1px 0 var(--panel-glass-ring);
+}
 /*
  * Legibility follows transparency (user request, 2026-12-07): the clearer the glass, the
  * stronger the text. theme.ts moves secondary and tertiary text toward primary text and
- * primary text toward pure black or white (glassInk); text on the see-through chrome gets a soft halo of the
- * theme's background colour, all scaled by --glass-t. At 0 (frosted) the tokens are untouched.
+ * primary text toward pure black or white (glassInk); keep light-glass text crisp without a
+ * cloudy halo, while dark glass keeps its subtle dark halo over bright wallpapers.
  */
 :root[data-material="glass"] {
-  --glass-halo:
-    0 0 1px rgb(255 255 255 / calc(var(--glass-t) * 0.9)),
-    0 0 calc(var(--glass-t) * 8px) rgb(255 255 255 / calc(var(--glass-t) * 0.8));
+  --glass-halo: 0 1px 0 rgb(255 255 255 / calc(0.35 + var(--glass-t) * 0.25));
 }
 :root[data-material="glass"][data-theme="dark"] {
   --glass-halo:
@@ -126,7 +146,7 @@
     radial-gradient(50% 60% at 60% 0%, oklch(0.3 0.05 250 / 0.7), transparent 70%), oklch(0.17 0.01 60);
 }
 :root[data-preview][data-material="glass"] {
-  --panel-glass: rgb(250 250 250 / clamp(0.08, calc(0.55 + (0.5 - var(--glass-t)) * 0.8), 0.92));
+  --panel-glass: rgb(255 255 255 / clamp(0.64, calc(0.82 + (0.5 - var(--glass-t)) * 0.28), 0.96));
 }
 :root[data-preview][data-material="glass"][data-theme="dark"] {
   --panel-glass: rgb(10 10 10 / clamp(0.08, calc(0.45 + (0.5 - var(--glass-t)) * 0.8), 0.92));
@@ -138,15 +158,15 @@
  * token read as a white outline and the secondary grey of inactive tabs faded into it.
  */
 :root[data-material="glass"] .field-search {
-  background: color-mix(in oklab, var(--text) 5%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 14%, transparent);
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 18%, transparent);
 }
 :root[data-material="glass"] .field-search:hover {
-  background: color-mix(in oklab, var(--text) 8%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 22%, transparent);
+  background: color-mix(in oklab, var(--text) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 26%, transparent);
 }
 :root[data-material="glass"] header[data-tauri-drag-region] .tab:not(.tab-on) {
-  color: color-mix(in oklab, var(--text) 84%, transparent);
+  color: color-mix(in oklab, var(--text) 88%, transparent);
 }
 :root[data-material="glass"] .field-search:focus-within {
   background: var(--surface-2);
@@ -154,7 +174,13 @@
     inset 0 0 0 1px color-mix(in oklab, var(--accent) 55%, var(--border)),
     0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent);
 }
-/* Accent tints (selected rows, badges) wash out over light acrylic: give them more body. */
+/* Accent tints, tracks and disabled buttons stay legible over light acrylic. */
 :root[data-material="glass"]:not([data-theme="dark"]) {
-  --accent-subtle: color-mix(in oklab, var(--accent) 17%, transparent);
+  --accent-subtle: color-mix(in oklab, var(--accent) 18%, transparent);
+}
+:root[data-material="glass"]:not([data-theme="dark"]) .island[data-docked] .seg {
+  background: rgb(17 19 21 / 0.08);
+}
+:root[data-material="glass"]:not([data-theme="dark"]) .island[data-docked] button:disabled {
+  opacity: 0.62;
 }

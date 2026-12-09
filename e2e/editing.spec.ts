@@ -48,10 +48,11 @@ const style = (page: Page, id: string, prop: string) =>
 test('alignment, gradient fill and effects write styles (D-161)', async ({ page }) => {
   await open(page)
   const id = await pick(page, "n.kind === 'el' && (new Map(n.style).get('display') ?? '').includes('flex')")
-  await page.getByRole('radiogroup', { name: 'Justify' }).getByRole('radio', { name: 'Between' }).click()
-  await expect.poll(() => style(page, id, 'justify-content')).toBe('space-between')
-  await page.getByRole('radiogroup', { name: 'Align items' }).getByRole('radio', { name: 'Center' }).click()
+  await page.getByRole('group', { name: 'Alignment grid' }).getByRole('button', { name: 'Align center center' }).click()
   await expect.poll(() => style(page, id, 'align-items')).toBe('center')
+  await expect.poll(() => style(page, id, 'justify-content')).toBe('center')
+  await page.getByRole('button', { name: 'Space between' }).click()
+  await expect.poll(() => style(page, id, 'justify-content')).toBe('space-between')
 
   await page.getByRole('radiogroup', { name: 'Fill type' }).getByRole('radio', { name: 'Linear' }).click()
   await expect.poll(() => style(page, id, 'background')).toMatch(/^linear-gradient\(180deg, .+ 0%, #000000 100%\)$/)

@@ -55,6 +55,21 @@ export const commands = {
 	 */
 	importImageData: (project: string, name: string, mime: string | null, data: string, options?: InvokeOptions) => __TAURI_INVOKE<Imported_Serialize>("import_image_data", { project, name, mime, data }, options),
 	importWebpage: (project: string, url: string, width: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WebImport>("import_webpage", { project, url, width }, options),
+	/**
+	 *  Imports one or more `.fig`, `.pen`, or `.sketch` files into the page. Opens a file picker if
+	 *  `paths` is omitted.
+	 */
+	importDesignFile: (project: string, page: string, paths: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DesignImportBatch>("import_design_file", { project, page, paths }, options),
+	/**  Imports a dropped `.fig`, `.pen`, or `.sketch` file sent as base64 from the webview. */
+	importDesignBytes: (project: string, page: string, name: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("import_design_bytes", { project, page, name, data }, options),
+	/**  Imports Figma's `(figmeta)`/`(figma)` clipboard HTML directly onto the current page. */
+	importFigmaClipboard: (project: string, page: string, html: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("import_figma_clipboard", { project, page, html }, options),
+	/**  Fetches a stored import report by id, or the latest report for a project. */
+	getImportReport: (id: string | null, project: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport | null>("get_import_report", { id, project }, options),
+	/**  Swaps missing font families from an import report to available Beryl fonts. */
+	applyFontSwaps: (project: string, page: string, reportId: string, swaps: FontSwap[], options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("apply_font_swaps", { project, page, reportId, swaps }, options),
+	/**  Builds Figma clipboard HTML + SVG fallback for the given frames (or all frames on the page). */
+	copyForFigma: (project: string, page: string, frames: string[], options?: InvokeOptions) => __TAURI_INVOKE<FigmaClipboard_Serialize>("copy_for_figma", { project, page, frames }, options),
 	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
 	/**  Removes a project from the recent list. The folder on disk is left alone. */
 	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
@@ -812,6 +827,13 @@ export type Delta_Serialize = {
 	hidden: boolean | null,
 };
 
+/**  Batch outcome of `import_design_file` (one or more `.fig`, `.pen`, `.sketch` files). */
+export type DesignImportBatch = {
+	reports: ImportReport[],
+	failed: string[],
+	cancelled: boolean,
+};
+
 export type DesignKit = {
 	id: string,
 	name: string,
@@ -1121,6 +1143,25 @@ export type ExportResult_Serialize = {
 	cancelled: boolean,
 };
 
+/**  Clipboard payload for Copy for Figma (`text/html` Kiwi buffer + editable SVG fallback). */
+export type FigmaClipboard = FigmaClipboard_Serialize | FigmaClipboard_Deserialize;
+
+/**  Clipboard payload for Copy for Figma (`text/html` Kiwi buffer + editable SVG fallback). */
+export type FigmaClipboard_Deserialize = {
+	html: string,
+	svg: string,
+	frames: number,
+	report: SceneReport_Deserialize,
+};
+
+/**  Clipboard payload for Copy for Figma (`text/html` Kiwi buffer + editable SVG fallback). */
+export type FigmaClipboard_Serialize = {
+	html: string,
+	svg: string,
+	frames: number,
+	report: SceneReport_Serialize,
+};
+
 /**  Where the user is looking, as the main window reports it. */
 export type Focus = Focus_Serialize | Focus_Deserialize;
 
@@ -1150,6 +1191,12 @@ export type FontRef = {
 	style: string,
 };
 
+/**  One font replacement requested from the missing-font dialog or an agent. */
+export type FontSwap = {
+	from: string,
+	to: string,
+};
+
 /**  A family the source uses, and the open face Beryl sets it in. */
 export type FontUse = FontUse_Serialize | FontUse_Deserialize;
 
@@ -1167,7 +1214,7 @@ export type FontUse_Serialize = {
 	weights: number[],
 };
 
-export type Format = "png" | "jpg" | "webp" | "avif" | "svg" | "pdf" | "html" | "jsx" | "tailwind" | "pptx" | "storybook" | "share" | "fig";
+export type Format = "png" | "jpg" | "webp" | "avif" | "svg" | "pdf" | "html" | "jsx" | "tailwind" | "pptx" | "storybook" | "share" | "fig" | "tokens";
 
 export type FrameAt = {
 	html: string,
@@ -1234,6 +1281,47 @@ export type ImportBatch_Serialize = {
 	/**  The user closed the file picker. */
 	cancelled: boolean,
 };
+
+/**  One node's mapping outcome in an import report. */
+export type ImportNodeReport = {
+	/**  Beryl layer id (`data-b-id`), or empty if the node failed before placement. */
+	nodeId: string,
+	/**  Original source id (e.g. Figma `session:local` GUID, `.pen` id, Sketch `do_objectID`). */
+	sourceId: string,
+	name: string,
+	kind: string,
+	status: ImportStatus,
+	/**  Why it was approximated, rasterized or failed; empty for `exact`. */
+	reason: string,
+};
+
+/**  Summary + per-node breakdown of a completed design import. */
+export type ImportReport = {
+	id: string,
+	project: string,
+	page: string,
+	/**  Human label: filename (`Hero.fig`) or `"Figma clipboard"`. */
+	source: string,
+	/**  `"fig" | "figma-clipboard" | "pen" | "sketch"` */
+	format: string,
+	/**  Detected file/schema version (e.g. `"fig-kiwi v102"`). */
+	schemaVersion: string,
+	elapsedMs: number,
+	frameIds: string[],
+	tokensImported: number,
+	componentsImported: number,
+	exact: number,
+	approximated: number,
+	rasterized: number,
+	failed: number,
+	nodes: ImportNodeReport[],
+	missingFonts: MissingFont[],
+	/**  Warnings that apply to the file as a whole (e.g. truncated archive, unsupported page). */
+	warnings: string[],
+};
+
+/**  Per-node fidelity classification (BUILD §11). */
+export type ImportStatus = "exact" | "approximated" | "rasterized" | "failed";
 
 /**  One imported picture or SVG. */
 export type Imported = Imported_Serialize | Imported_Deserialize;
@@ -1363,6 +1451,16 @@ export type MirrorInfo = {
 	frame: string,
 	width: number | null,
 	height: number | null,
+};
+
+/**  A font family referenced by imported text that Beryl does not bundle or have uploaded. */
+export type MissingFont = {
+	family: string,
+	/**  Closest bundled open-licence font face. */
+	suggestedSwap: string,
+	/**  Beryl node ids using this font (so one-click swap updates them all). */
+	nodeIds: string[],
+	count: number,
 };
 
 /**  One named animation: the body of an `@keyframes` rule, every declaration validated. */

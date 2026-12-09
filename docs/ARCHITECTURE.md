@@ -208,12 +208,12 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 - `src-tauri/src/import.rs` & `src/canvas/importing.ts`: picture/SVG import (`import_images`, `import_image_data` → `beryl-asset:` or sanitized inline SVG) and web page import (`read_webpage` / `import_webpage` via `devserver::pull`, `WebImportDialog.tsx`, and the ask-first MCP `import_webpage` tool).
 - `src-tauri/src/backdrop.rs` (D-175): Windows subclass answering `WM_NCACTIVATE` as active while visible and not minimized so Mica/Acrylic glass stays frosted when unfocused.
 
-## 8. Figma import / export
+## 8. Figma, `.pen`, and `.sketch` import / export (step 13, D-176–D-179)
 
-- **Decoder** = vendored `open-pencil-fig` (Rust, MIT), in `src-tauri/crates/fig`. Clipboard: parse the `(figmeta)` and `(figma)` comment payloads from `text/html` (port of OpenPencil `packages/core/src/clipboard/fig-import.ts`), base64 → the same archive reader.
-- **Mapper** `import/figma/map/*`: Figma nodes → Beryl node tree, following the BUILD §11 table. Every node gets a result `exact | approximated(reason) | rasterized(reason) | failed(reason)`. Failures are per node and never fail the paste. Version detection reads the embedded Kiwi schema hash and file version, logged in the report.
-- **Encoder** = Rust port of OpenPencil's TS encoder (`packages/kiwi` schema runtime writer, `packages/fig/src/node-change/export/*`, `serialize.ts`) in `crates/fig-write`, for Copy for Figma and `.fig` export.
-- **Fidelity CI**: `evals/figma/<case>/{file.fig, figma-export.png, expected.json}`. Beryl renders each in the hidden window and pixel-diffs with `image-compare` (fail at > 1% differing pixels after anti-alias tolerance), and the report counts exact mappings (target ≥ 95%).
+- **Decoder:** vendored `open-pencil-fig` (Rust, MIT) in `src-tauri/crates/fig`, extended with `container::read_archive_images` and `Document::blobs`. Clipboard HTML (`(figmeta)` + `(figma)`) is parsed in `src-tauri/src/figma/map.rs` and fed into the same `Document::open` pipeline.
+- **Mapper & peer readers:** `src-tauri/src/figma/map.rs` (`.fig` / Figma clipboard → frames, tokens, styles, auto-layout flex/grid, constraints, rich text, fills/gradients/images, strokes, shadows/blurs/Figma Glass → `SetMaterial`, vector `commandsBlob` → `<svg>`), `pen.rs` (`.pen` JSON), `sketch.rs` (`.sketch` zip), and `report.rs` (per-node `exact | approximated | rasterized | failed`, schema version, missing-font swap suggestions, in-memory report store). Exposed via Tauri commands (`import_design_file`, `import_design_bytes`, `import_figma_clipboard`, `get_import_report`, `apply_font_swaps`) and MCP tools (`import_figma`, `get_import_report`), with UI in `src/shell/ImportReportDialog.tsx` + `src/shell/importReportStore.ts`.
+- **Encoder:** `src-tauri/src/figma/encode.rs` writes self-describing `fig-kiwi` archives (`canvas.fig`, `meta.json`, `images/*`) and `(figmeta)`/`(figma)` clipboard HTML from `beryl_core::scene::Scene`, powering `Format::Fig` in `export::run`, the Export dialog Share tab, MCP `export`, and `copy_for_figma` (with SVG fallback).
+- **Fidelity CI:** `evals/figma/cases/` (22 `.fig` files) + `evals/figma/peers/` (6 `.pen`/`.sketch` files), verified by `src-tauri/tests/figma_corpus.rs` in `cargo test --workspace` (≥ 95% exact nodes, 0 failed, 1,000-node frame < 1.5 s) and `evals/figma/run.mjs` (CI structure check + live MCP `.fig` round-trip PNG pixel diff < 1%).
 
 ## 9. Front end
 

@@ -158,10 +158,20 @@ export function dotColour(canvasHex: string): string {
  */
 export function glassInk(vars: Record<string, string>, theme: Theme, t: number): Record<string, string> {
   const k = Math.min(1, Math.max(0, t))
-  const pure = theme === 'dark' ? '#fff' : '#000'
+  const pure = theme === 'dark' ? '#fff' : '#0a0c0e'
   const text = vars['--text'] ?? GREYS[theme]['--text'] ?? pure
   const mix = (to: string, amount: number, from: string) =>
     `color-mix(in oklab, ${to} ${Math.round(amount * 100)}%, ${from})`
+  if (theme === 'light') {
+    // Light glass sits over blurred desktop colours that can be dark; keep all three text ranks
+    // decisively dark charcoal/ink so muted labels, icons and paths stay clearly readable.
+    const strong = mix(pure, 0.55 + k * 0.45, text)
+    return {
+      '--text': strong,
+      '--text-2': mix(strong, 0.52 + k * 0.34, vars['--text-2'] ?? GREYS.light['--text-2'] ?? text),
+      '--text-3': mix(strong, 0.44 + k * 0.34, vars['--text-3'] ?? GREYS.light['--text-3'] ?? text),
+    }
+  }
   const strong = mix(pure, k, text)
   return {
     '--text': strong,
@@ -180,6 +190,11 @@ export function applyAppearance(root: HTMLElement, settings: Settings, env: Appe
   // In Glass the window base must stay see-through so Acrylic shows; glass.css owns it then.
   if (root.dataset.material === 'glass') {
     delete vars['--bg-window']
+    if (theme === 'light') {
+      // Let glass.css supply darker alpha borders and hairlines over light acrylic.
+      delete vars['--border']
+      delete vars['--hairline']
+    }
     Object.assign(vars, glassInk(vars, theme, (settings.glassTransparency ?? 50) / 100))
   }
   // Clear what the other theme set, so tokens.css supplies anything this theme leaves alone

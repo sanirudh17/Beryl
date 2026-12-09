@@ -14,7 +14,7 @@ import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { byFrame, cloneFrame, copyChildrenHtml, deleteSelection, type FrameCopy, viewport } from './commands'
-import { importFiles, pictureFiles } from './importing'
+import { importFigmaClipboardHtml, importFiles, isFigmaClipboardHtml, pictureFiles } from './importing'
 import { useSel } from './selection'
 
 type Item =
@@ -163,6 +163,9 @@ async function paste(html: string | null, text: string | null) {
     }
     if (made.length) useSel.getState().set(made)
     return
+  }
+  if (html && isFigmaClipboardHtml(html)) {
+    return importFigmaClipboardHtml(html)
   }
   if (html?.trim()) return pasteLayers(fragment(html), null)
   if (text?.trim()) {

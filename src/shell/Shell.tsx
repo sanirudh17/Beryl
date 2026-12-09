@@ -26,6 +26,7 @@ import { CommandPalette } from './CommandPalette'
 import { DiagramDialog } from './DiagramDialog'
 import { ExportDialog } from './ExportDialog'
 import { Home } from './Home'
+import { ImportReportDialog } from './ImportReportDialog'
 import { Inspector } from './Inspector'
 import { LeftIsland } from './LeftIsland'
 import { Player } from './Player'
@@ -187,6 +188,7 @@ export function Shell() {
         <Player />
         <DiagramDialog />
         <ExportDialog />
+        <ImportReportDialog />
         <WebImportDialog />
         <ChangeReview />
         <TitleBar />

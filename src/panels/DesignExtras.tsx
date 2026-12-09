@@ -16,7 +16,7 @@ import { styleOf } from '../doc/types'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Button, cx, radioKeys, Segmented } from '../ui/kit'
+import { Button, Segmented } from '../ui/kit'
 import { Choice, ColorField, NumField, Prop, Row, Section, TextField } from './fields'
 
 type Set = (prop: string) => (val: string | null) => void
@@ -24,58 +24,113 @@ type Many = (styles: Record<string, string | null>) => void
 
 // ---------- alignment ----------
 
-const JUSTIFY = [
-  { value: 'flex-start', label: 'Start' },
-  { value: 'center', label: 'Center' },
-  { value: 'flex-end', label: 'End' },
-  { value: 'space-between', label: 'Between' },
-]
-const ALIGN = [
-  { value: 'flex-start', label: 'Start' },
-  { value: 'center', label: 'Center' },
-  { value: 'flex-end', label: 'End' },
-  { value: 'stretch', label: 'Stretch' },
-]
+const ALIGN_POINTS = ['flex-start', 'center', 'flex-end'] as const
 const norm = (v: string | undefined, fallback: string) =>
   !v || v === 'normal' ? fallback : v === 'start' ? 'flex-start' : v === 'end' ? 'flex-end' : v
+
+/**
+ * Interactive 3×3 alignment matrix (inspired by OpenPencil / Figma auto-layout), paired with a
+ * Space-between toggle — replaces two cramped 4-option text strips in the narrow 260 px inspector.
+ */
+function AlignMatrix({
+  justify,
+  align,
+  column,
+  onPick,
+}: {
+  justify: string
+  align: string
+  column: boolean
+  onPick: (justify: string | null, align: string | null) => void
+}) {
+  const spaceBetween = justify === 'space-between'
+  return (
+    <div className="flex items-center gap-2">
+      <fieldset
+        aria-label="Alignment grid"
+        className="m-0 grid size-[66px] shrink-0 grid-cols-3 grid-rows-3 rounded-control border-0 bg-surface-2 p-1 shadow-[inset_0_0_0_1px_var(--hairline)]"
+      >
+        {ALIGN_POINTS.map((rowVal) =>
+          ALIGN_POINTS.map((colVal) => {
+            const jVal = column ? rowVal : colVal
+            const aVal = column ? colVal : rowVal
+            const active = (spaceBetween ? jVal === 'flex-start' : justify === jVal) && align === aVal
+            const label = `Align ${rowVal.replace('flex-', '')} ${colVal.replace('flex-', '')}`
+            return (
+              <button
+                key={`${rowVal}-${colVal}`}
+                type="button"
+                aria-label={label}
+                aria-pressed={active}
+                title={label}
+                onClick={() => onPick(jVal === 'flex-start' ? null : jVal, aVal)}
+                className="grid place-items-center rounded-[4px] hover:bg-[var(--hover)]"
+              >
+                <span
+                  aria-hidden
+                  className={
+                    active ? 'size-[6px] rounded-full bg-accent' : 'size-[3.5px] rounded-full bg-ink-3 opacity-70'
+                  }
+                />
+              </button>
+            )
+          }),
+        )}
+      </fieldset>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <Button
+          size="sm"
+          variant={spaceBetween ? 'secondary' : 'ghost'}
+          className="w-full justify-start"
+          aria-pressed={spaceBetween}
+          onClick={() => onPick(spaceBetween ? null : 'space-between', align === 'stretch' ? null : align)}
+        >
+          Space between
+        </Button>
+        <Button
+          size="sm"
+          variant={align === 'stretch' ? 'secondary' : 'ghost'}
+          className="w-full justify-start"
+          aria-pressed={align === 'stretch'}
+          onClick={() => onPick(justify === 'flex-start' ? null : justify, align === 'stretch' ? 'flex-start' : null)}
+        >
+          Stretch cross
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 export function AlignFields({
   declared,
   computed,
   grid,
   set,
+  setMany,
 }: {
   declared: Record<string, string>
   computed: Record<string, string>
   grid: boolean
   set: Set
+  setMany?: Many
 }) {
   const justify = norm(declared['justify-content'] ?? computed['justify-content'], 'flex-start')
   const align = norm(declared['align-items'] ?? computed['align-items'], 'stretch')
+  const column = (declared['flex-direction'] ?? computed['flex-direction'] ?? 'row').startsWith('column')
   const cols = /repeat\((\d+)/.exec(declared['grid-template-columns'] ?? '')?.[1]
   const rows = /repeat\((\d+)/.exec(declared['grid-template-rows'] ?? '')?.[1]
   const wrap = (declared['flex-wrap'] ?? computed['flex-wrap']) === 'wrap'
+  const writeBoth = (j: string | null, a: string | null) => {
+    if (setMany) setMany({ 'justify-content': j, 'align-items': a })
+    else {
+      set('justify-content')(j)
+      set('align-items')(a)
+    }
+  }
   return (
     <>
-      <Prop label="Justify">
-        <Segmented
-          label="Justify"
-          size="sm"
-          stretch
-          value={justify}
-          onChange={(v) => set('justify-content')(v === 'flex-start' ? null : v)}
-          options={JUSTIFY}
-        />
-      </Prop>
       <Prop label="Align">
-        <Segmented
-          label="Align items"
-          size="sm"
-          stretch
-          value={align}
-          onChange={(v) => set('align-items')(v === 'stretch' ? null : v)}
-          options={ALIGN}
-        />
+        <AlignMatrix justify={justify} align={align} column={column} onPick={writeBoth} />
       </Prop>
       {grid ? (
         <Row>
@@ -688,33 +743,15 @@ export function FrameReview({ id }: { id: string }) {
     void useDoc.getState().ops(id, [{ op: 'set_link', ids: [id], link: { [k]: v } }])
   return (
     <Section title="Review">
-      <div
-        role="radiogroup"
-        aria-label="Approval"
-        onKeyDown={radioKeys}
-        className="seg grid grid-cols-2 gap-1 p-[var(--seg-inset)]"
-      >
-        {APPROVAL.map((o) => {
-          const on = o.value === current
-          return (
-            // biome-ignore lint/a11y/useSemanticElements: a styled radio button; radioKeys gives it arrow-key movement
-            <button
-              key={o.value}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              tabIndex={on ? 0 : -1}
-              onClick={() => write('approval', o.value === 'none' ? null : o.value)}
-              className={cx(
-                'flex h-7 items-center justify-center rounded-[6px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors motion',
-                on ? 'seg-thumb text-ink' : 'text-ink-2 hover:text-ink',
-              )}
-            >
-              <span className="cap">{o.label}</span>
-            </button>
-          )
-        })}
-      </div>
+      <Segmented
+        label="Approval"
+        size="sm"
+        stretch
+        columns={2}
+        value={current}
+        onChange={(v) => write('approval', v === 'none' ? null : v)}
+        options={[...APPROVAL]}
+      />
       <label className="flex items-center gap-2 pt-1 text-[12px] text-ink-2">
         <input
           type="checkbox"

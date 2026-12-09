@@ -29,14 +29,15 @@ test('the Export dialog follows the kind, the frames and the size', async ({ pag
     'mixed',
   )
 
-  // Vector lists SVG and PDF; Share lists one HTML file and PowerPoint, never an unfinished format.
+  // Vector lists SVG and PDF; Share lists one HTML file, PowerPoint, and Figma (.fig).
   await dialog.getByText('Vector', { exact: true }).click()
   await expect(dialog.getByRole('radio', { name: 'SVG' })).toBeChecked()
   await dialog.getByRole('radio', { name: 'PDF' }).click()
   await expect(dialog.getByText('One file', { exact: true })).toBeVisible()
   await dialog.getByText('Share', { exact: true }).click()
   await expect(dialog.getByRole('radio', { name: 'One HTML file' })).toBeChecked()
-  await expect(dialog.getByRole('radio', { name: /Figma/ })).toHaveCount(0)
+  await dialog.getByRole('radio', { name: 'Figma file' }).click()
+  await expect(dialog.getByRole('radio', { name: 'Figma file' })).toBeChecked()
 
   // Outside the desktop app the button explains itself rather than failing.
   await expect(page.locator('[data-export-summary]')).toHaveText('In the desktop app')

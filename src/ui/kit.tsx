@@ -228,7 +228,12 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   )
 })
 
-/** A segmented choice with a thumb that slides to the selected option. */
+/**
+ * A segmented choice with a thumb that slides to the selected option.
+ *
+ * In narrow panels or small viewports (where the options would otherwise crowd or overlap),
+ * automatically switches to a clean 2-column grid so every label stays legible and never clips.
+ */
 export function Segmented<T extends string>({
   value,
   options,
@@ -236,6 +241,7 @@ export function Segmented<T extends string>({
   label,
   size = 'md',
   stretch,
+  columns,
 }: {
   value: T
   /** An icon-only option (empty label) is named by `title`, read out and shown on hover. */
@@ -244,10 +250,98 @@ export function Segmented<T extends string>({
   label: string
   size?: 'sm' | 'md'
   stretch?: boolean
+  /** Force a multi-column grid (e.g. 2×2 for 4 longer labels in narrow inspector panels). */
+  columns?: 2
 }) {
   const wrap = useRef<HTMLDivElement>(null)
-  const thumb = useThumb(wrap, '[aria-checked="true"]', value)
-  useLayoutEffect(() => (wrap.current ? snapToPixels(wrap.current) : undefined), [])
+  const [cramped, setCramped] = useState(false)
+  const minRowWidth = useRef(0)
+
+  // Measure whether the options actually fit in one horizontal row; when they don't, switch to a
+  // 2-column grid (when 3+ options) instead of letting labels collide or clip.
+  const canGrid = options.length >= 3
+  const grid = columns === 2 || (canGrid && cramped)
+
+  useLayoutEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    const stopSnap = snapToPixels(el)
+    if (columns === 2 || !canGrid) return stopSnap
+
+    const check = () => {
+      const avail = el.clientWidth
+      if (!avail) return
+      if (!el.dataset.segGrid) {
+        const btns = el.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+        let overflowed = el.scrollWidth > avail + 1
+        let needed = 8
+        for (const b of btns) {
+          // Only treat as cramped when the label actually overflows its own button box.
+          const inner = b.querySelector<HTMLElement>('.seg-label')
+          const textOver = inner ? inner.scrollWidth > inner.clientWidth + 1 : false
+          if (b.scrollWidth > b.clientWidth + 1 || textOver) overflowed = true
+          needed += Math.max(b.scrollWidth, (inner?.scrollWidth ?? 0) + 18) + 2
+        }
+        if (overflowed) {
+          minRowWidth.current = Math.max(needed, avail + 8)
+          setCramped(true)
+        }
+      } else if (minRowWidth.current > 0 && avail >= minRowWidth.current + 6) {
+        setCramped(false)
+      }
+    }
+
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      stopSnap()
+    }
+  }, [columns, canGrid])
+
+  const thumb = useThumb(wrap, '[aria-checked="true"]', grid ? null : value)
+
+  if (grid) {
+    return (
+      <div
+        ref={wrap}
+        data-seg-grid="true"
+        role="radiogroup"
+        aria-label={label}
+        onKeyDown={radioKeys}
+        className="seg grid w-full grid-cols-2 gap-1 p-[var(--seg-inset)]"
+      >
+        {options.map((o) => {
+          const on = o.value === value
+          return (
+            // biome-ignore lint/a11y/useSemanticElements: a styled radio button; radioKeys gives it arrow-key movement
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={o.label ? undefined : (o.title ?? String(o.value))}
+              title={o.title ?? (o.label || undefined)}
+              tabIndex={on ? 0 : -1}
+              onClick={() => onChange(o.value)}
+              className={cx(
+                'relative z-[1] flex min-w-0 items-center justify-center gap-1.5 overflow-x-clip rounded-[6px] px-2 font-medium whitespace-nowrap transition-colors motion',
+                size === 'md' ? 'h-7 text-[12px]' : 'h-[26px] text-[12px]',
+                on ? 'seg-thumb text-ink' : 'text-ink-2 hover:text-ink',
+              )}
+            >
+              {o.icon && <o.icon size={14} />}
+              {o.label != null && o.label !== '' && (
+                <span className="seg-label truncate leading-[16px]">{o.label}</span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
+
   return (
     <div
       ref={wrap}
@@ -278,19 +372,19 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={on}
             aria-label={o.label ? undefined : (o.title ?? String(o.value))}
-            title={o.label ? undefined : o.title}
+            title={o.title ?? (o.label || undefined)}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cx(
-              'relative z-[1] flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] font-medium transition-colors motion',
-              stretch ? 'min-w-0 px-1.5' : 'px-3',
+              'relative z-[1] flex items-center justify-center gap-1.5 overflow-x-clip whitespace-nowrap rounded-[6px] font-medium transition-colors motion',
+              stretch ? 'min-w-0 px-1' : 'px-3',
               size === 'md' ? 'min-w-16 text-[12px]' : 'text-[12px]',
               stretch && 'flex-1',
               on ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}
           >
             {o.icon && <o.icon size={14} />}
-            {o.label != null && o.label !== '' && <span className="cap">{o.label}</span>}
+            {o.label != null && o.label !== '' && <span className="seg-label truncate leading-[16px]">{o.label}</span>}
           </button>
         )
       })}

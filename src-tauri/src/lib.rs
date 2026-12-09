@@ -243,7 +243,7 @@ fn apply_material(app: &AppHandle, state: &AppState) {
                 let tint = if dark {
                     (12, 12, 12, 140)
                 } else {
-                    (246, 246, 246, 150)
+                    (248, 248, 248, 198)
                 };
                 window_vibrancy::apply_acrylic(window, Some(tint))
             } else {
@@ -289,6 +289,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             import::import_images,
             import::import_image_data,
             import::import_webpage,
+            figma::import_design_file,
+            figma::import_design_bytes,
+            figma::import_figma_clipboard,
+            figma::get_import_report,
+            figma::apply_font_swaps,
+            figma::copy_for_figma,
             documents::project_pin,
             documents::project_forget,
             documents::project_set_thumbnail,

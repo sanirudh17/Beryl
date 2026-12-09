@@ -14,6 +14,7 @@ import { designApi, previewDials, useDesign } from './design/system'
 import { tasteApi } from './design/taste'
 import { useDoc } from './doc/store'
 import { useReview } from './review/store'
+import { useImportReport } from './shell/importReportStore'
 import { Shell } from './shell/Shell'
 import { inTauri, lastSave, useSettings } from './state/settings'
 import { useUi } from './state/ui'
@@ -146,6 +147,7 @@ if (!inTauri) {
     designLines,
     componentsApi,
     tasteApi,
+    useImportReport,
   }
 }
 

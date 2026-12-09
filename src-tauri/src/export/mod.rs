@@ -41,6 +41,7 @@ pub enum Format {
     Storybook,
     Share,
     Fig,
+    Tokens,
 }
 
 impl Format {
@@ -59,6 +60,7 @@ impl Format {
             "storybook" | "stories" => Format::Storybook,
             "share" | "share-html" | "onefile" => Format::Share,
             "fig" | "figma" => Format::Fig,
+            "tokens" | "dtcg" | "json" => Format::Tokens,
             _ => return None,
         })
     }
@@ -77,6 +79,7 @@ impl Format {
             Format::Pptx => "pptx",
             Format::Storybook => "stories.tsx",
             Format::Fig => "fig",
+            Format::Tokens => "tokens.json",
         }
     }
 
@@ -86,7 +89,7 @@ impl Format {
 
     /// Formats that hold every frame in one file.
     fn combines(self) -> bool {
-        matches!(self, Format::Pptx | Format::Share | Format::Fig)
+        matches!(self, Format::Pptx | Format::Share | Format::Fig | Format::Tokens)
     }
 }
 
@@ -529,6 +532,57 @@ fn unique(dir: &Path, name: &str, ext: &str, taken: &mut Vec<PathBuf>) -> PathBu
     p
 }
 
+/// Exports the project's design tokens as W3C DTCG JSON (with dark mode in `$extensions.mode`).
+pub fn tokens_dtcg_json(app: &AppHandle, project: &str) -> Result<String, String> {
+    let tokens = ws(app).with(project, |p| Ok(p.tokens()))?;
+    let mut root = serde_json::Map::new();
+    for t in tokens {
+        let dtcg_type = match t.kind {
+            beryl_core::design::TokenKind::Color => "color",
+            beryl_core::design::TokenKind::Dimension => "dimension",
+            beryl_core::design::TokenKind::Number => "number",
+            beryl_core::design::TokenKind::Font => "fontFamily",
+            beryl_core::design::TokenKind::Shadow => "shadow",
+            beryl_core::design::TokenKind::Typography => "typography",
+            beryl_core::design::TokenKind::Material => "material",
+            beryl_core::design::TokenKind::Other => "string",
+        };
+        let mut entry = serde_json::Map::new();
+        entry.insert("$type".into(), serde_json::Value::String(dtcg_type.into()));
+        if let Some(ty) = t.typography {
+            entry.insert(
+                "$value".into(),
+                serde_json::json!({
+                    "fontFamily": ty.family,
+                    "fontSize": ty.size,
+                    "fontWeight": ty.weight,
+                    "lineHeight": ty.line_height,
+                    "letterSpacing": ty.tracking,
+                }),
+            );
+        } else {
+            entry.insert("$value".into(), serde_json::Value::String(t.light.clone()));
+        }
+        if let Some(desc) = t.description.filter(|d| !d.is_empty()) {
+            entry.insert("$description".into(), serde_json::Value::String(desc));
+        }
+        if let Some(dark) = t.dark.filter(|d| !d.is_empty()) {
+            entry.insert(
+                "$extensions".into(),
+                serde_json::json!({ "mode": { "light": t.light, "dark": dark } }),
+            );
+        }
+        let group = t.group.unwrap_or_else(|| "tokens".into());
+        let bucket = root
+            .entry(group)
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        if let Some(obj) = bucket.as_object_mut() {
+            obj.insert(t.name, serde_json::Value::Object(entry));
+        }
+    }
+    serde_json::to_string_pretty(&serde_json::Value::Object(root)).map_err(|e| e.to_string())
+}
+
 /// Runs an export: renders, asks where to save when `dest` is absent, writes the files.
 pub async fn run(app: &AppHandle, req: ExportRequest) -> Result<ExportResult, String> {
     let fmt = req.format;
@@ -537,6 +591,11 @@ pub async fn run(app: &AppHandle, req: ExportRequest) -> Result<ExportResult, St
         let doc = share::build(app, &req.project, &req.page, &req.frames, req.whole_project.unwrap_or(false))?;
         let name = ws(app).with(&req.project, |p| Ok(p.info().name)).unwrap_or_else(|_| "Design".into());
         return write_one(app, &req, &format!("{} (shared)", slug(&name)), "html", doc.into_bytes(), result).await;
+    }
+    if fmt == Format::Tokens {
+        let json = tokens_dtcg_json(app, &req.project)?;
+        let name = ws(app).with(&req.project, |p| Ok(slug(&p.info().name))).unwrap_or_else(|_| "design".into());
+        return write_one(app, &req, &name, fmt.ext(), json.into_bytes(), result).await;
     }
     let frames = frames_of(app, &req.project, &req.page, &req.frames)?;
     if frames.is_empty() {

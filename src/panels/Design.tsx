@@ -134,6 +134,7 @@ export function Design() {
     return { value: undefined, computed: true }
   }
   const set = (prop: string) => (val: string | null) => void setStyles(ids, { [prop]: val })
+  const setMany = (styles: Record<string, string | null>) => void setStyles(ids, styles)
   const prev = (prop: string) => (val: string) => preview(ids, [[prop, val]])
   const locked = ids.some((id) => nodes.get(id)?.locked)
   const isContainer = n.kind === 'el' || n.kind === 'frame'
@@ -200,7 +201,7 @@ export function Design() {
           )}
           {(flex || grid) && (
             <>
-              <AlignFields declared={declared} computed={computed} grid={grid} set={set} />
+              <AlignFields declared={declared} computed={computed} grid={grid} set={set} setMany={setMany} />
               <NumField label="Gap" min={0} {...v('gap', 'row-gap')} onPreview={prev('gap')} onCommit={set('gap')} />
             </>
           )}

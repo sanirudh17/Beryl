@@ -246,3 +246,26 @@ accessible names the tests use where you can.
    - **Fidelity corpus in `evals/figma/`:** the user allows uploading test files to their Figma
      account through the Figma MCP. Keep their personal details out of anything else you send.
    - **Wrap-up:** gates, docs (PLAN, DECISIONS, ARCHITECTURE, HANDOFF), screens, commits.
+
+---
+
+## Completed on `handoff/agent-4` (2026-12-09)
+
+All work was done exclusively in `C:\Users\sanir\Beryl-agent4` on branch `handoff/agent-4` (dev port `5181`, CDP `9335`, isolated `data-agent4` + WebView2 user data folder, `BERYL_BACKGROUND=1`). `C:\Users\sanir\Beryl` and the user's running Beryl (:5180 / :9334) were never touched. Nothing was pushed or merged.
+
+### Commits on `handoff/agent-4`
+1. `ecd710c` — Copied uncommitted Milestone 2 & UI review fixes from `C:\Users\sanir\Beryl` cleanly into the worktree.
+2. `7d86df0` — Made Vite & Playwright dev port configurable via `BERYL_DEV_PORT` (default `5180`).
+3. `586e8e7` — Completed Milestone 2 (import bug fixes including `AppState` Arc panic in `import.rs:147`), independent UI inspection pass (D-174, D-175), all gates green, and refreshed 16 screens in `docs/screens/13-import-export/`.
+4. Final Step 13 commit (this wrap-up):
+   - **Figma import (D-176):** vendored `open-pencil-fig` (MIT, credited in `NOTICE` and `LICENSES/MIT-open-pencil.txt`) under `src-tauri/crates/fig`; implemented `(figmeta)`/`(figma)` clipboard parsing, full node/variable/style/layout/vector/glass mapper (`src-tauri/src/figma/map.rs`), honest per-node report & missing-font suggestions (`report.rs`), Tauri commands (`import_design_file`, `import_design_bytes`, `import_figma_clipboard`, `get_import_report`, `apply_font_swaps`), MCP tools (`import_figma` with ask-first consent on local paths, `get_import_report`), `ImportReportDialog.tsx` + `importReportStore.ts`, clipboard Figma paste (`clipboard.ts`), canvas `.fig`/`.pen`/`.sketch` drag-drop (`Canvas.tsx`), and menu/Command Palette actions.
+   - **Copy for Figma & `.fig` export (D-177):** Rust Kiwi binary schema + message encoder (`src-tauri/src/figma/encode.rs`), wired into `export::run` (`Format::Fig`), `ExportDialog` Share tab, Export menu hint, MCP `export`, and `copy_for_figma` (clipboard HTML + SVG fallback).
+   - **`.pen` and `.sketch` readers (D-178):** `src-tauri/src/figma/pen.rs` and `sketch.rs`, sharing the same import commands, MCP `import_figma`, and Import Report UI.
+   - **`evals/figma/` fidelity corpus & CI (D-179):** 22 `.fig` cases (6 real OpenPencil MIT `.fig` files + 16 feature/stress cases including 1,000-node stress frame) + 6 `.pen`/`.sketch` peer fixtures, enforced by `src-tauri/tests/figma_corpus.rs` (`2,580/2,696` = `95.70%` exact, `0` failed, 1,000-node frame in `312 ms` < `1.5 s`) and `evals/figma/run.mjs` in `.github/workflows/ci.yml`.
+   - **Light-glass contrast, UI redesigns & OpenPencil-inspired additions (D-180):** addressed user visual review — luminous frosted light-glass titlebar & docked panel veils, stronger dark-charcoal `glassInk` and alpha hairlines/borders/switch tracks, light Acrylic alpha `198`, balanced dark-glass panel tint, automatic `ResizeObserver` 2-column grid fallback in `Segmented` (`src/ui/kit.tsx`), simplified `ImportReportDialog.tsx` (calm summary line + inset missing-font bar + understated text tabs), completely redesigned `Code.tsx` + `Repo.tsx` (hairline-separated sections with generous vertical rhythm and Stack/Tokens/Components metadata bar), plus three OpenPencil-inspired workflows: interactive 3×3 auto-layout `AlignMatrix` (`DesignExtras.tsx`), W3C DTCG `tokens.json` export (`Format::Tokens` in `export/mod.rs`, `ExportDialog.tsx`, MCP `export`), and `convert_design` MCP tool.
+   - **Live verification (isolated Tauri app + MCP):** verified `import_figma` on `01-checkout.fig` (`45/45` exact, 4 tokens, detected missing `Roboto Mono` → `JetBrains Mono`), `get_import_report`, `pencil_button.pen`, `saved.sketch`, `.fig` export → re-import visual round-trip (`0.158%` pixel diff < `1%`), `copy_for_figma` + `clipboardHtml` round-trip, `apply_font_swaps` (`remainingMissingFonts: 0`), and 4-appearance screenshots (`import-report-*`, `missing-fonts-*`, `export-share-*`) in `docs/screens/13-import-export/`.
+   - **Note on Figma account upload:** No Figma MCP server was connected in this session, so corpus reference testing used OpenPencil's 6 real Figma-authored `.fig` files plus 16 Beryl-encoded `.fig` cases and live Beryl `.fig` export → re-import visual pixel diff (`0.158%`) rather than live Figma cloud uploads.
+
+### Next step
+Step 14 — Connect AI and onboarding (`docs/PLAN.md`).
+

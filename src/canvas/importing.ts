@@ -6,20 +6,32 @@
  * through the ordinary edit path, so Undo takes it back.
  */
 
-import { commands, type Imported, type WebImport } from '../bindings'
+import { commands, type Imported, type ImportReport, type WebImport } from '../bindings'
 import { frameBox, useDoc } from '../doc/store'
+import { useImportReport } from '../shell/importReportStore'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { pasteLayers } from './clipboard'
-import { cloneFrame, viewport } from './commands'
+import { cloneFrame, viewport, zoomToSelection } from './commands'
 import { useSel } from './selection'
 
 const PICTURE = /^image\/(png|jpe?g|webp|gif|avif|svg\+xml)$/
 const PICTURE_EXT = /\.(png|jpe?g|webp|gif|avif|svg)$/i
+const DESIGN_EXT = /\.(fig|pen|sketch)$/i
 
 /** The files of a drop or paste that are pictures or SVG. */
 export function pictureFiles(list: FileList | File[] | null | undefined): File[] {
   return [...(list ?? [])].filter((f) => PICTURE.test(f.type) || PICTURE_EXT.test(f.name))
+}
+
+/** The files of a drop that are Figma (`.fig`), `.pen`, or `.sketch` documents. */
+export function designFiles(list: FileList | File[] | null | undefined): File[] {
+  return [...(list ?? [])].filter((f) => DESIGN_EXT.test(f.name))
+}
+
+/** True when clipboard `text/html` carries Figma's `(figmeta)` + `(figma)` markers. */
+export function isFigmaClipboardHtml(html: string | null | undefined): boolean {
+  return !!html && html.includes('(figmeta)') && html.includes('(figma)')
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' }[c]};`)
@@ -211,4 +223,105 @@ export async function placeWebpage(w: WebImport): Promise<string | null> {
     })
   }
   return id
+}
+
+function finishDesignImport(rep: ImportReport) {
+  const doc = useDoc.getState()
+  if (rep.frameIds.length) {
+    // Wait a tick for DocPatch frames to arrive in the store before selecting & framing them.
+    const start = performance.now()
+    const select = () => {
+      const { nodes } = useDoc.getState()
+      const ready = rep.frameIds.filter((id) => nodes.has(id))
+      if (ready.length || performance.now() - start > 600) {
+        if (ready.length) {
+          useSel.getState().set(ready)
+          requestAnimationFrame(() => zoomToSelection())
+        }
+      } else {
+        requestAnimationFrame(select)
+      }
+    }
+    select()
+  }
+  useImportReport.getState().show(rep)
+  const total = rep.exact + rep.approximated + rep.rasterized + rep.failed
+  doc.say(`Imported ${rep.source} (${total} ${total === 1 ? 'layer' : 'layers'}, ${rep.exact} exact)`)
+}
+
+/** Import menu → Figma, .pen or .sketch… */
+export async function importDesignPicked(): Promise<void> {
+  const { project, pageId } = useDoc.getState()
+  if (!project || !pageId || !inTauri) return
+  try {
+    const r = await commands.importDesignFile(project.id, pageId, null)
+    if (r.cancelled) return
+    const last = r.reports[r.reports.length - 1]
+    if (last) finishDesignImport(last)
+    if (r.failed.length) useDoc.getState().say(`Could not import ${r.failed.join('; ')}`, 'error')
+  } catch (e) {
+    useDoc.getState().say(`Import failed: ${e instanceof Error ? e.message : String(e)}`, 'error')
+  }
+}
+
+/** Dropped `.fig`, `.pen`, or `.sketch` files on the canvas. */
+export async function importDesignFiles(files: File[]): Promise<void> {
+  const { project, pageId } = useDoc.getState()
+  if (!project || !pageId || !files.length || !inTauri) return
+  const failed: string[] = []
+  let last: ImportReport | null = null
+  for (const f of files) {
+    try {
+      const data = await new Promise<string>((res, rej) => {
+        const reader = new FileReader()
+        reader.onload = () => res(String(reader.result).split(',')[1] ?? '')
+        reader.onerror = () => rej(reader.error)
+        reader.readAsDataURL(f)
+      })
+      last = await commands.importDesignBytes(project.id, pageId, f.name, data)
+    } catch (e) {
+      failed.push(`${f.name}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  if (last) finishDesignImport(last)
+  if (failed.length) useDoc.getState().say(`Could not import ${failed.join('; ')}`, 'error')
+}
+
+/** Pasted Figma clipboard HTML (`(figmeta)` + `(figma)`). */
+export async function importFigmaClipboardHtml(html: string): Promise<void> {
+  const { project, pageId } = useDoc.getState()
+  if (!project || !pageId || !inTauri) return
+  try {
+    const rep = await commands.importFigmaClipboard(project.id, pageId, html)
+    finishDesignImport(rep)
+  } catch (e) {
+    useDoc.getState().say(`Figma paste failed: ${e instanceof Error ? e.message : String(e)}`, 'error')
+  }
+}
+
+/** Copy selected frames (or all frames on the page) to clipboard in Figma's native format + SVG fallback. */
+export async function copySelectionForFigma(): Promise<void> {
+  const doc = useDoc.getState()
+  const { project, pageId } = doc
+  if (!project || !pageId || !inTauri) {
+    doc.say('Copy for Figma runs in the desktop app', 'error')
+    return
+  }
+  try {
+    const ids = useSel.getState().ids
+    const res = await commands.copyForFigma(project.id, pageId, ids)
+    const items: Record<string, Blob> = {
+      'text/html': new Blob([res.html], { type: 'text/html' }),
+    }
+    if (res.svg) {
+      items['text/plain'] = new Blob([res.svg], { type: 'text/plain' })
+    }
+    await navigator.clipboard.write([new ClipboardItem(items)])
+    const rast = res.report.rasterized.length
+    doc.say(
+      `Copied ${res.frames === 1 ? 'frame' : `${res.frames} frames`} for Figma${rast > 0 ? ` (${rast} rasterized)` : ''}`,
+    )
+  } catch (e) {
+    doc.say(`Copy for Figma failed: ${e instanceof Error ? e.message : String(e)}`, 'error')
+  }
 }

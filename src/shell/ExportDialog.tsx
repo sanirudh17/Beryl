@@ -36,11 +36,12 @@ const FORMATS: Record<Kind, { id: Format; name: string; hint: string; ext: strin
     { id: 'tailwind', name: 'Tailwind', hint: 'React with Tailwind v4 classes', ext: 'tsx' },
     { id: 'jsx', name: 'React', hint: 'A component, inline styles', ext: 'tsx' },
     { id: 'storybook', name: 'Storybook', hint: 'Stories for its components', ext: 'tsx' },
+    { id: 'tokens', name: 'Tokens', hint: 'W3C DTCG JSON with dark mode', ext: 'json' },
   ],
   share: [
     { id: 'share', name: 'One HTML file', hint: 'States and links, offline', ext: 'html' },
     { id: 'pptx', name: 'PowerPoint', hint: 'A slide a frame, editable text', ext: 'pptx' },
-    // .fig joins this list with the Figma encoder (BUILD §14 step 13, Figma milestone).
+    { id: 'fig', name: 'Figma file', hint: 'Auto-layout, live text, fills', ext: 'fig' },
   ],
 }
 
@@ -56,7 +57,12 @@ const KIND_OF = Object.fromEntries(
 ) as Record<Format, Kind>
 
 /** The extension Rust writes (export/mod.rs, Format::ext). */
-const EXT: Partial<Record<Format, string>> = { tailwind: 'tailwind.tsx', storybook: 'stories.tsx', jsx: 'tsx' }
+const EXT: Partial<Record<Format, string>> = {
+  tailwind: 'tailwind.tsx',
+  storybook: 'stories.tsx',
+  jsx: 'tsx',
+  tokens: 'tokens.json',
+}
 
 export const useExportDialog = create<{ open: boolean; kind: Kind; show: (kind?: Kind) => void; close: () => void }>(
   (set) => ({
@@ -349,9 +355,10 @@ export function ExportDialog() {
   const first = list[0]
   const shown = frames.find((f) => f.id === peek) ?? first
   const s = scale === 'custom' ? (Number(width) > 0 && first ? Number(width) / first.w : 0) : Number(scale)
-  const oneFile = format === 'share' || format === 'pptx' || format === 'fig' || (format === 'pdf' && combine)
+  const oneFile =
+    format === 'share' || format === 'pptx' || format === 'fig' || format === 'tokens' || (format === 'pdf' && combine)
   const count = oneFile ? 1 : list.length
-  const needFrames = !(format === 'share' && whole === 'project')
+  const needFrames = !(format === 'share' && whole === 'project') && format !== 'tokens'
   const canExport = inTauri && !busy && (!needFrames || list.length > 0) && (scale !== 'custom' || !isPicture || s > 0)
 
   // The name Rust will give the first file (export/mod.rs), so the stage never surprises.
@@ -359,6 +366,7 @@ export function ExportDialog() {
   const named = shown ?? first
   const fileName = (() => {
     if (format === 'share') return `${project?.name ?? 'Project'} (shared).html`
+    if (format === 'tokens') return `${slug(project?.name ?? 'design')}.tokens.json`
     if (oneFile && list.length > 1) return `${slug(project?.name ?? 'design')}.${ext}`
     if (!named) return '—'
     if (format === 'jsx' || format === 'tailwind' || format === 'storybook') return `${pascal(named.name)}.${ext}`
@@ -373,11 +381,13 @@ export function ExportDialog() {
 
   const summary = !inTauri
     ? 'In the desktop app'
-    : needFrames
-      ? list.length === 0
-        ? 'Choose at least one frame'
-        : `${list.length} ${list.length === 1 ? 'frame' : 'frames'} → ${fileWord(count)}${isPicture ? ` · ${scale === 'custom' ? `${Number(width) || 0} px wide` : `${scale}×`}` : ''}`
-      : 'Every page → 1 file'
+    : format === 'tokens'
+      ? 'Project tokens → 1 file'
+      : needFrames
+        ? list.length === 0
+          ? 'Choose at least one frame'
+          : `${list.length} ${list.length === 1 ? 'frame' : 'frames'} → ${fileWord(count)}${isPicture ? ` · ${scale === 'custom' ? `${Number(width) || 0} px wide` : `${scale}×`}` : ''}`
+        : 'Every page → 1 file'
 
   const run = async () => {
     const { project, pageId } = useDoc.getState()
@@ -457,7 +467,11 @@ export function ExportDialog() {
                   </div>
                 </div>
               ) : (
-                <p className="t-secondary shrink-0 px-1.5 text-ink-2">Every frame on every page goes into one file.</p>
+                <p className="t-secondary shrink-0 px-1.5 text-ink-2">
+                  {format === 'tokens'
+                    ? 'Every design token (light and dark modes) goes into one W3C DTCG JSON file.'
+                    : 'Every frame on every page goes into one file.'}
+                </p>
               )}
             </section>
 

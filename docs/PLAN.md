@@ -128,11 +128,11 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 13 — Import and export
 
-- [ ] **Figma**: vendored decoder (D-020); clipboard `(figmeta)`/`(figma)` parsing; mapper per BUILD §11 table with per-node `exact/approximated/rasterized/failed`; honest import report (click → select); missing-font dialog; `.pen` and `.sketch` readers; Rust encoder port for Copy for Figma and `.fig` export
-- [ ] **Fidelity corpus** `evals/figma/` ≥ 20 files with Figma reference exports (D-021: needs the user's files or exports); pixel diff < 1%, ≥ 95% exact nodes; paste of a 1,000-node frame < 1.5 s — in CI
+- [x] **Figma**: vendored `open-pencil-fig` decoder (`src-tauri/crates/fig`, MIT; D-020, D-176); clipboard `(figmeta)`/`(figma)` parsing; mapper (`src-tauri/src/figma/map.rs`) with per-node `exact/approximated/rasterized/failed`; honest import report UI (`ImportReportDialog.tsx`, click → select) and missing-font swap dialog (`apply_font_swaps`); MCP `import_figma` (ask-first on paths) and `get_import_report`; `.pen` and `.sketch` readers (D-178); Rust Kiwi encoder (`encode.rs`) for Copy for Figma and `.fig` export (D-177; `e2e/figma.spec.ts`, `e2e/export.spec.ts`; live-verified in app and over MCP)
+- [x] **Fidelity corpus** `evals/figma/`: 22 `.fig` cases (6 real OpenPencil MIT `.fig` files + 16 feature/stress cases) + 6 `.pen`/`.sketch` peer fixtures (`src-tauri/tests/figma_corpus.rs` + `evals/figma/run.mjs`, wired in CI, D-179): 95.70% exact nodes (2,580/2,696, 0 failed), 1,000-node frame imports in 312 ms (< 1.5 s), live MCP `.fig` round-trip pixel diff 0.158% (< 1%)
 - [x] Share as one HTML file (Design Studio, D-145): a page or the whole project with frames, states and prototype links, openable offline in any browser (D-173)
-- [x] Export: PPTX, Storybook stories, PNG/JPG/WebP/AVIF 1–3× and custom, vector + combined PDF (glass regions rasterized), SVG, JSX + Tailwind, semantic HTML (with glass `@supports` fallback); Export dialog and `export` tool (D-173; e2e/export.spec.ts)
-- [x] Import: HTML paste, website import (ask first), images and SVG (D-174; `e2e/import.spec.ts`; live-verified in app and over MCP)
+- [x] Export: PPTX, Storybook stories, `.fig`, PNG/JPG/WebP/AVIF 1–3× and custom, vector + combined PDF (glass regions rasterized), SVG, JSX + Tailwind, semantic HTML (with glass `@supports` fallback); Export dialog, Copy for Figma, and `export` tool (D-173, D-177; e2e/export.spec.ts)
+- [x] Import: HTML paste, website import (ask first), images and SVG, `.fig`/`.pen`/`.sketch` picker & drop, Figma clipboard paste (D-174, D-176–D-178; `e2e/import.spec.ts`, `e2e/figma.spec.ts`; live-verified in app and over MCP; light-glass contrast & narrow `Segmented` polish D-180)
 
 ## Step 14 — Connect AI and onboarding
 
