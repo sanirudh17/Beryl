@@ -13,6 +13,8 @@ use beryl_core::scene::{BoxNode, Fill, Node, Scene, Shadow, TextRun};
 use sha1::{Digest, Sha1};
 
 const FIG_VERSION: u32 = 102;
+/// The version a clipboard payload in Figma's own schema must carry for Figma to paste it.
+const CLIPBOARD_VERSION: u32 = 106;
 
 // Primitive Kiwi type codes (negative integers in binary schema).
 const K_BOOL: i32 = -1;
@@ -65,6 +67,7 @@ const D_COMPONENT_PROP_ASSIGNMENT: i32 = 38;
 const D_COMPONENT_PROP_DEF: i32 = 39;
 const D_SYMBOL_DATA: i32 = 40;
 const D_NODE_CHANGE: i32 = 41;
+const D_TEXT_ALIGN_H: i32 = 43;
 
 struct Writer {
     buf: Vec<u8>,
@@ -163,7 +166,7 @@ fn write_def(w: &mut Writer, name: &str, kind: u8, fields: &[(&str, i32, bool, u
 /// Builds the binary Kiwi schema for Beryl's `.fig` / clipboard output.
 fn encode_schema() -> Vec<u8> {
     let mut w = Writer::new();
-    w.varuint(43); // definitions count
+    w.varuint(44); // definitions count
 
     // 0: MessageType (enum = 0)
     write_def(&mut w, "MessageType", 0, &[("JOIN_START", 0, false, 0), ("NODE_CHANGES", 0, false, 1)]);
@@ -429,6 +432,7 @@ fn encode_schema() -> Vec<u8> {
             ("textData", D_TEXT_DATA, false, 53),
             ("letterSpacing", D_NUMBER, false, 54),
             ("textDecoration", D_TEXT_DECORATION, false, 55),
+            ("textAlignHorizontal", D_TEXT_ALIGN_H, false, 56),
             ("rectangleTopLeftCornerRadius", K_FLOAT, false, 60),
             ("rectangleTopRightCornerRadius", K_FLOAT, false, 61),
             ("rectangleBottomLeftCornerRadius", K_FLOAT, false, 62),
@@ -476,6 +480,9 @@ fn encode_schema() -> Vec<u8> {
         ],
     );
 
+    // 43: TextAlignHorizontal (enum)
+    write_def(&mut w, "TextAlignHorizontal", 0, &[("LEFT", 0, false, 0), ("CENTER", 0, false, 1), ("RIGHT", 0, false, 2), ("JUSTIFIED", 0, false, 3)]);
+
     w.buf
 }
 
@@ -520,6 +527,8 @@ struct FigText {
     size: f32,
     letter_spacing: Option<f32>,
     decoration: u32,
+    /// Figma TextAlignHorizontal: 0 left, 1 centre, 2 right.
+    align: u32,
 }
 
 struct FigStack {
@@ -567,7 +576,7 @@ impl EncodeCtx {
         let pos = fractional_pos(idx);
         match node {
             Node::Box(b) => self.push_box(b, parent, parent_origin, pos, false),
-            Node::Text(t) => self.push_text(t, parent, parent_origin, pos),
+            Node::Text(t) => self.push_text(t, parent, parent_origin, pos, 0),
             Node::Img(img) => {
                 let mut fills = Vec::new();
                 if let Some(src) = img.src.as_deref()
@@ -779,12 +788,30 @@ impl EncodeCtx {
             stack,
         });
 
-        for (i, kid) in b.kids.iter().enumerate() {
-            self.push_scene_node(kid, guid, (b.r.x, b.r.y), i);
+        // A paragraph arrives as one run per rendered line; Figma gets it back as one text layer.
+        let mut i = 0;
+        let mut order = 0;
+        while i < b.kids.len() {
+            if let Node::Text(first) = &b.kids[i] {
+                let mut lines = vec![first];
+                while let Some(Node::Text(next)) = b.kids.get(i + lines.len()) {
+                    if !continues_paragraph(lines[lines.len() - 1], next) {
+                        break;
+                    }
+                    lines.push(next);
+                }
+                i += lines.len();
+                let (merged, align) = merge_lines(&lines);
+                self.push_text(&merged, guid, (b.r.x, b.r.y), fractional_pos(order), align);
+            } else {
+                self.push_scene_node(&b.kids[i], guid, (b.r.x, b.r.y), order);
+                i += 1;
+            }
+            order += 1;
         }
     }
 
-    fn push_text(&mut self, t: &TextRun, parent: (u32, u32), parent_origin: (f64, f64), pos: String) {
+    fn push_text(&mut self, t: &TextRun, parent: (u32, u32), parent_origin: (f64, f64), pos: String, align: u32) {
         let guid = self.alloc_guid();
         let mut fills = Vec::new();
         if let Some(c) = parse_css_color(&t.color) {
@@ -827,10 +854,43 @@ impl EncodeCtx {
                 size: t.size.max(1.0) as f32,
                 letter_spacing: t.ls.map(|v| v as f32),
                 decoration: deco,
+                align,
             }),
             stack: None,
         });
     }
+}
+
+/// Whether `next` is the following line of the paragraph `prev` ends: same style, directly below.
+fn continues_paragraph(prev: &TextRun, next: &TextRun) -> bool {
+    let same = prev.family == next.family
+        && prev.size == next.size
+        && prev.weight == next.weight
+        && prev.italic == next.italic
+        && prev.color == next.color
+        && prev.ls == next.ls
+        && prev.deco == next.deco;
+    let gap = next.y - (prev.y + prev.h);
+    same && next.y > prev.y + prev.h * 0.5 && gap < prev.h * 0.75
+}
+
+/// One run spanning `lines`, joined with spaces so Figma rewraps it, and its alignment
+/// (0 left, 1 centre, 2 right) from where the lines' edges line up.
+fn merge_lines(lines: &[&TextRun]) -> (TextRun, u32) {
+    let first = lines[0];
+    if lines.len() == 1 {
+        return (first.clone(), 0);
+    }
+    let left = lines.iter().map(|l| l.x).fold(f64::MAX, f64::min);
+    let right = lines.iter().map(|l| l.x + l.w).fold(f64::MIN, f64::max);
+    let bottom = lines.iter().map(|l| l.y + l.h).fold(f64::MIN, f64::max);
+    let lefts_line_up = lines.iter().all(|l| (l.x - left).abs() < 1.0);
+    let rights_line_up = lines.iter().all(|l| (l.x + l.w - right).abs() < 1.0);
+    let align = if lefts_line_up { 0 } else if rights_line_up { 2 } else { 1 };
+    let text = lines.iter().map(|l| l.text.trim_end()).collect::<Vec<_>>().join(" ");
+    // A little extra width so Figma's metrics do not wrap the longest line early.
+    let run = TextRun { text, x: left, y: first.y, w: right - left + 2.0, h: bottom - first.y, ..first.clone() };
+    (run, align)
 }
 
 fn write_paint(w: &mut Writer, p: &FigPaint) {
@@ -959,6 +1019,9 @@ fn write_node(w: &mut Writer, n: &FigNode) {
         if t.decoration != 0 {
             w.varuint(55); w.varuint(t.decoration);
         }
+        if t.align != 0 {
+            w.varuint(56); w.varuint(t.align);
+        }
     }
     if let Some(st) = &n.stack {
         w.varuint(70); w.varuint(st.mode);
@@ -1000,12 +1063,27 @@ fn encode_canvas(ctx: &EncodeCtx, paste_id: Option<i32>) -> Vec<u8> {
     }
     msg.byte(0);
 
-    let schema_deflated = miniz_oxide::deflate::compress_to_vec(&schema, 6);
-    let msg_deflated = miniz_oxide::deflate::compress_to_vec(&msg.buf, 6);
+    // Figma's paste reads only its own field ids (a .fig carries its schema and is read by name),
+    // so the clipboard message is re-encoded with Figma's schema and the version it pastes from.
+    let mut version = FIG_VERSION;
+    let mut schema_deflated = miniz_oxide::deflate::compress_to_vec(&schema, 6);
+    let mut body = msg.buf;
+    if paste_id.is_some() {
+        let ours = open_pencil_fig::kiwi::Schema::parse(&schema).expect("Beryl's schema parses");
+        match super::kiwi_write::transcode(&ours, super::kiwi_write::figma_schema(), "Message", &body) {
+            Ok(figma) => {
+                body = figma;
+                schema_deflated = super::kiwi_write::FIGMA_SCHEMA_DEFLATED.to_vec();
+                version = CLIPBOARD_VERSION;
+            }
+            Err(e) => tracing::warn!("Copy for Figma kept Beryl's schema: {e}"),
+        }
+    }
+    let msg_deflated = miniz_oxide::deflate::compress_to_vec(&body, 6);
 
     let mut out = Vec::with_capacity(20 + schema_deflated.len() + msg_deflated.len());
     out.extend_from_slice(b"fig-kiwi");
-    out.extend_from_slice(&FIG_VERSION.to_le_bytes());
+    out.extend_from_slice(&version.to_le_bytes());
     out.extend_from_slice(&(schema_deflated.len() as u32).to_le_bytes());
     out.extend_from_slice(&schema_deflated);
     out.extend_from_slice(&(msg_deflated.len() as u32).to_le_bytes());
@@ -1330,6 +1408,25 @@ mod tests {
         let clip = parse_clipboard_html(&html).unwrap();
         let clip_doc = Document::open(&clip.bytes).unwrap();
         assert_eq!(clip_doc.index.pages.len(), 1);
+        // Figma pastes only its own schema: the message was re-encoded, not left in Beryl's.
+        assert_eq!(clip_doc.version, CLIPBOARD_VERSION);
+        assert_eq!(&clip.bytes[16..16 + 8], &super::super::kiwi_write::FIGMA_SCHEMA_DEFLATED[..8]);
+    }
+
+    #[test]
+    fn a_wrapped_paragraph_becomes_one_text_layer_with_its_alignment() {
+        let line = |text: &str, x: f64, y: f64, w: f64| TextRun { text: text.into(), x, y, w, h: 20.0, size: 16.0, family: "Inter".into(), weight: 400.0, color: "#000".into(), ..Default::default() };
+        let right = [line("Right-aligned body copy", 0.0, 0.0, 200.0), line("wraps here.", 120.0, 22.0, 80.0)];
+        assert!(continues_paragraph(&right[0], &right[1]));
+        let (run, align) = merge_lines(&[&right[0], &right[1]]);
+        assert_eq!((run.text.as_str(), align, run.h), ("Right-aligned body copy wraps here.", 2, 42.0));
+        let centred = [line("Centred two-line", 30.0, 0.0, 140.0), line("headline", 60.0, 22.0, 80.0)];
+        assert_eq!(merge_lines(&[&centred[0], &centred[1]]).1, 1);
+        let heading = line("Title", 0.0, 0.0, 60.0);
+        let far = line("Next block", 0.0, 80.0, 90.0);
+        assert!(!continues_paragraph(&heading, &far));
+        let bold = TextRun { weight: 700.0, ..line("Bold", 0.0, 22.0, 40.0) };
+        assert!(!continues_paragraph(&heading, &bold));
     }
 
     #[test]

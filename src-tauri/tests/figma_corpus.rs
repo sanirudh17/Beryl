@@ -441,7 +441,7 @@ fn figma_fidelity_corpus_meets_targets() {
     if std::env::var_os("BERYL_GENERATE_FIGMA_CORPUS").is_some() {
         std::fs::create_dir_all(&dir).unwrap();
         for (filename, frames) in build_synthetic_cases() {
-            let bytes = encode::encode_fig_archive(&frames).unwrap();
+            let bytes = encode::encode_fig_archive(&frames, None).unwrap();
             std::fs::write(dir.join(filename), bytes).unwrap();
         }
     }

@@ -9,6 +9,7 @@
 //! - Peers: `pen.rs` reads pen.dev `.pen` JSON; `sketch.rs` reads `.sketch` zip archives.
 
 pub mod encode;
+mod kiwi_write;
 pub mod map;
 pub mod pen;
 pub mod report;

@@ -91,6 +91,8 @@ OpenPencil — https://github.com/open-pencil/open-pencil — MIT
   Vendored (step 13): `open-pencil-fig` crate (packages/fig/crate, MIT, licence in
   LICENSES/MIT-open-pencil.txt) into src-tauri/crates/fig/, plus Kiwi encoder and `.pen`/`.sketch`
   readers ported to Rust in src-tauri/src/figma/ and src-tauri/src/import.rs.
+  Embedded: Figma's Kiwi schema as OpenPencil compiles it (packages/kiwi/src/fig/schema/fig.kiwi),
+  in src-tauri/src/figma/figma-schema.kiwi.deflate, used to write Copy for Figma payloads.
 
 ibelick/skills — https://github.com/ibelick/skills — MIT
   Copyright (c) 2026 Julien Thibeaut. MIT; full text in LICENSES/MIT-ibelick-skills.txt.

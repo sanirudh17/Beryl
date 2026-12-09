@@ -204,6 +204,9 @@ pub fn import_fig_bytes(
         materials: Vec::new(),
         id_counter: 0,
         id_prefix: short_id_prefix(),
+        var_tokens: HashMap::new(),
+        plain_components: 0,
+        detached_instances: 0,
     };
 
     // 1. Extract Figma variables & colour/text styles into Beryl tokens.
@@ -325,6 +328,18 @@ pub fn import_fig_bytes(
         }
     }
 
+    if ctx.plain_components + ctx.detached_instances > 0 {
+        let plural = |n: u32, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        ctx.warnings.insert(
+            0,
+            format!(
+                "Components are not linked yet: {} and {} came in as plain frames that look the same; variants and component properties were dropped.",
+                plural(ctx.plain_components, "main component", "main components"),
+                plural(ctx.detached_instances, "instance", "instances"),
+            ),
+        );
+    }
+
     let (mut exact, mut approximated, mut rasterized, mut failed) = (0u32, 0u32, 0u32, 0u32);
     for r in &ctx.reports {
         match r.status {
@@ -435,9 +450,31 @@ struct MapCtx<'a> {
     materials: Vec<PendingMaterial>,
     id_counter: u32,
     id_prefix: String,
+    /// Token names of the file's colour variables, by the variable's packed GUID.
+    var_tokens: HashMap<u64, String>,
+    /// Main components and instances placed as plain frames (Beryl does not link them yet).
+    plain_components: u32,
+    detached_instances: u32,
 }
 
 impl<'a> MapCtx<'a> {
+    /// A solid paint's colour: `var(--token)` when it is bound to an imported variable.
+    fn paint_color(&self, p: &Paint, c: &Color) -> String {
+        let opacity = p.opacity.unwrap_or(1.0);
+        let token = p
+            .color_var
+            .as_ref()
+            .and_then(|v| v.value.as_ref())
+            .and_then(|v| v.alias.as_ref())
+            .and_then(|a| a.guid.as_ref())
+            .and_then(|g| self.var_tokens.get(&g.packed()));
+        match token {
+            Some(t) if opacity >= 0.999 => format!("var(--{t})"),
+            Some(t) => format!("color-mix(in srgb, var(--{t}) {}%, transparent)", fmt_num(opacity * 100.0)),
+            None => fmt_color(c, opacity),
+        }
+    }
+
     fn next_id(&mut self) -> String {
         self.id_counter += 1;
         // 8-char stable unique id (`f` + 3 hex from prefix + 4 hex counter).
@@ -611,6 +648,11 @@ fn import_variables_and_styles(
                 }
             }
             if let Some(light_val) = light {
+                if matches!(resolved, Some(VariableResolvedDataType::Color))
+                    && let Some(g) = nc.guid()
+                {
+                    ctx.var_tokens.insert(g.packed(), slug.clone());
+                }
                 let kind = match resolved {
                     Some(VariableResolvedDataType::Color) => TokenKind::Color,
                     Some(VariableResolvedDataType::Float) => TokenKind::Dimension,
@@ -747,6 +789,9 @@ fn place_top_frame(
     let src_id = occ_guid(expansion, occ);
     let mut frame_styles: Vec<(String, Option<String>)> = Vec::new();
     let mut approx_reasons: Vec<String> = Vec::new();
+    if nc.r#type() == Some(&NodeType::Symbol) {
+        ctx.plain_components += 1;
+    }
 
     // Frame root styles (fills, strokes, radius, effects, layout, overflow).
     frame_styles.push(("box-sizing".into(), Some("border-box".into())));
@@ -963,6 +1008,13 @@ fn emit_occurrence(
     // Ellipse without custom vector blob: clean 50% rounded div.
     if ty == NodeType::Ellipse {
         styles.push(("border-radius".into(), Some("9999px".into())));
+    }
+
+    // Counted for the report: the copy looks the same, but the link to its component is lost.
+    match ty {
+        NodeType::Symbol => ctx.plain_components += 1,
+        NodeType::Instance => ctx.detached_instances += 1,
+        _ => {}
     }
 
     // Container / Frame / Group / Instance / Rectangle / RoundedRectangle / Section / Symbol.
@@ -1282,7 +1334,7 @@ fn collect_visual_styles(
         let visible: Vec<&Paint> = paints.iter().filter(|p| p.visible != Some(false)).collect();
         if visible.len() == 1 && visible[0].r#type == Some(PaintType::Solid) {
             if let Some(c) = &visible[0].color {
-                styles.push(("background-color".into(), Some(fmt_color(c, visible[0].opacity.unwrap_or(1.0)))));
+                styles.push(("background-color".into(), Some(ctx.paint_color(visible[0], c))));
             }
         } else if !visible.is_empty() {
             let mut layers = Vec::new();
@@ -1334,7 +1386,7 @@ fn collect_visual_styles(
         && p.r#type == Some(PaintType::Solid)
         && let Some(c) = &p.color
     {
-        let col = fmt_color(c, p.opacity.unwrap_or(1.0));
+        let col = ctx.paint_color(p, c);
         let dashed = nc.dash_pattern().is_some_and(|d| !d.is_empty());
         let line_style = if dashed { "dashed" } else { "solid" };
         let align = nc.stroke_align().cloned().unwrap_or(StrokeAlign::Inside);
@@ -1558,7 +1610,7 @@ fn build_text_html(
         if p.r#type == Some(PaintType::Solid)
             && let Some(c) = &p.color
         {
-            styles.push(("color".into(), Some(fmt_color(c, p.opacity.unwrap_or(1.0)))));
+            styles.push(("color".into(), Some(ctx.paint_color(p, c))));
         } else if matches!(p.r#type, Some(PaintType::GradientLinear | PaintType::GradientRadial)) {
             let mut dummy_sz = None;
             let mut dummy_rep = None;
@@ -1732,7 +1784,7 @@ fn build_rich_text_inner(
                 && let Some(p) = paints.iter().find(|p| p.visible != Some(false) && p.r#type == Some(PaintType::Solid))
                 && let Some(c) = &p.color
             {
-                rs.push(("color".into(), Some(fmt_color(c, p.opacity.unwrap_or(1.0)))));
+                rs.push(("color".into(), Some(ctx.paint_color(p, c))));
             }
             if let Some(td) = ov.text_decoration() {
                 match td {
@@ -1781,7 +1833,7 @@ fn build_vector_svg(
         .fill_paints()
         .and_then(|ps| ps.iter().find(|p| p.visible != Some(false)))
         .and_then(|p| match p.r#type {
-            Some(PaintType::Solid) => p.color.as_ref().map(|c| fmt_color(c, p.opacity.unwrap_or(1.0))),
+            Some(PaintType::Solid) => p.color.as_ref().map(|c| ctx.paint_color(p, c)),
             Some(_) => {
                 approx.push("gradient vector fill approximated with first stop".into());
                 p.stops.as_deref().and_then(|s| s.first()).map(|s| fmt_color(&s.color, p.opacity.unwrap_or(1.0)))
@@ -1793,7 +1845,7 @@ fn build_vector_svg(
     let stroke_color = nc
         .stroke_paints()
         .and_then(|ps| ps.iter().find(|p| p.visible != Some(false)))
-        .and_then(|p| p.color.as_ref().map(|c| fmt_color(c, p.opacity.unwrap_or(1.0))));
+        .and_then(|p| p.color.as_ref().map(|c| ctx.paint_color(p, c)));
 
     if let Some(geom) = nc.fill_geometry() {
         for p in geom {
