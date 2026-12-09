@@ -12,7 +12,7 @@ import { useDoc } from '../doc/store'
 import { layerName } from '../doc/types'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
-import { Button, IconButton, Segmented } from '../ui/kit'
+import { Button, cx, IconButton, radioKeys, Segmented } from '../ui/kit'
 import { isRemoved, pinWorld } from './ReviewLayer'
 import { sendComments } from './send'
 import { type Comment, type Filter, STATUS_LABEL, useReview } from './store'
@@ -108,39 +108,65 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
   }, [panel, cursor])
 
   if (!panel) return null
+  const open = comments.filter((c) => c.status !== 'resolved').length
   return (
     <aside
       aria-label="Review"
       data-review-panel
       onPointerDown={(e) => e.stopPropagation()}
       style={{ right: right + 12 }}
-      className="absolute top-14 z-30 flex max-h-[calc(100%-80px)] w-[360px] flex-col rounded-[12px] bg-surface text-ink shadow-[0_0_0_1px_var(--hairline),0_12px_40px_rgb(0_0_0/0.18)]"
+      className="pop glass-pop absolute top-14 z-30 flex max-h-[calc(100%-80px)] w-[340px] flex-col rounded-[14px] bg-surface text-ink shadow-[0_0_0_1px_var(--hairline),0_16px_40px_rgb(0_0_0/0.16)]"
     >
-      <div className="flex items-center gap-2 px-3 pt-3">
+      <div className="flex h-12 items-center gap-2 pr-2 pl-4">
         <span className="text-[13px] font-semibold">Review</span>
-        <span className="text-[11.5px] text-ink-3">J / K to move, Enter to open</span>
+        <span className="t-secondary text-ink-3 tabular-nums">{open} open</span>
         <span className="flex-1" />
-        <IconButton icon={I.close} label="Close review" onClick={() => useReview.getState().set({ panel: false })} />
-      </div>
-      <div className="px-3 py-2">
-        <Segmented
-          label="Filter"
-          value={filter}
-          options={FILTERS}
-          onChange={(v) => {
-            useReview.getState().set({ filter: v })
-            setCursor(0)
+        <IconButton
+          icon={I.copy}
+          label="Copy the review as Markdown"
+          onClick={async () => {
+            const md = await markdown()
+            await navigator.clipboard.writeText(md).catch(() => {})
+            setNote('Copied the review as Markdown.')
           }}
         />
+        <IconButton icon={I.close} label="Close review" onClick={() => useReview.getState().set({ panel: false })} />
       </div>
-      <ul className="min-h-0 flex-1 overflow-auto px-1.5" aria-label="Comments">
+      <div role="radiogroup" aria-label="Filter" className="flex items-center gap-0.5 px-3 pb-2" onKeyDown={radioKeys}>
+        {FILTERS.map((f) => (
+          // biome-ignore lint/a11y/useSemanticElements: a styled radio
+          <button
+            key={f.value}
+            type="button"
+            role="radio"
+            aria-checked={filter === f.value}
+            tabIndex={filter === f.value ? 0 : -1}
+            onClick={() => {
+              useReview.getState().set({ filter: f.value })
+              setCursor(0)
+            }}
+            className={cx(
+              'flex h-7 items-center rounded-[7px] px-2 text-[12px] font-medium transition-colors motion',
+              filter === f.value ? 'bg-[var(--press)] text-ink' : 'text-ink-3 hover:bg-[var(--hover)] hover:text-ink',
+            )}
+          >
+            <span className="cap">{f.label}</span>
+          </button>
+        ))}
+      </div>
+      <ul
+        className="min-h-0 flex-1 overflow-auto border-t border-[var(--hairline)] p-1.5"
+        aria-label="Comments"
+        title="J and K move, Enter opens"
+      >
         {list.length === 0 && (
-          <li className="px-2 py-6 text-center text-[12px] text-ink-3">
-            No comments here. Press C and click a layer to write one.
+          <li className="px-4 py-8 text-center text-[12px] leading-[18px] text-ink-3">
+            Nothing here. Press C and click a layer to leave a comment.
           </li>
         )}
         {list.map((c, i) => {
           const n = useDoc.getState().nodes.get(c.anchor.node ?? c.anchor.frame)
+          const quiet = c.status === 'resolved'
           return (
             <li key={c.id}>
               <button
@@ -150,16 +176,28 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
                   setCursor(i)
                   jumpTo(c)
                 }}
-                className={`flex w-full gap-2 rounded-[8px] px-2 py-2 text-left ${i === cursor ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
+                className={cx(
+                  'flex w-full items-start gap-2.5 rounded-[9px] px-2.5 py-2.5 text-left transition-colors motion',
+                  i === cursor ? 'bg-[var(--press)]' : 'hover:bg-[var(--hover)]',
+                )}
               >
-                <span className="mt-px text-[12px] font-semibold tabular-nums">{c.number}</span>
+                <span
+                  aria-hidden
+                  data-quiet={quiet || undefined}
+                  className="review-pin mt-px grid size-5 shrink-0 place-items-center rounded-full text-[10.5px] font-semibold tabular-nums"
+                >
+                  {c.number}
+                </span>
                 <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-[12.5px] leading-[17px]">{c.text}</span>
-                  <span className="mt-0.5 block truncate text-[11px] text-ink-3">
-                    {STATUS_LABEL[c.status] ?? c.status} · {n ? layerName(n) : 'Layer removed'}
-                    {c.page !== pageId ? ' · other page' : ''}
-                    {isRemoved(c) ? ' · removed' : ''}
-                    {c.handoff ? ' · hand-off' : ''}
+                  <span className={cx('line-clamp-2 text-[12.5px] leading-[17px]', quiet && 'text-ink-3 line-through')}>
+                    {c.text}
+                  </span>
+                  <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-ink-3">
+                    <span className="truncate">{n ? layerName(n) : 'Layer removed'}</span>
+                    {c.status !== 'open' && <span className="shrink-0">· {STATUS_LABEL[c.status] ?? c.status}</span>}
+                    {c.page !== pageId && <span className="shrink-0">· other page</span>}
+                    {isRemoved(c) && <span className="shrink-0">· removed</span>}
+                    {c.handoff && <span className="review-tag shrink-0 rounded-[4px] px-1">hand-off</span>}
                   </span>
                 </span>
               </button>
@@ -167,11 +205,23 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
           )
         })}
       </ul>
-      {note && <p className="px-3 pt-2 text-[11.5px] text-ink-3">{note}</p>}
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--hairline)] px-3 py-2.5">
+      {note && <p className="t-secondary px-4 pt-2 text-ink-2">{note}</p>}
+      <div className="flex items-center gap-2 border-t border-[var(--hairline)] px-3 py-2.5">
+        <Segmented
+          label="How to send"
+          size="sm"
+          value={mode}
+          options={[
+            { value: 'sequential', label: 'In order' },
+            { value: 'fanout', label: 'In parallel' },
+          ]}
+          onChange={setMode}
+        />
+        <span className="flex-1" />
         <Button
           size="sm"
           variant="accent"
+          icon={I.send}
           disabled={!unsent.length}
           onClick={async () =>
             setNote(
@@ -182,27 +232,7 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
             )
           }
         >
-          Send {unsent.length} {unsent.length === 1 ? 'comment' : 'comments'}
-        </Button>
-        <Segmented
-          label="How to send"
-          value={mode}
-          options={[
-            { value: 'sequential', label: 'In order' },
-            { value: 'fanout', label: 'In parallel' },
-          ]}
-          onChange={setMode}
-        />
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={async () => {
-            const md = await markdown()
-            await navigator.clipboard.writeText(md).catch(() => {})
-            setNote('Copied the review as Markdown.')
-          }}
-        >
-          Copy as Markdown
+          {unsent.length ? `Send ${unsent.length} to agent` : 'Nothing to send'}
         </Button>
       </div>
     </aside>

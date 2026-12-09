@@ -11,15 +11,49 @@ import { useSel } from '../canvas/selection'
 import { BRIEF_TEMPLATE, changeMemory, memoryApi, type Rule, type StyleGuide, useProjectMemory } from '../design/memory'
 import { useDoc } from '../doc/store'
 import { I } from '../ui/icons'
-import { Button, cx, IconButton } from '../ui/kit'
+import { Button, cx, IconButton, Switch } from '../ui/kit'
 import { Section } from './fields'
 
 const area =
   'w-full resize-none rounded-control bg-surface-2 px-2.5 py-2 text-[12.5px] leading-[19px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none placeholder:text-ink-3 focus:shadow-[inset_0_0_0_1px_var(--selection)]'
-const input =
-  'h-7 w-full min-w-0 rounded-control bg-surface-2 px-2 text-[12px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none placeholder:text-ink-3 focus:shadow-[inset_0_0_0_1px_var(--selection)]'
 
 const errorText = (e: unknown) => String(e instanceof Error ? e.message : e)
+
+/** A quiet "add" row: a plus, then a field that shows its edge on hover and focus. */
+function AddField({
+  label,
+  placeholder,
+  value,
+  onChange,
+  onSubmit,
+}: {
+  label: string
+  placeholder: string
+  value: string
+  onChange: (v: string) => void
+  onSubmit: () => void
+}) {
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (value.trim()) onSubmit()
+      }}
+    >
+      <label className="add-field -mx-2 flex h-8 items-center gap-2 rounded-control px-2 text-ink-3">
+        <I.plus size={13} className="shrink-0" />
+        <input
+          className="h-full min-w-0 flex-1 bg-transparent text-[12px] text-ink outline-none placeholder:text-ink-3"
+          aria-label={label}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        {value.trim() && <span className="t-secondary shrink-0 text-ink-3">Enter</span>}
+      </label>
+    </form>
+  )
+}
 
 /** A textarea that grows with its text, up to `max` px. */
 function Grow({
@@ -77,10 +111,13 @@ function BriefEditor({ project, text, by }: { project: string; text: string; by:
   const value = draft ?? text
   if (!value.trim() && draft === null)
     return (
-      <div className="flex flex-col items-start gap-2">
-        <p className="text-[12px] leading-[18px] text-ink-3">
-          Goals, audience, assumptions, decisions and open questions. Every agent reads its first goal on each turn.
-        </p>
+      <div className="brief-empty flex flex-col items-start gap-3 rounded-[10px] p-3">
+        <div>
+          <p className="text-[12.5px] font-medium text-ink">What is this project for?</p>
+          <p className="mt-0.5 text-[11.5px] leading-[16px] text-ink-3">
+            Goals, audience and open questions. Every agent reads it each turn.
+          </p>
+        </div>
         <Button size="sm" variant="secondary" icon={I.plus} onClick={() => setDraft(BRIEF_TEMPLATE)}>
           Start a brief
         </Button>
@@ -187,8 +224,8 @@ function RulesSection({ project, rules }: { project: string; rules: Rule[] }) {
           <Proposal key={r.id} project={project} rule={r} />
         ))}
         {approved.length === 0 && proposed.length === 0 && (
-          <p className="text-[12px] leading-[18px] text-ink-3">
-            Rules every agent follows. Beryl proposes them from feedback you repeat; you approve them.
+          <p className="text-[11.5px] leading-[16px] text-ink-3">
+            Every agent follows these. Beryl suggests them from feedback you repeat.
           </p>
         )}
         {approved.length > 0 && (
@@ -211,21 +248,15 @@ function RulesSection({ project, rules }: { project: string; rules: Rule[] }) {
             ))}
           </ol>
         )}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!adding.trim()) return
+        <AddField
+          label="Add a rule"
+          placeholder="Add a rule"
+          value={adding}
+          onChange={setAdding}
+          onSubmit={() =>
             void changeMemory(project, () => memoryApi.addRule(project, adding)).then(() => setAdding(''))
-          }}
-        >
-          <input
-            className={input}
-            aria-label="Add a rule"
-            placeholder="Add a rule: “Never pure black text”"
-            value={adding}
-            onChange={(e) => setAdding(e.target.value)}
-          />
-        </form>
+          }
+        />
         {note && <p className="text-[11px] text-ink-3">{note}</p>}
       </div>
     </Section>
@@ -252,25 +283,11 @@ function GuideRow({ project, guide }: { project: string; guide: StyleGuide }) {
           />
           <span className="truncate">{guide.name}</span>
         </button>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={guide.active}
-          aria-label={`${guide.name}: in every agent's context`}
-          onClick={() => save({ active: !guide.active })}
-          className={cx(
-            'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors motion',
-            guide.active ? 'bg-accent' : 'bg-[var(--hairline)]',
-          )}
-        >
-          <span
-            aria-hidden
-            className={cx(
-              'size-3 rounded-full bg-white shadow-sm transition-transform motion',
-              guide.active && 'translate-x-3',
-            )}
-          />
-        </button>
+        <Switch
+          label={`${guide.name}: in every agent's context`}
+          checked={guide.active}
+          onChange={(v) => save({ active: v })}
+        />
       </div>
       {open && (
         <div className="flex flex-col gap-1.5">
@@ -306,7 +323,7 @@ export function BriefPanel() {
   return (
     <div className="min-h-0 flex-1 overflow-auto" data-brief-panel>
       <section className="px-4 pt-4 pb-5">
-        <h3 className="t-label mb-3 text-ink">Brief</h3>
+        <h3 className="t-label mb-3 flex h-5 items-center text-ink">Brief</h3>
         <BriefEditor project={project} text={mem.brief.text} by={mem.brief.by} />
       </section>
       <RulesSection project={project} rules={mem.rules} />
@@ -334,7 +351,9 @@ export function BriefPanel() {
             ))}
           </div>
         ) : (
-          <p className="text-[12px] leading-[18px] text-ink-3">Named brand rules. Active guides reach every agent.</p>
+          <p className="text-[11.5px] leading-[16px] text-ink-3">
+            Named brand rules. Switched-on guides reach every agent.
+          </p>
         )}
       </Section>
       <Section title="Pinned references" count={mem.pins.length}>
@@ -368,8 +387,8 @@ export function BriefPanel() {
             ))}
           </div>
         ) : (
-          <p className="text-[12px] leading-[18px] text-ink-3">
-            Pin a frame from the inspector as “more like this”; agents study it first.
+          <p className="text-[11.5px] leading-[16px] text-ink-3">
+            Pin a frame as “more like this”; agents study it first.
           </p>
         )}
       </Section>
@@ -396,24 +415,19 @@ export function BriefPanel() {
               />
             </div>
           ))}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
+          <AddField
+            label="Record a decision"
+            placeholder="Record a decision"
+            value={decision}
+            onChange={setDecision}
+            onSubmit={() => {
               const [what, ...why] = decision.split(/\s+because\s+/i)
               if (!what?.trim()) return
               void changeMemory(project, () => memoryApi.decide(project, what, why.join(' because ') || null)).then(
                 () => setDecision(''),
               )
             }}
-          >
-            <input
-              className={input}
-              aria-label="Record a decision"
-              placeholder="Record a decision: “Serif headings because…”"
-              value={decision}
-              onChange={(e) => setDecision(e.target.value)}
-            />
-          </form>
+          />
         </div>
       </Section>
     </div>

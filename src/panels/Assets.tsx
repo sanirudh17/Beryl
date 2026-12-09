@@ -16,7 +16,7 @@ import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
 import { inTauri, useSettings } from '../state/settings'
 import { I } from '../ui/icons'
-import { cx, Segmented } from '../ui/kit'
+import { cx, radioKeys, Segmented } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
 import { placeComponent } from './ComponentPanel'
 
@@ -232,109 +232,46 @@ export function Assets() {
 
   const kitById = useMemo(() => new Map(kits.map((k) => [k.id, k])), [kits])
 
+  // Kits grouped by their kit, in list order.
+  const kitGroups = useMemo(() => {
+    const m = new Map<string, DesignPatternMeta[]>()
+    for (const p of filteredPatterns) m.set(p.kitId, [...(m.get(p.kitId) ?? []), p])
+    return [...m]
+  }, [filteredPatterns])
+
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-1.5 px-2 pb-2">
-        <div className="flex-1">
-          <Segmented
-            label="Asset library"
-            size="sm"
-            stretch
-            value={view}
-            onChange={(v) => setView(v as 'components' | 'kits' | 'grounds')}
-            options={[
-              { value: 'components', label: 'Components' },
-              { value: 'kits', label: 'Kits' },
-              { value: 'grounds', label: 'Grounds' },
-            ]}
-          />
+    <div className="flex h-full flex-col" data-assets>
+      <div className="space-y-3 px-3 pt-1 pb-3">
+        <div role="radiogroup" aria-label="Asset library" className="flex items-center gap-1" onKeyDown={radioKeys}>
+          {(
+            [
+              ['components', 'Components'],
+              ['kits', 'Kits'],
+              ['grounds', 'Grounds'],
+            ] as const
+          ).map(([v, label]) => (
+            // biome-ignore lint/a11y/useSemanticElements: a styled radio
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={view === v}
+              tabIndex={view === v ? 0 : -1}
+              onClick={() => setView(v)}
+              className={cx(
+                'flex h-7 items-center rounded-[7px] px-2.5 text-[12px] font-medium transition-colors motion',
+                view === v ? 'bg-[var(--press)] text-ink' : 'text-ink-3 hover:bg-[var(--hover)] hover:text-ink',
+              )}
+            >
+              <span className="cap">{label}</span>
+            </button>
+          ))}
         </div>
-        {view === 'kits' && (
-          <button
-            type="button"
-            onClick={() => setThemeMode((t) => (t === 'dark' ? 'light' : 'dark'))}
-            title={`Insert ${themeMode} blueprints`}
-            aria-label={`Blueprint theme: ${themeMode}`}
-            className="flex h-7 items-center gap-1 rounded-control bg-surface-2 px-2 text-[11px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:text-ink"
-          >
-            {themeMode === 'dark' ? <I.moon size={12} /> : <I.sun size={12} />}
-            <span className="capitalize">{themeMode}</span>
-          </button>
-        )}
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
-        {view === 'components' ? (
-          <ComponentAssets components={components} query={query} />
-        ) : view === 'kits' ? (
-          filteredPatterns.length === 0 ? (
-            <p className="px-2 py-6 text-center text-[12px] text-ink-3">No patterns match “{query}”.</p>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {filteredPatterns.map((pat) => {
-                const kit = kitById.get(pat.kitId)
-                return (
-                  <button
-                    key={pat.id}
-                    type="button"
-                    disabled={busyId === pat.id}
-                    onClick={() => void insertPattern(pat)}
-                    className="group flex flex-col gap-1 rounded-[9px] bg-surface-2 p-2.5 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-50"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[12px] font-medium text-ink">{pat.name}</span>
-                      <I.plus
-                        size={13}
-                        className="shrink-0 text-ink-3 transition-colors motion group-hover:text-accent"
-                      />
-                    </div>
-                    <p className="line-clamp-2 text-[11px] leading-[15px] text-ink-3">{pat.summary}</p>
-                    <div className="mt-0.5 flex items-center justify-between gap-2 text-[10.5px] text-ink-3">
-                      <span className="truncate">{kit?.name ?? pat.kitId}</span>
-                      <span className="t-num shrink-0 font-mono">
-                        {Math.round(pat.defaultWidth ?? 0)}×{Math.round(pat.defaultHeight ?? 0)}
-                      </span>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-          )
-        ) : (
-          <div className="grid grid-cols-2 gap-1.5">
-            {filteredGrounds.map((bg) => (
-              <button
-                key={bg.id}
-                type="button"
-                disabled={busyId === bg.id}
-                onClick={() => void applyGround(bg)}
-                className="group flex flex-col overflow-hidden rounded-[9px] bg-surface-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-50"
-              >
-                <span
-                  className="block h-14 w-full border-b border-hairline"
-                  style={{ background: bg.css }}
-                  aria-hidden
-                />
-                <span className="px-2 py-1.5">
-                  <span className="block truncate text-[11.5px] font-medium text-ink">{bg.name}</span>
-                  <span className={cx('block text-[10px] text-ink-3 capitalize')}>{bg.mood}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="p-2">
-        <label className="flex h-8 items-center gap-2 rounded-control bg-surface-2 px-2.5 text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
-          <I.search size={14} />
+        <label className="assets-search flex h-8 items-center gap-2 rounded-control px-2.5 text-ink-3">
+          <I.search size={14} className="shrink-0" />
           <input
             placeholder={
-              view === 'components'
-                ? 'Search components'
-                : view === 'kits'
-                  ? 'Search kits & patterns'
-                  : 'Filter backgrounds'
+              view === 'components' ? 'Search components' : view === 'kits' ? 'Search kits' : 'Search grounds'
             }
             aria-label="Search assets"
             value={query}
@@ -342,6 +279,80 @@ export function Assets() {
             className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
           />
         </label>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-auto px-3 pb-4">
+        {view === 'components' ? (
+          <ComponentAssets components={components} query={query} />
+        ) : view === 'kits' ? (
+          <div data-kits>
+            <div className="flex items-center justify-between gap-2 pb-1 pl-2">
+              <span className="t-secondary text-ink-3">Insert in</span>
+              <Segmented<'light' | 'dark'>
+                label="Blueprint theme"
+                size="sm"
+                value={themeMode}
+                onChange={setThemeMode}
+                options={[
+                  { value: 'light', label: '', icon: I.sun, title: 'Light' },
+                  { value: 'dark', label: '', icon: I.moon, title: 'Dark' },
+                ]}
+              />
+            </div>
+            {kitGroups.length === 0 ? (
+              <p className="px-2 py-6 text-center text-[12px] text-ink-3">No kits match “{query}”.</p>
+            ) : (
+              kitGroups.map(([kitId, list]) => (
+                <div key={kitId} className="mt-4">
+                  <p className="t-label truncate px-2 pb-1.5 text-ink-3">{kitById.get(kitId)?.name ?? kitId}</p>
+                  <ul>
+                    {list.map((pat) => (
+                      <li key={pat.id}>
+                        <button
+                          type="button"
+                          disabled={busyId === pat.id}
+                          onClick={() => void insertPattern(pat)}
+                          title={pat.summary}
+                          className="group flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-left transition-colors motion hover:bg-[var(--hover)] active:bg-[var(--press)] disabled:opacity-50"
+                        >
+                          <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{pat.name}</span>
+                          <span className="t-num shrink-0 font-mono text-[10.5px] text-ink-3 group-hover:hidden">
+                            {Math.round(pat.defaultWidth ?? 0)}×{Math.round(pat.defaultHeight ?? 0)}
+                          </span>
+                          <I.plus size={13} className="hidden shrink-0 text-accent group-hover:block" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            )}
+          </div>
+        ) : filteredGrounds.length === 0 ? (
+          <p className="px-2 py-6 text-center text-[12px] text-ink-3">No grounds match “{query}”.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            {filteredGrounds.map((bg) => (
+              <button
+                key={bg.id}
+                type="button"
+                disabled={busyId === bg.id}
+                onClick={() => void applyGround(bg)}
+                className="group flex flex-col gap-1.5 rounded-[10px] p-1 text-left transition-colors motion hover:bg-[var(--hover)] disabled:opacity-50"
+              >
+                <span
+                  className="block h-16 w-full rounded-[7px] shadow-[inset_0_0_0_1px_var(--hairline)] transition-transform motion group-active:scale-[0.98]"
+                  style={{ background: bg.css }}
+                  aria-hidden
+                />
+                <span className="block px-1 pb-0.5">
+                  <span className="block truncate text-[11.5px] font-medium text-ink">{bg.name}</span>
+                  <span className="block text-[10.5px] text-ink-3 capitalize">{bg.mood}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

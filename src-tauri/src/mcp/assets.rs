@@ -251,8 +251,24 @@ pub fn import_asset(
     attribution: Option<&str>,
     name: Option<&str>,
 ) -> Result<Value, String> {
-    let (mut bytes, ct) = load_source_bytes(source, MAX_ASSET_BYTES)?;
-    let (ext, mime) = detect_image_kind(&bytes, ct.as_deref())
+    let (bytes, ct) = load_source_bytes(source, MAX_ASSET_BYTES)?;
+    import_asset_bytes(project_dir, bytes, ct.as_deref(), source, license, attribution, name)
+}
+
+/// [`import_asset`] for bytes already in hand (a paste or a drop): `source` names where they came from.
+pub fn import_asset_bytes(
+    project_dir: &Path,
+    mut bytes: Vec<u8>,
+    content_type: Option<&str>,
+    source: &str,
+    license: Option<&str>,
+    attribution: Option<&str>,
+    name: Option<&str>,
+) -> Result<Value, String> {
+    if bytes.len() > MAX_ASSET_BYTES {
+        return Err(format!("the image is over {} MB", MAX_ASSET_BYTES / (1024 * 1024)));
+    }
+    let (ext, mime) = detect_image_kind(&bytes, content_type)
         .ok_or_else(|| "unsupported image format (expected PNG, JPG, WebP, GIF, AVIF or SVG)".to_owned())?;
 
     let mut dropped: Vec<String> = Vec::new();

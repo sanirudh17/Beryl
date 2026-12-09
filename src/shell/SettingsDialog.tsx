@@ -753,7 +753,10 @@ function Agents() {
         ) : (
           <Row label="Canvas bridge" hint="Listens on 127.0.0.1 only when the desktop app is running." />
         )}
-        <Row label="Online asset search" hint="Allow Iconify, svgl and Openverse lookups (no accounts or keys).">
+        <Row
+          label="Online asset search"
+          hint="Allow Iconify, svgl and Openverse lookups and web page import (no accounts or keys)."
+        >
           <Segmented
             label="Online asset search"
             size="sm"

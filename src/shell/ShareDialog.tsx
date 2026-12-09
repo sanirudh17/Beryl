@@ -301,7 +301,7 @@ function IdleShareView({ project }: { project: string }) {
             />
           </label>
           <div className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-medium text-ink-2">Default link access</span>
+            <span className="text-[11.5px] font-medium text-ink-2">Guests can</span>
             <Segmented
               size="sm"
               stretch
@@ -316,24 +316,30 @@ function IdleShareView({ project }: { project: string }) {
             />
           </div>
           <SwitchRow
-            label="Allow guests to save a copy"
-            hint="Off by default: your file stays on this computer."
+            label="Let guests save a copy"
+            hint="Off: the file stays on this computer."
             checked={allowSaveCopy}
             onChange={setAllowSaveCopy}
           />
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-medium text-ink-2">Relay server (optional)</span>
-            <input
-              aria-label="Relay server"
-              value={relayUrl}
-              onChange={(e) => setRelayUrl(e.target.value)}
-              placeholder="LAN only when blank · ws://host:8787/ws"
-              className="field h-8 px-2.5 font-mono text-[11.5px]"
-            />
-          </label>
-          <p className="flex items-start gap-1.5 text-[11px] leading-snug text-ink-3">
-            <I.lock size={12} className="mt-0.5 shrink-0" />
-            <span>End-to-end encrypted with XChaCha20-Poly1305. No account, no cloud storage.</span>
+          <details className="group" open={!!relayUrl || undefined}>
+            <summary className="t-secondary flex cursor-pointer list-none items-center gap-1 text-ink-2 hover:text-ink">
+              <I.chevronRight size={12} className="transition-transform motion group-open:rotate-90" />
+              Advanced
+            </summary>
+            <label className="mt-2 flex flex-col gap-1">
+              <span className="text-[11.5px] font-medium text-ink-2">Relay server</span>
+              <input
+                aria-label="Relay server"
+                value={relayUrl}
+                onChange={(e) => setRelayUrl(e.target.value)}
+                placeholder="Blank: this network only"
+                className="field h-8 px-2.5 font-mono text-[11.5px]"
+              />
+            </label>
+          </details>
+          <p className="flex items-center gap-1.5 text-[11px] text-ink-3">
+            <I.lock size={12} className="shrink-0" />
+            End-to-end encrypted. No account, no cloud.
           </p>
           {error && <p className="text-[11.5px] text-[var(--danger,#e03131)]">{error}</p>}
           <Button type="submit" variant="ink" size="md" disabled={busy} className="w-full">

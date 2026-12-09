@@ -11,30 +11,53 @@ import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
 import { Button, cx, SwitchRow, Tip } from '../ui/kit'
-import { Section, TextField } from './fields'
+import { Section } from './fields'
 
-/** A group inside the repo section: a quiet label over its rows, a hairline above. */
-function Group({ title, children, data }: { title: string; children: ReactNode; data?: string }) {
+/** A part of the repo section: a quiet label (with an optional control) over its rows. No box. */
+function Sub({
+  title,
+  aside,
+  children,
+  data,
+}: {
+  title: string
+  aside?: ReactNode
+  children: ReactNode
+  data?: string
+}) {
   return (
-    <div className="space-y-2 border-t border-[var(--hairline)] pt-3" data-group={data}>
-      <p className="t-label text-ink-3">{title}</p>
+    <div className="space-y-2.5 pt-5" data-group={data}>
+      <div className="flex h-6 items-center justify-between gap-2">
+        <p className="t-label text-ink-3">{title}</p>
+        {aside}
+      </div>
       {children}
     </div>
   )
 }
 
+/** How long it has run, in the largest unit that fits. */
+function uptime(sec: number | null | undefined) {
+  if (sec == null) return ''
+  if (sec < 60) return `${Math.floor(sec)}s`
+  if (sec < 3600) return `${Math.floor(sec / 60)}m`
+  return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`
+}
+
 /** The dev server: what runs, where, and its last lines; polled while the panel is open. */
 function DevServer({
   project,
-  allowed,
-  url,
+  link,
+  onUpdate,
   onUrl,
 }: {
   project: string
-  allowed: boolean
-  url: string | null
+  link: RepoSummary['link']
+  onUpdate: (patch: Partial<RepoSummary['link']>) => void
   onUrl: () => void
 }) {
+  const allowed = !!link.allowDev
+  const url = link.devUrl ?? null
   const [s, setS] = useState<DevStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -71,76 +94,138 @@ function DevServer({
   const running = !!s?.reachable
   const starting = !!s?.running && !s.reachable
   const tone = running ? 'ok' : starting ? 'busy' : s?.exited ? 'stopped' : 'idle'
-  const title = running ? 'Running' : starting ? 'Starting' : s?.exited ? 'Stopped' : 'Not running'
+  const title = running
+    ? s?.running
+      ? 'Running'
+      : 'Running outside Beryl'
+    : starting
+      ? 'Starting…'
+      : s?.exited
+        ? 'Stopped'
+        : 'Not running'
   const detail = running
-    ? `${s?.url ?? ''}${s?.running ? '' : ' · started outside Beryl'}`
+    ? (s?.url ?? url ?? '')
     : s?.exited
       ? s.exited
       : allowed
         ? 'Starts when an agent needs it'
-        : 'Or start it in your terminal'
+        : 'Allow it below, or run it yourself'
+  const lines = s?.log.slice(-40) ?? []
+  const control = s?.running ? (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={I.stop}
+      disabled={busy}
+      onClick={() => void act(() => commands.devStop(project))}
+    >
+      Stop
+    </Button>
+  ) : s?.reachable ? null : (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={I.play}
+      disabled={busy || !allowed}
+      title={allowed ? undefined : 'Turn on “Let Beryl run it” first'}
+      onClick={() => void act(() => commands.devStart(project))}
+    >
+      {busy ? 'Starting…' : 'Start'}
+    </Button>
+  )
   return (
-    <div className="space-y-2" data-dev-server>
-      <div className="flex items-center gap-2.5 rounded-control bg-surface-2 py-2 pr-2 pl-3">
+    <Sub title="Dev server" data="dev" aside={control}>
+      <div className="flex min-w-0 items-center gap-2" data-dev-server data-tone={tone}>
         <span
           aria-hidden
           data-tone={tone}
           className={cx('dev-dot size-2 shrink-0 rounded-full', starting && 'motion-safe:animate-pulse')}
         />
-        <div className="min-w-0 flex-1">
-          <p className="t-body font-medium text-ink">{title}</p>
-          <p className={cx('t-secondary truncate text-ink-3', running && 'font-mono text-[11.5px]')} title={detail}>
-            {detail}
-          </p>
-        </div>
-        {s?.running ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => void act(() => commands.devStop(project))}
-          >
-            Stop
-          </Button>
-        ) : (
-          !s?.reachable &&
-          (allowed ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void act(() => commands.devStart(project))}
-            >
-              {busy ? 'Starting…' : 'Start'}
-            </Button>
-          ) : (
-            <Tip label="Turn on “Allow Beryl to run it” first">
-              <span>
-                <Button size="sm" variant="secondary" disabled>
-                  Start
-                </Button>
-              </span>
-            </Tip>
-          ))
-        )}
+        <p className="t-secondary min-w-0 truncate" title={detail}>
+          <span className="font-medium text-ink">{title}</span>
+          {running && s?.uptime != null && <span className="text-ink-3"> · {uptime(s.uptime)}</span>}
+          {!running && <span className="text-ink-3"> · {detail}</span>}
+        </p>
       </div>
+      <CmdField
+        label="Command"
+        prefix="$"
+        value={link.devCommand ?? ''}
+        placeholder="pnpm dev"
+        onCommit={(v) => onUpdate({ devCommand: v })}
+      />
+      <CmdField
+        label="URL"
+        prefix={<I.link size={12} />}
+        value={url ?? ''}
+        placeholder="Found when it starts"
+        onCommit={(v) => onUpdate({ devUrl: v })}
+      />
+      <SwitchRow
+        label="Let Beryl run it"
+        hint="Agents start it to preview the app."
+        checked={allowed}
+        onChange={(v) => onUpdate({ allowDev: v })}
+      />
       {err && (
         <p role="alert" className="t-secondary text-danger">
           {err}
         </p>
       )}
-      {s && s.log.length > 0 && (
+      {lines.length > 0 && (
         <details className="group">
           <summary className="t-secondary flex cursor-pointer list-none items-center gap-1 text-ink-2 hover:text-ink">
             <I.chevronRight size={12} className="transition-transform motion group-open:rotate-90" />
-            Output · last {Math.min(40, s.log.length)} lines
+            Output
+            <span className="text-ink-3 tabular-nums">· {lines.length} lines</span>
           </summary>
-          <pre className="mt-1.5 max-h-[180px] overflow-auto rounded-control bg-surface-2 p-2 font-mono text-[10.5px] leading-[15px] whitespace-pre-wrap text-ink-2">
-            {s.log.slice(-40).join('\n')}
+          <pre className="repo-log mt-1.5 max-h-[200px] overflow-auto rounded-[8px] p-2.5 font-mono text-[10.5px] leading-[15px] whitespace-pre-wrap">
+            {lines.join('\n')}
           </pre>
         </details>
       )}
-    </div>
+    </Sub>
+  )
+}
+
+/** A one-line monospace field for a command or an address, saved on Enter or blur. */
+function CmdField({
+  label,
+  prefix,
+  value,
+  placeholder,
+  onCommit,
+}: {
+  label: string
+  prefix: ReactNode
+  value: string
+  placeholder: string
+  onCommit: (v: string | null) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <label className="repo-field flex h-[30px] min-w-0 items-center gap-2 rounded-[7px] px-2.5">
+      <span aria-hidden className="grid w-3 shrink-0 place-items-center font-mono text-[12px] text-ink-3">
+        {prefix}
+      </span>
+      <input
+        aria-label={label}
+        spellCheck={false}
+        className="h-full min-w-0 flex-1 truncate bg-transparent font-mono text-[11.5px] text-ink outline-none placeholder:font-sans placeholder:text-ink-3"
+        value={draft ?? value}
+        placeholder={placeholder}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
+          if (e.key === 'Escape') setDraft(null)
+        }}
+        onBlur={(e) => {
+          const v = e.currentTarget.value.trim()
+          setDraft(null)
+          if (v !== value) onCommit(v || null)
+        }}
+      />
+    </label>
   )
 }
 
@@ -175,31 +260,46 @@ function CodeChanges({ project }: { project: string }) {
     }
   }
   return (
-    <div className="space-y-1" data-repo-changes>
-      <div className="flex items-center justify-between">
-        <p className="t-secondary text-ink-2">Code changes</p>
+    <div className="space-y-1.5" data-repo-changes>
+      <div className="flex h-6 items-center justify-between">
+        <p className="t-secondary text-ink-2">Recent changes</p>
         {list.some((c) => !c.undone) && (
-          <Button size="sm" variant="ghost" onClick={() => void undo(null)}>
+          <Button size="sm" variant="ghost" icon={I.restore} onClick={() => void undo(null)}>
             Undo latest
           </Button>
         )}
       </div>
-      <ul className="space-y-0.5">
+      <ul className="repo-list overflow-hidden rounded-[8px]">
         {shown.map((c) => (
-          <li key={c.id} className="flex items-center gap-2" data-repo-change={c.id}>
+          <li key={c.id} className="group flex h-8 items-center gap-2 pr-1 pl-2.5" data-repo-change={c.id}>
             <span
-              className={`t-secondary min-w-0 flex-1 truncate font-mono ${c.undone ? 'text-ink-3 line-through' : 'text-ink'}`}
+              className={cx(
+                'min-w-0 flex-1 truncate font-mono text-[11px]',
+                c.undone ? 'text-ink-3 line-through' : 'text-ink',
+              )}
               title={`${c.path} · ${c.by}`}
             >
               {c.path.split('/').slice(-2).join('/')}
             </span>
-            <span className="t-secondary shrink-0 text-ink-3 tabular-nums">
-              {c.kept ? 'kept' : c.created ? 'new' : `+${c.added} −${c.removed}`}
+            <span className="shrink-0 font-mono text-[10.5px] tabular-nums">
+              {c.kept ? (
+                <span className="text-ink-3">kept</span>
+              ) : c.created ? (
+                <span className="text-success">new</span>
+              ) : (
+                <>
+                  <span className="text-success">+{c.added}</span> <span className="text-danger">−{c.removed}</span>
+                </>
+              )}
             </span>
             {!c.undone && (
-              <Button size="sm" variant="ghost" onClick={() => c.id != null && void undo([c.id])}>
-                Undo
-              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Undo ${c.path}`}
+                icon={I.restore}
+                onClick={() => c.id != null && void undo([c.id])}
+              />
             )}
           </li>
         ))}
@@ -278,43 +378,72 @@ export function RepoSection() {
         {note && <p className="t-secondary mt-2 text-ink-2">{note}</p>}
       </Section>
     )
-  const facts = [...repo.frameworks, ...repo.styling].join(' · ')
+  const chips = [...repo.frameworks, ...repo.styling]
+  const name = repo.name ?? (repo.link.path ?? '').split(/[\\/]/).pop()
+  const parts = (repo.link.path ?? '').split(/[\\/]/).filter(Boolean)
+  const where = parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : (repo.link.path ?? '')
+  const facts = [...chips, `${repo.tokens ?? 0} tokens`, `${repo.components ?? 0} components`].join(' · ')
+  const readAgain = () =>
+    void run(async () => {
+      await commands.repoScan(project, true)
+      setRepo(await commands.repoGet(project))
+    })
   return (
     <Section
       title="Linked repo"
       action={
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() =>
-            void run(async () => {
-              await commands.repoUnlink(project)
-              setRepo(null)
-            })
-          }
-        >
-          Unlink
-        </Button>
+        <div className="flex items-center">
+          <Tip label="Read the repo again">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={I.retry}
+              aria-label="Read again"
+              disabled={busy}
+              onClick={readAgain}
+            />
+          </Tip>
+          <Tip label="Unlink this repo">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={I.close}
+              aria-label="Unlink"
+              onClick={() =>
+                void run(async () => {
+                  await commands.repoUnlink(project)
+                  setRepo(null)
+                })
+              }
+            />
+          </Tip>
+        </div>
       }
     >
-      <div className="space-y-3" data-repo>
-        <div>
-          <p className="t-body truncate text-ink" title={repo.link.path}>
-            {repo.name ?? (repo.link.path ?? '').split(/[\\/]/).pop()}
-          </p>
-          <p className="t-secondary truncate text-ink-3" title={repo.link.path}>
-            {repo.link.path}
-          </p>
-          {facts && <p className="t-secondary mt-1 text-ink-2">{facts}</p>}
-          <p className="t-secondary text-ink-2">
-            {repo.tokens} tokens · {repo.components} components{repo.truncated ? ' · large repo, partly read' : ''}
-          </p>
+      <div data-repo>
+        <div className="flex items-center gap-2.5">
+          <span aria-hidden className="repo-mark grid size-8 shrink-0 place-items-center rounded-[8px]">
+            <I.branch size={15} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="t-body truncate font-medium text-ink" title={repo.link.path}>
+              {name}
+            </p>
+            <p className="truncate font-mono text-[11px] leading-[14px] text-ink-3" title={repo.link.path}>
+              {where}
+            </p>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <p className="t-secondary mt-2.5 text-ink-2">
+          {facts}
+          {repo.truncated ? ' · partly read' : ''}
+        </p>
+        {!!repo.tokens && (
           <Button
             size="sm"
             variant="secondary"
-            disabled={busy || repo.tokens === 0}
+            className="mt-2.5"
+            disabled={busy}
             onClick={() =>
               void run(async () => {
                 const r = await commands.repoImportTokens(project, null)
@@ -324,58 +453,25 @@ export function RepoSection() {
               })
             }
           >
-            Bring in tokens
+            Bring in {repo.tokens} tokens
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await commands.repoScan(project, true)
-                setRepo(await commands.repoGet(project))
-              })
-            }
-          >
-            Read again
-          </Button>
-        </div>
-        <Group title="Dev server" data="dev">
-          <TextField
-            label="Run"
-            value={repo.link.devCommand ?? ''}
-            placeholder="pnpm dev"
-            onCommit={(v) => void update({ devCommand: v })}
-          />
-          <TextField
-            label="URL"
-            value={repo.link.devUrl ?? ''}
-            placeholder="Found when it starts"
-            onCommit={(v) => void update({ devUrl: v })}
-          />
-          <SwitchRow
-            label="Allow Beryl to run it"
-            hint="Agents can start the command above to preview the app. It stops when Beryl closes."
-            checked={!!repo.link.allowDev}
-            onChange={(v) => void update({ allowDev: v })}
-          />
-          <DevServer
-            project={project}
-            allowed={!!repo.link.allowDev}
-            url={repo.link.devUrl ?? null}
-            onUrl={() => void commands.repoGet(project).then(setRepo)}
-          />
-        </Group>
-        <Group title="Code changes" data="code">
+        )}
+        {note && <p className="t-secondary mt-2 text-ink-2">{note}</p>}
+        <DevServer
+          project={project}
+          link={repo.link}
+          onUpdate={(patch) => void update(patch)}
+          onUrl={() => void commands.repoGet(project).then(setRepo)}
+        />
+        <Sub title="Code changes" data="code">
           <SwitchRow
             label="Let agents change code"
-            hint="Every change can be undone below. Beryl never touches .git."
+            hint="Every change can be undone. Never .git."
             checked={!!repo.link.allowWrite}
             onChange={(v) => void update({ allowWrite: v })}
           />
           <CodeChanges project={project} />
-        </Group>
-        {note && <p className="t-secondary text-ink-2">{note}</p>}
+        </Sub>
       </div>
     </Section>
   )

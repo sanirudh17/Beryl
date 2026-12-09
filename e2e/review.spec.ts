@@ -91,7 +91,7 @@ test('a comment pins to a layer, takes replies, resolves, and follows the layer 
   await expect(pin).toBeHidden()
   await page.getByRole('button', { name: 'Review', exact: true }).click()
   const panel = page.getByRole('complementary', { name: 'Review' })
-  await expect(panel).toContainText('No comments here')
+  await expect(panel).toContainText('Nothing here')
   await panel.getByRole('radio', { name: 'All', exact: true }).click()
   await expect(panel.getByRole('list', { name: 'Comments' })).toContainText('Make the headline tighter')
 })

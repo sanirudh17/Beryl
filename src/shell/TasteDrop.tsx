@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Dropping a picture, a video or a link on the canvas offers to extract its taste (D-159, D-160).
+ * Dropping a picture, a video or a link on the canvas offers to extract its taste (D-159, D-160);
+ * pictures and SVG are also offered as layers, the first choice (D-174).
  * A small card at the drop point says what Beryl will do (for a website: open it in a hidden
  * window and read what it renders), and the click is the consent. The result opens like the
  * Tastes panel's: a board page and a note.
  */
 
 import { create } from 'zustand'
+import { importFiles } from '../canvas/importing'
 import { changeDesign } from '../design/system'
 import { type Taste, tasteApi } from '../design/taste'
 import { useDoc } from '../doc/store'
@@ -24,7 +26,9 @@ interface DropState {
   source: Source | null
   busy: boolean
   note: { text: string; error?: boolean; board?: string | null } | null
-  offer: (at: { x: number; y: number }, source: Source) => void
+  /** Pictures that can be placed instead, at this canvas point. */
+  place: { files: File[]; world: { x: number; y: number } } | null
+  offer: (at: { x: number; y: number }, source: Source, place?: DropState['place']) => void
   close: () => void
 }
 
@@ -33,8 +37,9 @@ export const useTasteDrop = create<DropState>((set) => ({
   source: null,
   busy: false,
   note: null,
-  offer: (at, source) => set({ at, source, busy: false, note: null }),
-  close: () => set({ at: null, source: null, busy: false, note: null }),
+  place: null,
+  offer: (at, source, place = null) => set({ at, source, busy: false, note: null, place }),
+  close: () => set({ at: null, source: null, busy: false, note: null, place: null }),
 }))
 
 const URL_RE = /^https?:\/\/\S+$/i
@@ -57,10 +62,11 @@ export function tasteSource(dt: DataTransfer): Source | null {
   return null
 }
 
-const label = (s: Source) => (s.kind === 'website' ? new URL(s.url).host : s.file.name)
+const label = (s: Source, n: number) =>
+  s.kind === 'website' ? new URL(s.url).host : n > 1 ? `${s.file.name} and ${n - 1} more` : s.file.name
 
 export function TasteDropCard() {
-  const { at, source, busy, note, close } = useTasteDrop()
+  const { at, source, busy, note, place, close } = useTasteDrop()
   if (!at || !source) return null
   const run = async () => {
     const project = useDoc.getState().project?.id
@@ -90,7 +96,7 @@ export function TasteDropCard() {
       role="dialog"
       aria-label="Extract a taste"
       data-taste-drop
-      className="island absolute z-40 w-[280px] p-3"
+      className={`island absolute z-40 p-3 ${place ? 'w-[320px]' : 'w-[280px]'}`}
       style={{ left: at.x, top: at.y }}
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -103,13 +109,15 @@ export function TasteDropCard() {
           <I.image size={16} className="mt-0.5 shrink-0 text-ink-3" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[12.5px] font-medium text-ink">{label(source)}</p>
+          <p className="truncate text-[12.5px] font-medium text-ink">{label(source, place?.files.length ?? 1)}</p>
           <p className="mt-0.5 text-[11.5px] leading-[16px] text-ink-3">
             {source.kind === 'website'
               ? 'Beryl opens the site in a hidden window and reads what it renders. It keeps no images or fonts from it.'
               : source.kind === 'video'
                 ? 'Beryl samples stills and cuts in this window. The file is not kept.'
-                : 'Beryl measures its colours here. The file is not kept.'}
+                : place
+                  ? 'Place it as a layer, or measure its colours into a taste.'
+                  : 'Beryl measures its colours here. The file is not kept.'}
           </p>
         </div>
       </div>
@@ -145,9 +153,24 @@ export function TasteDropCard() {
           </Button>
         ) : (
           !note && (
-            <Button size="sm" variant="accent" disabled={busy} onClick={() => void run()}>
-              Extract a taste
-            </Button>
+            <>
+              <Button size="sm" variant={place ? 'secondary' : 'accent'} disabled={busy} onClick={() => void run()}>
+                Extract a taste
+              </Button>
+              {place && (
+                <Button
+                  size="sm"
+                  variant="accent"
+                  disabled={busy}
+                  onClick={() => {
+                    close()
+                    void importFiles(place.files, place.world)
+                  }}
+                >
+                  Place on canvas
+                </Button>
+              )}
+            </>
           )
         )}
       </div>

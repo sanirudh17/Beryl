@@ -8,6 +8,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { Command } from 'cmdk'
 import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { importPicked } from '../canvas/importing'
 import { rootOf, useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { createComponentFromSelection } from '../panels/ComponentPanel'
@@ -20,6 +21,7 @@ import { ACCENT_LABELS, ACCENT_PRESETS } from '../ui/theme'
 import { useDiagramDialog } from './DiagramDialog'
 import { useExportDialog } from './ExportDialog'
 import { openVersions } from './Versions'
+import { useWebImport } from './WebImportDialog'
 
 interface Action {
   id: string
@@ -193,6 +195,22 @@ function useActions(): Action[] {
               'download',
             ],
             run: () => useExportDialog.getState().show(),
+          } satisfies Action,
+          {
+            id: 'import-images',
+            group: 'Tools',
+            label: 'Import image or SVG…',
+            icon: I.image,
+            keywords: ['picture', 'photo', 'png', 'jpg', 'svg', 'icon', 'file'],
+            run: () => void importPicked(),
+          } satisfies Action,
+          {
+            id: 'import-web',
+            group: 'Tools',
+            label: 'Import web page…',
+            icon: I.web,
+            keywords: ['website', 'url', 'site', 'html', 'page', 'capture'],
+            run: () => useWebImport.getState().show(),
           } satisfies Action,
         ]
       : []),

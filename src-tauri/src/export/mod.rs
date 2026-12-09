@@ -128,8 +128,15 @@ fn ws(app: &AppHandle) -> Arc<Workspace> {
 }
 
 fn slug(s: &str) -> String {
-    let s: String = s.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
-    let s = s.trim_matches('-').to_owned();
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }) {
+        // "Tide — #cards" becomes Tide-cards, not Tide----cards.
+        if c == '-' && out.ends_with('-') {
+            continue;
+        }
+        out.push(c);
+    }
+    let s = out.trim_matches('-').to_owned();
     if s.is_empty() { "frame".into() } else { s }
 }
 
@@ -672,7 +679,8 @@ mod tests {
         assert_eq!(Format::parse("JPEG"), Some(Format::Jpg));
         assert_eq!(Format::parse(".svg"), Some(Format::Svg));
         assert_eq!(Format::parse("nope"), None);
-        assert_eq!(slug("Home / Hero (v2)"), "Home---Hero--v2");
+        assert_eq!(slug("Home / Hero (v2)"), "Home-Hero-v2");
+        assert_eq!(slug("Tide — #cards"), "Tide-cards");
         assert_eq!(pascal("pricing card v2"), "PricingCardV2");
         assert_eq!(pascal("3 cols"), "Frame3Cols");
         assert_eq!(fmt_scale(1.5), "1.5");

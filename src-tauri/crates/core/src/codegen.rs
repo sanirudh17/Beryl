@@ -296,7 +296,12 @@ fn jsx_attrs(attrs: &[(String, String)], tailwind: bool, svg: bool) -> String {
     for (n, v) in attrs {
         match n.as_str() {
             "class" => class.extend(v.split_whitespace().map(str::to_owned)),
-            "style" => style = split(v),
+            "style" => style.extend(split(v)),
+            // An SVG's pixel size becomes size classes in Tailwind (w-4 h-4), as its styles do;
+            // otherwise a connector or icon reads the same in JSX and Tailwind.
+            "width" | "height" if tailwind && svg && v.trim().parse::<f64>().is_ok() => {
+                style.push((n.clone(), format!("{}px", v.trim())));
+            }
             _ => {
                 let name = jsx_name(n, svg);
                 if v.is_empty() && matches!(n.as_str(), "disabled" | "checked" | "hidden" | "required" | "readonly" | "autofocus" | "multiple" | "selected") {
@@ -993,6 +998,12 @@ mod tests {
         assert!(t.contains("<div className=\"flex gap-2\">"), "{t}");
         assert!(t.contains("<h1 className=\"text-[32px]\">Hello <b>there</b></h1>"), "{t}");
         assert!(t.contains("<p className=\"text-(--ink)\">"), "{t}");
+        // A connector is an SVG with only a pixel size: Tailwind still differs from JSX.
+        let line = r#"<svg data-b-id="c" width="104" height="16" viewBox="0 0 104 16"><path d="M8 8 L104 8"></path></svg>"#;
+        let (lj, lt) = (generate(line, Format::Jsx, Some("Start Ok"), None), generate(line, Format::Tailwind, Some("Start Ok"), None));
+        assert!(lj.contains("<svg width=\"104\" height=\"16\""), "{lj}");
+        assert!(lt.contains("<svg viewBox=\"0 0 104 16\" className=\"w-26 h-4\">"), "{lt}");
+        assert_ne!(lj, lt);
         // A frame keeps its canvas size; one background colour wins.
         let f = generate(r#"<div style="background-color: #fff; background: #fafafa"><p style="position: absolute; left: 8px">x</p></div>"#, Format::Tailwind, Some("F"), Some((632.0, 180.0)));
         assert!(f.contains("<div className=\"relative w-[632px] h-45 bg-[#fafafa]\">"), "{f}");

@@ -1,50 +1,62 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The Export dialog (step 13, D-173): what to export (frames on this page), as what (pictures,
- * vector, code, or one file to share), and where. The preview is the first chosen frame drawn
- * by the same render window the export uses. After an export the dialog says where the files
- * went and, for vector formats, which layers had to become pictures and why.
+ * The Export dialog (step 13, D-173). A stage on the left shows what will be written (the frame
+ * as the export renders it, on a checkerboard when the format keeps transparency) with the file's
+ * name and pixel size; a strip of frame thumbnails below picks what goes out. The column on the
+ * right picks the kind and format, the options that format has, and where the files go. After
+ * an export the column says where they went and, for vector formats, which layers had to become
+ * pictures and why.
  */
 
 import * as Dialog from '@radix-ui/react-dialog'
-import { type CSSProperties, useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { commands, type ExportResult, type Format } from '../bindings'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
-import { Button, Check, cx, Segmented, SwitchRow } from '../ui/kit'
+import { Button, Check, radioKeys, Segmented, SwitchRow } from '../ui/kit'
 
 type Kind = 'picture' | 'vector' | 'code' | 'share'
 
-const FORMATS: Record<Kind, { id: Format; name: string; hint: string }[]> = {
+const FORMATS: Record<Kind, { id: Format; name: string; hint: string; ext: string }[]> = {
   picture: [
-    { id: 'png', name: 'PNG', hint: 'Lossless, keeps transparency' },
-    { id: 'jpg', name: 'JPG', hint: 'Small photos, no transparency' },
-    { id: 'webp', name: 'WebP', hint: 'Lossless and smaller than PNG' },
-    { id: 'avif', name: 'AVIF', hint: 'The smallest files, current browsers' },
+    { id: 'png', name: 'PNG', hint: 'Lossless, keeps transparency', ext: 'png' },
+    { id: 'jpg', name: 'JPG', hint: 'Small photos, no transparency', ext: 'jpg' },
+    { id: 'webp', name: 'WebP', hint: 'Lossless and smaller than PNG', ext: 'webp' },
+    { id: 'avif', name: 'AVIF', hint: 'The smallest files', ext: 'avif' },
   ],
   vector: [
-    { id: 'svg', name: 'SVG', hint: 'Shapes and live text, one file per frame' },
-    { id: 'pdf', name: 'PDF', hint: 'Vector pages; text stays selectable' },
+    { id: 'svg', name: 'SVG', hint: 'Shapes and live text', ext: 'svg' },
+    { id: 'pdf', name: 'PDF', hint: 'Selectable text, a page a frame', ext: 'pdf' },
   ],
   code: [
-    { id: 'html', name: 'HTML', hint: 'A standalone page, fonts inline, glass with a fallback' },
-    { id: 'tailwind', name: 'React + Tailwind', hint: 'A component with Tailwind v4 classes' },
-    { id: 'jsx', name: 'React', hint: 'A component with inline styles' },
-    { id: 'storybook', name: 'Storybook', hint: 'Stories for the frame and its components' },
+    { id: 'html', name: 'HTML', hint: 'A standalone page, fonts inline', ext: 'html' },
+    { id: 'tailwind', name: 'Tailwind', hint: 'React with Tailwind v4 classes', ext: 'tsx' },
+    { id: 'jsx', name: 'React', hint: 'A component, inline styles', ext: 'tsx' },
+    { id: 'storybook', name: 'Storybook', hint: 'Stories for its components', ext: 'tsx' },
   ],
   share: [
-    { id: 'share', name: 'One HTML file', hint: 'Frames, states and prototype links, offline' },
-    { id: 'pptx', name: 'PowerPoint', hint: 'A slide per frame with editable text' },
+    { id: 'share', name: 'One HTML file', hint: 'States and links, offline', ext: 'html' },
+    { id: 'pptx', name: 'PowerPoint', hint: 'A slide a frame, editable text', ext: 'pptx' },
     // .fig joins this list with the Figma encoder (BUILD §14 step 13, Figma milestone).
   ],
 }
 
+const KINDS: { value: Kind; label: string }[] = [
+  { value: 'picture', label: 'Picture' },
+  { value: 'vector', label: 'Vector' },
+  { value: 'code', label: 'Code' },
+  { value: 'share', label: 'Share' },
+]
+
 const KIND_OF = Object.fromEntries(
   (Object.entries(FORMATS) as [Kind, { id: Format }[]][]).flatMap(([k, list]) => list.map((f) => [f.id, k])),
 ) as Record<Format, Kind>
+
+/** The extension Rust writes (export/mod.rs, Format::ext). */
+const EXT: Partial<Record<Format, string>> = { tailwind: 'tailwind.tsx', storybook: 'stories.tsx', jsx: 'tsx' }
 
 export const useExportDialog = create<{ open: boolean; kind: Kind; show: (kind?: Kind) => void; close: () => void }>(
   (set) => ({
@@ -57,9 +69,11 @@ export const useExportDialog = create<{ open: boolean; kind: Kind; show: (kind?:
 
 const SCALES = ['1', '2', '3', 'custom'] as const
 type Scale = (typeof SCALES)[number]
+type Dest = 'ask' | 'project'
+type FrameInfo = { id: string; name: string; w: number; h: number }
 
 /** Top-level frames on the page, top to bottom, left to right. */
-function usePageFrames() {
+function usePageFrames(): FrameInfo[] {
   const nodes = useDoc((s) => s.nodes)
   const children = useDoc((s) => s.children)
   return useMemo(
@@ -86,70 +100,224 @@ function selectedFrames(all: { id: string }[]): string[] {
   return ids.length ? ids : all.map((f) => f.id)
 }
 
-function Preview({ frame }: { frame: { id: string; name: string; w: number; h: number } | undefined }) {
-  const [url, setUrl] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
-  // The last picture stays until the next is ready, so moving down the list never flashes.
-  useEffect(
-    () => () =>
-      setUrl((u) => {
-        if (u) URL.revokeObjectURL(u)
-        return null
-      }),
-    [],
-  )
+// ---------- pictures of frames: one render at a time, kept while the dialog is open ----------
+
+const pictures = new Map<string, Promise<string>>()
+let queue: Promise<unknown> = Promise.resolve()
+
+/** A picture of `frame` about `px` wide, as an object URL (cached by frame, size and revision). */
+function picture(frame: FrameInfo, px: number): Promise<string> {
+  const { project, pageId, revs } = useDoc.getState()
+  if (!project || !pageId || !inTauri) return Promise.reject(new Error('no preview'))
+  const key = `${frame.id}:${px}:${frame.w}x${frame.h}:${revs.get(frame.id) ?? 0}`
+  let p = pictures.get(key)
+  if (!p) {
+    const scale = Math.min(2, Math.max(0.05, (px * 2) / Math.max(1, frame.w)))
+    p = queue
+      .then(() => commands.exportPreview(project.id, pageId, frame.id, scale))
+      .then((png) => URL.createObjectURL(new Blob([new Uint8Array(png)], { type: 'image/png' })))
+    queue = p.catch(() => undefined)
+    pictures.set(key, p)
+    p.catch(() => pictures.delete(key))
+  }
+  return p
+}
+
+function forgetPictures() {
+  for (const p of pictures.values())
+    void p.then(
+      (u) => URL.revokeObjectURL(u),
+      () => undefined,
+    )
+  pictures.clear()
+}
+
+function usePicture(frame: FrameInfo | undefined, px: number, delay = 0) {
+  const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: null, failed: false })
   useEffect(() => {
-    setFailed(false)
-    if (!frame || !inTauri) return setUrl(null)
-    const { project, pageId } = useDoc.getState()
-    if (!project || !pageId) return
+    if (!frame) return setState({ url: null, failed: false })
     let gone = false
-    // Sharp at 2× device pixels inside a 280 px wide well.
-    const scale = Math.min(2, Math.max(0.1, (280 * 2) / Math.max(1, frame.w)))
+    // The last picture stays until the next is ready, so moving along the strip never flashes.
     const t = window.setTimeout(() => {
-      commands.exportPreview(project.id, pageId, frame.id, scale).then(
-        (png) => {
-          if (gone) return
-          const made = URL.createObjectURL(new Blob([new Uint8Array(png)], { type: 'image/png' }))
-          setUrl((old) => {
-            if (old) URL.revokeObjectURL(old)
-            return made
-          })
-        },
-        () => !gone && setFailed(true),
+      picture(frame, px).then(
+        (url) => !gone && setState({ url, failed: false }),
+        () => !gone && setState((s) => ({ url: s.url, failed: true })),
       )
-    }, 90)
+    }, delay)
     return () => {
       gone = true
       clearTimeout(t)
     }
-  }, [frame])
+  }, [frame, px, delay])
+  return state
+}
+
+// ---------- pieces ----------
+
+/** Transparent formats show what is see-through; JPG flattens on white, as it will be written. */
+function Stage({
+  frame,
+  format,
+  fileName,
+  size,
+}: {
+  frame: FrameInfo | undefined
+  format: Format
+  fileName: string
+  size: string
+}) {
+  const { url, failed } = usePicture(frame, 560, 60)
+  const ground =
+    format === 'jpg' ? 'white' : format === 'png' || format === 'webp' || format === 'avif' ? 'checker' : 'plain'
   return (
-    <div className="export-well relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[12px] p-5">
-      {url ? (
-        <img
-          src={url}
-          alt={frame ? `Preview of ${frame.name}` : ''}
-          className="max-h-full max-w-full rounded-[3px] object-contain shadow-[0_0_0_1px_var(--hairline),0_8px_24px_rgb(0_0_0/0.08)]"
-        />
-      ) : (
-        <div className="grid h-full w-full place-items-center">
-          <p className="t-secondary text-ink-3">
-            {!frame ? 'Choose a frame' : failed ? 'No preview' : inTauri ? 'Drawing…' : 'Preview in the desktop app'}
+    <div
+      className="export-stage relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px]"
+      data-ground={ground}
+    >
+      <div className="relative grid min-h-0 flex-1 place-items-center p-6">
+        {url ? (
+          <img
+            src={url}
+            alt={frame ? `Preview of ${frame.name}` : ''}
+            className="export-shot max-h-full max-w-full object-contain"
+          />
+        ) : (
+          <p className="t-secondary text-ink-3" aria-live="polite">
+            {!frame ? 'Choose a frame below' : failed || !inTauri ? 'Preview in the desktop app' : 'Drawing…'}
           </p>
-        </div>
-      )}
+        )}
+      </div>
+      <div className="export-stage-bar flex h-9 shrink-0 items-center gap-3 px-3">
+        <I.page size={14} className="shrink-0 text-ink-3" />
+        <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-2" data-export-file title={fileName}>
+          {fileName}
+        </span>
+        <span className="shrink-0 font-mono text-[11.5px] text-ink-3 tabular-nums">{size}</span>
+      </div>
     </div>
   )
 }
 
-function fileWord(n: number) {
-  return n === 1 ? '1 file' : `${n} files`
+function Thumb({
+  frame,
+  on,
+  peeking,
+  onToggle,
+  onPeek,
+}: {
+  frame: FrameInfo
+  on: boolean
+  peeking: boolean
+  onToggle: () => void
+  onPeek: (on: boolean) => void
+}) {
+  const { url } = usePicture(frame, 120, 120)
+  const ratio = frame.w > 0 && frame.h > 0 ? Math.min(1.6, Math.max(0.45, frame.h / frame.w)) : 0.66
+  return (
+    <li className="shrink-0" onPointerEnter={() => onPeek(true)} onPointerLeave={() => onPeek(false)}>
+      {/* biome-ignore lint/a11y/useSemanticElements: a picture tile that is a checkbox */}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={on}
+        aria-label={frame.name}
+        onClick={onToggle}
+        onFocus={() => onPeek(true)}
+        onBlur={() => onPeek(false)}
+        data-on={on || undefined}
+        data-peek={peeking || undefined}
+        className="export-thumb group flex w-[112px] flex-col gap-1.5 rounded-[10px] p-1.5 text-left"
+      >
+        <span className="export-thumb-pic relative grid h-[64px] w-full place-items-center overflow-hidden rounded-[6px]">
+          {url ? (
+            <img
+              src={url}
+              alt=""
+              className="max-h-full max-w-full object-contain"
+              style={{ aspectRatio: `${1 / ratio}` }}
+            />
+          ) : (
+            <span
+              className="block w-[46%] rounded-[2px] bg-[var(--surface-3)]"
+              style={{ aspectRatio: `${1 / ratio}` }}
+            />
+          )}
+          <span
+            aria-hidden
+            className="export-thumb-tick absolute top-1 right-1 grid size-4 place-items-center rounded-full"
+          >
+            <I.check size={10} />
+          </span>
+        </span>
+        <span className="block w-full truncate px-0.5 text-[11.5px] leading-[14px] text-ink">{frame.name}</span>
+        <span className="block px-0.5 font-mono text-[10.5px] leading-[12px] text-ink-3 tabular-nums">
+          {Math.round(frame.w)}×{Math.round(frame.h)}
+        </span>
+      </button>
+    </li>
+  )
 }
+
+function FormatTile({ f, on, onPick }: { f: (typeof FORMATS)[Kind][number]; on: boolean; onPick: () => void }) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a styled radio tile
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      aria-label={f.name}
+      aria-describedby={`export-hint-${f.id}`}
+      tabIndex={on ? 0 : -1}
+      data-format={f.id}
+      data-on={on || undefined}
+      onClick={onPick}
+      className="export-tile flex min-w-0 flex-col gap-1.5 rounded-[10px] px-2.5 pt-2 pb-2.5 text-left"
+    >
+      <span className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-[12.5px] leading-4 font-medium text-ink">{f.name}</span>
+        <span
+          aria-hidden
+          className="export-badge grid h-[18px] shrink-0 place-items-center rounded-[5px] px-1.5 font-mono text-[9.5px] font-medium uppercase"
+        >
+          .{f.ext}
+        </span>
+      </span>
+      <span id={`export-hint-${f.id}`} className="block text-[11px] leading-[14px] text-ink-3">
+        {f.hint}
+      </span>
+    </button>
+  )
+}
+
+/** A labelled option row in the right column. */
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-7 items-center gap-3">
+      <span className="t-secondary w-[52px] shrink-0 text-ink-2">{label}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
+    </div>
+  )
+}
+
+const fileWord = (n: number) => (n === 1 ? '1 file' : `${n} files`)
+const slug = (s: string) =>
+  s
+    .replace(/[^\p{L}\p{N}_-]/gu, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '') || 'frame'
+const pascal = (s: string) =>
+  s
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((w) => w[0]?.toUpperCase() + w.slice(1))
+    .join('') || 'Frame'
+
+// ---------- the dialog ----------
 
 export function ExportDialog() {
   const { open, kind } = useExportDialog()
   const frames = usePageFrames()
+  const project = useDoc((s) => s.project)
   const [format, setFormat] = useState<Format>('png')
   const [chosen, setChosen] = useState<string[]>([])
   const [scale, setScale] = useState<Scale>('2')
@@ -157,43 +325,59 @@ export function ExportDialog() {
   const [quality, setQuality] = useState(90)
   const [combine, setCombine] = useState(true)
   const [whole, setWhole] = useState<'page' | 'project'>('page')
+  const [dest, setDest] = useState<Dest>('ask')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<ExportResult | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // The row under the pointer or the keyboard previews; otherwise the first chosen frame.
+  // The tile under the pointer or the keyboard is shown on the stage; otherwise the first chosen.
   const [peek, setPeek] = useState<string | null>(null)
 
-  // Opening picks up the selection and the kind the menu asked for (frames are read once, then).
+  // Opening picks up the selection and the kind the menu asked for.
   // biome-ignore lint/correctness/useExhaustiveDependencies: on open only
   useEffect(() => {
-    if (!open) return
+    if (!open) return forgetPictures()
     setChosen(selectedFrames(frames))
     setDone(null)
     setError(null)
     setFormat((f) => (KIND_OF[f] === kind ? f : (FORMATS[kind][0]?.id ?? 'png')))
-    // frames is read once on open; the list below follows later changes.
   }, [open, kind])
 
   const k = KIND_OF[format]
+  const fmt = FORMATS[k].find((f) => f.id === format)
   const isPicture = k === 'picture'
   const list = frames.filter((f) => chosen.includes(f.id))
   const first = list[0]
+  const shown = frames.find((f) => f.id === peek) ?? first
   const s = scale === 'custom' ? (Number(width) > 0 && first ? Number(width) / first.w : 0) : Number(scale)
   const oneFile = format === 'share' || format === 'pptx' || format === 'fig' || (format === 'pdf' && combine)
   const count = oneFile ? 1 : list.length
   const needFrames = !(format === 'share' && whole === 'project')
   const canExport = inTauri && !busy && (!needFrames || list.length > 0) && (scale !== 'custom' || !isPicture || s > 0)
 
-  // One frame: its exact output size. Several: how many files, at what size.
-  const summary = isPicture
-    ? first
-      ? list.length === 1
-        ? `${Math.round(first.w * s)} × ${Math.round(first.h * s)} px`
-        : `${fileWord(count)} · ${scale === 'custom' ? `${Number(width) || 0} px wide` : `${scale}×`}`
-      : ''
+  // The name Rust will give the first file (export/mod.rs), so the stage never surprises.
+  const ext = EXT[format] ?? fmt?.ext ?? format
+  const named = shown ?? first
+  const fileName = (() => {
+    if (format === 'share') return `${project?.name ?? 'Project'} (shared).html`
+    if (oneFile && list.length > 1) return `${slug(project?.name ?? 'design')}.${ext}`
+    if (!named) return '—'
+    if (format === 'jsx' || format === 'tailwind' || format === 'storybook') return `${pascal(named.name)}.${ext}`
+    if (isPicture && scale !== 'custom' && scale !== '1') return `${slug(named.name)}@${scale}x.${ext}`
+    return `${slug(named.name)}.${ext}`
+  })()
+  const sizeText = named
+    ? isPicture
+      ? `${Math.round(named.w * (s || 0))} × ${Math.round(named.h * (s || 0))}`
+      : `${Math.round(named.w)} × ${Math.round(named.h)}`
+    : ''
+
+  const summary = !inTauri
+    ? 'In the desktop app'
     : needFrames
-      ? `${list.length} ${list.length === 1 ? 'frame' : 'frames'} · ${fileWord(count)}`
-      : 'Every page · 1 file'
+      ? list.length === 0
+        ? 'Choose at least one frame'
+        : `${list.length} ${list.length === 1 ? 'frame' : 'frames'} → ${fileWord(count)}${isPicture ? ` · ${scale === 'custom' ? `${Number(width) || 0} px wide` : `${scale}×`}` : ''}`
+      : 'Every page → 1 file'
 
   const run = async () => {
     const { project, pageId } = useDoc.getState()
@@ -212,7 +396,7 @@ export function ExportDialog() {
         quality: format === 'jpg' || format === 'webp' || format === 'avif' ? quality : null,
         combine: format === 'pdf' ? combine : null,
         wholeProject: format === 'share' ? whole === 'project' : null,
-        dest: null,
+        dest: dest === 'project' ? `${project.path.replace(/[\\/]+$/, '')}/exports/` : null,
       })
       if (!r.cancelled) setDone(r)
     } catch (e) {
@@ -225,6 +409,10 @@ export function ExportDialog() {
   const allOn = list.length === frames.length && frames.length > 0
   const someOn = list.length > 0 && !allOn
   const rasterized = done?.report?.rasterized ?? []
+  const toggle = (id: string) =>
+    setChosen((c) =>
+      c.includes(id) ? c.filter((x) => x !== id) : frames.map((x) => x.id).filter((x) => x === id || c.includes(x)),
+    )
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && useExportDialog.getState().close()}>
@@ -233,151 +421,98 @@ export function ExportDialog() {
         <Dialog.Content
           data-export-dialog
           aria-describedby={undefined}
-          className="pop dialog glass-pop fixed top-1/2 left-1/2 z-50 flex h-[min(600px,calc(100vh-64px))] w-[min(800px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog text-ink outline-none"
+          className="pop dialog glass-pop fixed top-1/2 left-1/2 z-50 flex h-[min(640px,calc(100vh-64px))] w-[min(920px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog text-ink outline-none"
         >
-          <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
-            <Dialog.Title className="t-dialog-title">Export</Dialog.Title>
-            <Dialog.Close asChild>
-              <Button variant="ghost" size="sm" icon={I.close} aria-label="Close" />
-            </Dialog.Close>
-          </div>
-          <div className="flex min-h-0 flex-1 gap-5 px-5">
-            {/* What is exported: the preview, then the frames. */}
-            <div className="flex min-h-0 w-[300px] shrink-0 flex-col gap-3">
-              <Preview frame={frames.find((f) => f.id === peek) ?? first} />
+          <div className="flex min-h-0 flex-1">
+            {/* What goes out: the stage, then the frames. */}
+            <section aria-label="Frames" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4 pr-0">
+              <Stage frame={shown} format={format} fileName={fileName} size={sizeText} />
               {needFrames ? (
-                <div className="flex max-h-[180px] min-h-0 flex-col">
-                  <div className="flex h-7 items-center gap-2.5 px-2">
+                <div className="shrink-0">
+                  <div className="mb-1.5 flex h-6 items-center gap-2.5 px-1.5">
                     <Check
                       label="All frames"
                       checked={allOn}
                       indeterminate={someOn}
                       onChange={() => setChosen(allOn ? [] : frames.map((f) => f.id))}
                     />
-                    <span className="t-label flex-1 text-ink-2">Frames</span>
+                    <span className="t-secondary flex-1 text-ink-2">Frames</span>
                     <span className="t-secondary font-mono text-ink-3 tabular-nums">
-                      {list.length}/{frames.length}
+                      {list.length} of {frames.length}
                     </span>
                   </div>
-                  <ul
-                    className="min-h-0 overflow-y-auto"
-                    aria-label="Frames to export"
-                    onPointerLeave={() => setPeek(null)}
-                    onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setPeek(null)}
-                  >
-                    {frames.map((f) => {
-                      const on = chosen.includes(f.id)
-                      const toggle = () =>
-                        setChosen((c) =>
-                          on
-                            ? c.filter((x) => x !== f.id)
-                            : frames.map((x) => x.id).filter((x) => x === f.id || c.includes(x)),
-                        )
-                      return (
-                        // biome-ignore lint/a11y/useKeyWithClickEvents: the checkbox inside is the keyboard target
-                        <li
+                  <div className="export-strip -mx-1 overflow-x-auto px-1 pb-1">
+                    <ul aria-label="Frames to export" className="flex gap-1.5">
+                      {frames.map((f) => (
+                        <Thumb
                           key={f.id}
-                          onClick={(e) => !(e.target as HTMLElement).closest('button') && toggle()}
-                          onPointerEnter={() => setPeek(f.id)}
-                          onFocus={() => setPeek(f.id)}
-                          className="flex h-7 cursor-pointer items-center gap-2.5 rounded-[7px] px-2 hover:bg-[var(--hover)]"
-                        >
-                          <Check label={f.name} checked={on} onChange={toggle} />
-                          <span className="t-body min-w-0 flex-1 truncate">{f.name}</span>
-                          <span className="t-secondary shrink-0 font-mono text-ink-3 tabular-nums">
-                            {Math.round(f.w)}×{Math.round(f.h)}
-                          </span>
-                        </li>
-                      )
-                    })}
-                  </ul>
+                          frame={f}
+                          on={chosen.includes(f.id)}
+                          peeking={peek === f.id}
+                          onToggle={() => toggle(f.id)}
+                          onPeek={(v) => setPeek((p) => (v ? f.id : p === f.id ? null : p))}
+                        />
+                      ))}
+                    </ul>
+                  </div>
                 </div>
               ) : (
-                <p className="t-secondary px-2 text-ink-2">Every frame on every page goes into the file.</p>
+                <p className="t-secondary shrink-0 px-1.5 text-ink-2">Every frame on every page goes into one file.</p>
               )}
-            </div>
+            </section>
 
-            {/* As what. */}
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pb-1">
-              <Segmented<Kind>
-                label="Kind of export"
-                stretch
-                value={k}
-                onChange={(v) => setFormat(FORMATS[v][0]?.id ?? 'png')}
-                options={[
-                  { value: 'picture', label: 'Picture' },
-                  { value: 'vector', label: 'Vector' },
-                  { value: 'code', label: 'Code' },
-                  { value: 'share', label: 'Share' },
-                ]}
-              />
-              <div role="radiogroup" aria-label="Format" className="flex flex-col gap-0.5">
-                {FORMATS[k].map((f) => {
-                  const on = f.id === format
-                  return (
-                    // biome-ignore lint/a11y/useSemanticElements: a styled radio row
-                    <button
-                      key={f.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      aria-label={f.name}
-                      aria-describedby={`export-hint-${f.id}`}
-                      data-format={f.id}
-                      onClick={() => setFormat(f.id)}
-                      className={cx(
-                        'flex min-h-10 items-center gap-3 rounded-[8px] px-3 py-1.5 text-left transition-colors motion',
-                        on ? 'bg-[var(--surface-3)]' : 'hover:bg-[var(--hover)]',
-                      )}
-                    >
-                      <span
-                        aria-hidden
-                        className={cx(
-                          'grid size-[14px] shrink-0 place-items-center rounded-full transition-shadow motion',
-                          on
-                            ? 'shadow-[inset_0_0_0_4.5px_var(--accent)]'
-                            : 'shadow-[inset_0_0_0_1px_var(--check-ring)]',
-                        )}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="t-body block font-medium text-ink">{f.name}</span>
-                        <span id={`export-hint-${f.id}`} className="t-secondary block truncate text-ink-3">
-                          {f.hint}
-                        </span>
-                      </span>
-                    </button>
-                  )
-                })}
+            {/* As what, and where. */}
+            <aside className="export-side flex w-[320px] shrink-0 flex-col">
+              <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
+                <Dialog.Title className="t-dialog-title">Export</Dialog.Title>
+                <Dialog.Close asChild>
+                  <Button variant="ghost" size="sm" icon={I.close} aria-label="Close" />
+                </Dialog.Close>
               </div>
+              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-4">
+                <Segmented<Kind>
+                  label="Kind of export"
+                  stretch
+                  size="sm"
+                  value={k}
+                  onChange={(v) => setFormat(FORMATS[v][0]?.id ?? 'png')}
+                  options={KINDS}
+                />
+                <div role="radiogroup" aria-label="Format" className="grid grid-cols-2 gap-1.5" onKeyDown={radioKeys}>
+                  {FORMATS[k].map((f) => (
+                    <FormatTile key={f.id} f={f} on={f.id === format} onPick={() => setFormat(f.id)} />
+                  ))}
+                </div>
 
-              {isPicture && (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <span className="t-label w-14 shrink-0 text-ink-2">Size</span>
-                    <Segmented<Scale>
-                      label="Scale"
-                      size="sm"
-                      value={scale}
-                      onChange={setScale}
-                      options={SCALES.map((v) => ({ value: v, label: v === 'custom' ? 'Width' : `${v}×` }))}
-                    />
-                    {scale === 'custom' && (
-                      <label className="flex h-7 w-[104px] items-center rounded-control bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
+                <div className="space-y-2.5 border-t border-[var(--hairline)] pt-4" data-export-options>
+                  {isPicture && (
+                    <Row label="Size">
+                      <Segmented<Scale>
+                        label="Scale"
+                        size="sm"
+                        value={scale}
+                        onChange={setScale}
+                        options={SCALES.map((v) => ({ value: v, label: v === 'custom' ? 'Width' : `${v}×` }))}
+                      />
+                    </Row>
+                  )}
+                  {isPicture && scale === 'custom' && (
+                    <Row label="Width">
+                      <label className="flex h-7 w-[112px] items-center rounded-control bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
                         <input
                           aria-label="Width in pixels"
                           inputMode="numeric"
                           value={width}
                           placeholder={first ? String(Math.round(first.w * 2)) : '2880'}
                           onChange={(e) => setWidth(e.currentTarget.value.replace(/[^\d]/g, '').slice(0, 5))}
-                          className="h-full min-w-0 flex-1 bg-transparent pl-2 font-mono text-[12px] text-ink tabular-nums outline-none"
+                          className="h-full min-w-0 flex-1 bg-transparent pl-2 font-mono text-[12px] text-ink tabular-nums outline-none placeholder:text-ink-3"
                         />
                         <span className="t-secondary pr-2 text-ink-3">px</span>
                       </label>
-                    )}
-                  </div>
-                  {format !== 'png' && (
-                    <div className="flex items-center gap-3">
-                      <span className="t-label w-14 shrink-0 text-ink-2">Quality</span>
+                    </Row>
+                  )}
+                  {isPicture && format !== 'png' && (
+                    <Row label="Quality">
                       <input
                         type="range"
                         min={40}
@@ -388,104 +523,142 @@ export function ExportDialog() {
                         className="range flex-1"
                         style={{ '--v': `${((quality - 40) / 60) * 100}%` } as CSSProperties}
                       />
-                      <span className="w-8 text-right font-mono text-[12px] text-ink-2 tabular-nums">{quality}</span>
-                    </div>
+                      <span className="w-7 text-right font-mono text-[12px] text-ink-2 tabular-nums">{quality}</span>
+                    </Row>
+                  )}
+                  {format === 'pdf' && (
+                    <SwitchRow
+                      label="One file"
+                      hint="A page per frame, each at its own size."
+                      checked={combine}
+                      onChange={setCombine}
+                    />
+                  )}
+                  {format === 'share' && (
+                    <Row label="Include">
+                      <Segmented<'page' | 'project'>
+                        label="Include"
+                        size="sm"
+                        value={whole}
+                        onChange={setWhole}
+                        options={[
+                          { value: 'page', label: 'This page' },
+                          { value: 'project', label: 'Every page' },
+                        ]}
+                      />
+                    </Row>
+                  )}
+                  <Row label="Save to">
+                    <Segmented<Dest>
+                      label="Save to"
+                      size="sm"
+                      value={dest}
+                      onChange={setDest}
+                      options={[
+                        { value: 'ask', label: 'Choose…' },
+                        { value: 'project', label: 'Project folder' },
+                      ]}
+                    />
+                  </Row>
+                  {dest === 'project' && project && (
+                    <p
+                      className="t-secondary truncate pl-[64px] font-mono text-[11px] text-ink-3"
+                      title={`${project.path}/exports`}
+                    >
+                      {project.name}/exports
+                    </p>
                   )}
                 </div>
-              )}
-              {format === 'pdf' && (
-                <SwitchRow
-                  label="One file"
-                  hint="A page per frame, each at its frame's size. Off: a PDF per frame."
-                  checked={combine}
-                  onChange={setCombine}
-                />
-              )}
-              {format === 'share' && (
-                <div className="flex items-center gap-3">
-                  <span className="t-label w-14 shrink-0 text-ink-2">Include</span>
-                  <Segmented<'page' | 'project'>
-                    label="Include"
-                    size="sm"
-                    value={whole}
-                    onChange={setWhole}
-                    options={[
-                      { value: 'page', label: 'This page' },
-                      { value: 'project', label: 'Every page' },
-                    ]}
-                  />
-                </div>
-              )}
 
-              {(done || error) && (
-                <div
-                  role="status"
-                  data-export-result
-                  className={cx('rounded-[10px] px-3 py-2.5', error ? 'bg-[var(--danger-subtle)]' : 'bg-surface-2')}
-                >
-                  {error ? (
-                    <p className="t-secondary text-danger">{error}</p>
-                  ) : (
-                    done && (
-                      <>
-                        <div className="flex items-center gap-2">
-                          <I.check size={14} className="shrink-0 text-success" />
-                          <p className="t-body min-w-0 flex-1 truncate" title={done.files.join('\n')}>
-                            Saved{' '}
-                            {done.files.length === 1
-                              ? (done.files[0]?.split(/[\\/]/).pop() ?? '')
-                              : fileWord(done.files.length)}
-                          </p>
-                          {done.files[0] && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => void commands.exportReveal(done.files[0] ?? '')}
-                            >
-                              Show in folder
-                            </Button>
-                          )}
-                        </div>
-                        {done.report && (
-                          <p className="t-secondary mt-1 text-ink-2">
-                            {done.report.vector} layers as vector
-                            {rasterized.length > 0 ? `, ${rasterized.length} as pictures` : ', none as pictures'}
-                            {done.report.truncated ? ' · very large frame, partly read' : ''}
-                          </p>
-                        )}
-                        {rasterized.length > 0 && (
-                          <ul className="mt-1.5 max-h-[96px] space-y-0.5 overflow-y-auto">
-                            {rasterized.map((r, i) => (
-                              <li
-                                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list from one export
-                                key={i}
-                                className="t-secondary flex gap-2 text-ink-3"
+                {(done || error) && (
+                  <div
+                    role="status"
+                    data-export-result
+                    data-tone={error ? 'error' : 'ok'}
+                    className="export-result mt-auto rounded-[10px] p-3"
+                  >
+                    {error ? (
+                      <div className="flex gap-2">
+                        <I.alert size={14} className="mt-px shrink-0 text-danger" />
+                        <p className="t-secondary min-w-0 text-danger">{error}</p>
+                      </div>
+                    ) : (
+                      done && (
+                        <>
+                          <div className="flex items-center gap-2">
+                            <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[var(--success)] text-white">
+                              <I.check size={11} />
+                            </span>
+                            <p className="t-body min-w-0 flex-1 font-medium">Saved {fileWord(done.files.length)}</p>
+                            {done.files[0] && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => void commands.exportReveal(done.files[0] ?? '')}
                               >
-                                <span className="min-w-0 flex-1 truncate text-ink-2">{r.name ?? r.id ?? 'Layer'}</span>
-                                <span className="shrink-0">{r.why}</span>
+                                Show in folder
+                              </Button>
+                            )}
+                          </div>
+                          <ul className="mt-2 space-y-0.5">
+                            {done.files.slice(0, 4).map((f) => (
+                              <li key={f} className="truncate font-mono text-[11px] text-ink-2" title={f}>
+                                {f.split(/[\\/]/).pop()}
                               </li>
                             ))}
+                            {done.files.length > 4 && (
+                              <li className="text-[11px] text-ink-3">and {done.files.length - 4} more</li>
+                            )}
                           </ul>
-                        )}
-                      </>
-                    )
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="mt-4 flex items-center gap-3 border-t border-[var(--hairline)] px-5 py-3">
-            <p className="t-secondary min-w-0 flex-1 truncate text-ink-3 tabular-nums" data-export-summary>
-              {inTauri ? summary : 'Export needs the desktop app'}
-            </p>
-            <Dialog.Close asChild>
-              <Button size="sm" variant="ghost">
-                {done ? 'Done' : 'Cancel'}
-              </Button>
-            </Dialog.Close>
-            <Button size="sm" variant="ink" disabled={!canExport} onClick={() => void run()}>
-              {busy ? 'Exporting…' : count > 1 ? `Export ${count} files` : 'Export'}
-            </Button>
+                          {done.report && (
+                            <p className="t-secondary mt-2 border-t border-[var(--hairline)] pt-2 text-ink-2">
+                              {done.report.vector} layers as vector
+                              {rasterized.length > 0 ? `, ${rasterized.length} as pictures:` : ', none as pictures'}
+                              {done.report.truncated ? ' · very large frame, partly read' : ''}
+                            </p>
+                          )}
+                          {rasterized.length > 0 && (
+                            <ul className="mt-1 max-h-[84px] space-y-0.5 overflow-y-auto">
+                              {rasterized.map((r, i) => (
+                                <li
+                                  // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list from one export
+                                  key={i}
+                                  className="flex gap-2 text-[11px] leading-[15px] text-ink-3"
+                                >
+                                  <span className="min-w-0 flex-1 truncate text-ink-2">
+                                    {r.name ?? r.id ?? 'Layer'}
+                                  </span>
+                                  <span className="shrink-0">{r.why}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="export-foot flex items-center gap-2 px-5 py-3">
+                <p className="t-secondary min-w-0 flex-1 truncate text-ink-3 tabular-nums" data-export-summary>
+                  {summary}
+                </p>
+                <Dialog.Close asChild>
+                  <Button size="sm" variant="ghost">
+                    {done ? 'Done' : 'Cancel'}
+                  </Button>
+                </Dialog.Close>
+                <Button
+                  size="sm"
+                  variant="ink"
+                  icon={busy ? undefined : I.export}
+                  disabled={!canExport}
+                  onClick={() => void run()}
+                >
+                  {busy ? 'Exporting…' : 'Export'}
+                </Button>
+              </div>
+            </aside>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

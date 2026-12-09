@@ -34,6 +34,7 @@ import { TitleBar } from './TitleBar'
 import { ToolRail } from './ToolRail'
 import { useThumbnails } from './thumbnails'
 import { useAutoVersions } from './Versions'
+import { WebImportDialog } from './WebImportDialog'
 
 const GAP = 8
 const RAIL = 48
@@ -186,12 +187,13 @@ export function Shell() {
         <Player />
         <DiagramDialog />
         <ExportDialog />
+        <WebImportDialog />
         <ChangeReview />
         <TitleBar />
         <main
           ref={main}
           data-dock-moving={dockMoving || undefined}
-          className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-hidden rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]"
+          className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-clip rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]"
         >
           {home ? (
             <Home />

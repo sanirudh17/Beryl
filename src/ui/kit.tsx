@@ -124,9 +124,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-[background-color,color,box-shadow] motion',
         'disabled:pointer-events-none disabled:opacity-45',
         size === 'md' ? 'h-8 text-[13px]' : 'h-7 text-[12px]',
-        // On the pixel grid (D-146), 1 px of top padding centres a Schibsted Grotesk label exactly,
-        // measured in device pixels at 125 % on buttons and segmented labels alike.
-        !Icon && 'pt-[var(--label-nudge)]',
         iconOnly ? (size === 'md' ? 'w-8' : 'w-7') : size === 'md' ? 'px-3' : 'px-2.5',
         // A leading icon carries empty space inside its box: trim the padding on that side so the
         // content looks centred, not just measures centred.
@@ -137,7 +134,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {...rest}
     >
       {Icon && <Icon size={16} />}
-      {children}
+      {typeof children === 'string' || typeof children === 'number' ? (
+        <span className="cap">{children}</span>
+      ) : (
+        children
+      )}
     </button>
   )
 })
@@ -237,7 +238,8 @@ export function Segmented<T extends string>({
   stretch,
 }: {
   value: T
-  options: { value: T; label: string; icon?: IconType }[]
+  /** An icon-only option (empty label) is named by `title`, read out and shown on hover. */
+  options: { value: T; label: string; icon?: IconType; title?: string }[]
   onChange: (v: T) => void
   label: string
   size?: 'sm' | 'md'
@@ -275,6 +277,8 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={on}
+            aria-label={o.label ? undefined : (o.title ?? String(o.value))}
+            title={o.label ? undefined : o.title}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
             className={cx(
@@ -282,13 +286,11 @@ export function Segmented<T extends string>({
               stretch ? 'min-w-0 px-1.5' : 'px-3',
               size === 'md' ? 'min-w-16 text-[12px]' : 'text-[12px]',
               stretch && 'flex-1',
-              // Text labels only; an icon is centred by its own box.
-              !o.icon && 'pt-[var(--label-nudge)]',
               on ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}
           >
             {o.icon && <o.icon size={14} />}
-            {o.label}
+            {o.label != null && o.label !== '' && <span className="cap">{o.label}</span>}
           </button>
         )
       })}

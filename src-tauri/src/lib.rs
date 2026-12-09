@@ -11,6 +11,8 @@ pub mod devserver;
 pub mod documents;
 pub mod export;
 pub mod figma;
+pub mod import;
+mod backdrop;
 pub mod harness;
 pub mod mcp;
 pub mod render;
@@ -284,6 +286,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             export::export_frames,
             export::export_preview,
             export::export_reveal,
+            import::import_images,
+            import::import_image_data,
+            import::import_webpage,
             documents::project_pin,
             documents::project_forget,
             documents::project_set_thumbnail,
@@ -455,6 +460,9 @@ pub fn run() {
                 applied: Mutex::new(None),
             });
             app.manage(state.clone());
+            if let Some(main) = app.get_webview_window("main") {
+                backdrop::keep_backdrop_active(&main);
+            }
             let projects_dir = match &custom_dir {
                 Some(d) => d.join("Projects"),
                 None => app

@@ -47,6 +47,14 @@ export const commands = {
 	exportPreview: (project: string, page: string, frame: string, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("export_preview", { project, page, frame, scale }, options),
 	/**  Opens Explorer with the exported file selected. */
 	exportReveal: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("export_reveal", { path }, options),
+	/**  Imports picture and SVG files into the project. Without `paths`, asks for them. */
+	importImages: (project: string, paths: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<ImportBatch_Serialize>("import_images", { project, paths }, options),
+	/**
+	 *  Imports a pasted or dropped picture held in memory (base64: far lighter over IPC than a
+	 *  JSON array of numbers).
+	 */
+	importImageData: (project: string, name: string, mime: string | null, data: string, options?: InvokeOptions) => __TAURI_INVOKE<Imported_Serialize>("import_image_data", { project, name, mime, data }, options),
+	importWebpage: (project: string, url: string, width: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WebImport>("import_webpage", { project, url, width }, options),
 	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
 	/**  Removes a project from the recent list. The folder on disk is left alone. */
 	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
@@ -1206,6 +1214,56 @@ export type ImageAttachment = {
 	mimeType: string,
 	/**  Base64, without a `data:` prefix. */
 	data: string,
+};
+
+/**  The result of importing several files: what came in and what could not. */
+export type ImportBatch = ImportBatch_Serialize | ImportBatch_Deserialize;
+
+/**  The result of importing several files: what came in and what could not. */
+export type ImportBatch_Deserialize = {
+	items: Imported_Deserialize[],
+	failed: string[],
+	/**  The user closed the file picker. */
+	cancelled: boolean,
+};
+
+/**  The result of importing several files: what came in and what could not. */
+export type ImportBatch_Serialize = {
+	items: Imported_Serialize[],
+	failed: string[],
+	/**  The user closed the file picker. */
+	cancelled: boolean,
+};
+
+/**  One imported picture or SVG. */
+export type Imported = Imported_Serialize | Imported_Deserialize;
+
+/**  One imported picture or SVG. */
+export type Imported_Deserialize = {
+	/**  The layer's name: the file's name without its extension. */
+	name: string,
+	/**  `beryl-asset:<file>` for a picture; empty for SVG. */
+	url: string,
+	width?: number | null,
+	height?: number | null,
+	/**  Sanitized SVG markup, inserted as editable layers. */
+	svg?: string | null,
+	/**  What the sanitizer removed, if anything. */
+	dropped: string[],
+};
+
+/**  One imported picture or SVG. */
+export type Imported_Serialize = {
+	/**  The layer's name: the file's name without its extension. */
+	name: string,
+	/**  `beryl-asset:<file>` for a picture; empty for SVG. */
+	url: string,
+	width: number | null,
+	height: number | null,
+	/**  Sanitized SVG markup, inserted as editable layers. */
+	svg: string | null,
+	/**  What the sanitizer removed, if anything. */
+	dropped: string[],
 };
 
 /**  Result of joining a room as a guest: the local guest project + room snapshot. */
@@ -2480,6 +2538,18 @@ export type Viewport = {
 	panX: number | null,
 	panY: number | null,
 	zoom: number | null,
+};
+
+/**  A web page read into layers. */
+export type WebImport = {
+	html: string,
+	width: number | null,
+	height: number | null,
+	title: string,
+	url: string,
+	images: number,
+	colorsAsTokens: number,
+	notes: string[],
 };
 
 /* Tauri Specta runtime */

@@ -47,7 +47,9 @@
   #root {
     height: 100%;
     margin: 0;
-    overflow: hidden;
+    /* clip, not hidden: a hidden box can still be scrolled by focus or scrollIntoView, which
+       slid the whole app out of the window. */
+    overflow: clip;
   }
 
   body {
@@ -331,7 +333,14 @@
    device pixels at 125 %, which left the thumb a pixel low). */
 :root {
   --seg-inset: 3px;
-  --label-nudge: 1px;
+}
+/*
+ * A control's label is centred on its capital letters (user request, 2026-12-09): the span's box
+ * is trimmed to cap height and baseline, so flex centring puts the caps in the middle at every
+ * display scale and in every font, and descenders hang below as they do in print.
+ */
+.cap {
+  text-box: trim-both cap alphabetic;
 }
 @media (resolution: 1.25dppx) {
   :root {
@@ -1322,10 +1331,119 @@
   box-shadow: inset 0 0 0 1.5px var(--text-3);
 }
 
-/* Export dialog (step 13): the preview sits in a well of the canvas tone, as frames do. */
-.export-well {
+/*
+ * Export dialog (step 13). The stage is a piece of canvas: the frame sits on the canvas tone, a
+ * checkerboard when the format keeps transparency, white when JPG flattens it. The right column
+ * is the dialog's own surface; tiles and thumbnails share one selected look (accent ring).
+ */
+.export-stage {
   background: var(--canvas);
   box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.export-stage[data-ground="checker"] > :first-child {
+  background-color: var(--canvas);
+  background-image: conic-gradient(
+    rgb(127 127 127 / 0.12) 25%,
+    transparent 0 50%,
+    rgb(127 127 127 / 0.12) 0 75%,
+    transparent 0
+  );
+  background-size: 16px 16px;
+}
+.export-shot {
+  border-radius: 2px;
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 10px 30px rgb(0 0 0 / 0.1);
+}
+/* JPG has no transparency: only the picture itself sits on white, as it will be written. */
+.export-stage[data-ground="white"] .export-shot {
+  background: #fff;
+}
+.export-stage-bar {
+  background: var(--surface);
+  box-shadow: 0 -1px 0 var(--hairline);
+}
+.export-side {
+  box-shadow: -1px 0 0 var(--hairline);
+}
+.export-foot {
+  box-shadow: 0 -1px 0 var(--hairline);
+}
+.export-tile,
+.export-thumb {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition:
+    background-color 120ms var(--ease-out, ease-out),
+    box-shadow 120ms var(--ease-out, ease-out),
+    transform 120ms var(--ease-out, ease-out);
+}
+.export-tile:hover,
+.export-thumb:hover {
+  background: var(--surface-3);
+}
+.export-tile:active,
+.export-thumb:active {
+  transform: scale(0.98);
+}
+.export-tile[data-on],
+.export-thumb[data-on] {
+  background: var(--accent-subtle);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.export-badge {
+  color: var(--text-2);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  letter-spacing: 0.02em;
+}
+.export-tile[data-on] .export-badge {
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow: none;
+}
+.export-thumb-pic {
+  background: var(--canvas);
+}
+.export-thumb-tick {
+  color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--check-ring);
+  background: var(--surface);
+}
+.export-thumb[data-on] .export-thumb-tick {
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow: none;
+}
+.export-thumb[data-peek]:not([data-on]) {
+  box-shadow: inset 0 0 0 1px var(--check-ring);
+}
+.export-result[data-tone="ok"] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.export-result[data-tone="error"] {
+  background: var(--danger-subtle);
+}
+/* On glass the dialog is see-through; its pieces get a firmer, opaque-ish ground so they read. */
+:root[data-material="glass"] .export-stage-bar,
+:root[data-material="glass"] .export-tile:not([data-on]) .export-badge,
+:root[data-material="glass"] .export-thumb:not([data-on]) .export-thumb-tick {
+  background: color-mix(in oklab, var(--surface) 88%, transparent);
+}
+:root[data-material="glass"] .export-tile:not([data-on]),
+:root[data-material="glass"] .export-thumb:not([data-on]),
+:root[data-material="glass"] .export-result[data-tone="ok"] {
+  background: color-mix(in oklab, var(--surface) 55%, transparent);
+  box-shadow: inset 0 0 0 1px var(--glass-hairline);
+}
+:root[data-material="glass"] .export-tile:not([data-on]):hover,
+:root[data-material="glass"] .export-thumb:not([data-on]):hover {
+  background: color-mix(in oklab, var(--surface) 80%, transparent);
+}
+.export-strip {
+  scrollbar-width: thin;
 }
 :root {
   --danger-subtle: color-mix(in oklab, var(--danger) 10%, transparent);
@@ -1366,4 +1484,138 @@ input.range:focus-visible::-webkit-slider-thumb {
   box-shadow:
     0 0 0 2px var(--surface),
     0 0 0 4px var(--accent);
+}
+
+/*
+ * Linked repo (Code tab): one flat column. Only fields, the change list and the output log
+ * have a ground; on glass they take a translucent surface with the glass hairline.
+ */
+.repo-mark {
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+.repo-field,
+.repo-list {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.repo-field:focus-within {
+  box-shadow: inset 0 0 0 1px var(--selection);
+}
+.repo-list > li:not(:first-child) {
+  box-shadow: 0 -1px 0 var(--hairline);
+}
+.repo-log {
+  color: #d4d4d4;
+  background: #141414;
+}
+:root[data-theme="dark"] .repo-log {
+  background: #0a0a0a;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-material="glass"] .repo-field,
+:root[data-material="glass"] .repo-list {
+  background: color-mix(in oklab, var(--surface) 78%, transparent);
+  box-shadow: inset 0 0 0 1px var(--glass-hairline);
+}
+:root[data-material="glass"] .repo-field:focus-within {
+  box-shadow: inset 0 0 0 1px var(--selection);
+}
+
+/* Assets search: a quiet field that reads on solid and glass alike. */
+.assets-search {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.assets-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--selection);
+}
+:root[data-material="glass"] .assets-search {
+  background: color-mix(in oklab, var(--surface) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--glass-hairline);
+}
+:root[data-material="glass"] .assets-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--selection);
+}
+
+/* Screens (design system): one quiet list; fields show their edges only on hover and focus. */
+.screen-list {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.screen-row + .screen-row {
+  box-shadow: 0 -1px 0 var(--hairline);
+}
+.screen-input {
+  background: transparent;
+  outline: none;
+  transition: background-color 120ms var(--ease);
+}
+.screen-input:hover {
+  background: var(--hover);
+}
+.screen-input:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--selection);
+}
+/* Theme copy and paste: two tiles that press. */
+.theme-tile {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition:
+    background-color 120ms var(--ease),
+    transform 120ms var(--ease);
+}
+.theme-tile:hover {
+  background: var(--surface-3);
+}
+.theme-tile:active {
+  transform: scale(0.98);
+}
+:root[data-material="glass"] .screen-list,
+:root[data-material="glass"] .theme-tile {
+  background: color-mix(in oklab, var(--surface) 60%, transparent);
+  box-shadow: inset 0 0 0 1px var(--glass-hairline);
+}
+:root[data-material="glass"] .theme-tile:hover {
+  background: color-mix(in oklab, var(--surface) 82%, transparent);
+}
+
+/* Review list: each comment's number in the same pin the canvas shows. */
+.review-pin {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.review-pin[data-quiet] {
+  color: var(--text-3);
+  background: var(--surface-3);
+}
+.review-tag {
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+/* Brief: "add" rows show their edge only on hover and focus; the empty brief is a soft card. */
+.add-field {
+  transition:
+    background-color 120ms var(--ease),
+    box-shadow 120ms var(--ease);
+}
+.add-field:hover {
+  background: var(--hover);
+}
+.add-field:focus-within {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--selection);
+}
+.brief-empty {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-material="glass"] .brief-empty {
+  background: color-mix(in oklab, var(--surface) 60%, transparent);
+  box-shadow: inset 0 0 0 1px var(--glass-hairline);
+}
+:root[data-material="glass"] .add-field:focus-within {
+  background: color-mix(in oklab, var(--surface) 80%, transparent);
 }

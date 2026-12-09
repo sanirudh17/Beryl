@@ -6,6 +6,7 @@ import * as Popover from '@radix-ui/react-popover'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { clientLabel, useAgents } from '../agents/bridge'
 import { commands, type MirrorInfo } from '../bindings'
+import { importPicked } from '../canvas/importing'
 import { useSel } from '../canvas/selection'
 import { canEditRole, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
@@ -19,6 +20,7 @@ import { useExportDialog } from './ExportDialog'
 import { firstFrame, usePlayer } from './Player'
 import { ShareButton } from './ShareDialog'
 import { SavePill } from './Versions'
+import { useWebImport } from './WebImportDialog'
 
 function Item({
   icon: Icon,
@@ -42,8 +44,8 @@ function Item({
       ) : (
         <span className="flex size-4 items-center justify-center text-accent">{checked && <I.check size={14} />}</span>
       )}
-      <span className="flex-1">{children}</span>
-      {hint && <span className="t-secondary text-ink-3">{hint}</span>}
+      <span className="flex-1 whitespace-nowrap">{children}</span>
+      {hint && <span className="t-secondary shrink-0 pl-4 whitespace-nowrap text-ink-3">{hint}</span>}
     </Menu.Item>
   )
 }
@@ -64,7 +66,7 @@ function MenuButton({ icon, label, children }: { icon: IconType; label: string; 
         </Menu.Trigger>
       </Tip>
       <Menu.Portal>
-        <Menu.Content align="end" sideOffset={8} className="pop glass-pop z-50 w-64 p-1.5">
+        <Menu.Content align="end" sideOffset={8} className="pop glass-pop z-50 w-max min-w-64 max-w-[360px] p-1.5">
           {children}
         </Menu.Content>
       </Menu.Portal>
@@ -85,7 +87,7 @@ function ThemeMenu() {
         </Menu.Trigger>
       </Tip>
       <Menu.Portal>
-        <Menu.Content align="end" sideOffset={8} className="pop glass-pop z-50 w-60 p-1.5">
+        <Menu.Content align="end" sideOffset={8} className="pop glass-pop z-50 w-max min-w-60 max-w-[320px] p-1.5">
           <Menu.Label className="menu-label">Theme</Menu.Label>
           <Item checked={settings.theme === 'light'} onSelect={() => update((s) => ({ ...s, theme: 'light' }))}>
             Light
@@ -309,11 +311,11 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
           <Item icon={I.figma} disabled hint="Not yet">
             Figma file
           </Item>
-          <Item icon={I.image} disabled hint="Not yet">
-            Image or SVG
+          <Item icon={I.image} hint="PNG · JPG · SVG" disabled={!inTauri} onSelect={() => void importPicked()}>
+            Image or SVG…
           </Item>
-          <Item icon={I.web} disabled hint="Not yet">
-            Web page
+          <Item icon={I.web} hint="As layers" onSelect={() => useWebImport.getState().show()}>
+            Web page…
           </Item>
         </MenuButton>
         <MenuButton icon={I.export} label="Export">
@@ -331,11 +333,7 @@ export function ActionRow({ left, right, top }: { left: number; right: number; t
           <Item icon={I.code} hint="HTML · React · Storybook" onSelect={() => useExportDialog.getState().show('code')}>
             Code
           </Item>
-          <Item
-            icon={I.share}
-            hint="One file · PowerPoint · Figma"
-            onSelect={() => useExportDialog.getState().show('share')}
-          >
+          <Item icon={I.share} hint="One file · PowerPoint" onSelect={() => useExportDialog.getState().show('share')}>
             File to share
           </Item>
         </MenuButton>

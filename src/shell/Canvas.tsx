@@ -34,6 +34,7 @@ import {
   up,
 } from '../canvas/gestures'
 import { pickSelection } from '../canvas/grab'
+import { pictureFiles } from '../canvas/importing'
 import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
 import { PathEditor, PenLayer } from '../canvas/Pen'
@@ -282,15 +283,22 @@ export function Canvas({
       onDrop={(e) => {
         const cid = e.dataTransfer.getData('application/x-beryl-component')
         if (!cid) {
-          // A picture, a video or a link: offer to extract its taste (D-160).
+          // A picture, a video or a link: offer to extract its taste (D-160), or place pictures (D-174).
           const source = tasteSource(e.dataTransfer)
           if (!source) return
           e.preventDefault()
           const l = local(e)
           const r = ref.current?.getBoundingClientRect()
+          const pics = pictureFiles(e.dataTransfer.files)
+          // The card is 280 px wide, 320 px with "Place on canvas"; it stays inside the canvas.
+          const cardW = pics.length ? 336 : 296
           useTasteDrop
             .getState()
-            .offer({ x: Math.min(l.x, (r?.width ?? 1e4) - 296), y: Math.min(l.y, (r?.height ?? 1e4) - 200) }, source)
+            .offer(
+              { x: Math.min(l.x, (r?.width ?? 1e4) - cardW), y: Math.min(l.y, (r?.height ?? 1e4) - 200) },
+              source,
+              pics.length ? { files: pics, world: world(e) } : null,
+            )
           return
         }
         e.preventDefault()

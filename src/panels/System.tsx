@@ -14,7 +14,7 @@ import { changeDesign, designApi, type Screen, type Token, useSystem } from '../
 import { useDoc } from '../doc/store'
 import type { NodeData } from '../doc/types'
 import { I } from '../ui/icons'
-import { Button, cx, IconButton, Segmented } from '../ui/kit'
+import { Button, cx, IconButton, Segmented, SwitchRow } from '../ui/kit'
 import { Choice, Prop, Section } from './fields'
 import { TastesSection } from './Tastes'
 
@@ -363,27 +363,32 @@ function ScreensSection({ project, screens }: { project: string; screens: Screen
         />
       }
     >
-      <div className="flex flex-col gap-1.5" data-screens>
+      <div className="screen-list overflow-hidden rounded-[9px]" data-screens>
         {screens.map((s, i) => (
-          <div key={s.id} className="grid grid-cols-[1fr_58px_58px_24px] items-center gap-1.5">
+          <div key={s.id} className="screen-row group flex h-9 items-center gap-1 pr-1 pl-1">
             <input
-              className={inputCls}
+              className="screen-input h-7 min-w-0 flex-1 rounded-[6px] px-2 text-[12px] text-ink"
               aria-label="Screen name"
               defaultValue={s.name}
               onBlur={(e) => e.target.value.trim() !== s.name && edit(i, { name: e.target.value.trim() })}
             />
             <input
-              className={inputCls}
+              className="screen-input h-7 w-[50px] rounded-[6px] px-1.5 text-right font-mono text-[11.5px] text-ink-2 tabular-nums"
               aria-label={`${s.name} width`}
+              inputMode="numeric"
               defaultValue={String(s.width ?? '')}
               onBlur={(e) => {
                 const w = Number(e.target.value)
                 if (Number.isFinite(w) && w !== s.width) edit(i, { width: w })
               }}
             />
+            <span aria-hidden className="text-[11px] text-ink-3">
+              ×
+            </span>
             <input
-              className={inputCls}
+              className="screen-input h-7 w-[50px] rounded-[6px] px-1.5 font-mono text-[11.5px] text-ink-2 tabular-nums"
               aria-label={`${s.name} height`}
+              inputMode="numeric"
               defaultValue={String(s.height ?? '')}
               onBlur={(e) => {
                 const h = Number(e.target.value)
@@ -392,15 +397,15 @@ function ScreensSection({ project, screens }: { project: string; screens: Screen
             />
             <IconButton
               icon={I.close}
-              iconSize={13}
+              iconSize={12}
               label={`Remove ${s.name}`}
-              className="size-6!"
+              className="size-6! opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
               onClick={() => void save(screens.filter((_, j) => j !== i))}
             />
           </div>
         ))}
-        {error && <p className="text-[11.5px] text-danger">{error}</p>}
       </div>
+      <div className="mt-1.5">{error && <p className="text-[11.5px] text-danger">{error}</p>}</div>
     </Section>
   )
 }
@@ -424,28 +429,41 @@ function ThemeSection({ project }: { project: string }) {
   }
   return (
     <Section title="Theme" collapsible>
-      <div className="flex flex-col gap-2">
-        <Segmented
-          label="When pasting"
-          size="sm"
-          stretch
-          value={replace}
-          onChange={setReplace}
-          options={[
-            { value: 'merge', label: 'Merge' },
-            { value: 'replace', label: 'Replace' },
-          ]}
-        />
-        <div className="grid grid-cols-2 gap-1.5">
-          <Button size="sm" variant="secondary" icon={I.copy} onClick={() => void copy()}>
-            Copy theme
-          </Button>
-          <Button size="sm" variant="secondary" icon={I.copy} onClick={() => void paste()}>
-            Paste theme
-          </Button>
+      <div className="flex flex-col gap-3" data-theme-section>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void copy()}
+            className="theme-tile flex flex-col items-start gap-2 rounded-[10px] p-2.5 text-left"
+          >
+            <I.copy size={15} className="text-ink-2" />
+            <span>
+              <span className="block text-[12px] font-medium text-ink">Copy theme</span>
+              <span className="block text-[11px] leading-[14px] text-ink-3">Tokens and styles</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void paste()}
+            className="theme-tile flex flex-col items-start gap-2 rounded-[10px] p-2.5 text-left"
+          >
+            <I.import size={15} className="text-ink-2" />
+            <span>
+              <span className="block text-[12px] font-medium text-ink">Paste theme</span>
+              <span className="block text-[11px] leading-[14px] text-ink-3">
+                {replace === 'replace' ? 'Replaces tokens' : 'Merges tokens'}
+              </span>
+            </span>
+          </button>
         </div>
+        <SwitchRow
+          label="Replace on paste"
+          hint="Drop tokens the pasted theme doesn't have."
+          checked={replace === 'replace'}
+          onChange={(v) => setReplace(v ? 'replace' : 'merge')}
+        />
         {note && (
-          <p role="status" className="text-[11.5px] text-ink-3">
+          <p role="status" className="t-secondary text-ink-2">
             {note}
           </p>
         )}

@@ -31,11 +31,11 @@ export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; l
   const thumb = useThumb(list, '[data-state="active"]', value)
   return (
     <div className="px-2 pt-2 pb-1.5">
-      <Tabs.List ref={list} className="seg relative flex h-8 p-[3px]" aria-label="Panel">
+      <Tabs.List ref={list} className="seg relative flex h-8 p-[var(--seg-inset)]" aria-label="Panel">
         {thumb && (
           <span
             aria-hidden
-            className="seg-thumb absolute top-[3px] bottom-[3px] left-0"
+            className="seg-thumb absolute top-[var(--seg-inset)] bottom-[var(--seg-inset)] left-0"
             data-still={!thumb.slide || undefined}
             style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
           />
@@ -44,9 +44,9 @@ export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; l
           <Tabs.Trigger
             key={t.id}
             value={t.id}
-            className="relative z-[1] flex-1 rounded-[6px] text-[12px] font-medium text-ink-2 transition-colors motion hover:text-ink data-[state=active]:text-ink"
+            className="relative z-[1] flex flex-1 items-center justify-center rounded-[6px] text-[12px] font-medium text-ink-2 transition-colors motion hover:text-ink data-[state=active]:text-ink"
           >
-            {t.label}
+            <span className="cap">{t.label}</span>
           </Tabs.Trigger>
         ))}
       </Tabs.List>

@@ -5,7 +5,8 @@
  * The browser's own copy, cut and paste events carry the data, so no clipboard permission is
  * asked. Copies go out as HTML (and the same text), so a layer pastes into other apps as markup;
  * Beryl keeps a richer copy for itself (frames with their box and styles). Pasting HTML copied
- * elsewhere drops it into the design; plain text becomes a paragraph.
+ * elsewhere drops it into the design; plain text becomes a paragraph; a picture becomes an image
+ * layer (importing.ts).
  */
 
 import type { Position } from '../bindings'
@@ -13,6 +14,7 @@ import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { byFrame, cloneFrame, copyChildrenHtml, deleteSelection, type FrameCopy, viewport } from './commands'
+import { importFiles, pictureFiles } from './importing'
 import { useSel } from './selection'
 
 type Item =
@@ -121,7 +123,7 @@ function selectWhenShown(ids: string[]) {
   tick()
 }
 
-async function pasteLayers(html: string, sourceId: string | null) {
+export async function pasteLayers(html: string, sourceId: string | null) {
   const doc = useDoc.getState()
   const place = placeFor(sourceId)
   if (!place) {
@@ -185,6 +187,12 @@ export function installClipboard(): () => void {
   const onPaste = (e: ClipboardEvent) => {
     if (skip(e)) return
     e.preventDefault()
+    // A picture on the clipboard (a screenshot, a copied image file) becomes an image layer (D-174).
+    const pics = pictureFiles(e.clipboardData?.files)
+    if (pics.length) {
+      void importFiles(pics)
+      return
+    }
     void paste(e.clipboardData?.getData('text/html') ?? null, e.clipboardData?.getData('text/plain') ?? null)
   }
   document.addEventListener('copy', onCopy)
