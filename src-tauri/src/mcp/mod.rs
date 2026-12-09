@@ -120,6 +120,8 @@ pub struct Mcp {
     /// Clients that took a screenshot and have not yet sent a `verdict` on their next write.
     pub(crate) verdict_owed: Mutex<std::collections::HashSet<String>>,
     pub mirror: Arc<mirror::MirrorHub>,
+    /// When each client last made a request, for Connect AI's status dots.
+    seen: Mutex<HashMap<String, std::time::SystemTime>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -175,6 +177,7 @@ impl Mcp {
             streams: Mutex::default(),
             verdict_owed: Mutex::default(),
             mirror: Arc::new(mirror::MirrorHub::default()),
+            seen: Mutex::default(),
         }
     }
 
@@ -221,6 +224,34 @@ impl Mcp {
         }
         let t = new_token();
         tokens.insert(t.clone(), client.to_owned());
+        self.save_tokens(&tokens)?;
+        Ok(t)
+    }
+
+    /// Whether an external client has a saved token.
+    pub fn has_token(&self, client: &str) -> bool {
+        lock(&self.tokens).values().any(|c| c == client)
+    }
+
+    /// Forgets an external client's token: it can no longer connect until set up again.
+    pub fn revoke_client(&self, client: &str) -> Result<(), String> {
+        let mut tokens = lock(&self.tokens);
+        tokens.retain(|_, c| c != client);
+        lock(&self.seen).remove(client);
+        self.save_tokens(&tokens)
+    }
+
+    /// When a client last made a request.
+    pub fn last_seen(&self, client: &str) -> Option<std::time::SystemTime> {
+        lock(&self.seen).get(client).copied()
+    }
+
+    /// The folder holding the saved tokens and the shim's discovery file.
+    pub fn config_dir(&self) -> Option<&std::path::Path> {
+        self.file.parent()
+    }
+
+    fn save_tokens(&self, tokens: &HashMap<String, String>) -> Result<(), String> {
         let sessions = lock(&self.sessions);
         let saved: HashMap<&str, &str> = tokens
             .iter()
@@ -234,8 +265,7 @@ impl Mcp {
             &self.file,
             serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?,
         )
-        .map_err(|e| e.to_string())?;
-        Ok(t)
+        .map_err(|e| e.to_string())
     }
 
     pub fn focus(&self) -> Focus {
@@ -296,7 +326,10 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 
 async fn auth(State(mcp): State<Arc<Mcp>>, req: Request, next: Next) -> Response {
     match bearer(req.headers()).and_then(|t| mcp.client_for(t)) {
-        Some(_) => next.run(req).await,
+        Some(client) => {
+            lock(&mcp.seen).insert(client, std::time::SystemTime::now());
+            next.run(req).await
+        }
         None => (StatusCode::UNAUTHORIZED, "Beryl: missing or unknown token").into_response(),
     }
 }

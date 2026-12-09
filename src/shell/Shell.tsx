@@ -29,6 +29,7 @@ import { Home } from './Home'
 import { ImportReportDialog } from './ImportReportDialog'
 import { Inspector } from './Inspector'
 import { LeftIsland } from './LeftIsland'
+import { Onboarding } from './Onboarding'
 import { Player } from './Player'
 import { SettingsDialog } from './SettingsDialog'
 import { TitleBar } from './TitleBar'
@@ -267,6 +268,7 @@ export function Shell() {
           )}
         </main>
         <SettingsDialog />
+        <Onboarding />
         <AskDialog />
         <CommandPalette />
       </div>

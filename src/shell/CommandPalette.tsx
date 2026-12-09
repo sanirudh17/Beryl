@@ -378,6 +378,13 @@ function useActions(): Action[] {
       run: () => ui.openSettings('appearance'),
     },
     {
+      id: 'connect',
+      group: 'Beryl',
+      label: 'Connect AI apps (Claude Code, Codex, Cursor…)',
+      icon: I.plug,
+      run: () => ui.openSettings('connect'),
+    },
+    {
       id: 'shortcuts',
       group: 'Beryl',
       label: 'Keyboard shortcuts',

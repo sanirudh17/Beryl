@@ -26,7 +26,8 @@ Hugeicons free icon set (used through @hugeicons/core-free-icons and
 
 Coding agent marks (src/assets/agents/*.svg)
   Drawings shared with Glint (https://github.com/sanirudh17/Glint); Pi and Oh My Pi marks from
-  Ember. The marks are trademarks of their owners and are shown only to name each agent.
+  Ember; the Zed mark from Simple Icons (CC0-1.0). The marks are trademarks of their owners and
+  are shown only to name each agent.
 
 Schibsted Grotesk, Hedvig Letters Serif and IBM Plex Mono (src/ui/fonts/)
   Interface, display and mono chrome typefaces. SIL Open Font License 1.1.

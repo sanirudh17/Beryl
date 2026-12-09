@@ -40,7 +40,11 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn bridge(args: &[String]) -> Result<(), String> {
-    let dir = config_dir().ok_or("cannot find the config folder")?;
+    // `--config-dir` names the folder of a Beryl started with its own data folder (BERYL_DATA_DIR).
+    let dir = match arg(args, "--config-dir") {
+        Some(d) => PathBuf::from(d),
+        None => config_dir().ok_or("cannot find the config folder")?,
+    };
     let url = match arg(args, "--url") {
         Some(u) => u,
         None => {

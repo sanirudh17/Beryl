@@ -22,6 +22,8 @@ export const DEFAULT_SETTINGS: Settings = {
   onlineAssets: true,
   measureSites: false,
   agentLimit: 4,
+  // The browser preview skips the welcome unless `?onboarding` asks for it (Rust's default is false).
+  onboarded: true,
   panels: {
     leftWidth: 248,
     rightWidth: 264,
@@ -72,6 +74,7 @@ function previewSettings(): Settings {
   const material = q.get('material')
   if (theme === 'light' || theme === 'dark' || theme === 'system') s.theme = theme
   if (material === 'solid' || material === 'glass') s.material = material
+  if (q.has('onboarding')) s.onboarded = false
   return s
 }
 

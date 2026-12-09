@@ -30,6 +30,9 @@ pub struct AgentInfo {
     pub sign_in: String,
     /// Where the command was found, when it was.
     pub path: Option<String>,
+    /// Whether it is signed in, judged by its own login file being there (never read); none when
+    /// Beryl cannot tell.
+    pub signed_in: Option<bool>,
 }
 
 /// One model advertised by an installed agent (over ACP or its native protocol).
@@ -135,7 +138,31 @@ fn extensions() -> Vec<String> {
     }
 }
 
+/// Whether an agent is signed in: its own login file exists. Only the file's presence is
+/// checked; its contents (tokens) are never read.
+fn signed_in(id: &str, home: Option<&Path>) -> Option<bool> {
+    let home = home?;
+    let files: Vec<PathBuf> = match id {
+        "claude" => vec![home.join(".claude").join(".credentials.json")],
+        "codex" => vec![
+            std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex")).join("auth.json"),
+        ],
+        "opencode" => vec![
+            home.join(".local").join("share").join("opencode").join("auth.json"),
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("opencode").join("auth.json"),
+        ],
+        "pi" => vec![home.join(".pi").join("agent").join("auth.json")],
+        _ => return None,
+    };
+    // Claude Code on some setups keeps its login in the system keychain instead of a file.
+    if id == "claude" && !files.iter().any(|f| is_file(f)) {
+        return None;
+    }
+    Some(files.iter().any(|f| is_file(f)))
+}
+
 pub fn detect() -> Vec<AgentInfo> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let exts = extensions();
     AGENTS
@@ -146,6 +173,7 @@ pub fn detect() -> Vec<AgentInfo> {
             command: (*command).into(),
             sign_in: (*sign_in).into(),
             path: find_on_path(command, &path, &exts).map(|p| p.display().to_string()),
+            signed_in: signed_in(id, home.as_deref()),
         })
         .collect()
 }

@@ -36,6 +36,7 @@ const base: Settings = {
   onlineAssets: true,
   measureSites: false,
   agentLimit: 4,
+  onboarded: true,
   panels: {
     leftWidth: 248,
     rightWidth: 264,

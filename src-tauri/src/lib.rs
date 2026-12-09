@@ -6,6 +6,7 @@ pub mod agents;
 pub mod appearance;
 pub mod board;
 pub mod collab;
+pub mod connect;
 pub mod design;
 pub mod devserver;
 pub mod documents;
@@ -396,6 +397,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             collab::room_send_awareness,
             mcp::mcp_info,
             mcp::mcp_client_token,
+            connect::connect_clients,
+            connect::connect_client,
+            connect::disconnect_client,
             mcp::mcp_focus,
             mcp::mcp_answer,
             mcp::render_set_assets,

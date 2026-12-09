@@ -525,3 +525,30 @@ A review of `handoff/agent-3` (Step 9) found the permission model and joining br
   - `figma_corpus` imports each file with and without linking and requires identical HTML (declaration order aside).
   - Every corpus instance links; the corpus stays at 95.70% exact.
   - Core tests cover adoption, overrides, slots and variants.
+
+## D-182 — Connect AI for external clients, and the first-run welcome (2026-12-09)
+- **Context:** BUILD §6 (External MCP clients) and §14 step 14. The goal is one-click setup for Claude Code, Codex, OpenCode, Pi, Grok Build, Antigravity, Cursor, VS Code and Zed, each with its own token and a live status dot, plus onboarding: detect agents, show sign-in states, one-click connect, choose appearance.
+- **Decision:**
+  - **One way in:** every client reaches Beryl through the stdio bridge `beryl mcp --client <id>`, which reads that client's own token from Beryl's config folder. So no client's settings ever hold a token, and Disconnect (forget the token) cuts a client off even if its settings stay.
+  - **Setup per client:**
+    - Claude Code is set up with its own `claude mcp add --scope user`.
+    - Codex gets a `[mcp_servers.beryl]` TOML table.
+    - OpenCode, Antigravity, Cursor, VS Code and Zed get a JSON entry in their own settings file.
+    - Pi and Grok Build have no MCP settings Beryl can write: Beryl allows them and shows the command to paste.
+  - **Settings files are handled with care:**
+    - A file with comments is never rewritten; the entry is shown to paste instead.
+    - Every write keeps `<file>.beryl-bak` and replaces the file whole.
+    - Other servers and keys are kept.
+  - **Status dots** come from each client's last request: green while it works (seen within two minutes), half-green once set up, grey when off.
+  - **Placement:** the Connect AI button keeps toggling the agent dock (an established behaviour, with tests). Client setup lives in Settings › Connect AI, the command palette ("Connect AI apps") and the welcome.
+  - **Sign-in state:** an agent counts as signed in when its own login file exists. The file is never read; where Beryl cannot tell, the agent shows as just "Installed".
+  - **The welcome** (look → agents with sign-in and default choice → connect apps) shows once; Skip or finishing sets `onboarded`.
+  - **Testing safely:** `BERYL_CLIENT_HOME` points every settings path at a scratch folder for tests and isolated runs, and the bridge takes `--config-dir` for a Beryl with its own data folder.
+- **Proof:**
+  - Unit tests cover JSON merge and removal, the commented-file refusal, and Codex TOML replace and removal.
+  - `e2e/onboarding.spec.ts` covers all four appearance combinations with axe.
+  - The real app, against a scratch home:
+    - Connect Cursor wrote the entry and the backup.
+    - A tools call through the bridge turned the dot to "working now".
+    - Disconnect removed the entry, and the bridge then refused with "connect it in Beryl first".
+    - Codex got its TOML table.

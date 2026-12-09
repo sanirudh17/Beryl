@@ -21,17 +21,19 @@ import { I, type IconType } from '../ui/icons'
 import { Button, cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
 import { AgentMark, useAgents } from './agents'
+import { ConnectPanel } from './ConnectPanel'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconType }[] = [
   { id: 'appearance', label: 'Appearance', icon: I.paint },
   { id: 'agents', label: 'Agents', icon: I.agent },
+  { id: 'connect', label: 'Connect AI', icon: I.plug },
   { id: 'projects', label: 'Projects', icon: I.folder },
   { id: 'shortcuts', label: 'Shortcuts', icon: I.keyboard },
   { id: 'about', label: 'About', icon: I.info },
 ]
 
 /** A soft rounded container with subtle hairline definition — never nested. */
-function Section({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-5 first:mt-0">
       {(title || action) && (
@@ -45,7 +47,7 @@ function Section({ title, action, children }: { title?: string; action?: ReactNo
   )
 }
 
-function Row({
+export function Row({
   label,
   hint,
   children,
@@ -125,7 +127,7 @@ function Swatch({
 }
 
 /** A compact miniature Beryl window drawn in the colours of a theme and material. */
-function Miniature({ theme, glass }: { theme: 'light' | 'dark' | 'split'; glass?: boolean }) {
+export function Miniature({ theme, glass }: { theme: 'light' | 'dark' | 'split'; glass?: boolean }) {
   const pal = (t: 'light' | 'dark') =>
     t === 'light'
       ? { win: '#eef0f2', panel: '#ffffff', canvas: '#f4f5f6', line: '#e2e5e8', ink: '#c9ced4' }
@@ -174,7 +176,7 @@ function Miniature({ theme, glass }: { theme: 'light' | 'dark' | 'split'; glass?
   )
 }
 
-function Tiles<T extends string>({
+export function Tiles<T extends string>({
   label,
   value,
   onChange,
@@ -971,6 +973,24 @@ function About() {
   )
 }
 
+/**
+ * AI apps running on their own (Claude Code in a terminal, Cursor, Zed…) that use Beryl's canvas
+ * through its MCP server (BUILD §6, External MCP clients).
+ */
+function Connect() {
+  return (
+    <>
+      <p className="mb-4 max-w-[60ch] px-1 text-[12px] leading-[18px] text-ink-2">
+        Let AI apps you run yourself work on Beryl's canvas. Each gets its own key, kept by Beryl, and a dot that turns
+        green while it is working. They act on the project in front, or the one they name.
+      </p>
+      <Section title="AI apps">
+        <ConnectPanel />
+      </Section>
+    </>
+  )
+}
+
 export function SettingsDialog() {
   const {
     settingsOpen,
@@ -1056,6 +1076,7 @@ export function SettingsDialog() {
                 {section === 'shortcuts' && <Shortcuts />}
                 {section === 'about' && <About />}
                 {section === 'agents' && <Agents />}
+                {section === 'connect' && <Connect />}
                 {section === 'projects' && <Projects />}
               </div>
             </div>

@@ -250,6 +250,12 @@ export const commands = {
 	mcpInfo: (options?: InvokeOptions) => __TAURI_INVOKE<McpInfo_Serialize>("mcp_info", undefined, options),
 	/**  The token for a client the user connects (Claude Code, Codex, Cursor…), kept between launches. */
 	mcpClientToken: (client: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("mcp_client_token", { client }, options),
+	/**  Every client Connect AI sets up, with its status. */
+	connectClients: (options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize[]>("connect_clients", undefined, options),
+	/**  Allows a client and, with `write`, adds Beryl to its settings (the user clicked Connect). */
+	connectClient: (id: string, write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize>("connect_client", { id, write }, options),
+	/**  Disconnects a client: its token is forgotten and Beryl leaves its settings. */
+	disconnectClient: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize>("disconnect_client", { id }, options),
 	/**  The main window reports where the user is looking, so agents default to it. */
 	mcpFocus: (focus: Focus_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("mcp_focus", { focus }, options),
 	/**  The user's answer to an `mcp-ask` question. */
@@ -356,6 +362,11 @@ export type AgentInfo_Deserialize = {
 	signIn: string,
 	/**  Where the command was found, when it was. */
 	path?: string | null,
+	/**
+	 *  Whether it is signed in, judged by its own login file being there (never read); none when
+	 *  Beryl cannot tell.
+	 */
+	signedIn?: boolean | null,
 };
 
 /**  One supported agent, as Settings and the agent picker show it. */
@@ -368,6 +379,11 @@ export type AgentInfo_Serialize = {
 	signIn: string,
 	/**  Where the command was found, when it was. */
 	path: string | null,
+	/**
+	 *  Whether it is signed in, judged by its own login file being there (never read); none when
+	 *  Beryl cannot tell.
+	 */
+	signedIn: boolean | null,
 };
 
 export type AgentManagerStatus = {
@@ -644,6 +660,56 @@ export type Claim = {
 	node: string,
 	owner: string,
 	until: number | null,
+};
+
+export type ClientStatus = ClientStatus_Serialize | ClientStatus_Deserialize;
+
+export type ClientStatus_Deserialize = {
+	id: string,
+	name: string,
+	method: Method,
+	state: State,
+	/**  The client is on this computer (its command on PATH or its settings folder exists). */
+	installed: boolean,
+	/**  Its settings name Beryl. */
+	configured: boolean,
+	/**  Seconds since its last request, if it made one since Beryl started. */
+	seenSecsAgo?: number | null,
+	/**
+	 *  The command that adds Beryl, ready to paste in a terminal (Command clients), or the
+	 *  bridge command to paste into the client's MCP settings.
+	 */
+	command: string,
+	/**  The settings file Beryl writes, for Config clients. */
+	configPath?: string | null,
+	/**  The entry to paste, as it would be written. */
+	snippet: string,
+	/**  One line on anything particular to this client. */
+	note?: string | null,
+};
+
+export type ClientStatus_Serialize = {
+	id: string,
+	name: string,
+	method: Method,
+	state: State,
+	/**  The client is on this computer (its command on PATH or its settings folder exists). */
+	installed: boolean,
+	/**  Its settings name Beryl. */
+	configured: boolean,
+	/**  Seconds since its last request, if it made one since Beryl started. */
+	seenSecsAgo: number | null,
+	/**
+	 *  The command that adds Beryl, ready to paste in a terminal (Command clients), or the
+	 *  bridge command to paste into the client's MCP settings.
+	 */
+	command: string,
+	/**  The settings file Beryl writes, for Config clients. */
+	configPath: string | null,
+	/**  The entry to paste, as it would be written. */
+	snippet: string,
+	/**  One line on anything particular to this client. */
+	note: string | null,
 };
 
 /**  A component backed by the linked repo's code (rendered live from step 12; D-158). */
@@ -1445,6 +1511,15 @@ export type McpInfo_Serialize = {
 	tools: number,
 };
 
+/**  How a client is set up. */
+export type Method = 
+/**  Its own command adds Beryl (`claude mcp add`). */
+"command" | 
+/**  Beryl writes an entry into its settings file. */
+"config" | 
+/**  It has no MCP settings Beryl can write: the user pastes the command into it. */
+"manual";
+
 export type MirrorInfo = {
 	url: string,
 	rawUrl: string,
@@ -2191,6 +2266,11 @@ export type Settings_Deserialize = {
 	 *  user allows it; agents can measure sites only when it is on.
 	 */
 	measureSites?: boolean,
+	/**
+	 *  The first-run welcome (detect agents, connect apps, choose appearance) was finished or
+	 *  skipped.
+	 */
+	onboarded?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -2213,9 +2293,25 @@ export type Settings_Serialize = {
 	 *  user allows it; agents can measure sites only when it is on.
 	 */
 	measureSites: boolean,
+	/**
+	 *  The first-run welcome (detect agents, connect apps, choose appearance) was finished or
+	 *  skipped.
+	 */
+	onboarded: boolean,
 };
 
 export type SourceKind = "image" | "url" | "video" | "frame";
+
+/**  Where a client stands, for its row and status dot. */
+export type State = 
+/**  Made a request in the last two minutes. */
+"live" | 
+/**  Set up and allowed, waiting for the client to start. */
+"ready" | 
+/**  Allowed, but its settings do not name Beryl (or cannot be read). */
+"allowed" | 
+/**  Not set up. */
+"off";
 
 /**  An interaction state's styles (hover, focus, pressed, disabled…), as CSS every frame gets. */
 export type StateDef = StateDef_Serialize | StateDef_Deserialize;

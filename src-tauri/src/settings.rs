@@ -163,6 +163,9 @@ pub struct Settings {
     /// Taste boards may open a website in a hidden window to measure it (D-159). Off until the
     /// user allows it; agents can measure sites only when it is on.
     pub measure_sites: bool,
+    /// The first-run welcome (detect agents, connect apps, choose appearance) was finished or
+    /// skipped.
+    pub onboarded: bool,
 }
 
 impl Default for Settings {
@@ -179,6 +182,7 @@ impl Default for Settings {
             online_assets: true,
             agent_limit: 4,
             measure_sites: false,
+            onboarded: false,
         }
     }
 }

@@ -1619,3 +1619,7 @@ input.range:focus-visible::-webkit-slider-thumb {
 :root[data-material="glass"] .add-field:focus-within {
   background: color-mix(in oklab, var(--surface) 80%, transparent);
 }
+/* Connect AI: allowed but not yet seen. */
+.status-dot-ready {
+  background: color-mix(in oklab, oklch(0.72 0.17 150) 55%, var(--text-3));
+}
