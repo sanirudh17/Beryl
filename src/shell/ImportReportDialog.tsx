@@ -37,10 +37,16 @@ const STATUS_META: Record<ImportStatus, { label: string; dot: string; text: stri
   failed: { label: 'Failed', dot: 'bg-[var(--danger)]', text: 'text-[var(--danger)]' },
 }
 
-function focusNode(nodeId: string) {
+/** Selects and frames an imported layer, first opening the page the import landed on. */
+async function focusNode(nodeId: string, page: string) {
   if (!nodeId) return
-  const { nodes } = useDoc.getState()
-  if (!nodes.has(nodeId)) return
+  const doc = useDoc.getState()
+  if (page && doc.pageId !== page) await doc.switchPage(page)
+  const { nodes, say } = useDoc.getState()
+  if (!nodes.has(nodeId)) {
+    say('That layer is no longer on the canvas')
+    return
+  }
   useSel.getState().set([nodeId])
   requestAnimationFrame(() => zoomToSelection())
 }
@@ -112,7 +118,9 @@ function MissingFontsDialog() {
   if (!report) return null
 
   const apply = async () => {
-    const { project, pageId } = useDoc.getState()
+    const { project, pageId: current } = useDoc.getState()
+    // Swap on the page the import landed on, not whichever page is open now.
+    const pageId = report.page || current
     const swaps: FontSwap[] = report.missingFonts.map((mf) => ({
       from: mf.family,
       to: choices[mf.family] || mf.suggestedSwap || 'Inter',
@@ -168,21 +176,29 @@ function MissingFontsDialog() {
                   </p>
                 </div>
                 <I.chevronRight size={14} className="shrink-0 text-ink-3" />
-                <select
-                  aria-label={`Replace ${mf.family} with`}
-                  value={choices[mf.family] ?? mf.suggestedSwap}
-                  onChange={(e) => {
-                    const v = e.currentTarget.value
-                    setChoices((prev) => ({ ...prev, [mf.family]: v }))
-                  }}
-                  className="field h-8 w-[156px] shrink-0 px-2 text-[12px] text-ink outline-none"
-                >
-                  {allFonts.map((f) => (
-                    <option key={f.family} value={f.family}>
-                      {f.family}
-                    </option>
-                  ))}
-                </select>
+                {/* Native select (keyboard and type-ahead for free) with our own chevron, inset from the edge. */}
+                <span className="relative w-[164px] shrink-0">
+                  <select
+                    aria-label={`Replace ${mf.family} with`}
+                    value={choices[mf.family] ?? mf.suggestedSwap}
+                    onChange={(e) => {
+                      const v = e.currentTarget.value
+                      setChoices((prev) => ({ ...prev, [mf.family]: v }))
+                    }}
+                    className="field h-8 w-full appearance-none truncate pr-8 pl-2.5 text-[12px] text-ink outline-none"
+                  >
+                    {allFonts.map((f) => (
+                      <option key={f.family} value={f.family}>
+                        {f.family}
+                      </option>
+                    ))}
+                  </select>
+                  <I.chevronDown
+                    size={12}
+                    aria-hidden
+                    className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-ink-3"
+                  />
+                </span>
               </div>
             ))}
             {error && (
@@ -312,7 +328,7 @@ export function ImportReportDialog() {
                   </span>
                 ))}
               </div>
-              <p className="t-secondary mt-1 truncate text-ink-2 tabular-nums" title={metaParts.join(' · ')}>
+              <p className="t-secondary mt-1 truncate text-ink-2" title={metaParts.join(' · ')}>
                 {metaParts.join(' · ')}
               </p>
             </div>
@@ -387,7 +403,7 @@ export function ImportReportDialog() {
                       item={item}
                       showStatus={filter === 'all'}
                       onPick={(id) => {
-                        focusNode(id)
+                        void focusNode(id, report.page)
                         close()
                       }}
                     />

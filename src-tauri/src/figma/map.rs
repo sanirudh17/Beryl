@@ -944,7 +944,7 @@ fn emit_occurrence(
             return;
         }
         // Fallback for empty/degenerate vectors: render a styled div and report approximated.
-        approx_reasons.push("vector geometry blob absent; rendered as bounding box".into());
+        approx_reasons.push("no path data in the file; drawn as its bounding box".into());
     }
 
     // Text layers.

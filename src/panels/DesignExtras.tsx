@@ -30,7 +30,7 @@ const norm = (v: string | undefined, fallback: string) =>
 
 /**
  * Interactive 3×3 alignment matrix (inspired by OpenPencil / Figma auto-layout), paired with a
- * Space-between toggle — replaces two cramped 4-option text strips in the narrow 260 px inspector.
+ * Spread (space-between) and Stretch toggle — replaces two cramped 4-option text strips in the narrow 260 px inspector.
  */
 function AlignMatrix({
   justify,
@@ -45,16 +45,18 @@ function AlignMatrix({
 }) {
   const spaceBetween = justify === 'space-between'
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1.5">
       <fieldset
         aria-label="Alignment grid"
-        className="m-0 grid size-[66px] shrink-0 grid-cols-3 grid-rows-3 rounded-control border-0 bg-surface-2 p-1 shadow-[inset_0_0_0_1px_var(--hairline)]"
+        className="m-0 grid size-[60px] shrink-0 grid-cols-3 grid-rows-3 rounded-control border-0 bg-surface-2 p-1 shadow-[inset_0_0_0_1px_var(--hairline)]"
       >
         {ALIGN_POINTS.map((rowVal) =>
           ALIGN_POINTS.map((colVal) => {
             const jVal = column ? rowVal : colVal
             const aVal = column ? colVal : rowVal
-            const active = (spaceBetween ? jVal === 'flex-start' : justify === jVal) && align === aVal
+            // Stretch fills the cross axis, so the main-axis position lights as a full line of dots.
+            const active =
+              (spaceBetween ? jVal === 'flex-start' : justify === jVal) && (align === aVal || align === 'stretch')
             const label = `Align ${rowVal.replace('flex-', '')} ${colVal.replace('flex-', '')}`
             return (
               <button
@@ -81,20 +83,24 @@ function AlignMatrix({
         <Button
           size="sm"
           variant={spaceBetween ? 'secondary' : 'ghost'}
-          className="w-full justify-start"
+          className="w-full justify-start px-2!"
           aria-pressed={spaceBetween}
+          aria-label="Spread: space between"
+          title="Space between: spread children along the main axis"
           onClick={() => onPick(spaceBetween ? null : 'space-between', align === 'stretch' ? null : align)}
         >
-          Space between
+          Spread
         </Button>
         <Button
           size="sm"
           variant={align === 'stretch' ? 'secondary' : 'ghost'}
-          className="w-full justify-start"
+          className="w-full justify-start px-2!"
           aria-pressed={align === 'stretch'}
+          aria-label="Stretch: fill the cross axis"
+          title="Stretch children across the cross axis"
           onClick={() => onPick(justify === 'flex-start' ? null : justify, align === 'stretch' ? 'flex-start' : null)}
         >
-          Stretch cross
+          Stretch
         </Button>
       </div>
     </div>
