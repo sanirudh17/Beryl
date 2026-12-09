@@ -1119,6 +1119,19 @@ fn collect_layout_container_styles(
     }
 }
 
+/// Whether a node hugs its content across (width, height). A frame's primary and counter axes
+/// follow its own stack direction, not its parent's. Figma writes the primary sizing only when
+/// it is fixed (hug is the default) and the counter sizing only when it hugs (fixed is the default).
+fn hugs(nc: &NodeChange) -> (bool, bool) {
+    let is_hug = |s: Option<&StackSize>| matches!(s, Some(StackSize::ResizeToFit | StackSize::ResizeToFitWithImplicitSize));
+    let own = nc.stack_mode();
+    let stacked = matches!(own, Some(StackMode::Horizontal | StackMode::Vertical));
+    let primary = if stacked { nc.stack_primary_sizing().is_none_or(|s| is_hug(Some(s))) } else { false };
+    let counter = stacked && is_hug(nc.stack_counter_sizing());
+    let (w, h) = if own == Some(&StackMode::Horizontal) { (primary, counter) } else { (counter, primary) };
+    (w || is_hug(nc.stack_width()), h || is_hug(nc.stack_height()))
+}
+
 fn collect_flow_child_styles(
     nc: &NodeChange,
     parent_stack: &StackMode,
@@ -1128,14 +1141,7 @@ fn collect_flow_child_styles(
     let grow = nc.stack_child_primary_grow().unwrap_or(0.0) > 0.0;
     let align_self = nc.stack_child_align_self().cloned();
     let is_row = *parent_stack == StackMode::Horizontal;
-    let hug_w = matches!(
-        if is_row { nc.stack_primary_sizing() } else { nc.stack_counter_sizing() }.or_else(|| nc.stack_width()),
-        Some(StackSize::ResizeToFit | StackSize::ResizeToFitWithImplicitSize)
-    );
-    let hug_h = matches!(
-        if is_row { nc.stack_counter_sizing() } else { nc.stack_primary_sizing() }.or_else(|| nc.stack_height()),
-        Some(StackSize::ResizeToFit | StackSize::ResizeToFitWithImplicitSize)
-    );
+    let (hug_w, hug_h) = hugs(nc);
 
     if grow {
         styles.push(("flex".into(), Some("1 1 0".into())));
@@ -2027,5 +2033,26 @@ mod tests {
         blob.extend_from_slice(&20.5f32.to_le_bytes());
         blob.push(0); // Z
         assert_eq!(decode_commands_blob(&blob).as_deref(), Some("M0 0 L10 20.5 Z"));
+    }
+
+    #[test]
+    fn hug_follows_the_frames_own_axes_and_figma_defaults() {
+        // As Figma saves them: a vertical card that hugs its height stores no primary sizing.
+        let mut card = NodeChange::default();
+        card.set_stack_mode(Some(StackMode::Vertical));
+        assert_eq!(hugs(&card), (false, true));
+        // A horizontal row hugging both axes stores only the counter sizing.
+        let mut row = NodeChange::default();
+        row.set_stack_mode(Some(StackMode::Horizontal));
+        row.set_stack_counter_sizing(Some(StackSize::ResizeToFitWithImplicitSize));
+        assert_eq!(hugs(&row), (true, true));
+        // A button filling its width is written as fixed on the primary axis.
+        let mut button = NodeChange::default();
+        button.set_stack_mode(Some(StackMode::Horizontal));
+        button.set_stack_primary_sizing(Some(StackSize::Fixed));
+        button.set_stack_counter_sizing(Some(StackSize::ResizeToFitWithImplicitSize));
+        assert_eq!(hugs(&button), (false, true));
+        // A plain frame without auto layout never hugs.
+        assert_eq!(hugs(&NodeChange::default()), (false, false));
     }
 }
