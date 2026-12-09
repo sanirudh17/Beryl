@@ -105,7 +105,8 @@ function scene(d, arg) {
     const para = ++paraSeq
     const align = { center: 'center', right: 'right', end: 'right', justify: 'justify' }[cs.textAlign] || 'left'
     // The line pitch as laid out, else the declared line height.
-    const lh = lines.length > 1 ? r2(lines[1].top - lines[0].top) : cs.lineHeight === 'normal' ? undefined : num(cs.lineHeight)
+    const lh =
+      lines.length > 1 ? r2(lines[1].top - lines[0].top) : cs.lineHeight === 'normal' ? undefined : num(cs.lineHeight)
     // Where the lines wrap: the element's content box, when this text is all it holds.
     let box
     const el = node.parentElement
