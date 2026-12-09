@@ -51,12 +51,16 @@ test('clicking picks the frame child, then deeper on double-click; layers follow
       for (const material of ['solid', 'glass'] as const) {
         await page.evaluate(
           ([t, m]) => {
-            document.documentElement.dataset.theme = t as string
-            document.documentElement.dataset.material = m as string
+            // Through the app's settings, so every part of the chrome follows.
+            type S = { theme: string; material: string }
+            const w = window as unknown as {
+              __beryl: { useSettings: { getState: () => { update: (fn: (s: S) => S) => void } } }
+            }
+            w.__beryl.useSettings.getState().update((s) => ({ ...s, theme: t as string, material: m as string }))
           },
           [theme, material],
         )
-        await page.waitForTimeout(250)
+        await page.waitForTimeout(450)
         await page.screenshot({ path: `docs/screens/${STEP}/canvas-${theme}-${material}.png` })
       }
     }

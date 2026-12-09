@@ -129,6 +129,7 @@ if (!inTauri) {
   // Tests drive the preview's document directly (perf and stream simulations); never in the app.
   ;(window as unknown as { __beryl: unknown }).__beryl = {
     useDoc,
+    useSettings,
     useAgentSession,
     usePresence,
     applyActivity,

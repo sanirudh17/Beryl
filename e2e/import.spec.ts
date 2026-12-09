@@ -132,3 +132,28 @@ test('the web page dialog explains itself and only takes an address', async ({ p
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
 })
+
+const COMBOS = [
+  ['light', 'solid'],
+  ['dark', 'solid'],
+  ['light', 'glass'],
+  ['dark', 'glass'],
+] as const
+
+test('screens: the import menu in all four appearances', async ({ page }) => {
+  test.skip(!process.env.SCREENS, 'screenshots only')
+  for (const [theme, material] of COMBOS) {
+    await page.goto(`/?theme=${theme}&material=${material}`)
+    await page.getByRole('button', { name: 'Import' }).click()
+    const menu = page.getByRole('menu')
+    await expect(menu.getByText('Figma, .pen or .sketch…')).toBeVisible()
+    await page.waitForTimeout(350)
+    const box = await menu.boundingBox()
+    if (box)
+      await page.screenshot({
+        path: `docs/screens/13-import-export/import-menu-${theme}-${material}.png`,
+        clip: { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: box.height + 32 },
+      })
+    await page.keyboard.press('Escape')
+  }
+})

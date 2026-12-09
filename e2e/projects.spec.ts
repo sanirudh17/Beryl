@@ -15,7 +15,10 @@ const COMBOS = [
 ] as const
 
 async function shot(page: Page, name: string) {
-  if (process.env.SCREENS) await page.screenshot({ path: `docs/screens/${STEP}/${name}` })
+  if (!process.env.SCREENS) return
+  // Let entrances (cards moving between sections) finish.
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: `docs/screens/${STEP}/${name}` })
 }
 
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')
