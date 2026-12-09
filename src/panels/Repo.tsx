@@ -454,12 +454,11 @@ export function RepoSection() {
           </div>
         </div>
 
-        <dl className="grid grid-cols-3 gap-2 border-y border-[var(--hairline)] py-3">
-          <div>
+        {/* The stack is the long value: it gets its own line and wraps; the two counts sit below. */}
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-y border-[var(--hairline)] py-3">
+          <div className="col-span-2">
             <dt className="text-[10.5px] leading-[14px] text-ink-2">Stack</dt>
-            <dd className="mt-0.5 truncate text-[12px] font-medium text-ink" title={stack || 'Detected'}>
-              {stack || '—'}
-            </dd>
+            <dd className="mt-0.5 text-[12px] leading-[17px] font-medium text-ink">{stack || '—'}</dd>
           </div>
           <div>
             <dt className="text-[10.5px] leading-[14px] text-ink-2">Tokens</dt>

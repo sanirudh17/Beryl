@@ -532,55 +532,122 @@ fn unique(dir: &Path, name: &str, ext: &str, taken: &mut Vec<PathBuf>) -> PathBu
     p
 }
 
-/// Exports the project's design tokens as W3C DTCG JSON (with dark mode in `$extensions.mode`).
+/// A DTCG dimension (`{ "value": 16, "unit": "px" }`) from CSS `16px`, `1.5rem` or `0`; `None`
+/// for anything else (calc(), %, em), which has no DTCG dimension form.
+fn dtcg_dimension(css: &str) -> Option<serde_json::Value> {
+    let v = css.trim();
+    if v == "0" {
+        return Some(serde_json::json!({ "value": 0, "unit": "px" }));
+    }
+    let (num, unit) = if let Some(n) = v.strip_suffix("rem") {
+        (n, "rem")
+    } else if let Some(n) = v.strip_suffix("px") {
+        (n, "px")
+    } else {
+        return None;
+    };
+    let n: f64 = num.trim().parse().ok()?;
+    Some(serde_json::json!({ "value": n, "unit": unit }))
+}
+
+fn dtcg_number(s: &str) -> Option<serde_json::Value> {
+    let n: f64 = s.trim().parse().ok()?;
+    serde_json::Number::from_f64(n).map(serde_json::Value::Number)
+}
+
+/// The DTCG `$type` and `$value` for a token, or `None` when the token has no faithful DTCG form
+/// (CSS shadows and Beryl materials, `calc()` sizes): those keep their CSS under `$extensions`.
+fn dtcg_typed(t: &beryl_core::design::Token) -> Option<(&'static str, serde_json::Value)> {
+    use beryl_core::design::TokenKind as K;
+    let raw = t.light.as_str();
+    match t.kind {
+        K::Color => Some(("color", serde_json::Value::String(raw.to_owned()))),
+        K::Dimension => dtcg_dimension(raw).map(|v| ("dimension", v)),
+        K::Number => dtcg_number(raw).map(|v| ("number", v)),
+        K::Font => Some(("fontFamily", serde_json::Value::String(raw.to_owned()))),
+        K::Typography => {
+            let ty = t.typography.as_ref()?;
+            let size = dtcg_dimension(&ty.size)?;
+            let mut v = serde_json::Map::new();
+            v.insert("fontFamily".into(), serde_json::Value::String(ty.family.clone()));
+            v.insert("fontSize".into(), size);
+            v.insert(
+                "fontWeight".into(),
+                dtcg_number(&ty.weight).unwrap_or_else(|| serde_json::Value::String(ty.weight.clone())),
+            );
+            // DTCG line height is a multiplier: a px line height becomes px / font size.
+            let lh = dtcg_number(&ty.line_height).or_else(|| {
+                let px = ty.line_height.trim().strip_suffix("px")?.trim().parse::<f64>().ok()?;
+                let fs = ty.size.trim().strip_suffix("px")?.trim().parse::<f64>().ok()?;
+                (fs > 0.0).then(|| (px / fs * 1000.0).round() / 1000.0).and_then(serde_json::Number::from_f64).map(serde_json::Value::Number)
+            });
+            if let Some(lh) = lh {
+                v.insert("lineHeight".into(), lh);
+            }
+            let tracking = if ty.tracking.trim() == "normal" { Some(serde_json::json!({ "value": 0, "unit": "px" })) } else { dtcg_dimension(&ty.tracking) };
+            if let Some(ls) = tracking {
+                v.insert("letterSpacing".into(), ls);
+            }
+            Some(("typography", serde_json::Value::Object(v)))
+        }
+        K::Shadow | K::Material | K::Other => None,
+    }
+}
+
+/// Exports the project's design tokens as W3C DTCG JSON (format 2025.10). Tokens with a DTCG form
+/// get `$type` and `$value`; dark values and anything without a DTCG form live under the
+/// namespaced `$extensions["app.beryl"]` (`kind`, `css`, `modes`), which other tools skip.
 pub fn tokens_dtcg_json(app: &AppHandle, project: &str) -> Result<String, String> {
     let tokens = ws(app).with(project, |p| Ok(p.tokens()))?;
     let mut root = serde_json::Map::new();
     for t in tokens {
-        let dtcg_type = match t.kind {
-            beryl_core::design::TokenKind::Color => "color",
-            beryl_core::design::TokenKind::Dimension => "dimension",
-            beryl_core::design::TokenKind::Number => "number",
-            beryl_core::design::TokenKind::Font => "fontFamily",
-            beryl_core::design::TokenKind::Shadow => "shadow",
-            beryl_core::design::TokenKind::Typography => "typography",
-            beryl_core::design::TokenKind::Material => "material",
-            beryl_core::design::TokenKind::Other => "string",
-        };
         let mut entry = serde_json::Map::new();
-        entry.insert("$type".into(), serde_json::Value::String(dtcg_type.into()));
-        if let Some(ty) = t.typography {
-            entry.insert(
-                "$value".into(),
-                serde_json::json!({
-                    "fontFamily": ty.family,
-                    "fontSize": ty.size,
-                    "fontWeight": ty.weight,
-                    "lineHeight": ty.line_height,
-                    "letterSpacing": ty.tracking,
-                }),
-            );
-        } else {
-            entry.insert("$value".into(), serde_json::Value::String(t.light.clone()));
+        let mut ext = serde_json::Map::new();
+        match dtcg_typed(&t) {
+            Some((ty, value)) => {
+                entry.insert("$type".into(), serde_json::Value::String(ty.into()));
+                entry.insert("$value".into(), value);
+            }
+            None => {
+                let kind = serde_json::to_value(t.kind).unwrap_or(serde_json::Value::Null);
+                ext.insert("kind".into(), kind);
+                ext.insert("css".into(), serde_json::Value::String(t.light.clone()));
+            }
         }
-        if let Some(desc) = t.description.filter(|d| !d.is_empty()) {
+        if let Some(desc) = t.description.clone().filter(|d| !d.is_empty()) {
             entry.insert("$description".into(), serde_json::Value::String(desc));
         }
-        if let Some(dark) = t.dark.filter(|d| !d.is_empty()) {
-            entry.insert(
-                "$extensions".into(),
-                serde_json::json!({ "mode": { "light": t.light, "dark": dark } }),
-            );
+        if let Some(dark) = t.dark.clone().filter(|d| !d.is_empty()) {
+            ext.insert("modes".into(), serde_json::json!({ "light": t.light, "dark": dark }));
         }
-        let group = t.group.unwrap_or_else(|| "tokens".into());
+        if !ext.is_empty() {
+            entry.insert("$extensions".into(), serde_json::json!({ "app.beryl": ext }));
+        }
+        let group = t.group.clone().unwrap_or_else(|| "tokens".into());
         let bucket = root
             .entry(group)
             .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
         if let Some(obj) = bucket.as_object_mut() {
-            obj.insert(t.name, serde_json::Value::Object(entry));
+            obj.insert(t.name.clone(), serde_json::Value::Object(entry));
         }
     }
     serde_json::to_string_pretty(&serde_json::Value::Object(root)).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod dtcg_tests {
+    use super::*;
+
+    #[test]
+    fn dimensions_and_numbers_use_dtcg_forms() {
+        assert_eq!(dtcg_dimension("16px"), Some(serde_json::json!({ "value": 16.0, "unit": "px" })));
+        assert_eq!(dtcg_dimension("1.5rem"), Some(serde_json::json!({ "value": 1.5, "unit": "rem" })));
+        assert_eq!(dtcg_dimension("0"), Some(serde_json::json!({ "value": 0, "unit": "px" })));
+        assert_eq!(dtcg_dimension("calc(1px + 2%)"), None);
+        assert_eq!(dtcg_dimension("50%"), None);
+        assert_eq!(dtcg_number("1.25"), Some(serde_json::json!(1.25)));
+        assert_eq!(dtcg_number("auto"), None);
+    }
 }
 
 /// Runs an export: renders, asks where to save when `dest` is absent, writes the files.

@@ -92,12 +92,17 @@ export function CodePanel() {
               ]}
               onChange={setFormat}
             />
-            <pre
-              data-code
-              className="max-h-[280px] overflow-auto rounded-[9px] bg-surface-2 p-3 font-mono text-[11px] leading-[17px] whitespace-pre text-ink shadow-[inset_0_0_0_1px_var(--hairline)]"
+            {/* Long lines scroll sideways: a focusable region, so the keyboard can scroll it too. */}
+            <section
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must take focus
+              tabIndex={0}
+              aria-label="Generated code"
+              className="max-h-[280px] overflow-auto rounded-[9px] bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--selection)]"
             >
-              {error ?? code}
-            </pre>
+              <pre data-code className="w-max p-3 font-mono text-[11px] leading-[17px] whitespace-pre text-ink">
+                {error ?? code}
+              </pre>
+            </section>
           </div>
         )}
       </section>
