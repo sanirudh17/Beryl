@@ -39,7 +39,7 @@ test('the Export dialog follows the kind, the frames and the size', async ({ pag
   await expect(dialog.getByRole('radio', { name: /Figma/ })).toHaveCount(0)
 
   // Outside the desktop app the button explains itself rather than failing.
-  await expect(page.locator('[data-export-summary]')).toHaveText('Export needs the desktop app')
+  await expect(page.locator('[data-export-summary]')).toHaveText('In the desktop app')
 
   const axe = await new AxeBuilder({ page }).include('[data-export-dialog]').analyze()
   expect(axe.violations.map((v) => v.id)).toEqual([])

@@ -135,17 +135,19 @@ function DevServer({
   )
   return (
     <Sub title="Dev server" data="dev" aside={control}>
-      <div className="flex min-w-0 items-center gap-2" data-dev-server data-tone={tone}>
-        <span
-          aria-hidden
-          data-tone={tone}
-          className={cx('dev-dot size-2 shrink-0 rounded-full', starting && 'motion-safe:animate-pulse')}
-        />
-        <p className="t-secondary min-w-0 truncate" title={detail}>
-          <span className="font-medium text-ink">{title}</span>
-          {running && s?.uptime != null && <span className="text-ink-3"> · {uptime(s.uptime)}</span>}
-          {!running && <span className="text-ink-3"> · {detail}</span>}
-        </p>
+      <div className="space-y-0.5" data-dev-server data-tone={tone}>
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden
+            data-tone={tone}
+            className={cx('dev-dot size-2 shrink-0 rounded-full', starting && 'motion-safe:animate-pulse')}
+          />
+          <p className="t-secondary min-w-0 truncate">
+            <span className="font-medium text-ink">{title}</span>
+            {running && s?.uptime != null && <span className="text-ink-3"> · {uptime(s.uptime)}</span>}
+          </p>
+        </div>
+        {!running && detail && <p className="pl-4 text-[11.5px] leading-[16px] text-ink-3">{detail}</p>}
       </div>
       <CmdField
         label="Command"
@@ -382,7 +384,13 @@ export function RepoSection() {
   const name = repo.name ?? (repo.link.path ?? '').split(/[\\/]/).pop()
   const parts = (repo.link.path ?? '').split(/[\\/]/).filter(Boolean)
   const where = parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : (repo.link.path ?? '')
-  const facts = [...chips, `${repo.tokens ?? 0} tokens`, `${repo.components ?? 0} components`].join(' · ')
+  const tokCount = repo.tokens ?? 0
+  const compCount = repo.components ?? 0
+  const facts = [
+    ...chips,
+    `${tokCount} ${tokCount === 1 ? 'token' : 'tokens'}`,
+    `${compCount} ${compCount === 1 ? 'component' : 'components'}`,
+  ].join(' · ')
   const readAgain = () =>
     void run(async () => {
       await commands.repoScan(project, true)

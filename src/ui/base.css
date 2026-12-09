@@ -488,8 +488,7 @@
 }
 /* Long tab names fade out instead of ending in a hard cut. */
 .tab-label {
-  text-overflow: clip;
-  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+  text-overflow: ellipsis;
 }
 /* Tabs: a new tab grows in from nothing while its label rises into place; a closed tab folds
    away; the active highlight slides between tabs rather than jumping. */
@@ -793,6 +792,7 @@
 }
 .field {
   background: var(--surface-2);
+  border-radius: var(--r-control);
   box-shadow: inset 0 0 0 1px var(--border);
 }
 .field:focus-within {

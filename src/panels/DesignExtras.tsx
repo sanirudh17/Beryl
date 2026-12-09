@@ -16,7 +16,7 @@ import { styleOf } from '../doc/types'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Button, Segmented } from '../ui/kit'
+import { Button, cx, radioKeys, Segmented } from '../ui/kit'
 import { Choice, ColorField, NumField, Prop, Row, Section, TextField } from './fields'
 
 type Set = (prop: string) => (val: string | null) => void
@@ -683,20 +683,38 @@ const APPROVAL = [
 export function FrameReview({ id }: { id: string }) {
   const n = useDoc((s) => s.nodes.get(id))
   const link = new Map(n?.link ?? [])
+  const current = link.get('approval') ?? 'none'
   const write = (k: string, v: string | null) =>
     void useDoc.getState().ops(id, [{ op: 'set_link', ids: [id], link: { [k]: v } }])
   return (
     <Section title="Review">
-      <Prop label="Status">
-        <Segmented
-          label="Approval"
-          size="sm"
-          stretch
-          value={link.get('approval') ?? 'none'}
-          onChange={(v) => write('approval', v === 'none' ? null : v)}
-          options={[...APPROVAL]}
-        />
-      </Prop>
+      <div
+        role="radiogroup"
+        aria-label="Approval"
+        onKeyDown={radioKeys}
+        className="seg grid grid-cols-2 gap-1 p-[var(--seg-inset)]"
+      >
+        {APPROVAL.map((o) => {
+          const on = o.value === current
+          return (
+            // biome-ignore lint/a11y/useSemanticElements: a styled radio button; radioKeys gives it arrow-key movement
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              tabIndex={on ? 0 : -1}
+              onClick={() => write('approval', o.value === 'none' ? null : o.value)}
+              className={cx(
+                'flex h-7 items-center justify-center rounded-[6px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors motion',
+                on ? 'seg-thumb text-ink' : 'text-ink-2 hover:text-ink',
+              )}
+            >
+              <span className="cap">{o.label}</span>
+            </button>
+          )
+        })}
+      </div>
       <label className="flex items-center gap-2 pt-1 text-[12px] text-ink-2">
         <input
           type="checkbox"

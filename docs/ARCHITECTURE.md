@@ -201,10 +201,12 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 - **Preview and pull:** one hidden window (`beryl-preview`) pinned to the app's origin, with an init script that collects console errors. `preview_app` captures it at each width. `pull_section_from_app` runs `pull.js`, which inlines computed styles that differ from defaults (taken from a clean iframe), copies images as PNG data, and maps exact token colours to `var(--…)`; the result goes through the normal sanitizer into a new frame.
 - **Writes** (`src-tauri/src/repo.rs`): only Beryl's tools write. Each write is journaled in app.db (`repo_changes`: before content, hash after, who). Undo restores or deletes a file only if it still holds what Beryl wrote. Paths are checked through the nearest existing folder, and `.git`, dependencies, build output, lockfiles and `.env*` are refused.
 
-## 7b. Export (step 13, D-173)
+## 7b. Export and import (step 13, D-173, D-174)
 
 - `src-tauri/src/export/`: `mod.rs` (formats, the `export_frames`/`export_preview`/`export_reveal` commands, pictures, PDF through a hidden print window and `Page.printToPDF`, HTML and code files), `scene.js` (the walker, run in the render window), `share.rs` (the one-file player), `pptx_impl.rs` (OOXML with `zip`), `storybook.rs` (CSF3).
 - `crates/core/src/scene.rs`: the scene types, the raster report and `to_svg`. The MCP `export` tool and the Export dialog (`src/shell/ExportDialog.tsx`) both build an `ExportRequest`.
+- `src-tauri/src/import.rs` & `src/canvas/importing.ts`: picture/SVG import (`import_images`, `import_image_data` → `beryl-asset:` or sanitized inline SVG) and web page import (`read_webpage` / `import_webpage` via `devserver::pull`, `WebImportDialog.tsx`, and the ask-first MCP `import_webpage` tool).
+- `src-tauri/src/backdrop.rs` (D-175): Windows subclass answering `WM_NCACTIVATE` as active while visible and not minimized so Mica/Acrylic glass stays frosted when unfocused.
 
 ## 8. Figma import / export
 

@@ -92,6 +92,9 @@ test('the text bar makes the selection bold (D-161)', async ({ page }) => {
   await expect(page.frameLocator('iframe').first().locator('[contenteditable]')).toHaveCount(1)
   await page.waitForTimeout(150)
   await bar.getByRole('button', { name: 'Bold' }).click()
+  await expect(
+    page.frameLocator('iframe').first().locator('[contenteditable] b, [contenteditable] strong'),
+  ).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect
     .poll(() =>

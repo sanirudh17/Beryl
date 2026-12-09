@@ -132,7 +132,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [ ] **Fidelity corpus** `evals/figma/` ≥ 20 files with Figma reference exports (D-021: needs the user's files or exports); pixel diff < 1%, ≥ 95% exact nodes; paste of a 1,000-node frame < 1.5 s — in CI
 - [x] Share as one HTML file (Design Studio, D-145): a page or the whole project with frames, states and prototype links, openable offline in any browser (D-173)
 - [x] Export: PPTX, Storybook stories, PNG/JPG/WebP/AVIF 1–3× and custom, vector + combined PDF (glass regions rasterized), SVG, JSX + Tailwind, semantic HTML (with glass `@supports` fallback); Export dialog and `export` tool (D-173; e2e/export.spec.ts)
-- [ ] Import: HTML paste, website import (ask first), images and SVG
+- [x] Import: HTML paste, website import (ask first), images and SVG (D-174; `e2e/import.spec.ts`; live-verified in app and over MCP)
 
 ## Step 14 — Connect AI and onboarding
 

@@ -144,7 +144,7 @@ pub async fn read_webpage(app: &AppHandle, project: &str, url: &str, selector: O
     if tauri::Url::parse(&url).map(|u| u.host_str().is_none()).unwrap_or(true) {
         return Err("that is not a web address".into());
     }
-    if !app.state::<crate::AppState>().online_assets() {
+    if !app.state::<Arc<crate::AppState>>().online_assets() {
         return Err("online features are off (Settings, Privacy)".into());
     }
     let selector = selector.filter(|s| !s.trim().is_empty()).unwrap_or("body");

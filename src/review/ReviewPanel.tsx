@@ -100,6 +100,8 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
       else if (e.key === 'Enter') {
         const c = visible(useReview.getState().comments, useReview.getState().filter)[cursor]
         if (c) jumpTo(c)
+      } else if (e.key === 'Escape') {
+        useReview.getState().set({ panel: false })
       } else return
       e.preventDefault()
     }
@@ -220,7 +222,7 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
         <span className="flex-1" />
         <Button
           size="sm"
-          variant="accent"
+          variant={unsent.length ? 'accent' : 'secondary'}
           icon={I.send}
           disabled={!unsent.length}
           onClick={async () =>

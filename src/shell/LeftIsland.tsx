@@ -2,7 +2,7 @@
 /** Left island: Pages, Layers, Assets and Code. Their content arrives with the document model (step 2). */
 
 import * as Tabs from '@radix-ui/react-tabs'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useDoc } from '../doc/store'
 import { Assets } from '../panels/Assets'
@@ -13,6 +13,7 @@ import { useSettings } from '../state/settings'
 import { type LeftTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Empty, Kbd, ResizeHandle, useThumb } from '../ui/kit'
+import { snapToPixels } from '../ui/pixelSnap'
 
 const TABS: { id: LeftTab; label: string }[] = [
   { id: 'pages', label: 'Pages' },
@@ -29,6 +30,7 @@ export const LEFT_DEFAULT = 248
 export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; label: string }[]; value: T }) {
   const list = useRef<HTMLDivElement>(null)
   const thumb = useThumb(list, '[data-state="active"]', value)
+  useLayoutEffect(() => (list.current ? snapToPixels(list.current) : undefined), [])
   return (
     <div className="px-2 pt-2 pb-1.5">
       <Tabs.List ref={list} className="seg relative flex h-8 p-[var(--seg-inset)]" aria-label="Panel">
