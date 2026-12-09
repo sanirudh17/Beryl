@@ -150,8 +150,9 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 ## Step 15 — Final polish and release
 
-- [ ] Full design pass with all skills in all four appearance combinations; performance tuning; checks at 100/125/150/200% scaling
-- [ ] NSIS/MSI installer, Tauri updater, README in the family style, final `NOTICE`; build `beryl.mcpb`, fill `server.json`'s hash and publish it to the MCP Registry (owner's GitHub login)
+- [x] Full design pass with all skills in all four appearance combinations; performance tuning; checks at 100/125/150/200% scaling (D-184, D-185)
+- [x] Tauri updater (signed, user-triggered, GitHub Releases feed), NSIS/MSI configuration, README in the family style, final `NOTICE`, the `beryl.mcpb` script that fills `server.json`'s hash, and `docs/RELEASE.md` (D-186)
+- [ ] Release: build the signed installers and `beryl.mcpb`, publish the GitHub release with `latest.json`, publish to the MCP Registry (owner's GitHub login). Waits for the user's hands-on testing, at their request.
 
 ## Risks watched
 

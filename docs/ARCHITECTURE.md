@@ -236,6 +236,13 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
   - `llms.txt`, also served keyless at `http://127.0.0.1:<port>/llms.txt`.
   - `server.json`, the MCP Registry manifest (an `mcpb` package; its hash and the publish are done at release).
 
+## 8b. Updates and release (step 15, D-186)
+
+- **Updater:** `tauri-plugin-updater` behind two commands in `src-tauri/src/updates.rs`, `update_check` and `update_install`. It checks only when the user presses **Check for updates** in Settings › About; it never checks in the background. The feed is `latest.json` on the latest GitHub release. Updates are signed: the public key is in `tauri.conf.json`, the private key in `~/.tauri/beryl.key`. The installer runs in passive mode, then Beryl restarts.
+- **Version:** `package.json` is the only source. `tauri.conf.json` reads it, Vite passes it to the About screen as `VITE_APP_VERSION`, and `scripts/release-mcpb.mjs` writes it into `server.json`.
+- **Installers:** NSIS (`-setup.exe`) and MSI (fixed WiX `upgradeCode`, so a new MSI replaces the old one), with updater artifacts (`.sig`).
+- **MCP bundle:** `scripts/release-mcpb.mjs` zips `manifest.json` and `beryl.exe` into `beryl.mcpb`, which runs `beryl mcp --client <id>`, then writes the bundle's SHA-256 into `server.json`. The steps are in `docs/RELEASE.md`.
+
 ## 9. Front end
 
 - React 19 + TS strict + Vite; Tailwind v4 with `@theme` mapped to `src/ui/tokens.css`; Radix primitives restyled; zustand stores are *views* of Rust state (selection, camera and UI layout are local).

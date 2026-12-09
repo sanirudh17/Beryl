@@ -590,3 +590,14 @@ A review of `handoff/agent-3` (Step 9) found the permission model and joining br
   - A layer screenshot now takes 84–114 ms over four runs, and a frame screenshot 102–161 ms (budget 400). Reads are p50 2.2 ms, and writes p50 3.5 ms.
   - All 42 evals pass against the desktop app.
   - Pan, zoom and a 60 Hz agent stream hold p95 16.8 ms per frame on 5,000 layers.
+
+## D-186 — Updates on request, one version, and a written release procedure (2026-12-10)
+- **Context:** BUILD §14 step 15 asks for an NSIS/MSI installer, the Tauri updater, a README in the family style, a final NOTICE, and the MCP Registry bundle. The user asked to test the app hands-on before anything is built or released.
+- **Decision:**
+  - **Updater:** signed with a new key (`~/.tauri/beryl.key`, no password, like the family's other apps), fed by the latest GitHub release's `latest.json`, and installed in passive mode, then Beryl restarts. It checks only when the user presses **Check for updates** in Settings › About, never in the background: Beryl promises no telemetry, and a silent request on every start would contradict that. If the check fails, the user sees one plain sentence; the details go to the log.
+  - **Version:** one source, `package.json`. `tauri.conf.json` reads it, the About screen shows it, and the release script stamps it.
+  - **MSI:** a fixed WiX `upgradeCode` lets a new MSI replace an old one.
+  - **README** follows Seek, Typr and Carbon: centred icon, tagline, badges, Overview, Contents, Download and install, Updating, Building from source, Privacy, License. Biome leaves it alone.
+  - **NOTICE** now credits Gui (Apache-2.0), whose patterns Beryl follows without copying code.
+  - **Release procedure:** written step by step in `docs/RELEASE.md`. The build, the GitHub release and the registry publish wait for the user.
+- **Proof:** in the desktop app, Check for updates reaches the feed and, with no release published yet, shows the plain message within a second. The About screen shows 0.1.0, read from `package.json`.
