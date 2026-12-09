@@ -5,7 +5,7 @@
 use beryl_core::components::{Behaviour, Delta, PropDef, PropKind, StateDef, Variant, l, link};
 use beryl_core::model::FrameBox;
 use beryl_core::ops::{Entries, Op, OpsRequest, Position};
-use beryl_core::project::Project;
+use beryl_core::project::{Adoption, Project};
 
 const USER: &str = "user:local";
 
@@ -239,4 +239,121 @@ fn an_instance_styled_by_hand_becomes_a_variant_and_a_state() {
     assert_eq!(style(&mut p, &page, &ilabel, "color"), None, "the override went into the state");
     assert!(p.design_css().contains(&format!("[data-b-src=\"{label}\"]{{color:gold !important}}")));
     assert!(p.capture_instance(&page, &plain, Some("hover"), USER).is_err(), "nothing left to capture");
+}
+
+#[test]
+fn imported_copies_are_adopted_as_instances_keeping_their_look() {
+    let Fixture { mut p, page, a, b, main, label, .. } = fixture();
+    let c = p.create_component(&page, &main, Some("Button"), USER).unwrap();
+    // An importer's copy: same layers, its own label and colour, placed by its own offsets.
+    let r = run(
+        &mut p,
+        &page,
+        &b,
+        vec![Op::InsertHtml {
+            parent: b.clone(),
+            html: r#"<div style="background: red; padding: 8px; left: 40px"><p>Pay</p><div><p>*</p></div></div>"#.into(),
+            position: Position::Last,
+        }],
+    );
+    let copy = r.created[0].clone();
+    let before = p.html(&page, &b, false).unwrap();
+    assert_eq!(p.adopt_instance(&page, &copy, &c.id, &[], USER).unwrap(), Adoption::Linked);
+    let ilabel = mirror(&mut p, &page, &copy, &label);
+    assert_eq!(link(&p.page(&page).unwrap().node(&copy).unwrap(), l::INSTANCE), Some(c.id.as_str()));
+
+    // Linking changes nothing on screen.
+    let strip = |h: &str| h.split_whitespace().filter(|w| !w.starts_with("data-b-")).collect::<Vec<_>>().join(" ");
+    assert_eq!(strip(&p.html(&page, &b, false).unwrap()), strip(&before));
+    assert_eq!(style(&mut p, &page, &copy, "background").as_deref(), Some("red"));
+    assert_eq!(text(&mut p, &page, &ilabel), "Pay");
+
+    // It now follows the main where it has no override of its own.
+    run(&mut p, &page, &a, vec![Op::SetStyles { id: main.clone(), styles: styles(&[("padding", "12px"), ("background", "green")]) }]);
+    assert_eq!(style(&mut p, &page, &copy, "padding").as_deref(), Some("12px"), "the main's change arrives");
+    assert_eq!(style(&mut p, &page, &copy, "background").as_deref(), Some("red"), "its own colour stays");
+    assert_eq!(style(&mut p, &page, &copy, "left").as_deref(), Some("40px"), "its placement stays");
+    assert_eq!(text(&mut p, &page, &ilabel), "Pay");
+
+    // A copy whose layers differ in shape is left alone; so is the main itself.
+    let odd = run(&mut p, &page, &b, vec![Op::InsertHtml { parent: b.clone(), html: "<div><p>Pay</p></div>".into(), position: Position::Last }]);
+    assert_eq!(p.adopt_instance(&page, &odd.created[0], &c.id, &[], USER).unwrap(), Adoption::Differs(main.clone()));
+    assert_eq!(p.adopt_instance(&page, &main, &c.id, &[], USER).unwrap(), Adoption::Unsuitable);
+    assert_eq!(p.adopt_instance(&page, &copy, &c.id, &[], USER).unwrap(), Adoption::Unsuitable, "already an instance");
+}
+
+#[test]
+fn a_copy_with_its_own_content_in_a_slot_is_adopted() {
+    let Fixture { mut p, page, a, b, main, icon, .. } = fixture();
+    let c = p.create_component(&page, &main, Some("Button"), USER).unwrap();
+    // Swapped content where the main holds the icon: the trees part at the icon.
+    let r = run(&mut p, &page, &b, vec![Op::InsertHtml {
+        parent: b.clone(),
+        html: r#"<div style="background: blue; padding: 8px"><p>Buy</p><div><p>A</p><p>B</p></div></div>"#.into(),
+        position: Position::Last,
+    }]);
+    let copy = r.created[0].clone();
+    assert_eq!(p.adopt_instance(&page, &copy, &c.id, &[], USER).unwrap(), Adoption::Differs(icon.clone()));
+    // With the icon a slot, the copy's own content there is kept.
+    let link_entry = Entries(vec![("slot".into(), Some("icon".into()))]);
+    run(&mut p, &page, &a, vec![Op::SetLink { ids: vec![icon.clone()], link: link_entry }]);
+    assert_eq!(p.adopt_instance(&page, &copy, &c.id, &[], USER).unwrap(), Adoption::Linked);
+    run(&mut p, &page, &a, vec![Op::SetStyles { id: main.clone(), styles: styles(&[("padding", "20px")]) }]);
+    assert_eq!(style(&mut p, &page, &copy, "padding").as_deref(), Some("20px"));
+    let html = p.html(&page, &b, false).unwrap();
+    assert!(html.contains(">A</p>") && html.contains(">B</p>"), "the slot's own layers stay: {html}");
+}
+
+#[test]
+fn making_a_layer_a_slot_keeps_what_instances_already_hold_there() {
+    let Fixture { mut p, page, a, b, main, icon, .. } = fixture();
+    let c = p.create_component(&page, &main, Some("Button"), USER).unwrap();
+    let inst = p.create_instance(&page, &b, &c.id, None, &[], USER).unwrap();
+    let iicon = mirror(&mut p, &page, &inst, &icon);
+    assert_eq!(p.page(&page).unwrap().child_ids(Some(&iicon)).len(), 1);
+    let link_entry = Entries(vec![("slot".into(), Some("icon".into()))]);
+    run(&mut p, &page, &a, vec![Op::SetLink { ids: vec![icon.clone()], link: link_entry }]);
+    let kept = p.page(&page).unwrap().child_ids(Some(&iicon));
+    assert_eq!(kept.len(), 1, "the instance keeps its icon as slot content");
+    assert_eq!(text(&mut p, &page, &kept[0]), "*");
+    assert_eq!(link(&p.page(&page).unwrap().node(&iicon).unwrap(), l::SLOT), Some("icon"));
+}
+
+#[test]
+fn a_variant_copied_from_layers_and_its_instances_follow_the_main() {
+    let Fixture { mut p, page, a, b, main, label, .. } = fixture();
+    let mut c = p.create_component(&page, &main, Some("Button"), USER).unwrap();
+    c.props = vec![PropDef { name: "Size".into(), kind: PropKind::Variant, default: "sm".into(), options: vec!["sm".into(), "lg".into()], targets: vec![] }];
+    let c = p.put_component(c, USER).unwrap();
+    // The lg variant as Figma lays it out: the same layers, larger and with its own label.
+    let lg = run(&mut p, &page, &a, vec![Op::InsertHtml {
+        parent: a.clone(),
+        html: r#"<div style="background: blue; padding: 16px; left: 200px"><p>Buy now</p><div><p>*</p></div></div>"#.into(),
+        position: Position::Last,
+    }]).created[0].clone();
+    let when = vec![("Size".to_owned(), "lg".to_owned())];
+    assert!(p.add_variant_from(&page, &c.id, &lg, &when, USER).unwrap());
+    let c = p.component(&c.id).unwrap();
+    assert_eq!(c.variants.len(), 1);
+    assert!(c.variants[0].deltas.iter().any(|d| d.node == main && d.styles == vec![("padding".to_owned(), "16px".to_owned())]), "{:?}", c.variants);
+    assert!(!c.variants[0].deltas.iter().any(|d| d.styles.iter().any(|(k, _)| k == "left")), "placement is not part of a variant");
+
+    // The variant's own layers, and a copy of it elsewhere, become instances with Size = lg.
+    assert_eq!(p.adopt_instance(&page, &lg, &c.id, &when, USER).unwrap(), Adoption::Linked);
+    let copy = run(&mut p, &page, &b, vec![Op::InsertHtml {
+        parent: b.clone(),
+        html: r#"<div style="background: blue; padding: 16px"><p>Buy now</p><div><p>*</p></div></div>"#.into(),
+        position: Position::Last,
+    }]).created[0].clone();
+    assert_eq!(p.adopt_instance(&page, &copy, &c.id, &when, USER).unwrap(), Adoption::Linked);
+    let node = p.page(&page).unwrap().node(&copy).unwrap();
+    assert_eq!(link(&node, "prop:Size"), Some("lg"));
+    assert!(link(&node, l::OV).is_none(), "a plain copy of the variant has no overrides");
+
+    // A change to the main reaches both; the variant's own padding and label stay.
+    run(&mut p, &page, &a, vec![Op::SetStyles { id: main.clone(), styles: styles(&[("background", "green")]) }]);
+    assert_eq!(style(&mut p, &page, &copy, "background").as_deref(), Some("green"));
+    assert_eq!(style(&mut p, &page, &copy, "padding").as_deref(), Some("16px"));
+    let clabel = mirror(&mut p, &page, &copy, &label);
+    assert_eq!(text(&mut p, &page, &clabel), "Buy now");
 }

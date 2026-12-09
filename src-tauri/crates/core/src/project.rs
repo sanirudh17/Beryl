@@ -301,6 +301,17 @@ fn load_into(
     Ok(())
 }
 
+/// What [`Project::adopt_instance`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Adoption {
+    /// The layers are now an instance.
+    Linked,
+    /// The layers differ from the main from this main layer down; nothing changed.
+    Differs(String),
+    /// Already part of a component, or the main is gone; nothing changed.
+    Unsuitable,
+}
+
 impl Project {
     /// Creates `<parent>/<Name>.beryl/` with one empty page.
     pub fn create(parent: &Path, name: &str) -> Result<Project> {
@@ -1460,6 +1471,78 @@ impl Project {
         self.store.log(page_id, origin, "create_instance", &serde_json::json!({ "component": cid, "id": root }).to_string())?;
         self.after_write(page_id, &ch, origin)?;
         Ok(root)
+    }
+
+    /// Links layers that already copy component `cid` (an importer's copy of an instance) as an
+    /// instance of it. Each layer pairs with the main's layer at the same place in the tree, and
+    /// whatever differs (styles, text, visibility, attributes, name) is kept as an override, so
+    /// the instance looks exactly as before and still follows later edits to its main.
+    /// Changes nothing when the layers are already part of a component, or when the trees do not
+    /// line up ([`Adoption::Differs`] names the main's layer where they part).
+    /// `values` are its property values (a variant's, say), which the main is resolved with.
+    pub fn adopt_instance(&mut self, page_id: &str, root: &str, cid: &str, values: &[(String, String)], origin: &str) -> Result<Adoption> {
+        let c = self.component(cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        let main = self.resolved(&c, values, 0)?;
+        let page = self.page(page_id)?;
+        let inst: Vec<NodeData> = page.subtree(root).iter().filter_map(|id| page.node(id)).collect();
+        if inst.is_empty() {
+            return Err(ProjectError::Invalid(format!("no layer {root}")));
+        }
+        let linked = |n: &NodeData| n.link.iter().any(|(k, _)| matches!(k.as_str(), cl::COMPONENT | cl::INSTANCE | cl::SRC));
+        if main.is_empty() || inst.iter().any(linked) || inst.iter().any(|n| n.id == c.main) {
+            return Ok(Adoption::Unsuitable);
+        }
+        let pairs = match comp::pair_trees(&inst, &main) {
+            Ok(p) => p,
+            Err(at) => return Ok(Adoption::Differs(at)),
+        };
+        let writes: Vec<LinkWrite> = pairs
+            .iter()
+            .enumerate()
+            .map(|(i, (n, m))| {
+                let ov = comp::differences(n, m, i == 0);
+                let ov = (!ov.is_empty()).then(|| ov.join(","));
+                let mut w = vec![(cl::OV.to_owned(), ov)];
+                if i == 0 {
+                    w.push((cl::INSTANCE.to_owned(), Some(cid.to_owned())));
+                    for (k, v) in values {
+                        w.push((format!("{}{k}", cl::PROP), Some(v.clone())));
+                    }
+                } else {
+                    w.push((cl::SRC.to_owned(), Some(m.id.clone())));
+                }
+                if let Some(slot) = comp::link(m, cl::SLOT) {
+                    w.push((cl::SLOT.to_owned(), Some(slot.to_owned())));
+                }
+                (n.id.clone(), w)
+            })
+            .collect();
+        let ((), ch) = page.write(origin, |txn, nodes| {
+            for (id, links) in &writes {
+                if let Some(m) = crate::model::node_map(txn, nodes, id) {
+                    for (k, v) in links {
+                        crate::model::set_link(txn, &m, k, v.as_deref());
+                    }
+                }
+            }
+        });
+        self.after_write(page_id, &ch, origin)?;
+        Ok(Adoption::Linked)
+    }
+
+    /// Records layer `layer` (a copy of `cid`'s main that differs only in styles, text or
+    /// visibility) as the variant `when` of `cid`. `Ok(false)`, changing nothing, when it differs
+    /// in more than that.
+    pub fn add_variant_from(&mut self, page_id: &str, cid: &str, layer: &str, when: &[(String, String)], origin: &str) -> Result<bool> {
+        let mut c = self.component(cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        let main = self.main_tree(&c)?;
+        let page = self.page(page_id)?;
+        let variant: Vec<NodeData> = page.subtree(layer).iter().filter_map(|id| page.node(id)).collect();
+        let Some(deltas) = comp::variant_deltas(&variant, &main) else { return Ok(false) };
+        c.variants.retain(|v| v.when != when);
+        c.variants.push(comp::Variant { when: when.to_vec(), deltas });
+        self.put_component(c, origin)?;
+        Ok(true)
     }
 
     /// Sets an instance's property values (`None` goes back to the default) and its state.

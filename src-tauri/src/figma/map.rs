@@ -12,7 +12,7 @@ use base64::Engine as _;
 use beryl_core::design::{Token, TokenKind, TypeStyle};
 use beryl_core::model::FrameBox;
 use beryl_core::ops::{Entries, Op, OpsRequest, Position};
-use beryl_core::project::Project;
+use beryl_core::project::{Adoption, Project};
 use open_pencil_fig::expand::{Expansion, OccurrenceId};
 use open_pencil_fig::index::{RecordFlags, guid_string};
 use open_pencil_fig::model::{
@@ -179,6 +179,22 @@ pub fn import_fig_bytes(
     format: &str,
     origin: &str,
 ) -> Result<ImportReport, String> {
+    import_fig_bytes_with(project, project_dir, page_id, bytes, source, format, origin, true)
+}
+
+/// [`import_fig_bytes`], optionally leaving Figma components as plain layers (`link: false`),
+/// as tests compare the two to prove that linking never changes how a design looks.
+#[allow(clippy::too_many_arguments)]
+pub fn import_fig_bytes_with(
+    project: &mut Project,
+    project_dir: &Path,
+    page_id: &str,
+    bytes: &[u8],
+    source: &str,
+    format: &str,
+    origin: &str,
+    link: bool,
+) -> Result<ImportReport, String> {
     let started = Instant::now();
     let doc = Document::open(bytes).map_err(|e| format!("could not read Figma data: {e}"))?;
     let archive_images = container::read_archive_images(bytes);
@@ -205,8 +221,9 @@ pub fn import_fig_bytes(
         id_counter: 0,
         id_prefix: short_id_prefix(),
         var_tokens: HashMap::new(),
-        plain_components: 0,
-        detached_instances: 0,
+        symbols: Vec::new(),
+        current_set: None,
+        instances: Vec::new(),
     };
 
     // 1. Extract Figma variables & colour/text styles into Beryl tokens.
@@ -214,7 +231,6 @@ pub fn import_fig_bytes(
 
     // 2. Find pages or top-level frames to import.
     let mut frame_ids = Vec::new();
-    let mut components_imported = 0u32;
 
     // Position new frames to the right of existing frames on the target page.
     let mut next_x = next_frame_x(project, page_id);
@@ -255,9 +271,6 @@ pub fn import_fig_bytes(
                             &mut ctx,
                         ) {
                             frame_ids.push(fid);
-                            if ty == NodeType::Symbol {
-                                components_imported += 1;
-                            }
                         }
                     }
                     NodeType::Document
@@ -328,17 +341,8 @@ pub fn import_fig_bytes(
         }
     }
 
-    if ctx.plain_components + ctx.detached_instances > 0 {
-        let plural = |n: u32, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        ctx.warnings.insert(
-            0,
-            format!(
-                "Components are not linked yet: {} and {} came in as plain frames that look the same; variants and component properties were dropped.",
-                plural(ctx.plain_components, "main component", "main components"),
-                plural(ctx.detached_instances, "instance", "instances"),
-            ),
-        );
-    }
+    // 3. Figma components become Beryl components, and their instances real instances.
+    let components_imported = if link { link_components(project, page_id, origin, &mut ctx) } else { 0 };
 
     let (mut exact, mut approximated, mut rasterized, mut failed) = (0u32, 0u32, 0u32, 0u32);
     for r in &ctx.reports {
@@ -438,6 +442,15 @@ fn pick_best_page(doc: &Document) -> usize {
 
 type PendingMaterial = (String, Vec<(String, Option<String>)>);
 
+/// A Figma main component as placed: its GUID, the Beryl layer holding it, its name, and the
+/// component set (GUID, name) it is a variant of.
+struct PlacedSymbol {
+    guid: String,
+    id: String,
+    name: String,
+    set: Option<(String, String)>,
+}
+
 struct MapCtx<'a> {
     project_dir: &'a Path,
     blobs: &'a [Vec<u8>],
@@ -452,9 +465,12 @@ struct MapCtx<'a> {
     id_prefix: String,
     /// Token names of the file's colour variables, by the variable's packed GUID.
     var_tokens: HashMap<u64, String>,
-    /// Main components and instances placed as plain frames (Beryl does not link them yet).
-    plain_components: u32,
-    detached_instances: u32,
+    /// Figma main components as placed, in document order.
+    symbols: Vec<PlacedSymbol>,
+    /// The component set (Figma GUID, name) the next placed layer is a direct child of.
+    current_set: Option<(String, String)>,
+    /// Figma instances as placed, outermost first: (Beryl layer id, their component's GUID).
+    instances: Vec<(String, String)>,
 }
 
 impl<'a> MapCtx<'a> {
@@ -753,6 +769,219 @@ fn token_slug(raw: &str) -> String {
     out
 }
 
+/// Makes each placed Figma main component a Beryl component and links each placed instance to
+/// it, keeping what the instance changes as overrides. What cannot be linked stays plain layers
+/// that look the same, and the report says so. Returns how many components were made.
+fn link_components(project: &mut Project, page_id: &str, origin: &str, ctx: &mut MapCtx<'_>) -> u32 {
+    // Each Figma main component's Beryl component, with the property values it stands for.
+    let mut cids: HashMap<String, (String, Vec<(String, String)>)> = HashMap::new();
+    let mut made = 0u32;
+    let mut separate = 0u32;
+    let make = |project: &mut Project, sym: &PlacedSymbol, name: &str, ctx: &mut MapCtx<'_>| match project.create_component(page_id, &sym.id, Some(name), origin) {
+        Ok(c) => Some(c.id),
+        Err(e) => {
+            ctx.warnings.push(format!("Component \"{}\" came in as plain layers: {e}", sym.name));
+            None
+        }
+    };
+    // Component sets, in the order they appear, with their variants.
+    let symbols = std::mem::take(&mut ctx.symbols);
+    let mut sets: Vec<((String, String), Vec<&PlacedSymbol>)> = Vec::new();
+    for sym in &symbols {
+        match &sym.set {
+            Some(set) => match sets.iter_mut().find(|(k, _)| k == set) {
+                Some((_, v)) => v.push(sym),
+                None => sets.push((set.clone(), vec![sym])),
+            },
+            None => {
+                if let Some(cid) = make(project, sym, &sym.name, ctx) {
+                    made += 1;
+                    cids.insert(sym.guid.clone(), (cid, Vec::new()));
+                }
+            }
+        }
+    }
+    for ((_, set_name), variants) in sets {
+        let parsed: Option<Vec<Vec<(String, String)>>> = variants.iter().map(|v| variant_values(&v.name)).collect();
+        let keys = |vals: &[(String, String)]| vals.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
+        let usable = parsed.as_ref().filter(|p| p.len() > 1 && p.iter().all(|v| keys(v) == keys(&p[0])));
+        let Some(values) = usable else {
+            // Not a set of property = value variants: each is a component of its own.
+            for sym in variants {
+                if let Some(cid) = make(project, sym, &sym.name, ctx) {
+                    made += 1;
+                    cids.insert(sym.guid.clone(), (cid, Vec::new()));
+                }
+            }
+            continue;
+        };
+        // The set's first variant is the main; the others are what they change on it.
+        let Some(cid) = make(project, variants[0], &set_name, ctx) else { continue };
+        made += 1;
+        let props = keys(&values[0])
+            .into_iter()
+            .map(|k| {
+                let mut options: Vec<String> = Vec::new();
+                for v in values {
+                    if let Some((_, x)) = v.iter().find(|(n, _)| n == &k)
+                        && !options.contains(x)
+                    {
+                        options.push(x.clone());
+                    }
+                }
+                let default = values[0].iter().find(|(n, _)| n == &k).map(|(_, x)| x.clone()).unwrap_or_default();
+                beryl_core::components::PropDef { name: k, kind: beryl_core::components::PropKind::Variant, default, options, targets: Vec::new() }
+            })
+            .collect();
+        if let Some(mut c) = project.component(&cid) {
+            c.props = props;
+            if let Err(e) = project.put_component(c, origin) {
+                ctx.warnings.push(format!("the variants of \"{set_name}\" were not combined: {e}"));
+            }
+        }
+        cids.insert(variants[0].guid.clone(), (cid.clone(), values[0].clone()));
+        for (sym, when) in variants.iter().zip(values).skip(1) {
+            let combined = matches!(project.add_variant_from(page_id, &cid, &sym.id, when, origin), Ok(true))
+                && matches!(project.adopt_instance(page_id, &sym.id, &cid, when, origin), Ok(Adoption::Linked));
+            if combined {
+                cids.insert(sym.guid.clone(), (cid.clone(), when.clone()));
+            } else if let Some(own) = make(project, sym, &sym.name, ctx) {
+                // Its layers differ from the main's: it stays a component of its own.
+                separate += 1;
+                made += 1;
+                cids.insert(sym.guid.clone(), (own, Vec::new()));
+            }
+        }
+        // Offer only the values that came in as variants of this component.
+        if let Some(mut c) = project.component(&cid) {
+            let held = |k: &str, x: &str| c.variants.iter().any(|v| v.when.iter().any(|(n, y)| n == k && y == x));
+            let props: Vec<_> = c
+                .props
+                .iter()
+                .cloned()
+                .map(|mut p| {
+                    let default = p.default.clone();
+                    p.options.retain(|o| *o == default || held(&p.name, o));
+                    p
+                })
+                .filter(|p| p.options.len() > 1)
+                .collect();
+            if props != c.props {
+                let kept: Vec<String> = props.iter().map(|p| p.name.clone()).collect();
+                c.props = props;
+                for v in &mut c.variants {
+                    v.when.retain(|(k, _)| kept.contains(k));
+                }
+                c.variants.retain(|v| !v.when.is_empty());
+                if let Err(e) = project.put_component(c, origin) {
+                    ctx.warnings.push(format!("the variants of \"{set_name}\" were not tidied: {e}"));
+                }
+            }
+        }
+    }
+    let (mut differ, mut elsewhere) = (0u32, 0u32);
+    let instances = std::mem::take(&mut ctx.instances);
+    let nested: HashSet<String> = instances.iter().map(|(id, _)| id.clone()).collect();
+    for (id, of) in instances {
+        let Some((cid, values)) = cids.get(&of) else {
+            elsewhere += 1;
+            continue;
+        };
+        // An instance nested in one already linked is part of that one.
+        if matches!(project.instance_of(page_id, &id), Ok(Some(_))) {
+            continue;
+        }
+        // Where a copy swapped a nested instance for other content, that layer of the main
+        // becomes a slot (each instance's own content), as Figma's instance swap means.
+        let mut tries = 0;
+        let linked = loop {
+            match project.adopt_instance(page_id, &id, cid, values, origin) {
+                Ok(Adoption::Linked) => break true,
+                Ok(Adoption::Differs(at)) if tries < 8 => {
+                    tries += 1;
+                    let Some(slot) = slot_point(project, page_id, &at, &nested) else { break false };
+                    if !make_slot(project, page_id, &slot, origin) {
+                        break false;
+                    }
+                }
+                Ok(_) => break false,
+                Err(e) => {
+                    ctx.warnings.push(format!("an instance stayed plain layers: {e}"));
+                    break false;
+                }
+            }
+        };
+        differ += u32::from(!linked);
+    }
+    let n = |k: u32, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+    if differ > 0 {
+        ctx.warnings.insert(0, format!("{} no longer match their component's layers, so they came in as plain layers that look the same.", n(differ, "instance", "instances")));
+    }
+    if elsewhere > 0 {
+        ctx.warnings.insert(0, format!("{} use components from a library or file not in this import, so they came in as plain layers that look the same.", n(elsewhere, "instance", "instances")));
+    }
+    if separate > 0 {
+        ctx.warnings.push(format!("{} differ from their set's first variant in their layers, not just their styles, so they came in as components of their own.", n(separate, "variant", "variants")));
+    }
+    made
+}
+
+/// A variant's property values from its Figma name, `Size=Large, State=Hover`, as names Beryl
+/// accepts (letters, digits, spaces, - and _). `None` when the name is not in that form.
+fn variant_values(name: &str) -> Option<Vec<(String, String)>> {
+    let clean = |s: &str| -> String {
+        let t: String = s.trim().chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { '-' }).collect();
+        t.trim_matches('-').trim().to_owned()
+    };
+    let mut out = Vec::new();
+    for part in name.split(',') {
+        let (k, v) = part.split_once('=')?;
+        let (k, v) = (clean(k), clean(v));
+        if k.is_empty() || v.is_empty() || out.iter().any(|(x, _): &(String, String)| x.eq_ignore_ascii_case(&k)) {
+            return None;
+        }
+        out.push((k, v));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Where a copy parts from its main at main layer `at`, the layer that becomes a slot: the
+/// nearest one, from `at` up, that came from a Figma instance (an instance swap), else the
+/// nearest container (a Figma slot, or a drawing the copy changed). Never the main's root.
+fn slot_point(project: &mut Project, page_id: &str, at: &str, instances: &HashSet<String>) -> Option<String> {
+    let page = project.page(page_id).ok()?;
+    let mut chain = Vec::new();
+    let mut cur = Some(at.to_owned());
+    while let Some(id) = cur {
+        let n = page.node(&id)?;
+        if beryl_core::components::link(&n, "component").is_some() {
+            break;
+        }
+        cur = n.parent.clone();
+        chain.push(n);
+    }
+    let free = |n: &&beryl_core::model::NodeData| beryl_core::components::link(n, "slot").is_none();
+    chain
+        .iter()
+        .filter(free)
+        .find(|n| instances.contains(&n.id))
+        .or_else(|| chain.iter().filter(free).find(|n| n.kind == beryl_core::model::Kind::El))
+        .map(|n| n.id.clone())
+}
+
+/// Makes a layer of a main component a slot named after the layer.
+fn make_slot(project: &mut Project, page_id: &str, id: &str, origin: &str) -> bool {
+    let Ok(page) = project.page(page_id) else { return false };
+    let (Some(n), Some(frame)) = (page.node(id), page.frame_of(id)) else { return false };
+    let mut name: String = n.name.unwrap_or_default().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+    name = name.trim_matches('-').chars().take(64).collect();
+    if name.is_empty() {
+        name = "slot".into();
+    }
+    let op = Op::SetLink { ids: vec![id.to_owned()], link: Entries(vec![("slot".into(), Some(name))]) };
+    project.apply_ops(page_id, &OpsRequest { frame, rev: None, ops: vec![op], mutation_id: None }, origin).is_ok()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn place_top_frame(
     project: &mut Project,
@@ -789,9 +1018,9 @@ fn place_top_frame(
     let src_id = occ_guid(expansion, occ);
     let mut frame_styles: Vec<(String, Option<String>)> = Vec::new();
     let mut approx_reasons: Vec<String> = Vec::new();
-    if nc.r#type() == Some(&NodeType::Symbol) {
-        ctx.plain_components += 1;
-    }
+    // Beryl's main component is a layer, never a frame: a top-level Figma component becomes a
+    // frame holding one layer, the main, that carries all of the component's own styles.
+    let is_symbol = nc.r#type() == Some(&NodeType::Symbol);
 
     // Frame root styles (fills, strokes, radius, effects, layout, overflow).
     frame_styles.push(("box-sizing".into(), Some("border-box".into())));
@@ -805,7 +1034,9 @@ fn place_top_frame(
     // Emit children HTML in a single batch.
     let parent_stack = nc.stack_mode().cloned().unwrap_or(StackMode::None);
     let mut html = String::new();
+    let set = (nc.is_state_group() == Some(true)).then(|| (src_id.clone(), name.to_owned()));
     for child_occ in expansion.children_of(occ) {
+        ctx.current_set.clone_from(&set);
         emit_occurrence(
             expansion,
             props,
@@ -816,6 +1047,7 @@ fn place_top_frame(
             ctx,
         );
     }
+    ctx.current_set = None;
 
     let status = if approx_reasons.is_empty() {
         ImportStatus::Exact
@@ -823,6 +1055,19 @@ fn place_top_frame(
         ImportStatus::Approximated
     };
     ctx.push_report(&frame_id, &src_id, name, "frame", status, &approx_reasons.join("; "));
+
+    if is_symbol {
+        let main_id = ctx.next_id();
+        frame_styles.push(("width".into(), Some("100%".into())));
+        frame_styles.push(("height".into(), Some("100%".into())));
+        html = format!(
+            "<div data-b-id=\"{main_id}\" data-b-name=\"{}\" style=\"{}\">{html}</div>",
+            esc_attr(name),
+            esc_attr(&join_styles(&frame_styles))
+        );
+        frame_styles = Vec::new();
+        ctx.symbols.push(PlacedSymbol { guid: src_id.clone(), id: main_id, name: name.to_owned(), set: None });
+    }
 
     let mut ops = Vec::new();
     if !frame_styles.is_empty() {
@@ -922,6 +1167,8 @@ fn emit_occurrence(
     ctx: &mut MapCtx<'_>,
 ) {
     let src_id = occ_guid(expansion, occ);
+    // Only a direct child of a component set is one of its variants.
+    let in_set = ctx.current_set.take();
     let nc = match props.of(occ) {
         Ok(n) => n,
         Err(e) => {
@@ -1010,10 +1257,13 @@ fn emit_occurrence(
         styles.push(("border-radius".into(), Some("9999px".into())));
     }
 
-    // Counted for the report: the copy looks the same, but the link to its component is lost.
+    // Linked to Beryl components once every frame is placed (`link_components`).
     match ty {
-        NodeType::Symbol => ctx.plain_components += 1,
-        NodeType::Instance => ctx.detached_instances += 1,
+        NodeType::Symbol => ctx.symbols.push(PlacedSymbol { guid: src_id.clone(), id: node_id.clone(), name: name.to_owned(), set: in_set }),
+        NodeType::Instance => {
+            let of = nc.symbol_data().and_then(|d| d.symbol_id.as_ref()).map(|g| guid_string(g.packed()));
+            ctx.instances.push((node_id.clone(), of.unwrap_or_default()));
+        }
         _ => {}
     }
 
@@ -1063,9 +1313,12 @@ fn emit_occurrence(
     }
     out.push('>');
 
+    let set = (nc.is_state_group() == Some(true)).then(|| (src_id.clone(), name.to_owned()));
     for child_occ in expansion.children_of(occ) {
+        ctx.current_set.clone_from(&set);
         emit_occurrence(expansion, props, child_occ, &my_stack, (w, h), out, ctx);
     }
+    ctx.current_set = None;
 
     out.push_str("</div>");
 }

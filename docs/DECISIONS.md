@@ -509,3 +509,19 @@ A review of `handoff/agent-3` (Step 9) found the permission model and joining br
 ## D-180 — Light-glass contrast overhaul, narrow-interface controls, and OpenPencil-inspired workflows (2026-12-09)
 - **Context:** User review highlighted poor legibility on light glass, cramped 4-option `Segmented` controls in narrow 260 px inspectors, visual crowding in `ImportReportDialog` and the `Code`/`Repo` inspector tab, and requested integrating well-suited aspects from OpenPencil.
 - **Decision:** Add luminous frosted light-glass surface veils (`--titlebar-glass`, stronger `--panel-glass` and `--glass-base`, darker alpha `--border`/`--hairline`/`--switch-off`, stronger dark-charcoal `glassInk` in `src/ui/theme.ts`, light Acrylic alpha `198` in `src-tauri/src/lib.rs`, and balanced dark-glass panel tint). Upgrade `Segmented` (`src/ui/kit.tsx`) with `ResizeObserver`-driven 2-column grid fallback + optional `columns={2}` and unclipped descenders. Simplify `ImportReportDialog.tsx` into one calm fidelity summary line + inset missing-font callout + understated underline tabs, and redesign `Code.tsx` + `Repo.tsx` into properly separated, generously spaced hairline-divided sections (Copy as code, Linked repo with structured Stack/Tokens/Components bar, Dev server, Code changes). Integrate three high-fit OpenPencil workflows: interactive 3×3 auto-layout alignment matrix (`AlignMatrix` in `DesignExtras.tsx`), W3C DTCG `tokens.json` export (`Format::Tokens` in `export/mod.rs`, `ExportDialog.tsx`, MCP `export`), and `convert_design` MCP tool (`.pen`/`.sketch`/`.fig` → `.fig`).
+
+## D-181 — Figma interop that holds in real Figma: thumbnail, paste schema, paragraphs, components and variants (2026-12-09)
+- **Context:** Review of step 13 against real Figma. `.fig` exports gave "Internal error during import", Copy for Figma pasted nothing, and wrapped text arrived one layer per line. On import, Figma components came in as plain frames, bound colours as raw values, and the report still called them exact.
+- **Decision:** Every finding below was confirmed by importing and pasting into real Figma (a separate signed-in browser profile, driven over CDP).
+  - **Export:** `.fig` always carries `thumbnail.png`, which Figma requires. Images are named by SHA-1.
+  - **Paste:** Copy for Figma re-encodes its message by name into Figma's own schema (`figma/kiwi_write.rs`, OpenPencil's compiled `fig.kiwi`, MIT) at version 106. Figma's paste reads only its own field ids; a `.fig` file works with Beryl's schema.
+  - **Paragraphs:** the export scene records each text node's lines as one paragraph (`para`), with its CSS alignment, line pitch and content box. Figma gets one text layer per paragraph, wrapping where the page wrapped.
+  - **Components on import:** Figma main components become Beryl components. A top-level component becomes a frame holding the main layer.
+  - **Instances on import:** each Figma instance is adopted as a real instance (`Project::adopt_instance`): layers pair by tree position, and whatever differs becomes an override. Where a copy swapped a nested instance or filled a Figma slot, that main layer becomes a slot.
+  - **Variants on import:** a component set of `Prop=Value` variants becomes one component with variant properties, with each variant's differences stored as deltas (`add_variant_from`). Variants whose layers differ come in as components of their own, and the report says so.
+  - **Bound colours:** colours bound to Figma colour variables import as `var(--token)`.
+  - **Core fix:** making a layer a slot now keeps what existing instances hold there; before, reconcile deleted it.
+- **Proof:**
+  - `figma_corpus` imports each file with and without linking and requires identical HTML (declaration order aside).
+  - Every corpus instance links; the corpus stays at 95.70% exact.
+  - Core tests cover adoption, overrides, slots and variants.

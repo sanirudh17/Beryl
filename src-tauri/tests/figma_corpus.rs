@@ -54,6 +54,7 @@ fn text_node(text: &str, r: Rect, size: f64, weight: f64, color: &str) -> Node {
         color: color.into(),
         ls: None,
         deco: None,
+        ..Default::default()
     })
 }
 
@@ -255,6 +256,7 @@ fn build_synthetic_cases() -> Vec<(&'static str, Vec<(String, Scene)>)> {
                 color: "#2068cb".into(),
                 ls: Some(0.2),
                 deco: Some("underline".into()),
+                ..Default::default()
             }),
             Node::Text(TextRun {
                 text: "const exact = 0.984;".into(),
@@ -270,6 +272,7 @@ fn build_synthetic_cases() -> Vec<(&'static str, Vec<(String, Scene)>)> {
                 color: "#157c48".into(),
                 ls: None,
                 deco: None,
+                ..Default::default()
             }),
         ]);
         root.layout = Some(flex_layout("column", 14.0, [32.0; 4], "flex-start", "flex-start", false));
@@ -478,6 +481,53 @@ fn figma_fidelity_corpus_meets_targets() {
         total_nodes += n;
         total_exact += u64::from(rep.exact);
         total_failed += u64::from(rep.failed);
+        // Figma components arrive as Beryl components with linked instances.
+        let mut linked = 0usize;
+        for c in project.components() {
+            linked += project.instances_of(&c.id).unwrap().len();
+        }
+        if rep.components_imported > 0 {
+            let variants: usize = project.components().iter().map(|c| c.variants.len()).sum();
+            eprintln!("  {name:<36} components={} variants={variants} linked instances={linked} notes={:?}", rep.components_imported, rep.warnings);
+            assert!(!rep.warnings.iter().any(|w| w.contains("no longer match")), "{name}: every instance links to its component");
+            // Linking components never changes how the design looks.
+            let plain_dir = tmp.path().join("Plain.beryl");
+            let mut plain = Project::create(&plain_dir, "Plain").unwrap();
+            let plain_page = plain.pages()[0].id.clone();
+            let plain_rep = map::import_fig_bytes_with(&mut plain, &plain_dir, &plain_page, &bytes, &name, "fig", "user:local", false).unwrap();
+            let look = |p: &mut Project, page: &str, frames: &[String]| -> Vec<String> {
+                static ATTR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r#" data-b-[a-z-]+="[^"]*""#).unwrap());
+                let attr = &*ATTR;
+                // The order of declarations does not change the look (an instance keeps its own
+                // placement after the main's styles); their set does.
+                static STYLE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r#"style="([^"]*)""#).unwrap());
+                let style = &*STYLE;
+                frames
+                    .iter()
+                    .map(|f| {
+                        let html = attr.replace_all(&p.html(page, f, false).unwrap(), "").into_owned();
+                        style
+                            .replace_all(&html, |c: &regex::Captures| {
+                                let mut d: Vec<&str> = c[1].split("; ").collect();
+                                d.sort_unstable();
+                                format!("style=\"{}\"", d.join("; "))
+                            })
+                            .into_owned()
+                    })
+                    .collect()
+            };
+            let linked_look = look(&mut project, &page, &rep.frame_ids);
+            let plain_look = look(&mut plain, &plain_page, &plain_rep.frame_ids);
+            for (a, b) in linked_look.iter().zip(&plain_look) {
+                if a != b {
+                    let at = a.bytes().zip(b.bytes()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+                    let from = at.saturating_sub(300);
+                    panic!("{name}: linking components changed the design at byte {at}:
+ linked: {}
+ plain:  {}", &a[from..(at + 300).min(a.len())], &b[from..(at + 300).min(b.len())]);
+                }
+            }
+        }
 
         eprintln!(
             "  {name:<36} frames={} exact={}/{} ({:.1}%) approx={} rast={} fail={} tokens={} {}ms",

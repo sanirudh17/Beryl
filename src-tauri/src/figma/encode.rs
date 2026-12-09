@@ -433,6 +433,7 @@ fn encode_schema() -> Vec<u8> {
             ("letterSpacing", D_NUMBER, false, 54),
             ("textDecoration", D_TEXT_DECORATION, false, 55),
             ("textAlignHorizontal", D_TEXT_ALIGN_H, false, 56),
+            ("lineHeight", D_NUMBER, false, 57),
             ("rectangleTopLeftCornerRadius", K_FLOAT, false, 60),
             ("rectangleTopRightCornerRadius", K_FLOAT, false, 61),
             ("rectangleBottomLeftCornerRadius", K_FLOAT, false, 62),
@@ -527,8 +528,10 @@ struct FigText {
     size: f32,
     letter_spacing: Option<f32>,
     decoration: u32,
-    /// Figma TextAlignHorizontal: 0 left, 1 centre, 2 right.
+    /// Figma TextAlignHorizontal: 0 left, 1 centre, 2 right, 3 justified.
     align: u32,
+    /// Line height in pixels, when the page set one.
+    line_height: Option<f32>,
 }
 
 struct FigStack {
@@ -855,6 +858,7 @@ impl EncodeCtx {
                 letter_spacing: t.ls.map(|v| v as f32),
                 decoration: deco,
                 align,
+                line_height: t.lh.filter(|v| *v > 0.0).map(|v| v as f32),
             }),
             stack: None,
         });
@@ -863,6 +867,10 @@ impl EncodeCtx {
 
 /// Whether `next` is the following line of the paragraph `prev` ends: same style, directly below.
 fn continues_paragraph(prev: &TextRun, next: &TextRun) -> bool {
+    // The scene says which lines are one paragraph; older scenes are read from their layout.
+    if let (Some(a), Some(b)) = (prev.para, next.para) {
+        return a == b;
+    }
     let same = prev.family == next.family
         && prev.size == next.size
         && prev.weight == next.weight
@@ -886,10 +894,19 @@ fn merge_lines(lines: &[&TextRun]) -> (TextRun, u32) {
     let bottom = lines.iter().map(|l| l.y + l.h).fold(f64::MIN, f64::max);
     let lefts_line_up = lines.iter().all(|l| (l.x - left).abs() < 1.0);
     let rights_line_up = lines.iter().all(|l| (l.x + l.w - right).abs() < 1.0);
-    let align = if lefts_line_up { 0 } else if rights_line_up { 2 } else { 1 };
+    let guessed = if lefts_line_up { 0 } else if rights_line_up { 2 } else { 1 };
+    let align = match first.align.as_deref() {
+        Some("center") => 1,
+        Some("right") => 2,
+        Some("justify") => 3,
+        Some(_) => 0,
+        None => guessed,
+    };
     let text = lines.iter().map(|l| l.text.trim_end()).collect::<Vec<_>>().join(" ");
     // A little extra width so Figma's metrics do not wrap the longest line early.
-    let run = TextRun { text, x: left, y: first.y, w: right - left + 2.0, h: bottom - first.y, ..first.clone() };
+    // Wrap where the page wrapped: the element's content box when the scene knows it.
+    let (x, w) = first.box_.map_or((left, right - left + 2.0), |b| (b.x, b.w));
+    let run = TextRun { text, x, y: first.y, w, h: bottom - first.y, ..first.clone() };
     (run, align)
 }
 
@@ -1021,6 +1038,9 @@ fn write_node(w: &mut Writer, n: &FigNode) {
         }
         if t.align != 0 {
             w.varuint(56); w.varuint(t.align);
+        }
+        if let Some(lh) = t.line_height {
+            w.varuint(57); w.float(lh); w.varuint(1); // PIXELS
         }
     }
     if let Some(st) = &n.stack {
@@ -1348,6 +1368,7 @@ mod tests {
                 color: "#111315".into(),
                 ls: Some(-0.4),
                 deco: None,
+                ..Default::default()
             }),
         ];
         for i in 0..extra_children {
@@ -1427,6 +1448,13 @@ mod tests {
         assert!(!continues_paragraph(&heading, &far));
         let bold = TextRun { weight: 700.0, ..line("Bold", 0.0, 22.0, 40.0) };
         assert!(!continues_paragraph(&heading, &bold));
+
+        // The scene's own paragraph facts win over the layout guess.
+        let para = |id: u32, l: TextRun| TextRun { para: Some(id), align: Some("center".into()), lh: Some(28.0), box_: Some(beryl_core::scene::ParaBox { x: 0.0, w: 300.0 }), ..l };
+        let (a, b, c) = (para(1, line("One", 0.0, 0.0, 100.0)), para(1, line("two", 0.0, 22.0, 60.0)), para(2, line("Next", 0.0, 44.0, 60.0)));
+        assert!(continues_paragraph(&a, &b) && !continues_paragraph(&b, &c), "lines of one text node, not the next");
+        let (run, align) = merge_lines(&[&a, &b]);
+        assert_eq!((align, run.x, run.w, run.lh), (1, 0.0, 300.0, Some(28.0)));
     }
 
     #[test]

@@ -549,11 +549,14 @@ pub fn reconcile(
     let mut plan = Plan::default();
     let (Some(iroot), Some(mroot)) = (inst.first(), resolved.first()) else { return plan };
     let inst_ids: HashSet<&str> = inst.iter().map(|n| n.id.as_str()).collect();
-    // Instance layers under a slot are the instance's own.
+    // Instance layers under a slot are the instance's own, also under a layer whose main layer
+    // has just become a slot (what the instance had there stays as its content).
+    let main_slots: HashSet<&str> = resolved.iter().filter(|m| link(m, l::SLOT).is_some()).map(|m| m.id.as_str()).collect();
+    let is_slot = |x: &NodeData| link(x, l::SLOT).is_some() || link(x, l::SRC).is_some_and(|s| main_slots.contains(s));
     let mut slot_content: HashSet<String> = HashSet::new();
     for n in inst.iter().skip(1) {
         if let Some(p) = &n.parent
-            && (slot_content.contains(p) || inst.iter().any(|x| &x.id == p && link(x, l::SLOT).is_some()))
+            && (slot_content.contains(p) || inst.iter().any(|x| &x.id == p && is_slot(x)))
             && inst_ids.contains(p.as_str())
         {
             slot_content.insert(n.id.clone());
@@ -810,6 +813,137 @@ pub fn states_css(components: &[Component]) -> String {
 /// What makes instances with a behaviour work outside Beryl (exports): the same rules as the
 /// canvas runtime's live mode, in a few lines of dependency-free script.
 pub const BEHAVIOUR_JS: &str = r#"(()=>{const S=(e,s)=>{if(s)e.setAttribute('data-b-state',s);else e.removeAttribute('data-b-state')};document.addEventListener('click',ev=>{const r=ev.target.closest('[data-b-behaviour]');if(!r)return;const b=r.dataset.bBehaviour;if(b==='switch'||b==='checkbox'){const on=r.dataset.bState!=='checked';S(r,on?'checked':'');r.setAttribute('aria-checked',String(on))}else if(b==='tabs'){const t=ev.target.closest('[data-b-behaviour] > *');if(t&&t.parentElement===r){for(const c of r.children){S(c,c===t?'selected':'');c.setAttribute('aria-selected',String(c===t))}}}else if(b==='select'||b==='dialog'){S(r,r.dataset.bState==='open'?'':'open')}});document.addEventListener('keydown',ev=>{const r=ev.target.closest&&ev.target.closest('[data-b-behaviour]');if(!r)return;if(ev.key==='Escape'&&r.dataset.bState==='open')S(r,'');if((ev.key===' '||ev.key==='Enter')&&ev.target===r&&r.dataset.bBehaviour!=='textfield'){ev.preventDefault();r.click()}if(r.dataset.bBehaviour==='slider'&&(ev.key==='ArrowRight'||ev.key==='ArrowLeft')){const v=Math.max(0,Math.min(100,Number(r.getAttribute('aria-valuenow')||50)+(ev.key==='ArrowRight'?5:-5)));r.setAttribute('aria-valuenow',String(v));r.style.setProperty('--b-value',String(v))}})})()"#;
+
+/// Pairs an instance's layers with its main's (both root first, parents before children) by
+/// their place in the tree: same tag, kind and drawing, same number of children. Under a slot
+/// the instance's layers are its own and are not paired. `Err` names the main layer where the
+/// trees part.
+pub fn pair_trees<'a>(inst: &'a [NodeData], main: &'a [NodeData]) -> Result<Vec<(&'a NodeData, &'a NodeData)>, String> {
+    fn kids(nodes: &[NodeData]) -> HashMap<&str, Vec<&NodeData>> {
+        let mut out: HashMap<&str, Vec<&NodeData>> = HashMap::new();
+        for n in nodes.iter().skip(1) {
+            if let Some(p) = n.parent.as_deref() {
+                out.entry(p).or_default().push(n);
+            }
+        }
+        for v in out.values_mut() {
+            v.sort_by(|a, b| a.order.cmp(&b.order));
+        }
+        out
+    }
+    fn walk<'a>(
+        i: &'a NodeData,
+        m: &'a NodeData,
+        ik: &HashMap<&'a str, Vec<&'a NodeData>>,
+        mk: &HashMap<&'a str, Vec<&'a NodeData>>,
+        out: &mut Vec<(&'a NodeData, &'a NodeData)>,
+    ) -> Result<(), String> {
+        // A drawing has no override of its own: a different one cannot be kept.
+        if i.tag != m.tag || i.kind != m.kind || i.svg != m.svg {
+            return Err(m.id.clone());
+        }
+        out.push((i, m));
+        // A slot holds each instance's own layers, whatever they are.
+        if link(m, l::SLOT).is_some() {
+            return Ok(());
+        }
+        let (a, b) = (ik.get(i.id.as_str()).map_or(&[][..], Vec::as_slice), mk.get(m.id.as_str()).map_or(&[][..], Vec::as_slice));
+        if a.len() != b.len() {
+            return Err(m.id.clone());
+        }
+        a.iter().zip(b).try_for_each(|(x, y)| walk(x, y, ik, mk, out))
+    }
+    let (Some(ir), Some(mr)) = (inst.first(), main.first()) else { return Err(String::new()) };
+    let (ik, mk) = (kids(inst), kids(main));
+    let mut out = Vec::with_capacity(inst.len());
+    walk(ir, mr, &ik, &mk, &mut out)?;
+    Ok(out)
+}
+
+/// What variant layers `variant` change on main layers `main` (both root first), as deltas on
+/// the main's layers: styles (an empty value drops one), text and visibility. `None` when the
+/// variant differs in a way a delta cannot hold (its layers, a drawing, attributes, styled runs).
+/// The root's placement is the variant's own and is left out.
+pub fn variant_deltas(variant: &[NodeData], main: &[NodeData]) -> Option<Vec<Delta>> {
+    let pairs = pair_trees(variant, main).ok()?;
+    let mut out = Vec::new();
+    for (i, (v, m)) in pairs.iter().enumerate() {
+        if v.attrs != m.attrs || v.mat != m.mat || v.role != m.role {
+            return None;
+        }
+        let mut d = Delta { node: m.id.clone(), ..Delta::default() };
+        let mut keys: Vec<&str> = v.style.iter().chain(&m.style).map(|(k, _)| k.as_str()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        for k in keys {
+            if i == 0 && PLACEMENT.contains(&k) {
+                continue;
+            }
+            let get = |n: &NodeData| n.style.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
+            if get(v) != get(m) {
+                d.styles.push((k.to_owned(), get(v).unwrap_or_default()));
+            }
+        }
+        if v.text != m.text {
+            let plain = text_of(v);
+            if text_runs(&plain) != v.text {
+                return None;
+            }
+            d.text = Some(plain);
+        }
+        if v.hidden != m.hidden {
+            d.hidden = Some(v.hidden);
+        }
+        if !d.styles.is_empty() || d.text.is_some() || d.hidden.is_some() {
+            out.push(d);
+        }
+    }
+    Some(out)
+}
+
+/// The override fields that make instance layer `n` look as it does over main layer `m`.
+/// The root's placement is always its own and never an override.
+pub fn differences(n: &NodeData, m: &NodeData, is_root: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut keys: Vec<&str> = n.style.iter().chain(&m.style).map(|(k, _)| k.as_str()).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    for k in keys {
+        if is_root && PLACEMENT.contains(&k) {
+            continue;
+        }
+        let get = |d: &NodeData| d.style.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
+        if get(n) != get(m) {
+            out.push(format!("style:{k}"));
+        }
+    }
+    let mut attrs: Vec<&str> = n.attrs.iter().chain(&m.attrs).map(|(k, _)| k.as_str()).collect();
+    attrs.sort_unstable();
+    attrs.dedup();
+    for k in attrs {
+        let get = |d: &NodeData| d.attrs.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone());
+        if get(n) != get(m) {
+            out.push(format!("attr:{k}"));
+        }
+    }
+    if n.text != m.text {
+        out.push("text".into());
+    }
+    if n.hidden != m.hidden {
+        out.push("hidden".into());
+    }
+    if n.mat != m.mat {
+        out.push("mat".into());
+    }
+    if n.role != m.role {
+        out.push("role".into());
+    }
+    if !is_root && n.name != m.name {
+        out.push("name".into());
+    }
+    out.sort();
+    out
+}
 
 /// Plain text of a node, for summaries.
 pub fn text_of(n: &NodeData) -> String {

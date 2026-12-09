@@ -126,6 +126,25 @@ pub struct TextRun {
     pub color: String,
     pub ls: Option<f64>,
     pub deco: Option<String>,
+    /// Lines of one paragraph (one text node) share this number.
+    #[serde(default)]
+    pub para: Option<u32>,
+    /// The paragraph's alignment: left, center, right or justify.
+    #[serde(default)]
+    pub align: Option<String>,
+    /// The distance between its lines' tops, else its declared line height.
+    #[serde(default)]
+    pub lh: Option<f64>,
+    /// Where its lines wrap: the element's content box (x, w), when the text is all it holds.
+    #[serde(default)]
+    #[serde(rename = "box")]
+    pub box_: Option<ParaBox>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ParaBox {
+    pub x: f64,
+    pub w: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

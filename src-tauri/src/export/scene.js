@@ -48,7 +48,9 @@ function scene(d, arg) {
     return s
   }
 
-  // Text lines of one text node: words grouped by the line they landed on.
+  // Text lines of one text node: words grouped by the line they landed on. Lines of one node
+  // share `para`, so formats that hold paragraphs (Figma) can put them back together.
+  let paraSeq = 0
   function textRuns(node, cs) {
     const text = node.textContent
     if (!text?.trim()) return []
@@ -100,6 +102,19 @@ function scene(d, arg) {
     const base = baseline(cs)
     const ls = cs.letterSpacing === 'normal' ? 0 : num(cs.letterSpacing)
     const deco = cs.textDecorationLine && cs.textDecorationLine !== 'none' ? cs.textDecorationLine : undefined
+    const para = ++paraSeq
+    const align = { center: 'center', right: 'right', end: 'right', justify: 'justify' }[cs.textAlign] || 'left'
+    // The line pitch as laid out, else the declared line height.
+    const lh = lines.length > 1 ? r2(lines[1].top - lines[0].top) : cs.lineHeight === 'normal' ? undefined : num(cs.lineHeight)
+    // Where the lines wrap: the element's content box, when this text is all it holds.
+    let box
+    const el = node.parentElement
+    if (el && el.childNodes.length === 1) {
+      const r = el.getBoundingClientRect()
+      const pl = num(cs.paddingLeft) + num(cs.borderLeftWidth)
+      const pr = num(cs.paddingRight) + num(cs.borderRightWidth)
+      if (r.width - pl - pr > 0) box = { x: r2(r.left + pl - origin.left), w: r2(r.width - pl - pr) }
+    }
     return lines.map((l) => ({
       text: transformCase(l.s, cs.textTransform),
       x: r2(l.left - origin.left),
@@ -114,6 +129,10 @@ function scene(d, arg) {
       color: cs.color,
       ls: ls || undefined,
       deco,
+      para,
+      align,
+      lh,
+      box,
     }))
   }
 
