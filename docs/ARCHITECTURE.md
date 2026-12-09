@@ -215,6 +215,27 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 - **Encoder:** `src-tauri/src/figma/encode.rs` writes self-describing `fig-kiwi` archives (`canvas.fig`, `meta.json`, `images/*`) and `(figmeta)`/`(figma)` clipboard HTML from `beryl_core::scene::Scene`, powering `Format::Fig` in `export::run`, the Export dialog Share tab, MCP `export`, and `copy_for_figma` (with SVG fallback).
 - **Fidelity CI:** `evals/figma/cases/` (22 `.fig` files) + `evals/figma/peers/` (6 `.pen`/`.sketch` files), verified by `src-tauri/tests/figma_corpus.rs` in `cargo test --workspace` (≥ 95% exact nodes, 0 failed, 1,000-node frame < 1.5 s) and `evals/figma/run.mjs` (CI structure check + live MCP `.fig` round-trip PNG pixel diff < 1%).
 
+## 8a. Connect AI, onboarding and the command line (step 14, D-182, D-183)
+
+- **Connect AI** (`src-tauri/src/connect.rs`, `src/shell/ConnectPanel.tsx`):
+  - One table of clients (Claude Code, Codex, OpenCode, Pi, Grok Build, Antigravity, Cursor, VS Code, Zed), each set up by command, by settings file or by hand.
+  - Every client runs the stdio bridge `beryl mcp --client <id>` (`mcp/shim.rs`), which reads the client's token from `mcp-clients.json` in Beryl's config folder. Settings files never hold tokens.
+  - `Mcp` records each client's last request (`seen`) for the status dots. `revoke_client` forgets a token.
+  - `BERYL_CLIENT_HOME` redirects every settings path for tests and isolated runs.
+  - The UI lives in Settings › Connect AI and the welcome.
+- **Onboarding** (`src/shell/Onboarding.tsx`):
+  - Three steps: look, agents (detected by `agents::detect`, signed-in state from the presence of each agent's login file), then connect.
+  - Shown while `settings.onboarded` is false.
+- **CLI** (`src-tauri/src/cli.rs`):
+  - `main.rs` sends `tree|find|query|lint|export` to it, and `mcp` to the shim.
+  - Offline it opens the project folder with `Project::open`: a selector subset, a static lint (contrast between declared colours, text size including the `font` shorthand, image alt text, empty frames), and HTML/JSX/Tailwind export through `codegen`.
+  - `--app` makes it an MCP client of the running app with its own saved token (`beryl-cli`, made at start): `get_tree_summary`, `find_nodes`, `query_nodes`, `lint`, `export`.
+  - A release build attaches to the parent console so output shows in a terminal.
+- **For outside agents:**
+  - `skills/beryl/SKILL.md`, the published agent skill.
+  - `llms.txt`, also served keyless at `http://127.0.0.1:<port>/llms.txt`.
+  - `server.json`, the MCP Registry manifest (an `mcpb` package; its hash and the publish are done at release).
+
 ## 9. Front end
 
 - React 19 + TS strict + Vite; Tailwind v4 with `@theme` mapped to `src/ui/tokens.css`; Radix primitives restyled; zustand stores are *views* of Rust state (selection, camera and UI layout are local).

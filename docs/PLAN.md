@@ -134,15 +134,24 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [x] Export: PPTX, Storybook stories, `.fig`, PNG/JPG/WebP/AVIF 1–3× and custom, vector + combined PDF (glass regions rasterized), SVG, JSX + Tailwind, semantic HTML (with glass `@supports` fallback); Export dialog, Copy for Figma, and `export` tool (D-173, D-177; e2e/export.spec.ts)
 - [x] Import: HTML paste, website import (ask first), images and SVG, `.fig`/`.pen`/`.sketch` picker & drop, Figma clipboard paste (D-174, D-176–D-178; `e2e/import.spec.ts`, `e2e/figma.spec.ts`; live-verified in app and over MCP; light-glass contrast & narrow `Segmented` polish D-180)
 
-## Step 14 — Connect AI and onboarding
+## Step 14 — Connect AI and onboarding ✅
 
-- [ ] Connect AI panel (Claude Code, Codex, OpenCode, Pi, Grok Build, Antigravity, Cursor, VS Code, Zed) with per-client tokens and status dots; full onboarding (detect agents, sign-in states, one-click connect, choose appearance)
-- [ ] `beryl` CLI (`tree|find|query|lint|export`, offline and against the app, `--json`), published agent skill, `llms.txt`, MCP Registry listing
+- [x] **Connect AI** (D-182): Settings › Connect AI, the command palette and the welcome set up Claude Code, Codex, OpenCode, Pi, Grok Build, Antigravity, Cursor, VS Code and Zed.
+  - Each client gets its own token through the stdio bridge, and a live status dot.
+  - Disconnect revokes the token and removes the entry.
+  - Commented settings files are never rewritten, and every write keeps a backup.
+  - Covered by `e2e/onboarding.spec.ts` and unit tests; verified live against a scratch home: Cursor turned green and Codex got its TOML.
+- [x] **Onboarding** (D-182): a three-step welcome. It shows the look, then the detected agents with sign-in state, Sign in and the default choice, then connecting apps.
+- [x] **`beryl` CLI** (D-183): `tree|find|query|lint|export`, offline on project folders and with `--app` against the running app, all with `--json`. Verified on a real project both ways.
+- [x] **For outside agents** (D-183):
+  - The agent skill: `skills/beryl/SKILL.md`.
+  - `llms.txt`, also served by the app.
+  - The MCP Registry manifest, `server.json`. Its package hash and the registry publish are done with the release in step 15, because they need the built bundle and the owner's GitHub login.
 
 ## Step 15 — Final polish and release
 
 - [ ] Full design pass with all skills in all four appearance combinations; performance tuning; checks at 100/125/150/200% scaling
-- [ ] NSIS/MSI installer, Tauri updater, README in the family style, final `NOTICE`
+- [ ] NSIS/MSI installer, Tauri updater, README in the family style, final `NOTICE`; build `beryl.mcpb`, fill `server.json`'s hash and publish it to the MCP Registry (owner's GitHub login)
 
 ## Risks watched
 

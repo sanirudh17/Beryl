@@ -3,10 +3,27 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // `beryl mcp --client <name>`: the stdio bridge for MCP clients that only speak stdio.
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("mcp") {
+    let first = args.get(1).map(String::as_str).unwrap_or("");
+    // `beryl mcp --client <name>`: the stdio bridge for MCP clients that only speak stdio.
+    if first == "mcp" {
+        attach_console();
         std::process::exit(beryl_lib::mcp::shim::run(&args[2..]));
     }
+    // `beryl tree|find|query|lint|export …`: the command line.
+    if beryl_lib::cli::COMMANDS.contains(&first) {
+        attach_console();
+        std::process::exit(beryl_lib::cli::run(&args[1..]));
+    }
     beryl_lib::run()
+}
+
+/// A release build is a windowed app with no console of its own: borrow the terminal it was
+/// started from, so the command line's output shows there.
+fn attach_console() {
+    #[cfg(all(windows, not(debug_assertions)))]
+    unsafe {
+        use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
 }

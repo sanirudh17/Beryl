@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.sanirudh17/beryl",
+  "title": "Beryl",
+  "description": "Design canvas for coding agents: read, write, lint and export real HTML/CSS screens in the Beryl desktop app.",
+  "version": "0.1.0",
+  "websiteUrl": "https://github.com/sanirudh17/Beryl",
+  "repository": {
+    "url": "https://github.com/sanirudh17/Beryl",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/sanirudh17/Beryl/releases/download/v0.1.0/beryl.mcpb",
+      "version": "0.1.0",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" },
+        {
+          "type": "named",
+          "name": "--client",
+          "value": "{client}",
+          "isRequired": true,
+          "description": "Your app's id as set up in Beryl › Settings › Connect AI (claude-code, codex, cursor…)"
+        }
+      ]
+    }
+  ]
+}

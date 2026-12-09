@@ -552,3 +552,23 @@ A review of `handoff/agent-3` (Step 9) found the permission model and joining br
     - A tools call through the bridge turned the dot to "working now".
     - Disconnect removed the entry, and the bridge then refused with "connect it in Beryl first".
     - Codex got its TOML table.
+
+## D-183 — The `beryl` command line, the agent skill, `llms.txt` and the MCP Registry manifest (2026-12-09)
+- **Context:** BUILD §7 and §14 step 14 (from OpenPencil): a CLI that inspects files and drives the running app, a published agent skill, `llms.txt`, and an MCP Registry listing.
+- **Decision:**
+  - **Commands:** `beryl tree|find|query|lint|export` live in the same executable as the app and the bridge. Every command takes `--json`; lint exits with code 2 when it finds errors.
+  - **Offline**, a command reads a `.beryl` folder directly.
+    - `query` takes a selector subset (tags, `#id`, `.class`, `[attr]` with `= *= ^= $= ~=`, child and descendant combinators, lists) and refuses anything more with a pointer to `--app`.
+    - `lint` checks what the document says without rendering: contrast between declared colours (WCAG, large-text aware), text under 12px including the `font` shorthand, images without alt, empty frames.
+    - `export` makes HTML, JSX and Tailwind through `codegen`. Other formats say they need `--app`.
+  - **With `--app`** the CLI is an MCP client of the running app. It uses a token of its own (`beryl-cli`), which the app makes at start and saves with the connected clients. So it needs no setup and holds nothing a connected client doesn't.
+  - **Release builds** attach to the parent console, because the app is a windowed binary.
+  - **Agent docs:** the agent skill is `skills/beryl/SKILL.md`. `llms.txt` sits at the repo root and is served without a key at `/llms.txt`, since it holds nothing private; `/mcp` still requires a key.
+  - **MCP Registry:** `server.json` describes Beryl as an `mcpb` stdio package (`beryl mcp --client {client}`) under `io.github.sanirudh17/beryl`.
+    - The repo has no remote configured, so this name and the URLs assume the GitHub account named in NOTICE; confirm them before publishing.
+    - The bundle's hash is a placeholder until the release build makes `beryl.mcpb` (step 15).
+    - Publishing needs the owner's `mcp-publisher login github`, so it is a release task, not something an agent does.
+- **Proof:**
+  - Unit tests cover selectors, the offline lint and argument parsing.
+  - Every command ran on a real project, offline and with `--app` (strict lint over MCP, an SVG export).
+  - `curl /llms.txt` gives 200, and `/mcp` without a key gives 401.

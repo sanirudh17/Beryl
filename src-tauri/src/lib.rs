@@ -5,6 +5,7 @@
 pub mod agents;
 pub mod appearance;
 pub mod board;
+pub mod cli;
 pub mod collab;
 pub mod connect;
 pub mod design;

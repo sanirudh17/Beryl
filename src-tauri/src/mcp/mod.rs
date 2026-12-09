@@ -43,6 +43,10 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// The name in-app agents connect as until the harness gives each session its own token.
 pub const IN_APP: &str = "beryl";
+/// The `beryl` command line, run with `--app` (its token is saved for it, like a connected client).
+pub const CLI_CLIENT: &str = "beryl-cli";
+/// The repo's `llms.txt`, served at `/llms.txt`.
+const LLMS_TXT: &str = include_str!("../../../llms.txt");
 
 /// Where the user is looking, as the main window reports it.
 #[derive(Debug, Default, Clone, Serialize, Deserialize, Type)]
@@ -164,7 +168,8 @@ impl Mcp {
             .map(|(name, token)| (token, name))
             .collect();
         tokens.insert(new_token(), IN_APP.to_owned());
-        Mcp {
+        let cli = !tokens.values().any(|c| c == CLI_CLIENT);
+        let mcp = Mcp {
             port: Mutex::new(None),
             tokens: Mutex::new(tokens),
             file,
@@ -178,7 +183,12 @@ impl Mcp {
             verdict_owed: Mutex::default(),
             mirror: Arc::new(mirror::MirrorHub::default()),
             seen: Mutex::default(),
+        };
+        // The command line asks the running app with a token of its own, kept with the others.
+        if cli && let Err(e) = mcp.token_for(CLI_CLIENT) {
+            tracing::warn!("no token for the command line: {e}");
         }
+        mcp
     }
 
     pub fn url(&self) -> Option<String> {
@@ -419,7 +429,9 @@ async fn serve(app: AppHandle) -> Result<(), String> {
     );
     let router = axum::Router::new()
         .nest_service("/mcp", service)
-        .layer(middleware::from_fn_with_state(mcp, auth));
+        .layer(middleware::from_fn_with_state(mcp, auth))
+        // What an agent needs to know about Beryl, readable without a key (it holds nothing private).
+        .route("/llms.txt", axum::routing::get(|| async { ([("content-type", "text/plain; charset=utf-8")], LLMS_TXT) }));
     axum::serve(listener, router)
         .await
         .map_err(|e| e.to_string())
