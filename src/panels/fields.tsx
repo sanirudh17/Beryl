@@ -59,8 +59,9 @@ export function Section({
             >
               <path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
-            {title}
-            {count !== undefined && <span className="font-normal text-ink-3">{count}</span>}
+            {/* Trimmed to the cap height, so the letters centre on the chevron. */}
+            <span className="cap">{title}</span>
+            {count !== undefined && <span className="cap font-normal text-ink-3">{count}</span>}
           </button>
         ) : (
           <h3 className="t-label text-ink">{title}</h3>

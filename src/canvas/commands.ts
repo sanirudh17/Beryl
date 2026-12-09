@@ -12,6 +12,22 @@ import { rootOf, useSel, worldRect } from './selection'
 /** The canvas area not covered by islands, in canvas px; set by the canvas. */
 export const viewport = { left: 0, right: 0, top: 52, bottom: 64, width: 0, height: 0 }
 
+export const ZOOM_MIN = 0.02
+export const ZOOM_MAX = 64
+
+/** Zooms to `next`, keeping the canvas point under (cx, cy) still; default: the visible centre. */
+export function zoomAt(next: number, cx?: number, cy?: number) {
+  const s = useUi.getState()
+  const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next))
+  const x = cx ?? viewport.left + (viewport.width - viewport.left - viewport.right) / 2
+  const y = cy ?? viewport.top + (viewport.height - viewport.top - viewport.bottom) / 2
+  const k = zoom / s.zoom
+  s.setView({ zoom, panX: x - (x - s.panX) * k, panY: y - (y - s.panY) * k })
+}
+export const zoomIn = () => zoomAt(useUi.getState().zoom * 1.25)
+export const zoomOut = () => zoomAt(useUi.getState().zoom / 1.25)
+export const zoomTo100 = () => zoomAt(1)
+
 export function zoomToRect(r: Rect | null, max = 1) {
   if (!r || r.w <= 0 || r.h <= 0) return
   const w = viewport.width - viewport.left - viewport.right - 64

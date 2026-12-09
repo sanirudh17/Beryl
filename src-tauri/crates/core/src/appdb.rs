@@ -20,6 +20,14 @@ pub struct AppDb {
     conn: Connection,
 }
 
+/// The one spelling a recent folder is stored under: on Windows `/` becomes `\`; a trailing
+/// separator goes (but never a drive root's).
+pub fn recent_key(path: &str) -> String {
+    let p = if cfg!(windows) { path.replace('/', "\\") } else { path.to_owned() };
+    let trimmed = p.trim_end_matches(['\\', '/']);
+    if trimmed.is_empty() || trimmed.ends_with(':') { p } else { trimmed.to_owned() }
+}
+
 impl AppDb {
     pub fn open(path: &Path) -> rusqlite::Result<AppDb> {
         AppDb::init(Connection::open(path)?)
@@ -49,7 +57,35 @@ impl AppDb {
              );
              CREATE INDEX IF NOT EXISTS repo_changes_project ON repo_changes (project, id);",
         )?;
-        Ok(AppDb { conn })
+        let db = AppDb { conn };
+        db.merge_spellings()?;
+        Ok(db)
+    }
+
+    /// One recent row per folder: rows written as `C:/a/b` or with a trailing separator become the plain
+    /// spelling, keeping the newest open time and a pin from either.
+    fn merge_spellings(&self) -> rusqlite::Result<()> {
+        let rows: Vec<(String, String, i64, bool)> = {
+            let mut stmt = self.conn.prepare("SELECT path, name, opened_at, pinned FROM recent_projects")?;
+            let r = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            r.collect::<rusqlite::Result<_>>()?
+        };
+        for (path, name, opened, pinned) in rows {
+            let key = recent_key(&path);
+            if key == path {
+                continue;
+            }
+            self.conn.execute(
+                "INSERT INTO recent_projects (path, name, opened_at, pinned) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(path) DO UPDATE SET
+                   name = CASE WHEN excluded.opened_at > opened_at THEN excluded.name ELSE name END,
+                   opened_at = MAX(opened_at, excluded.opened_at),
+                   pinned = MAX(pinned, excluded.pinned)",
+                params![key, name, opened, pinned],
+            )?;
+            self.conn.execute("DELETE FROM recent_projects WHERE path = ?1", [&path])?;
+        }
+        Ok(())
     }
 
     /// Records that a project was opened now.
@@ -57,18 +93,18 @@ impl AppDb {
         self.conn.execute(
             "INSERT INTO recent_projects (path, name, opened_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(path) DO UPDATE SET name = excluded.name, opened_at = excluded.opened_at",
-            params![path, name, crate::store::now_ms()],
+            params![recent_key(path), name, crate::store::now_ms()],
         )?;
         Ok(())
     }
 
     pub fn pin(&self, path: &str, pinned: bool) -> rusqlite::Result<()> {
-        self.conn.execute("UPDATE recent_projects SET pinned = ?2 WHERE path = ?1", params![path, pinned])?;
+        self.conn.execute("UPDATE recent_projects SET pinned = ?2 WHERE path = ?1", params![recent_key(path), pinned])?;
         Ok(())
     }
 
     pub fn forget(&self, path: &str) -> rusqlite::Result<()> {
-        self.conn.execute("DELETE FROM recent_projects WHERE path = ?1", [path])?;
+        self.conn.execute("DELETE FROM recent_projects WHERE path IN (?1, ?2)", [path, &recent_key(path)])?;
         Ok(())
     }
 
@@ -130,6 +166,20 @@ impl AppDb {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_recent_row_per_folder_whatever_the_slashes() {
+        let db = super::AppDb::in_memory().unwrap();
+        db.touch("C:/Users/a/Docs/P.beryl", "P").unwrap();
+        db.touch("C:\\Users\\a\\Docs\\P.beryl\\", "P").unwrap();
+        let r = db.recent(10).unwrap();
+        assert_eq!(r.len(), if cfg!(windows) { 1 } else { 2 });
+        assert_eq!(super::recent_key("C:\\"), "C:\\");
+        db.forget("C:/Users/a/Docs/P.beryl").unwrap();
+        if cfg!(windows) {
+            assert!(db.recent(10).unwrap().is_empty());
+        }
+    }
+
     use super::*;
 
     #[test]

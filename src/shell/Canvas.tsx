@@ -16,6 +16,10 @@ import {
   selectChildren,
   selectParents,
   viewport,
+  zoomAt,
+  zoomIn,
+  zoomOut,
+  zoomTo100,
   zoomToFit,
   zoomToSelection,
 } from '../canvas/commands'
@@ -88,6 +92,10 @@ function useCanvasKeys() {
         else if ((key === 'z' && e.shiftKey) || key === 'y') run(doc.redo)
         else if (key === 'd') run(duplicateSelection)
         else if (key === 'a') run(selectAll)
+        // Zoom from the keyboard, toward the middle of the view (the browser's own zoom never runs).
+        else if (key === '=' || key === '+') run(zoomIn)
+        else if (key === '-' || key === '_') run(zoomOut)
+        else if (key === '0') run(zoomTo100)
         return
       }
       if (e.altKey) return
@@ -101,7 +109,10 @@ function useCanvasKeys() {
         const d = e.shiftKey ? 10 : 1
         const [dx, dy] = k === 'ArrowLeft' ? [-d, 0] : k === 'ArrowRight' ? [d, 0] : k === 'ArrowUp' ? [0, -d] : [0, d]
         run(() => nudge(dx, dy))
-      } else if (e.shiftKey && k === '!') run(zoomToFit)
+      } else if (k === '=' || k === '+') run(zoomIn)
+      else if (k === '-' || k === '_') run(zoomOut)
+      else if (e.shiftKey && (k === ')' || e.code === 'Digit0')) run(zoomTo100)
+      else if (e.shiftKey && k === '!') run(zoomToFit)
       else if (e.shiftKey && k === '@') run(zoomToSelection)
       else if (e.shiftKey && (k === 'R' || k === 'r')) run(ui.toggleRulers)
     }
@@ -194,13 +205,14 @@ export function Canvas({
       markMoving()
       useCollab.getState().stopFollow()
       const s = useUi.getState()
-      if (e.ctrlKey || e.metaKey) {
+      // A mouse wheel moves in whole notches (lines, or 100-ish px with no sideways part); a
+      // touchpad scrolls in small, smooth steps. The wheel zooms, the touchpad pans, and a pinch
+      // (which arrives as Ctrl + wheel) zooms. Shift + wheel pans sideways, Alt + wheel pans down.
+      const notch = e.deltaMode === 1 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY))
+      if (e.ctrlKey || e.metaKey || (notch && !e.shiftKey && !e.altKey)) {
         const rect = el.getBoundingClientRect()
-        const cx = e.clientX - rect.left
-        const cy = e.clientY - rect.top
-        const next = Math.min(64, Math.max(0.02, s.zoom * Math.exp(-e.deltaY * 0.0025)))
-        const k = next / s.zoom
-        s.setView({ zoom: next, panX: cx - (cx - s.panX) * k, panY: cy - (cy - s.panY) * k })
+        const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY
+        zoomAt(s.zoom * Math.exp(-dy * (notch ? 0.002 : 0.0025)), e.clientX - rect.left, e.clientY - rect.top)
       } else {
         const dx = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX
         const dy = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY
@@ -208,6 +220,49 @@ export function Canvas({
       }
     }
     el.addEventListener('wheel', onWheel, { passive: false })
+    // Touch: one finger pans, two fingers pinch to zoom around the point between them.
+    const touches = new Map<number, { x: number; y: number }>()
+    let pinch: { d: number; mx: number; my: number } | null = null
+    const mid = () => {
+      const [a, b] = [...touches.values()] as [{ x: number; y: number }, { x: number; y: number }]
+      return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }
+    }
+    const tDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return
+      // The first finger down starts a new gesture: forget any finger whose lift was missed.
+      if (e.isPrimary) touches.clear()
+      el.setPointerCapture(e.pointerId)
+      const r = el.getBoundingClientRect()
+      touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top })
+      pinch = touches.size === 2 ? mid() : null
+    }
+    const tMove = (e: PointerEvent) => {
+      const t = touches.get(e.pointerId)
+      if (e.pointerType !== 'touch' || !t) return
+      const r = el.getBoundingClientRect()
+      const x = e.clientX - r.left
+      const y = e.clientY - r.top
+      const s = useUi.getState()
+      markMoving()
+      if (touches.size === 1) s.setView({ panX: s.panX + x - t.x, panY: s.panY + y - t.y })
+      touches.set(e.pointerId, { x, y })
+      if (touches.size === 2 && pinch) {
+        const now = mid()
+        if (pinch.d > 0) zoomAt(s.zoom * (now.d / pinch.d), pinch.mx, pinch.my)
+        const v = useUi.getState()
+        v.setView({ panX: v.panX + now.mx - pinch.mx, panY: v.panY + now.my - pinch.my })
+        pinch = now
+      }
+    }
+    const tUp = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return
+      touches.delete(e.pointerId)
+      pinch = touches.size === 2 ? mid() : null
+    }
+    el.addEventListener('pointerdown', tDown)
+    el.addEventListener('pointermove', tMove)
+    el.addEventListener('pointerup', tUp)
+    el.addEventListener('pointercancel', tUp)
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !isTyping(e)) space.current = true
     }
@@ -218,6 +273,10 @@ export function Canvas({
     window.addEventListener('keyup', keyUp)
     return () => {
       el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('pointerdown', tDown)
+      el.removeEventListener('pointermove', tMove)
+      el.removeEventListener('pointerup', tUp)
+      el.removeEventListener('pointercancel', tUp)
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', keyUp)
     }
@@ -321,6 +380,8 @@ export function Canvas({
       onPointerDown={(e) => {
         // Clicking the canvas ends a live try-out (D-158).
         if (useUi.getState().liveFrame) useUi.getState().setLiveFrame(null)
+        // Fingers pan and pinch (handled with the wheel above); they never select.
+        if (e.pointerType === 'touch') return
         if (e.button === 1 || (e.button === 0 && (space.current || tool === 'hand'))) {
           e.currentTarget.setPointerCapture(e.pointerId)
           pan.current = { x: e.clientX, y: e.clientY, px: panX, py: panY }

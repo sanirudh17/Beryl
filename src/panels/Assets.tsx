@@ -6,7 +6,7 @@
  * cleanly sized frame on the canvas.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type BackgroundItem, commands, type DesignKit, type DesignPatternMeta } from '../bindings'
 import { layerDocument } from '../canvas/render'
 import { useSel } from '../canvas/selection'
@@ -16,7 +16,7 @@ import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
 import { inTauri, useSettings } from '../state/settings'
 import { I } from '../ui/icons'
-import { Segmented } from '../ui/kit'
+import { cx, radioKeys, Segmented } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
 import { placeComponent } from './ComponentPanel'
 
@@ -242,18 +242,7 @@ export function Assets() {
   return (
     <div className="flex h-full flex-col" data-assets>
       <div className="space-y-3 px-3 pt-1 pb-3">
-        <Segmented
-          label="Asset library"
-          size="sm"
-          stretch
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'components', label: 'Components' },
-            { value: 'kits', label: 'Kits' },
-            { value: 'grounds', label: 'Grounds' },
-          ]}
-        />
+        <LibrarySwitch value={view} onChange={setView} />
         <label className="assets-search flex h-8 items-center gap-2 rounded-control px-2.5 text-ink-3">
           <I.search size={14} className="shrink-0" />
           <input
@@ -277,7 +266,6 @@ export function Assets() {
               <span className="t-secondary text-ink-3">Insert in</span>
               <Segmented<'light' | 'dark'>
                 label="Blueprint theme"
-                size="sm"
                 value={themeMode}
                 onChange={setThemeMode}
                 options={[
@@ -423,6 +411,66 @@ function ComponentAssets({ components, query }: { components: Component[]; query
             ))}
           </div>
         </div>
+      ))}
+    </div>
+  )
+}
+
+type Library = 'components' | 'kits' | 'grounds'
+const LIBRARIES: [Library, string][] = [
+  ['components', 'Components'],
+  ['kits', 'Kits'],
+  ['grounds', 'Grounds'],
+]
+
+/** Components, Kits and Grounds on one line, with a thumb that slides to the chosen one. */
+function LibrarySwitch({ value, onChange }: { value: Library; onChange: (v: Library) => void }) {
+  const wrap = useRef<HTMLDivElement>(null)
+  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    const place = () => {
+      const on = el.querySelector<HTMLElement>(`[data-library="${value}"]`)
+      if (on) setThumb({ x: on.offsetLeft, w: on.offsetWidth })
+    }
+    place()
+    const ro = new ResizeObserver(place)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [value])
+  return (
+    <div
+      ref={wrap}
+      role="radiogroup"
+      aria-label="Asset library"
+      className="seg relative flex h-8 w-full items-stretch gap-0.5 p-[var(--seg-inset)]"
+      onKeyDown={radioKeys}
+    >
+      {thumb && (
+        <span
+          aria-hidden
+          className="seg-thumb absolute top-[var(--seg-inset)] bottom-[var(--seg-inset)] left-0"
+          style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }}
+        />
+      )}
+      {LIBRARIES.map(([v, label]) => (
+        // biome-ignore lint/a11y/useSemanticElements: a styled radio
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          data-library={v}
+          aria-checked={value === v}
+          tabIndex={value === v ? 0 : -1}
+          onClick={() => onChange(v)}
+          className={cx(
+            'relative z-[1] flex min-w-0 flex-auto items-center justify-center rounded-[6px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors motion',
+            value === v ? 'text-ink' : 'text-ink-2 hover:text-ink',
+          )}
+        >
+          <span className="cap">{label}</span>
+        </button>
       ))}
     </div>
   )

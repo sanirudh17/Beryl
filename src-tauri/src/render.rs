@@ -108,6 +108,12 @@ pub async fn load(app: &AppHandle, html: &str, width: f64, height: f64, scale: f
 #[tauri::command]
 #[specta::specta]
 pub async fn render_html(app: AppHandle, html: String, width: f64, height: f64, scale: f64) -> Result<Vec<u8>, String> {
+    if scale < 1.0 {
+        // A surface smaller than the window minimum is cropped, not shrunk: lay the page out at
+        // 1× and let DevTools scale the picture down (thumbnails, small previews).
+        let l = load(&app, &html, width, height, 1.0).await?;
+        return l.capture_clip(0.0, 0.0, width, height, scale.max(0.02)).await;
+    }
     load(&app, &html, width, height, scale).await?.capture().await
 }
 

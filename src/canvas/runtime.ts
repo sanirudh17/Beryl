@@ -90,18 +90,22 @@ export function frameRuntime(): void {
     return style.map(([k, v]) => `${k}: ${v}`).join('; ')
   }
 
+  /** What an svg layer's own markup puts on its root (viewBox, width, height, style): kept as is. */
+  const svgRoots = new WeakMap<Element, { names: Set<string>; style: string }>()
+
   function setAttrs(el: Element, n: N) {
     const keep = new Set(n.attrs.map(([k]) => k))
+    const own = svgRoots.get(el)
     for (const a of [...el.attributes]) {
       if (a.name.startsWith('data-b-') || a.name === 'style' || a.name === 'contenteditable') continue
-      if (!keep.has(a.name)) el.removeAttribute(a.name)
+      if (!keep.has(a.name) && !own?.names.has(a.name)) el.removeAttribute(a.name)
     }
     for (const [k, v] of n.attrs) {
       // Event handlers never reach the engine; refuse them here too.
       if (/^on/i.test(k)) continue
       if (el.getAttribute(k) !== v) el.setAttribute(k, v)
     }
-    const css = styleText(n.style)
+    const css = own?.style ? [own.style, styleText(n.style)].filter(Boolean).join('; ') : styleText(n.style)
     if ((el.getAttribute('style') ?? '') !== css) {
       if (css) el.setAttribute('style', css)
       else el.removeAttribute('style')
@@ -232,7 +236,13 @@ export function frameRuntime(): void {
       const t = document.createElement('template')
       t.innerHTML = n.svg
       const svg = t.content.firstElementChild
-      if (svg) return svg
+      if (svg) {
+        svgRoots.set(svg, {
+          names: new Set([...svg.attributes].map((a) => a.name)),
+          style: svg.getAttribute('style') ?? '',
+        })
+        return svg
+      }
     }
     if (n.tag === '#text') {
       const s = document.createElement('span')

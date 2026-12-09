@@ -2,7 +2,7 @@
 /** Floating extras: zoom control, minimap, task board and activity feed (BUILD §9, §12). */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
-import { useShallow } from 'zustand/react/shallow'
+import { zoomAt, zoomIn, zoomOut } from '../canvas/commands'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
@@ -35,10 +35,10 @@ function Minimap() {
 const ZOOMS = [0.25, 0.5, 1, 2, 4]
 
 export function CanvasExtras() {
-  const { zoom, setView } = useUi(useShallow((s) => ({ zoom: s.zoom, setView: s.setView })))
+  const zoom = useUi((s) => s.zoom)
   const minimap = useSettings((s) => s.settings.panels.minimap)
   const update = useSettings((s) => s.update)
-  const zoomTo = (z: number) => setView({ zoom: z })
+  const zoomTo = (z: number) => zoomAt(z)
   return (
     <div className="pointer-events-none flex flex-col items-end gap-2">
       {minimap && (
@@ -59,7 +59,7 @@ export function CanvasExtras() {
           />
         </div>
         <div className="island flex h-10 items-center gap-0.5 px-1">
-          <IconButton icon={I.minus} label="Zoom out" keys="Ctrl -" tipSide="top" onClick={() => zoomTo(zoom / 1.25)} />
+          <IconButton icon={I.minus} label="Zoom out" keys="Ctrl -" tipSide="top" onClick={zoomOut} />
           <Menu.Root>
             <Menu.Trigger asChild>
               <button
@@ -81,7 +81,7 @@ export function CanvasExtras() {
               </Menu.Content>
             </Menu.Portal>
           </Menu.Root>
-          <IconButton icon={I.plus} label="Zoom in" keys="Ctrl +" tipSide="top" onClick={() => zoomTo(zoom * 1.25)} />
+          <IconButton icon={I.plus} label="Zoom in" keys="Ctrl +" tipSide="top" onClick={zoomIn} />
         </div>
       </div>
     </div>

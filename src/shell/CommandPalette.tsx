@@ -8,6 +8,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { Command } from 'cmdk'
 import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { zoomIn, zoomOut, zoomTo100 } from '../canvas/commands'
 import { copySelectionForFigma, importDesignPicked, importPicked } from '../canvas/importing'
 import { rootOf, useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
@@ -303,7 +304,7 @@ function useActions(): Action[] {
       label: 'Zoom in',
       icon: I.plus,
       keys: 'Ctrl +',
-      run: () => ui.setView({ zoom: ui.zoom * 1.25 }),
+      run: zoomIn,
     },
     {
       id: 'zoom-out',
@@ -311,7 +312,7 @@ function useActions(): Action[] {
       label: 'Zoom out',
       icon: I.minus,
       keys: 'Ctrl -',
-      run: () => ui.setView({ zoom: ui.zoom / 1.25 }),
+      run: zoomOut,
     },
     {
       id: 'zoom-100',
@@ -319,7 +320,7 @@ function useActions(): Action[] {
       label: 'Zoom to 100%',
       icon: I.search,
       keys: 'Ctrl 0',
-      run: () => ui.setView({ zoom: 1 }),
+      run: zoomTo100,
     },
 
     {
