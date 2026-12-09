@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Beryl</title>
+  <!-- SPDX-License-Identifier: AGPL-3.0-only -->
+  <!-- Beryl app icon: the mark on a deep teal tile, so it holds on light and dark taskbars. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0D3F49"/>
+      <stop offset="1" stop-color="#061F26"/>
+    </linearGradient>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="216" fill="url(#tile)"/>
+  <rect x="40" y="40" width="944" height="944" rx="216" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="6"/>
+  <g transform="translate(512 512) scale(1.1) translate(-512 -505)">
+  <defs>
+    <linearGradient id="table" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C8FAF3"/>
+      <stop offset="1" stop-color="#5CD3CF"/>
+    </linearGradient>
+  </defs>
+  <!-- Crown facets, lit from the top left. -->
+  <polygon points="512,196 776,348 642,425 512,350" fill="#45C6C6"/>
+  <polygon points="776,348 776,652 642,575 642,425" fill="#1A8796"/>
+  <polygon points="776,652 512,804 512,650 642,575" fill="#0E5D6A"/>
+  <polygon points="512,804 248,652 382,575 512,650" fill="#147281"/>
+  <polygon points="248,652 248,348 382,425 382,575" fill="#2EA3B3"/>
+  <polygon points="248,348 512,196 512,350 382,425" fill="#86E2DF"/>
+  <!-- The table. -->
+  <polygon points="512,350 642,425 642,575 512,650 382,575 382,425" fill="url(#table)"/>
+  <polyline points="382,425 512,350 642,425" fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="8" stroke-linejoin="round"/>
+  <!-- A pointer at work on it: people and agents on the same canvas. -->
+  <path d="M590 548 L590 790 L650 732 L694 826 L738 806 L694 714 L776 714 Z" fill="#FFFFFF" stroke="#06232B" stroke-width="26" stroke-linejoin="round" paint-order="stroke"/>
+  </g>
+</svg>

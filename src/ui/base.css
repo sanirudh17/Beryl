@@ -441,6 +441,33 @@
   transition-timing-function: var(--ease);
 }
 
+/* Welcome steps: the card eases to each step's height; the new step slides in from the side it
+   came from while fading up. */
+.onboard-height {
+  overflow: hidden;
+  transition: height var(--dur-slide) var(--ease-slide);
+}
+.onboard-step-next {
+  animation: onboard-in-next var(--dur-slide) var(--ease-slide) both;
+}
+.onboard-step-back {
+  animation: onboard-in-back var(--dur-slide) var(--ease-slide) both;
+}
+@keyframes onboard-in-next {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+    filter: blur(2px);
+  }
+}
+@keyframes onboard-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+    filter: blur(2px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1619,7 +1646,11 @@ input.range:focus-visible::-webkit-slider-thumb {
 :root[data-material="glass"] .add-field:focus-within {
   background: color-mix(in oklab, var(--surface) 80%, transparent);
 }
-/* Connect AI: allowed but not yet seen. */
+/* Connect AI: connected, not working right now (live glows; see .status-dot-on). */
 .status-dot-ready {
-  background: color-mix(in oklab, oklch(0.72 0.17 150) 55%, var(--text-3));
+  background: oklch(0.72 0.17 150);
+}
+/* Connect AI: a key exists but the app's settings do not name Beryl. */
+.status-dot-warn {
+  background: var(--warning);
 }

@@ -196,7 +196,7 @@ export function Shell() {
         <main
           ref={main}
           data-dock-moving={dockMoving || undefined}
-          className="workspace relative mx-1.5 mb-1.5 min-h-0 flex-1 overflow-clip rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]"
+          className="workspace relative mx-1.5 mt-1.5 mb-1.5 min-h-0 flex-1 overflow-clip rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]"
         >
           {home ? (
             <Home />

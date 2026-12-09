@@ -16,7 +16,7 @@ import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
 import { inTauri, useSettings } from '../state/settings'
 import { I } from '../ui/icons'
-import { cx, radioKeys, Segmented } from '../ui/kit'
+import { Segmented } from '../ui/kit'
 import { resolveTheme } from '../ui/theme'
 import { placeComponent } from './ComponentPanel'
 
@@ -242,31 +242,18 @@ export function Assets() {
   return (
     <div className="flex h-full flex-col" data-assets>
       <div className="space-y-3 px-3 pt-1 pb-3">
-        <div role="radiogroup" aria-label="Asset library" className="flex items-center gap-1" onKeyDown={radioKeys}>
-          {(
-            [
-              ['components', 'Components'],
-              ['kits', 'Kits'],
-              ['grounds', 'Grounds'],
-            ] as const
-          ).map(([v, label]) => (
-            // biome-ignore lint/a11y/useSemanticElements: a styled radio
-            <button
-              key={v}
-              type="button"
-              role="radio"
-              aria-checked={view === v}
-              tabIndex={view === v ? 0 : -1}
-              onClick={() => setView(v)}
-              className={cx(
-                'flex h-7 items-center rounded-[7px] px-2.5 text-[12px] font-medium transition-colors motion',
-                view === v ? 'bg-[var(--press)] text-ink' : 'text-ink-3 hover:bg-[var(--hover)] hover:text-ink',
-              )}
-            >
-              <span className="cap">{label}</span>
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Asset library"
+          size="sm"
+          stretch
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'components', label: 'Components' },
+            { value: 'kits', label: 'Kits' },
+            { value: 'grounds', label: 'Grounds' },
+          ]}
+        />
         <label className="assets-search flex h-8 items-center gap-2 rounded-control px-2.5 text-ink-3">
           <I.search size={14} className="shrink-0" />
           <input

@@ -13,17 +13,31 @@ import { I } from '../ui/icons'
 import { Button, cx, IconButton } from '../ui/kit'
 import { AgentMark } from './agents'
 
+/** Where a client stands, from what Beryl can see. */
+type Phase = 'absent' | 'off' | 'incomplete' | 'pasted' | 'ready' | 'live'
+
+function phaseOf(c: ClientStatus): Phase {
+  if (c.state === 'live') return 'live'
+  if (c.state === 'off') return c.installed ? 'off' : 'absent'
+  if (c.method === 'manual') return 'pasted'
+  return c.state === 'ready' ? 'ready' : 'incomplete'
+}
+
 /** The status line under a client's name. */
-function statusText(c: ClientStatus): string {
-  switch (c.state) {
+function statusText(c: ClientStatus, phase: Phase): string {
+  switch (phase) {
     case 'live':
-      return (c.seenSecsAgo ?? 0) < 10 ? 'Connected · working now' : 'Connected · active recently'
+      return (c.seenSecsAgo ?? 0) < 10 ? 'Connected · working on the canvas now' : 'Connected · active recently'
     case 'ready':
-      return c.method === 'manual' ? 'Allowed · paste the command into it' : `Ready · start ${c.name} to use Beryl`
-    case 'allowed':
-      return c.method === 'manual' ? 'Allowed' : 'Allowed · not in its settings yet'
+      return `Connected · start ${c.name} to use the canvas`
+    case 'pasted':
+      return 'Allowed · add the command below to it'
+    case 'incomplete':
+      return `Not finished · Beryl isn't in ${c.name}'s settings yet`
+    case 'off':
+      return 'Not connected'
     default:
-      return c.installed ? 'Not connected' : 'Not found on this computer'
+      return 'Not installed on this computer'
   }
 }
 
@@ -61,21 +75,26 @@ function ClientRow({
   client: c,
   open,
   onToggle,
+  onOpen,
   onChange,
 }: {
   client: ClientStatus
   open: boolean
   onToggle: () => void
+  onOpen: () => void
   onChange: (c: ClientStatus) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const on = c.state !== 'off'
+  const phase = phaseOf(c)
   const act = async (run: () => Promise<ClientStatus>) => {
     setBusy(true)
     setError(null)
     try {
-      onChange(await run())
+      const next = await run()
+      onChange(next)
+      // A client set up by hand needs its command: show it straight away.
+      if (next.method === 'manual' && next.state !== 'off') onOpen()
     } catch (e) {
       setError(String(e))
     } finally {
@@ -84,17 +103,59 @@ function ClientRow({
   }
   const connect = () => act(() => commands.connectClient(c.id, c.method !== 'manual'))
   const disconnect = () => act(() => commands.disconnectClient(c.id))
+  const install = () => {
+    setError(null)
+    commands.connectInstall(c.id).catch((e: unknown) => setError(String(e)))
+  }
+
+  let action: React.ReactNode
+  if (phase === 'absent')
+    action = (
+      <Button size="sm" variant="secondary" icon={I.arrow} aria-label={`Install ${c.name}`} onClick={install}>
+        Install
+      </Button>
+    )
+  else if (phase === 'off')
+    action = (
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={busy}
+        aria-label={`${c.method === 'manual' ? 'Allow' : 'Connect'} ${c.name}`}
+        onClick={() => void connect()}
+      >
+        {busy ? 'Connecting…' : c.method === 'manual' ? 'Allow' : 'Connect'}
+      </Button>
+    )
+  else if (phase === 'incomplete')
+    action = (
+      <Button
+        size="sm"
+        variant="ink"
+        disabled={busy}
+        aria-label={`Finish connecting ${c.name}`}
+        onClick={() => void connect()}
+      >
+        {busy ? 'Connecting…' : 'Finish setup'}
+      </Button>
+    )
+  else
+    action = (
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={busy}
+        aria-label={`Disconnect ${c.name}`}
+        onClick={() => void disconnect()}
+      >
+        Disconnect
+      </Button>
+    )
 
   return (
-    <div className={cx('px-3.5 py-2.5', !c.installed && c.state === 'off' && 'connect-row-absent')}>
+    <div className={cx('px-3.5 py-2.5', phase === 'absent' && 'connect-row-absent')}>
       <div className="flex min-h-8 items-center gap-3">
-        {c.id === 'vscode' ? (
-          <span aria-hidden className="agent-mark grid shrink-0 place-items-center" style={{ width: 28, height: 28 }}>
-            <I.code size={15} />
-          </span>
-        ) : (
-          <AgentMark id={c.id} size={28} dim={!c.installed && c.state === 'off'} />
-        )}
+        <AgentMark id={c.id} size={28} dim={phase === 'absent'} />
         <button
           type="button"
           onClick={onToggle}
@@ -112,44 +173,31 @@ function ClientRow({
             <span
               className={cx(
                 'status-dot',
-                c.state === 'live' && 'status-dot-on',
-                (c.state === 'ready' || c.state === 'allowed') && 'status-dot-ready',
+                phase === 'live' && 'status-dot-on',
+                (phase === 'ready' || phase === 'pasted') && 'status-dot-ready',
+                phase === 'incomplete' && 'status-dot-warn',
               )}
               aria-hidden
             />
-            <span className="truncate">{statusText(c)}</span>
+            <span className="truncate">{statusText(c, phase)}</span>
           </span>
         </button>
-        {on ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy}
-            aria-label={`Disconnect ${c.name}`}
-            onClick={() => void disconnect()}
-          >
-            Disconnect
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy}
-            aria-label={`${c.method === 'manual' ? 'Allow' : 'Connect'} ${c.name}`}
-            onClick={() => void connect()}
-          >
-            {c.method === 'manual' ? 'Allow' : 'Connect'}
-          </Button>
-        )}
+        {action}
       </div>
       {error && (
-        <p role="alert" className="mt-2 ml-10 text-[11.5px] leading-4 text-ink-2">
-          {error}
+        <p role="alert" className="mt-2 ml-10 flex items-start gap-1.5 text-[11.5px] leading-4 text-ink-2">
+          <I.alert size={13} className="mt-px shrink-0 text-[var(--warning)]" />
+          <span>{error}</span>
         </p>
       )}
       {open && (
         <div className="mt-2.5 ml-10 space-y-2">
-          {c.method === 'command' && (
+          {phase === 'absent' && (
+            <p className="text-[11.5px] leading-4 text-ink-3">
+              Install opens {c.name}'s own download page. Once it is installed, come back and connect it.
+            </p>
+          )}
+          {phase !== 'absent' && c.method === 'command' && (
             <>
               <p className="text-[11.5px] leading-4 text-ink-3">
                 Connect runs this in the background. Or run it yourself:
@@ -157,7 +205,7 @@ function ClientRow({
               <CopyLine value={c.command} label="command" />
             </>
           )}
-          {c.method === 'config' && (
+          {phase !== 'absent' && c.method === 'config' && (
             <>
               <p className="text-[11.5px] leading-4 text-ink-3">
                 Connect adds this to <span className="font-mono text-ink-2">{c.configPath}</span> and keeps a copy of
@@ -166,13 +214,18 @@ function ClientRow({
               <CopyLine value={c.snippet} label="settings entry" />
             </>
           )}
-          {c.method === 'manual' && (
+          {phase !== 'absent' && c.method === 'manual' && (
             <>
               <p className="text-[11.5px] leading-4 text-ink-3">Add a stdio MCP server named beryl that runs:</p>
               <CopyLine value={c.command} label="command" />
             </>
           )}
-          {c.note && <p className="text-[11.5px] leading-4 text-ink-3">{c.note}</p>}
+          {c.note && phase !== 'absent' && <p className="text-[11.5px] leading-4 text-ink-3">{c.note}</p>}
+          {phase === 'incomplete' && (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void disconnect()}>
+              Remove Beryl's key for {c.name}
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -205,7 +258,9 @@ export function ConnectPanel({ compact }: { compact?: boolean }) {
   }
   if (!clients) return <div className="h-24" aria-busy="true" />
 
-  const shown = showAll ? clients : clients.filter((c) => c.installed || c.state !== 'off')
+  // Installed and connected apps first; the ones to install after them.
+  const sorted = [...clients].sort((a, b) => Number(phaseOf(a) === 'absent') - Number(phaseOf(b) === 'absent'))
+  const shown = showAll ? sorted : sorted.filter((c) => c.installed || c.state !== 'off')
   const hidden = clients.length - shown.length
   return (
     <div className="divide-y divide-hairline">
@@ -215,6 +270,7 @@ export function ConnectPanel({ compact }: { compact?: boolean }) {
           client={c}
           open={open === c.id}
           onToggle={() => setOpen(open === c.id ? null : c.id)}
+          onOpen={() => setOpen(c.id)}
           onChange={(n) => setClients((all) => all?.map((x) => (x.id === n.id ? n : x)) ?? null)}
         />
       ))}

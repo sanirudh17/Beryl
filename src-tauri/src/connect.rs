@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Connect AI (BUILD §6, External MCP clients): set up Claude Code, Codex, OpenCode, Pi, Grok
-//! Build, Antigravity, Cursor, VS Code and Zed, running on their own, to use Beryl's canvas.
+//! Build, Antigravity and Cursor, running on their own, to use Beryl's canvas. An app that is not
+//! on this computer cannot be connected; its row offers its install page instead.
 //!
 //! Every client reaches Beryl through the stdio bridge (`beryl mcp --client <id>`), which reads
 //! the client's own token from Beryl's config folder. So a client's settings never hold a token,
@@ -67,6 +68,8 @@ pub struct ClientStatus {
     pub snippet: String,
     /// One line on anything particular to this client.
     pub note: Option<String>,
+    /// Its official install page.
+    pub install_url: String,
 }
 
 struct Def {
@@ -75,18 +78,18 @@ struct Def {
     method: Method,
     /// Commands that show it is installed.
     bins: &'static [&'static str],
+    /// Its official install page, opened by Install.
+    install: &'static str,
 }
 
 const CLIENTS: &[Def] = &[
-    Def { id: "claude-code", name: "Claude Code", method: Method::Command, bins: &["claude"] },
-    Def { id: "codex", name: "Codex", method: Method::Config, bins: &["codex"] },
-    Def { id: "opencode", name: "OpenCode", method: Method::Config, bins: &["opencode"] },
-    Def { id: "pi", name: "Pi", method: Method::Manual, bins: &["pi"] },
-    Def { id: "grok", name: "Grok Build", method: Method::Manual, bins: &["grok"] },
-    Def { id: "antigravity", name: "Antigravity", method: Method::Config, bins: &["antigravity", "agy"] },
-    Def { id: "cursor", name: "Cursor", method: Method::Config, bins: &["cursor"] },
-    Def { id: "vscode", name: "VS Code", method: Method::Config, bins: &["code"] },
-    Def { id: "zed", name: "Zed", method: Method::Config, bins: &["zed"] },
+    Def { id: "claude-code", name: "Claude Code", method: Method::Command, bins: &["claude"], install: "https://docs.anthropic.com/en/docs/claude-code/setup" },
+    Def { id: "codex", name: "Codex", method: Method::Config, bins: &["codex"], install: "https://developers.openai.com/codex/cli" },
+    Def { id: "opencode", name: "OpenCode", method: Method::Config, bins: &["opencode"], install: "https://opencode.ai/docs" },
+    Def { id: "pi", name: "Pi", method: Method::Manual, bins: &["pi"], install: "https://www.npmjs.com/package/@mariozechner/pi-coding-agent" },
+    Def { id: "grok", name: "Grok Build", method: Method::Manual, bins: &["grok"], install: "https://x.ai/cli" },
+    Def { id: "antigravity", name: "Antigravity", method: Method::Config, bins: &["antigravity", "agy"], install: "https://antigravity.google/docs/cli/install" },
+    Def { id: "cursor", name: "Cursor", method: Method::Config, bins: &["cursor"], install: "https://cursor.com/download" },
 ];
 
 const LIVE_FOR: Duration = Duration::from_secs(120);
@@ -101,16 +104,6 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }
 
-/// The roaming app-data folder (VS Code and Zed keep settings there on Windows).
-fn app_data(home: &Path) -> PathBuf {
-    if std::env::var_os("BERYL_CLIENT_HOME").is_none()
-        && let Some(a) = std::env::var_os("APPDATA")
-    {
-        return PathBuf::from(a);
-    }
-    if cfg!(windows) { home.join("AppData").join("Roaming") } else { home.join(".config") }
-}
-
 fn config_path(id: &str, home: &Path) -> Option<PathBuf> {
     Some(match id {
         "claude-code" => home.join(".claude.json"),
@@ -121,14 +114,6 @@ fn config_path(id: &str, home: &Path) -> Option<PathBuf> {
         "opencode" => home.join(".config").join("opencode").join("opencode.json"),
         "antigravity" => home.join(".gemini").join("antigravity").join("mcp_config.json"),
         "cursor" => home.join(".cursor").join("mcp.json"),
-        "vscode" => app_data(home).join("Code").join("User").join("mcp.json"),
-        "zed" => {
-            if cfg!(windows) {
-                app_data(home).join("Zed").join("settings.json")
-            } else {
-                home.join(".config").join("zed").join("settings.json")
-            }
-        }
         _ => return None,
     })
 }
@@ -163,8 +148,6 @@ fn entry(id: &str, exe: &str, args: &[String]) -> Value {
             cmd.extend(args.iter().cloned());
             json!({ "type": "local", "command": cmd, "enabled": true })
         }
-        "vscode" => json!({ "type": "stdio", "command": exe, "args": args }),
-        "zed" => json!({ "source": "custom", "command": exe, "args": args }),
         "claude-code" => json!({ "type": "stdio", "command": exe, "args": args, "env": {} }),
         _ => json!({ "command": exe, "args": args }),
     }
@@ -174,8 +157,6 @@ fn entry(id: &str, exe: &str, args: &[String]) -> Value {
 fn table(id: &str) -> &'static str {
     match id {
         "opencode" => "mcp",
-        "vscode" => "servers",
-        "zed" => "context_servers",
         _ => "mcpServers",
     }
 }
@@ -370,7 +351,7 @@ fn status(mcp: &Mcp, def: &Def, home: Option<&Path>) -> ClientStatus {
     let note = match def.id {
         "pi" => Some("Pi has no MCP settings of its own: add the command to an MCP extension, or use Pi from Beryl's agent dock.".to_owned()),
         "grok" => Some("Add the command as a stdio MCP server in Grok Build, or use Grok Build from Beryl's agent dock.".to_owned()),
-        "zed" | "vscode" => Some("Restart it after connecting so it picks up the new server.".to_owned()),
+        "cursor" => Some("Restart Cursor after connecting so it picks up the new server.".to_owned()),
         _ => None,
     };
     ClientStatus {
@@ -385,6 +366,7 @@ fn status(mcp: &Mcp, def: &Def, home: Option<&Path>) -> ClientStatus {
         config_path: path.filter(|_| def.method == Method::Config).map(|p| p.display().to_string()),
         snippet,
         note,
+        install_url: def.install.to_owned(),
     }
 }
 
@@ -402,6 +384,10 @@ pub fn clients(mcp: &Mcp) -> Vec<ClientStatus> {
 /// Allows a client (makes its token) and, when `write` is set, adds Beryl to its settings.
 pub fn connect(mcp: &Mcp, id: &str, write: bool) -> Result<ClientStatus, String> {
     let d = def(id)?;
+    let home_dir = home();
+    if !status(mcp, d, home_dir.as_deref()).installed {
+        return Err(format!("{} is not on this computer. Install it first, then connect it.", d.name));
+    }
     mcp.token_for(d.id)?;
     let home = home().ok_or("cannot find your home folder")?;
     if write {
@@ -495,6 +481,28 @@ pub fn disconnect_client(mcp: McpState<'_>, id: String) -> Result<ClientStatus, 
     disconnect(&mcp, &id)
 }
 
+/// Opens a client's official install page in the browser. Only the pages in Beryl's own table.
+#[tauri::command]
+#[specta::specta]
+pub fn connect_install(id: String) -> Result<(), String> {
+    let url = def(&id)?.install;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| format!("cannot open the browser: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = url;
+        Err("opening the browser is only implemented on Windows".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,7 +529,7 @@ mod tests {
 
         let z = dir.join("settings.json");
         std::fs::write(&z, "{\n  // my font\n  \"buffer_font_size\": 15\n}\n").unwrap();
-        let err = set_json("zed", &z, Some(json!({}))).unwrap_err();
+        let err = set_json("cursor", &z, Some(json!({}))).unwrap_err();
         assert!(err.contains("comments"), "{err}");
         assert!(std::fs::read_to_string(&z).unwrap().contains("// my font"), "a commented file is left alone");
         let _ = std::fs::remove_dir_all(&dir);

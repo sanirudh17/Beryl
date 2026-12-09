@@ -15,7 +15,6 @@ import grokSvg from '../assets/agents/grok.svg'
 import ohMyPiSvg from '../assets/agents/oh-my-pi.svg'
 import opencodeSvg from '../assets/agents/opencode.svg'
 import piSvg from '../assets/agents/pi.svg'
-import zedSvg from '../assets/agents/zed.svg'
 import {
   type AgentInfo_Serialize as AgentInfo,
   type AgentModel,
@@ -79,7 +78,6 @@ export const AGENT_LOGOS: Record<string, { src: string; ink?: boolean }> = {
   grok: { src: grokSvg, ink: true },
   antigravity: { src: antigravitySvg },
   cursor: { src: cursorSvg, ink: true },
-  zed: { src: zedSvg, ink: true },
   copilot: { src: copilotSvg, ink: true },
 }
 

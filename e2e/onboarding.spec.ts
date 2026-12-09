@@ -19,7 +19,7 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `docs/screens/14-connect/${name}` })
 }
 
-test('the welcome walks through look, agents and apps, and does not come back', async ({ page }) => {
+test('the welcome walks through the look and the agents, and does not come back', async ({ page }) => {
   await page.goto('/?onboarding')
   const dialog = page.getByRole('dialog', { name: 'Welcome to Beryl' })
   await expect(dialog).toBeVisible()
@@ -30,9 +30,10 @@ test('the welcome walks through look, agents and apps, and does not come back', 
   await page.getByRole('button', { name: 'Back' }).click()
   await expect(page.getByRole('dialog', { name: 'Welcome to Beryl' })).toBeVisible()
   await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('button', { name: 'Continue' }).click()
-  const last = page.getByRole('dialog', { name: 'Connect AI apps' })
+  const last = page.getByRole('dialog', { name: 'Your coding agents' })
   await expect(last).toBeVisible()
+  // Apps run on their own are a link to Settings, not a step of their own.
+  await expect(last.getByRole('button', { name: 'Connect apps' })).toBeVisible()
   await expect(last.getByRole('button', { name: 'Skip' })).toHaveCount(0)
   await last.getByRole('button', { name: 'Start designing' }).click()
   await expect(last).toBeHidden()

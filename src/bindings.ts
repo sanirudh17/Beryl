@@ -256,6 +256,8 @@ export const commands = {
 	connectClient: (id: string, write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize>("connect_client", { id, write }, options),
 	/**  Disconnects a client: its token is forgotten and Beryl leaves its settings. */
 	disconnectClient: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize>("disconnect_client", { id }, options),
+	/**  Opens a client's official install page in the browser. Only the pages in Beryl's own table. */
+	connectInstall: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("connect_install", { id }, options),
 	/**  Asks the release feed whether a newer Beryl is out. */
 	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo_Serialize>("update_check", undefined, options),
 	/**  Downloads the newer Beryl, checks its signature and runs its installer (which closes Beryl). */
@@ -690,6 +692,8 @@ export type ClientStatus_Deserialize = {
 	snippet: string,
 	/**  One line on anything particular to this client. */
 	note?: string | null,
+	/**  Its official install page. */
+	installUrl: string,
 };
 
 export type ClientStatus_Serialize = {
@@ -714,6 +718,8 @@ export type ClientStatus_Serialize = {
 	snippet: string,
 	/**  One line on anything particular to this client. */
 	note: string | null,
+	/**  Its official install page. */
+	installUrl: string,
 };
 
 /**  A component backed by the linked repo's code (rendered live from step 12; D-158). */

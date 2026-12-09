@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The first-run welcome (BUILD §14 step 14): choose the look, see which coding agents are on this
- * computer and signed in, pick the one the dock starts with, and connect AI apps that run on their
- * own. Shown once; Skip or finishing sets `onboarded`. Everything here can be changed later in
- * Settings.
+ * The first-run welcome (BUILD §14 step 14): choose the look, then see which coding agents are on
+ * this computer and signed in and pick the one the dock starts with. Apps run on their own (Claude
+ * Code in a terminal, Cursor) are connected from Settings › Connect AI, linked from the last step.
+ * Shown once; Skip or finishing sets `onboarded`. Steps slide and the card eases to each height.
  */
 
 import * as Dialog from '@radix-ui/react-dialog'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import mark from '../../assets/brand/beryl-mark.svg'
 import { commands } from '../bindings'
 import { useSettings } from '../state/settings'
+import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Button, cx, radioKeys } from '../ui/kit'
 import { GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
 import { AgentMark, useAgents } from './agents'
-import { ConnectPanel } from './ConnectPanel'
 import { Miniature, Row, Section, Tiles } from './SettingsDialog'
 
-const STEPS = ['Appearance', 'Agents', 'Connect'] as const
+const STEPS = ['Appearance', 'Agents'] as const
 
 function Look() {
   const { settings, env, update } = useSettings()
@@ -139,19 +139,47 @@ function Agents() {
   )
 }
 
+/** Eases its height to fit what it holds, so the card grows and shrinks between steps. */
+function AutoHeight({ children }: { children: React.ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null)
+  const [h, setH] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = inner.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setH(el.offsetHeight))
+    ro.observe(el)
+    setH(el.offsetHeight)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    <div className="onboard-height" style={h == null ? undefined : { height: h }}>
+      <div ref={inner}>{children}</div>
+    </div>
+  )
+}
+
 export function Onboarding() {
   const onboarded = useSettings((s) => s.settings.onboarded)
   const update = useSettings((s) => s.update)
   const [step, setStep] = useState(0)
+  // Which way the last move went, so the new step slides in from that side.
+  const [dir, setDir] = useState<1 | -1>(1)
   const open = !onboarded
   const finish = () => update((s) => ({ ...s, onboarded: true }))
   const last = step === STEPS.length - 1
+  const go = (to: number) => {
+    setDir(to > step ? 1 : -1)
+    setStep(to)
+  }
+  const connectApps = () => {
+    finish()
+    useUi.getState().openSettings('connect')
+  }
 
-  const titles = ['Welcome to Beryl', 'Your coding agents', 'Connect AI apps']
+  const titles = ['Welcome to Beryl', 'Your coding agents']
   const leads = [
     'A canvas where you and your coding agents design together. Pick how it looks; you can change it any time in Settings.',
     'The agent dock runs these with your own sign-in; Beryl never asks for an API key. Choose the one it starts with.',
-    'Apps you run yourself, like Claude Code in a terminal or Cursor, can work on the canvas too. Connect the ones you use.',
   ]
 
   return (
@@ -162,24 +190,36 @@ export function Onboarding() {
           aria-describedby="onboarding-lead"
           className="pop dialog glass-pop fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-64px)] w-[min(560px,calc(100vw-64px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog outline-none"
         >
-          <header className="px-6 pt-6 pb-4">
-            {step === 0 && <img src={mark} alt="" className="mb-4 size-9" />}
-            <Dialog.Title className="font-display text-[22px] leading-7 tracking-[-0.4px] text-ink">
-              {titles[step]}
-            </Dialog.Title>
-            <p id="onboarding-lead" className="mt-1.5 max-w-[52ch] text-[12.5px] leading-[19px] text-ink-2">
-              {leads[step]}
-            </p>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-2">
-            {step === 0 && <Look />}
-            {step === 1 && <Agents />}
-            {step === 2 && (
-              <Section>
-                <ConnectPanel compact />
-              </Section>
-            )}
-          </div>
+          <AutoHeight>
+            <div key={step} className={dir === 1 ? 'onboard-step-next' : 'onboard-step-back'}>
+              <header className="px-6 pt-6 pb-4">
+                {step === 0 && <img src={mark} alt="" className="mb-4 size-9" />}
+                <Dialog.Title className="font-display text-[22px] leading-7 tracking-[-0.4px] text-ink">
+                  {titles[step]}
+                </Dialog.Title>
+                <p id="onboarding-lead" className="mt-1.5 max-w-[52ch] text-[12.5px] leading-[19px] text-ink-2">
+                  {leads[step]}
+                </p>
+              </header>
+              <div className="px-6 pb-2">
+                {step === 0 && <Look />}
+                {step === 1 && (
+                  <>
+                    <Agents />
+                    <div className="mt-3 flex items-center gap-3 rounded-[10px] bg-[var(--hover)] px-3.5 py-2.5">
+                      <I.plug size={16} className="shrink-0 text-ink-2" />
+                      <p className="min-w-0 flex-1 text-[12px] leading-[17px] text-ink-2">
+                        Use Claude Code in a terminal, or Cursor? They can work on the canvas too.
+                      </p>
+                      <Button size="sm" variant="secondary" onClick={connectApps}>
+                        Connect apps
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </AutoHeight>
           <footer className="flex items-center gap-2 px-6 pt-3 pb-5">
             <ol className="flex flex-1 items-center gap-1.5" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
               {STEPS.map((s, i) => (
@@ -201,7 +241,7 @@ export function Onboarding() {
               </Button>
             )}
             {step > 0 && (
-              <Button variant="secondary" size="md" onClick={() => setStep(step - 1)}>
+              <Button variant="secondary" size="md" onClick={() => go(step - 1)}>
                 Back
               </Button>
             )}
@@ -209,7 +249,7 @@ export function Onboarding() {
               variant="ink"
               size="md"
               icon={last ? I.check : undefined}
-              onClick={() => (last ? finish() : setStep(step + 1))}
+              onClick={() => (last ? finish() : go(step + 1))}
             >
               {last ? 'Start designing' : 'Continue'}
             </Button>

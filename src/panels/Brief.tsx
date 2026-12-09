@@ -111,10 +111,10 @@ function BriefEditor({ project, text, by }: { project: string; text: string; by:
   const value = draft ?? text
   if (!value.trim() && draft === null)
     return (
-      <div className="brief-empty flex flex-col items-start gap-3 rounded-[10px] p-3">
+      <div className="brief-empty flex flex-col items-center gap-3 rounded-[10px] px-4 py-4 text-center">
         <div>
           <p className="text-[12.5px] font-medium text-ink">What is this project for?</p>
-          <p className="mt-0.5 text-[11.5px] leading-[16px] text-ink-3">
+          <p className="mt-1 text-[11.5px] leading-[16px] text-balance text-ink-3">
             Goals, audience and open questions. Every agent reads it each turn.
           </p>
         </div>

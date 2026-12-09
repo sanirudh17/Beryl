@@ -48,7 +48,7 @@ export function Section({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
-            className="t-label -ml-1 flex items-center gap-1 rounded-[5px] px-1 text-ink hover:bg-[var(--hover)]"
+            className="t-label -my-1 -ml-2 flex h-7 items-center gap-1.5 rounded-[7px] pr-2.5 pl-2 text-ink transition-colors motion hover:bg-[var(--hover)]"
           >
             <svg
               width="10"

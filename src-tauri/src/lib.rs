@@ -402,6 +402,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             connect::connect_clients,
             connect::connect_client,
             connect::disconnect_client,
+            connect::connect_install,
             updates::update_check,
             updates::update_install,
             mcp::mcp_focus,
