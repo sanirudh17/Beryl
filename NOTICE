@@ -62,6 +62,12 @@ Synara — MIT (Copyright (c) 2026 T3 Tools Inc., Copyright (c) 2026 Emanuele Di
   compositor supports it) follows windowMaterial.ts; reimplemented in
   src-tauri/src/appearance.rs.
 
+Gui — https://github.com/brijr/gui — Apache-2.0
+  No code copied. Patterns followed and rewritten for Windows: sending HTTP MCP servers only to
+  agents that advertise `mcpCapabilities.http` (src-tauri/src/harness/manager.rs), permission
+  cards, a snapshot before and after each turn so any turn can be undone, and the click-picks-
+  the-innermost-layer canvas gesture (src/canvas/gestures.ts).
+
 Straye — AGPL-3.0 (never ee/)
   Step 2: no code copied. The flat node map per page (parent + fractional order)
   follows Straye's Yjs document shape, reimplemented on yrs in
