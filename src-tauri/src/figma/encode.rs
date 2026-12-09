@@ -10,7 +10,7 @@ use std::io::Write;
 
 use base64::Engine as _;
 use beryl_core::scene::{BoxNode, Fill, Node, Scene, Shadow, TextRun};
-use sha2::{Digest, Sha256};
+use sha1::{Digest, Sha1};
 
 const FIG_VERSION: u32 = 102;
 
@@ -552,7 +552,9 @@ impl EncodeCtx {
     fn add_image_data_url(&mut self, data_url: &str, name: &str) -> Option<(Vec<u8>, u32)> {
         let (_, b64) = data_url.split_once(",")?;
         let raw = base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()?;
-        let hash: Vec<u8> = Sha256::digest(&raw)[..20].to_vec();
+        // Figma finds an image only under the SHA-1 of its bytes; under any other name it waits
+        // for an image that never arrives and the import hangs.
+        let hash: Vec<u8> = Sha1::digest(&raw).to_vec();
         let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
         self.images.entry(hex).or_insert_with(|| raw.clone());
         let blob_idx = self.blobs.len() as u32;
@@ -1224,6 +1226,16 @@ mod tests {
     use crate::figma::map::{import_fig_bytes, parse_clipboard_html};
     use beryl_core::scene::{Layout, Rect};
     use open_pencil_fig::Document;
+
+    #[test]
+    fn images_are_named_by_the_sha1_figma_looks_them_up_by() {
+        let mut ctx = EncodeCtx::new();
+        // "abc" as a data URL; its SHA-1 is the standard test vector.
+        let (hash, _) = ctx.add_image_data_url("data:image/png;base64,YWJj", "Layer").unwrap();
+        let hex = "a9993e364706816aba3e25717850c26c9cd0d89d";
+        assert_eq!(hash.iter().map(|b| format!("{b:02x}")).collect::<String>(), hex);
+        assert!(ctx.images.contains_key(hex));
+    }
 
     fn sample_scene(extra_children: usize) -> Scene {
         let mut kids = vec![
