@@ -744,3 +744,37 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
 - **Design passes:**
   - Impeccable (Operate mode): one row, one island language, the pill never reaching the cluster.
   - taste-skill is written for websites and adds little to app chrome. Its rule of quiet micro-interactions held: no motion added beyond the existing tool thumb.
+
+## D-195 — Project folders on the home screen (2026-12-10)
+
+- **Folders are Beryl's own grouping, never the disk's.**
+  - app.db gains `project_folders(id, name, created_at, position)` and a nullable `recent_projects.folder_id`. Older databases gain the column once, on open.
+  - A project's folder on disk never moves or changes name.
+  - Deleting a folder puts its projects back at the top level; none is deleted.
+  - The recent list now holds up to 400 projects, since filed projects live in folders rather than in the latest few.
+- **The folder card** (Cape's idea, drawn in Beryl's monochrome):
+  - A back panel with a tab, then up to three of the newest projects as sheets, then a frosted front the sheets sit behind.
+  - The panels are the theme's ink mixed into the surface, so they read in all four appearances.
+  - On hover the card lifts 2 px and the sheets rise and fan (220 ms, ease-out, a few degrees, no pointer-tracking tilt).
+  - A project held over the folder tips its front open, and the label under the dragged card says what a drop will do ("Move to Archive").
+  - A folder that takes a project gives a small bounce.
+  - Under reduced motion all of this holds still.
+- **Filing:**
+  - Drag a card onto a folder to file it, or onto another top-level project to make a folder of the two, named in place.
+  - Inside a folder, drag a card onto the "Projects" crumb to take it out.
+  - Dragging uses pointer events (D-193). Each thumbnail opts out of the browser's own image drag, which would otherwise cancel the drag.
+  - The same moves are in each card's "…" menu (also opened with a right-click), so the keyboard can file projects: Move to (a folder), New folder, Out of this folder.
+- **Controls:**
+  - New folder sits beside New project; inside a folder, New project files the new project there.
+  - Rename from the menu, with F2 on a focused folder, or by double-clicking the folder's name in the breadcrumb. The spec's double-click on the card's name was dropped, because a click on the card already opens the folder.
+  - Delete folder says "Projects are kept".
+  - Escape inside a folder goes back up.
+  - A Grid/List switch, kept per machine.
+  - Search covers projects inside folders and names the folder under each ("Client · Opened …"); matching folders show too.
+  - Pinned projects show at the top level wherever they are filed.
+- **Agents:**
+  - `list_projects` returns the folders and each recent project's folder name.
+  - `new_project` takes `folder`.
+  - The new `file_project(project, folder)` files a project by id or path in a folder by name (made if missing), or takes it out with `null`.
+  - Errors name the project or folder that wasn't found. The home screen refreshes when an agent files a project (app command `projects`).
+- Checked by `appdb` unit tests, `e2e/home-folders.spec.ts`, and over MCP against the running app. Screens: `docs/screens/16-cape/folders-*`.

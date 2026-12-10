@@ -6,7 +6,7 @@
  */
 
 import { create } from 'zustand'
-import { backend, type OpenProject, type RecentItem } from '../doc/backend'
+import { backend, type FolderItem, type OpenProject, type RecentItem } from '../doc/backend'
 import { useDoc } from '../doc/store'
 import { inTauri } from './settings'
 import { useUi, type View } from './ui'
@@ -25,6 +25,8 @@ interface WorkspaceState {
   /** null: the home screen. */
   activeId: string | null
   recent: RecentItem[]
+  /** The home screen's folders (D-195). */
+  folders: FolderItem[]
   ready: boolean
   /** Tabs animating out; each closes when its animation ends. */
   closing: string[]
@@ -34,7 +36,8 @@ interface WorkspaceState {
   openProject: (path: string) => Promise<void>
   /** Opens a project that is already mounted in the engine (e.g. a joined room or saved copy). */
   openOpenedProject: (project: OpenProject) => Promise<void>
-  newProject: () => Promise<void>
+  /** `folder`: file it in this home-screen folder (New project inside a folder). */
+  newProject: (folder?: string | null) => Promise<void>
   openFolder: () => Promise<void>
   /** Ctrl+T: a new page of the current project in a new tab (a new project from home). */
   newTab: () => Promise<void>
@@ -48,6 +51,19 @@ interface WorkspaceState {
   goHome: () => Promise<void>
   pin: (path: string, pinned: boolean) => Promise<void>
   forget: (path: string) => Promise<void>
+  /** A new folder, named after the others ("New folder 2"), holding `paths` if given. */
+  createFolder: (paths?: string[]) => Promise<FolderItem | null>
+  renameFolder: (id: string, name: string) => Promise<void>
+  deleteFolder: (id: string) => Promise<void>
+  /** Files projects in a folder, or takes them out with null. */
+  fileProjects: (paths: string[], folder: string | null) => Promise<void>
+}
+
+/** "New folder", or "New folder 2" and on when taken. */
+export function freshFolderName(taken: string[]): string {
+  const names = new Set(taken.map((n) => n.toLowerCase()))
+  if (!names.has('new folder')) return 'New folder'
+  for (let i = 2; ; i++) if (!names.has(`new folder ${i}`)) return `New folder ${i}`
 }
 
 const SESSION_KEY = 'beryl.session'
@@ -140,6 +156,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     tabs: [],
     activeId: null,
     recent: [],
+    folders: [],
     ready: false,
     closing: [],
 
@@ -174,7 +191,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
 
     async refreshRecent() {
       try {
-        set({ recent: await backend.recent() })
+        const [recent, folders] = await Promise.all([backend.recent(), backend.folders()])
+        set({ recent, folders })
       } catch (e) {
         say(`Could not read recent projects: ${(e as Error).message ?? e}`)
       }
@@ -205,9 +223,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       }
     },
 
-    async newProject() {
+    async newProject(folder) {
       try {
         const p = await backend.createProject('Untitled project')
+        if (folder) await backend.setProjectFolder(p.path, folder).catch(() => {})
         const t = await tabFor(p)
         await activate([...stash(), t], t.id)
       } catch (e) {
@@ -300,6 +319,46 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
 
     async forget(path) {
       await backend.forgetProject(path)
+      await get().refreshRecent()
+    },
+
+    async createFolder(paths = []) {
+      try {
+        const f = await backend.createFolder(freshFolderName(get().folders.map((x) => x.name)))
+        for (const p of paths) await backend.setProjectFolder(p, f.id)
+        await get().refreshRecent()
+        return f
+      } catch (e) {
+        say(`Could not make the folder: ${(e as Error).message ?? e}`)
+        return null
+      }
+    },
+
+    async renameFolder(id, name) {
+      if (!name.trim()) return
+      try {
+        await backend.renameFolder(id, name)
+      } catch (e) {
+        say(`Could not rename the folder: ${(e as Error).message ?? e}`)
+      }
+      await get().refreshRecent()
+    },
+
+    async deleteFolder(id) {
+      try {
+        await backend.deleteFolder(id)
+      } catch (e) {
+        say(`Could not delete the folder: ${(e as Error).message ?? e}`)
+      }
+      await get().refreshRecent()
+    },
+
+    async fileProjects(paths, folder) {
+      try {
+        for (const p of paths) await backend.setProjectFolder(p, folder)
+      } catch (e) {
+        say(`Could not move the project: ${(e as Error).message ?? e}`)
+      }
       await get().refreshRecent()
     },
   }

@@ -27,6 +27,14 @@ export interface RecentItem {
   exists: boolean
   /** A data: URL of the project's last thumbnail. */
   thumb: string | null
+  /** The home-screen folder it is filed in (D-195). */
+  folder: string | null
+}
+
+/** A home-screen folder: Beryl's own grouping of projects; nothing on disk moves (D-195). */
+export interface FolderItem {
+  id: string
+  name: string
 }
 
 export interface Version {
@@ -46,6 +54,13 @@ export interface DocBackend {
   closeProject(id: string): Promise<unknown>
   pinProject(path: string, pinned: boolean): Promise<unknown>
   forgetProject(path: string): Promise<unknown>
+  folders(): Promise<FolderItem[]>
+  createFolder(name: string): Promise<FolderItem>
+  renameFolder(id: string, name: string): Promise<unknown>
+  /** Its projects go back to the top level; none is deleted. */
+  deleteFolder(id: string): Promise<unknown>
+  /** Files a project in a folder, or takes it out with null. */
+  setProjectFolder(path: string, folder: string | null): Promise<unknown>
   setThumbnail(project: string, png: Uint8Array): Promise<unknown>
   /** The system folder picker; null when cancelled. */
   pickFolder(): Promise<string | null>
@@ -77,6 +92,7 @@ const tauriBackend: DocBackend = {
       pinned: r.pinned,
       exists: r.exists,
       thumb: r.thumb ?? null,
+      folder: r.folder ?? null,
     })),
   openProject: (path) => commands.projectOpen(path),
   // A folder chosen in Settings → Projects, or the default one in Documents.
@@ -84,6 +100,14 @@ const tauriBackend: DocBackend = {
   closeProject: (id) => commands.projectClose(id),
   pinProject: (path, pinned) => commands.projectPin(path, pinned),
   forgetProject: (path) => commands.projectForget(path),
+  folders: async () => (await commands.projectFolders()).map((f) => ({ id: f.id, name: f.name })),
+  createFolder: async (name) => {
+    const f = await commands.folderCreate(name)
+    return { id: f.id, name: f.name }
+  },
+  renameFolder: (id, name) => commands.folderRename(id, name),
+  deleteFolder: (id) => commands.folderDelete(id),
+  setProjectFolder: (path, folder) => commands.projectSetFolder(path, folder),
   setThumbnail: (project, png) => commands.projectSetThumbnail(project, [...png]),
   pickFolder: () => commands.projectPickFolder(),
   versions: async (project, page) =>

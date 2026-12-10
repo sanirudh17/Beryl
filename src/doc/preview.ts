@@ -15,7 +15,10 @@ interface PreviewProject {
   path: string
   pinned: boolean
   openedAt: number
+  folder?: string | null
 }
+/** Home-screen folders of this browser session (D-195). */
+const folders: { id: string; name: string }[] = []
 /** Projects of this browser session; the first holds the sample page. */
 const projects = new Map<string, PreviewProject>([
   [
@@ -449,7 +452,15 @@ export const previewBackend: DocBackend = {
   async recent() {
     return [...projects.values()]
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.openedAt - a.openedAt)
-      .map((p) => ({ path: p.path, name: p.name, openedAt: p.openedAt, pinned: p.pinned, exists: true, thumb: null }))
+      .map((p) => ({
+        path: p.path,
+        name: p.name,
+        openedAt: p.openedAt,
+        pinned: p.pinned,
+        exists: true,
+        thumb: null,
+        folder: p.folder ?? null,
+      }))
   },
   async openProject(path) {
     const p = [...projects.values()].find((x) => x.path === path)
@@ -484,6 +495,31 @@ export const previewBackend: DocBackend = {
   },
   async forgetProject(path) {
     for (const [id, p] of projects) if (p.path === path && id !== 'preview') projects.delete(id)
+  },
+  async folders() {
+    return folders.map((f) => ({ ...f }))
+  },
+  async createFolder(name) {
+    const n = name.trim()
+    if (!n) throw new Error('a folder needs a name')
+    const f = { id: `fold${++seq}`, name: n }
+    folders.push(f)
+    return { ...f }
+  },
+  async renameFolder(id, name) {
+    const f = folders.find((x) => x.id === id)
+    if (!f) throw new Error('No such folder')
+    if (!name.trim()) throw new Error('a folder needs a name')
+    f.name = name.trim()
+  },
+  async deleteFolder(id) {
+    const i = folders.findIndex((x) => x.id === id)
+    if (i >= 0) folders.splice(i, 1)
+    for (const p of projects.values()) if (p.folder === id) p.folder = null
+  },
+  async setProjectFolder(path, folder) {
+    if (folder && !folders.some((f) => f.id === folder)) throw new Error('No such folder')
+    for (const p of projects.values()) if (p.path === path) p.folder = folder
   },
   async setThumbnail() {},
   async pickFolder() {

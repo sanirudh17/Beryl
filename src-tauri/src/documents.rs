@@ -161,6 +161,26 @@ impl Workspace {
             .map_err(|e| e.to_string())
     }
 
+    /// The home screen's folders (D-195).
+    pub(crate) fn project_folders(&self) -> Result<Vec<beryl_core::appdb::ProjectFolder>, String> {
+        self.recent.lock().unwrap_or_else(|e| e.into_inner()).folders().map_err(folder_error)
+    }
+
+    /// Files a project in the folder with this name, making it if missing, or takes it out with
+    /// `None`. Returns the folder's name as stored.
+    pub(crate) fn file_project(&self, path: &str, folder: Option<&str>) -> Result<Option<String>, String> {
+        let db = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        let target = match folder {
+            None => None,
+            Some(name) => Some(match db.folder_by_name(name).map_err(folder_error)? {
+                Some(f) => f,
+                None => db.create_folder(name).map_err(folder_error)?,
+            }),
+        };
+        db.set_project_folder(path, target.as_ref().map(|f| f.id.as_str())).map_err(folder_error)?;
+        Ok(target.map(|f| f.name))
+    }
+
     /// Creates an empty guest project folder for joining a multiplayer room (sync receives the
     /// host's pages without creating a duplicate local Page 1).
     /// The folder lives under `base` (the app's rooms folder) and is deleted when it closes.
@@ -297,7 +317,8 @@ pub fn project_recent(ws: Ws<'_>) -> Result<Vec<RecentEntry>, String> {
         .recent
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .recent(30)
+        // Filed projects live in folders, so the list holds more than the latest few (D-195).
+        .recent(400)
         .map_err(|e| e.to_string())?;
     Ok(list
         .into_iter()
@@ -330,6 +351,52 @@ pub fn project_pin(ws: Ws<'_>, path: String, pinned: bool) -> Result<(), String>
         .unwrap_or_else(|e| e.into_inner())
         .pin(&path, pinned)
         .map_err(|e| e.to_string())
+}
+
+/// What a folder call's database error means to a person or an agent.
+fn folder_error(e: rusqlite::Error) -> String {
+    match e {
+        rusqlite::Error::QueryReturnedNoRows => "No such folder; project_folders lists them".into(),
+        rusqlite::Error::InvalidParameterName(m) => m,
+        e => e.to_string(),
+    }
+}
+
+/// The home screen's folders (D-195): Beryl's own grouping of projects.
+#[tauri::command]
+#[specta::specta]
+pub fn project_folders(ws: Ws<'_>) -> Result<Vec<beryl_core::appdb::ProjectFolder>, String> {
+    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).folders().map_err(folder_error)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn folder_create(ws: Ws<'_>, name: String) -> Result<beryl_core::appdb::ProjectFolder, String> {
+    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).create_folder(&name).map_err(folder_error)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn folder_rename(ws: Ws<'_>, id: String, name: String) -> Result<(), String> {
+    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).rename_folder(&id, &name).map_err(folder_error)
+}
+
+/// Deletes a folder. Its projects go back to the top level; nothing on disk changes.
+#[tauri::command]
+#[specta::specta]
+pub fn folder_delete(ws: Ws<'_>, id: String) -> Result<(), String> {
+    ws.recent.lock().unwrap_or_else(|e| e.into_inner()).delete_folder(&id).map_err(folder_error)
+}
+
+/// Files a project in a folder, or takes it out with no folder.
+#[tauri::command]
+#[specta::specta]
+pub fn project_set_folder(ws: Ws<'_>, path: String, folder: Option<String>) -> Result<(), String> {
+    ws.recent
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_project_folder(&path, folder.as_deref())
+        .map_err(folder_error)
 }
 
 /// Removes a project from the recent list. The folder on disk is left alone.

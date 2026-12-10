@@ -73,6 +73,14 @@ export const commands = {
 	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
 	/**  Removes a project from the recent list. The folder on disk is left alone. */
 	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
+	/**  The home screen's folders (D-195): Beryl's own grouping of projects. */
+	projectFolders: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFolder[]>("project_folders", undefined, options),
+	folderCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFolder>("folder_create", { name }, options),
+	folderRename: (id: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("folder_rename", { id, name }, options),
+	/**  Deletes a folder. Its projects go back to the top level; nothing on disk changes. */
+	folderDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("folder_delete", { id }, options),
+	/**  Files a project in a folder, or takes it out with no folder. */
+	projectSetFolder: (path: string, folder: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_set_folder", { path, folder }, options),
 	/**  Saves the project's thumbnail (a PNG the canvas rendered) into its folder. */
 	projectSetThumbnail: (project: string, png: number[], options?: InvokeOptions) => __TAURI_INVOKE<null>("project_set_thumbnail", { project, png }, options),
 	/**
@@ -1814,6 +1822,14 @@ export type Point = {
 /**  Where a node goes among its new siblings. */
 export type Position = "first" | "last" | ({ before: string }) & { after?: never; index?: never } | ({ after: string }) & { before?: never; index?: never } | ({ index: number }) & { after?: never; before?: never };
 
+/**  A home-screen folder of projects (D-195). */
+export type ProjectFolder = {
+	id: string,
+	name: string,
+	createdAt: number | null,
+	position: number,
+};
+
 /**  One project-scoped font stored under `<project>/assets/fonts/`. */
 export type ProjectFont = {
 	family: string,
@@ -1891,7 +1907,7 @@ export type RecentEntry_Deserialize = {
 	exists: boolean,
 	/**  The project's thumbnail as a `data:image/png` URL, when one was saved. */
 	thumb?: string | null,
-} & RecentProject;
+} & RecentProject_Deserialize;
 
 /**  A recent project as the home screen and switcher show it. */
 export type RecentEntry_Serialize = {
@@ -1899,13 +1915,26 @@ export type RecentEntry_Serialize = {
 	exists: boolean,
 	/**  The project's thumbnail as a `data:image/png` URL, when one was saved. */
 	thumb: string | null,
-} & RecentProject;
+} & RecentProject_Serialize;
 
-export type RecentProject = {
+export type RecentProject = RecentProject_Serialize | RecentProject_Deserialize;
+
+export type RecentProject_Deserialize = {
 	path: string,
 	name: string,
 	openedAt: number | null,
 	pinned: boolean,
+	/**  The home-screen folder it is filed in, if any. */
+	folder?: string | null,
+};
+
+export type RecentProject_Serialize = {
+	path: string,
+	name: string,
+	openedAt: number | null,
+	pinned: boolean,
+	/**  The home-screen folder it is filed in, if any. */
+	folder: string | null,
 };
 
 export type Reply = {

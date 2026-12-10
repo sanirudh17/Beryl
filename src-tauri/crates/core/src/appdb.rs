@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The app database (`app.db` in the app data folder): recent and pinned projects. Per-machine,
-//! never synced (ARCHITECTURE §2.1).
+//! The app database (`app.db` in the app data folder): recent and pinned projects, and the
+//! folders the home screen groups them in (D-195). Per-machine, never synced (ARCHITECTURE §2.1).
+//! A folder here is Beryl's own grouping; a project's folder on disk is never moved.
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,18 @@ pub struct RecentProject {
     pub name: String,
     pub opened_at: f64,
     pub pinned: bool,
+    /// The home-screen folder it is filed in, if any.
+    pub folder: Option<String>,
+}
+
+/// A home-screen folder of projects (D-195).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFolder {
+    pub id: String,
+    pub name: String,
+    pub created_at: f64,
+    pub position: i32,
 }
 
 pub struct AppDb {
@@ -55,8 +68,21 @@ impl AppDb {
                project TEXT NOT NULL,
                change  TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS repo_changes_project ON repo_changes (project, id);",
+             CREATE INDEX IF NOT EXISTS repo_changes_project ON repo_changes (project, id);
+             CREATE TABLE IF NOT EXISTS project_folders (
+               id         TEXT PRIMARY KEY,
+               name       TEXT NOT NULL,
+               created_at INTEGER NOT NULL,
+               position   INTEGER NOT NULL DEFAULT 0
+             );",
         )?;
+        // Databases from before folders (D-195) gain the column once.
+        let has_folder: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('recent_projects') WHERE name = 'folder_id'")?
+            .exists([])?;
+        if !has_folder {
+            conn.execute_batch("ALTER TABLE recent_projects ADD COLUMN folder_id TEXT")?;
+        }
         let db = AppDb { conn };
         db.merge_spellings()?;
         Ok(db)
@@ -150,7 +176,8 @@ impl AppDb {
     /// Pinned first, then most recent.
     pub fn recent(&self, limit: u32) -> rusqlite::Result<Vec<RecentProject>> {
         let mut stmt = self.conn.prepare(
-            "SELECT path, name, opened_at, pinned FROM recent_projects ORDER BY pinned DESC, opened_at DESC LIMIT ?1",
+            "SELECT path, name, opened_at, pinned, folder_id FROM recent_projects
+             ORDER BY pinned DESC, opened_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map([limit], |r| {
             Ok(RecentProject {
@@ -158,10 +185,89 @@ impl AppDb {
                 name: r.get(1)?,
                 opened_at: r.get::<_, i64>(2)? as f64,
                 pinned: r.get(3)?,
+                folder: r.get(4)?,
             })
         })?;
         rows.collect()
     }
+
+    /// Folders in their order on the home screen, then oldest first.
+    pub fn folders(&self) -> rusqlite::Result<Vec<ProjectFolder>> {
+        let mut stmt =
+            self.conn.prepare("SELECT id, name, created_at, position FROM project_folders ORDER BY position, created_at")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ProjectFolder {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                created_at: r.get::<_, i64>(2)? as f64,
+                position: r.get(3)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// A new folder after the others. An empty name is refused.
+    pub fn create_folder(&self, name: &str) -> rusqlite::Result<ProjectFolder> {
+        let name = folder_name(name)?;
+        let position: i32 =
+            self.conn.query_row("SELECT COALESCE(MAX(position) + 1, 0) FROM project_folders", [], |r| r.get(0))?;
+        let f = ProjectFolder {
+            id: crate::id::new_id(),
+            name,
+            created_at: crate::store::now_ms() as f64,
+            position,
+        };
+        self.conn.execute(
+            "INSERT INTO project_folders (id, name, created_at, position) VALUES (?1, ?2, ?3, ?4)",
+            params![f.id, f.name, f.created_at as i64, f.position],
+        )?;
+        Ok(f)
+    }
+
+    pub fn rename_folder(&self, id: &str, name: &str) -> rusqlite::Result<()> {
+        let name = folder_name(name)?;
+        if self.conn.execute("UPDATE project_folders SET name = ?2 WHERE id = ?1", params![id, name])? == 0 {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        Ok(())
+    }
+
+    /// Removes a folder; its projects go back to the top level and are never deleted.
+    pub fn delete_folder(&self, id: &str) -> rusqlite::Result<()> {
+        self.conn.execute("UPDATE recent_projects SET folder_id = NULL WHERE folder_id = ?1", [id])?;
+        self.conn.execute("DELETE FROM project_folders WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Files a project in a folder, or takes it out with `None`. An unknown folder is refused.
+    pub fn set_project_folder(&self, path: &str, folder: Option<&str>) -> rusqlite::Result<()> {
+        if let Some(id) = folder {
+            let known = self.conn.prepare("SELECT 1 FROM project_folders WHERE id = ?1")?.exists([id])?;
+            if !known {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+        }
+        self.conn.execute(
+            "UPDATE recent_projects SET folder_id = ?2 WHERE path IN (?1, ?3)",
+            params![recent_key(path), folder, path],
+        )?;
+        Ok(())
+    }
+
+    /// The folder with this name, ignoring case and surrounding spaces.
+    pub fn folder_by_name(&self, name: &str) -> rusqlite::Result<Option<ProjectFolder>> {
+        let want = name.trim().to_lowercase();
+        Ok(self.folders()?.into_iter().find(|f| f.name.to_lowercase() == want))
+    }
+}
+
+/// A folder's name, trimmed; empty names are refused.
+fn folder_name(name: &str) -> rusqlite::Result<String> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err(rusqlite::Error::InvalidParameterName("a folder needs a name".into()));
+    }
+    Ok(n.chars().take(80).collect())
 }
 
 #[cfg(test)]
@@ -193,5 +299,55 @@ mod tests {
         assert!(r[0].pinned);
         db.forget("C:/a.beryl").unwrap();
         assert_eq!(db.recent(10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn folders_group_projects_and_deleting_one_keeps_its_projects() {
+        let db = AppDb::in_memory().unwrap();
+        db.touch("C:/p/a.beryl", "A").unwrap();
+        db.touch("C:/p/b.beryl", "B").unwrap();
+        let f = db.create_folder("Marketing").unwrap();
+        assert_eq!(f.name, "Marketing");
+        db.set_project_folder("C:/p/a.beryl", Some(&f.id)).unwrap();
+        let r = db.recent(10).unwrap();
+        assert_eq!(r.iter().find(|p| p.name == "A").unwrap().folder.as_deref(), Some(f.id.as_str()));
+        assert!(r.iter().find(|p| p.name == "B").unwrap().folder.is_none());
+        db.rename_folder(&f.id, "Launch").unwrap();
+        assert_eq!(db.folders().unwrap()[0].name, "Launch");
+        assert_eq!(db.folder_by_name("launch").unwrap().map(|x| x.id), Some(f.id.clone()));
+        db.delete_folder(&f.id).unwrap();
+        assert!(db.folders().unwrap().is_empty());
+        let r = db.recent(10).unwrap();
+        assert_eq!(r.len(), 2);
+        assert!(r.iter().all(|p| p.folder.is_none()));
+    }
+
+    #[test]
+    fn a_folder_needs_a_name_and_an_unknown_folder_is_refused() {
+        let db = AppDb::in_memory().unwrap();
+        db.touch("C:/p/a.beryl", "A").unwrap();
+        assert!(db.create_folder("   ").is_err());
+        assert!(db.set_project_folder("C:/p/a.beryl", Some("nope")).is_err());
+        // Taking a project out of every folder is always fine.
+        db.set_project_folder("C:/p/a.beryl", None).unwrap();
+    }
+
+    #[test]
+    fn databases_from_before_folders_gain_the_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE recent_projects (path TEXT PRIMARY KEY, name TEXT NOT NULL, opened_at INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0);
+                 INSERT INTO recent_projects VALUES ('C:/old.beryl', 'Old', 1, 0);",
+            )
+            .unwrap();
+        }
+        let db = AppDb::open(&path).unwrap();
+        assert!(db.recent(5).unwrap()[0].folder.is_none());
+        // Opening again does not try to add the column twice.
+        drop(db);
+        AppDb::open(&path).unwrap();
     }
 }

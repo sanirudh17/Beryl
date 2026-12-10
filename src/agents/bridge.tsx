@@ -108,6 +108,7 @@ type AppCommand =
   | { kind: 'pages'; project: string; removed?: string }
   | { kind: 'show_page'; project: string; page: string; path: string | null }
   | { kind: 'select' | 'zoom'; project: string; page: string; ids: string[] }
+  | { kind: 'projects' }
 
 /** Resolves once `ok()` holds, checking each frame, or after `ms` regardless. */
 function until(ok: () => boolean, ms = 2000): Promise<boolean> {
@@ -129,6 +130,11 @@ const onPage = (project: string, page: string) => {
 
 export async function runAppCommand(c: AppCommand) {
   const doc = useDoc.getState()
+  // An agent filed or created a project: the home screen's folders and cards follow (D-195).
+  if (c.kind === 'projects') {
+    await useWorkspace.getState().refreshRecent()
+    return
+  }
   if (c.kind === 'pages') {
     if (doc.project?.id === c.project) await doc.refreshPages()
     return

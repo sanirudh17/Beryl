@@ -58,3 +58,79 @@ for (const [theme, material] of COMBOS) {
     await page.screenshot({ path: `docs/screens/16-cape/dock-minimized-${theme}-${material}.png` })
   })
 }
+
+for (const [theme, material] of COMBOS) {
+  test(`home with folders: ${theme} ${material}`, async ({ page }) => {
+    await page.goto(`/?theme=${theme}&material=${material}`)
+    await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
+    await page.waitForTimeout(600)
+    // The sample page's two frames, as the cards' pictures (the preview's new projects are empty
+    // and the preview takes no thumbnails).
+    const shot = async (clip: { x: number; y: number; width: number; height: number }) =>
+      `data:image/png;base64,${(await page.screenshot({ clip })).toString('base64')}`
+    const thumbs = [
+      await shot({ x: 302, y: 264, width: 600, height: 338 }),
+      await shot({ x: 939, y: 264, width: 183, height: 396 }),
+    ]
+    const home = page.getByRole('button', { name: 'All projects' })
+    for (let i = 0; i < 5; i++) {
+      await home.click()
+      await page.getByRole('button', { name: 'New project' }).click()
+      await expect(page.getByRole('tablist', { name: 'Open files' })).toBeVisible()
+    }
+    await home.click()
+    await page.evaluate(async (thumbs) => {
+      type R = { path: string; name: string; thumb: string | null; folder: string | null }
+      type W = {
+        getState: () => {
+          recent: R[]
+          createFolder: (paths?: string[]) => Promise<{ id: string } | null>
+          renameFolder: (id: string, name: string) => Promise<void>
+        }
+        setState: (p: object) => void
+      }
+      const w = (window as unknown as { __beryl: { useWorkspace: W } }).__beryl.useWorkspace
+      const paths = [...w.getState().recent].sort((a, b) => a.name.localeCompare(b.name)).map((r) => r.path)
+      const a = await w.getState().createFolder(paths.slice(0, 3))
+      if (a) await w.getState().renameFolder(a.id, 'Harbor launch')
+      const b = await w.getState().createFolder(paths.slice(3, 4))
+      if (b) await w.getState().renameFolder(b.id, 'Archive')
+      const names = ['Hero studies', 'Tide app', 'Pricing page', 'Onboarding', 'Brand marks', 'Harbor']
+      w.setState({
+        recent: w.getState().recent.map((r) => {
+          const i = paths.indexOf(r.path)
+          return { ...r, name: names[i] ?? r.name, thumb: thumbs[i % 2] }
+        }),
+      })
+    }, thumbs)
+    await expect(page.getByRole('button', { name: /^Open folder Harbor launch,/ })).toBeVisible()
+    await page.mouse.move(5, 5)
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `docs/screens/16-cape/folders-${theme}-${material}.png` })
+    // Hover: the sheets fan.
+    await page.getByRole('button', { name: /^Open folder Harbor launch,/ }).hover()
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `docs/screens/16-cape/folders-hover-${theme}-${material}.png` })
+    // Dragging a project over a folder: its front tips open, and the label says what a drop does.
+    const from = await page.getByRole('button', { name: 'Open Brand marks', exact: true }).boundingBox()
+    const to = await page.getByRole('button', { name: /^Open folder Archive,/ }).boundingBox()
+    if (!from || !to) throw new Error('cards not visible')
+    await page.mouse.move(from.x + from.width / 2, from.y + 60)
+    await page.mouse.down()
+    for (let i = 1; i <= 10; i++)
+      await page.mouse.move(
+        from.x + from.width / 2 + ((to.x + to.width / 2 - from.x - from.width / 2) * i) / 10,
+        from.y + 60 + ((to.y + 90 - from.y - 60) * i) / 10,
+      )
+    await page.waitForTimeout(350)
+    await page.screenshot({ path: `docs/screens/16-cape/folders-drop-${theme}-${material}.png` })
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    // The list layout.
+    await page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'List' }).click()
+    await page.mouse.move(5, 5)
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `docs/screens/16-cape/folders-list-${theme}-${material}.png` })
+    await page.evaluate(() => localStorage.removeItem('beryl.homeLayout'))
+  })
+}

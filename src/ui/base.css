@@ -1279,6 +1279,232 @@
   color: var(--accent);
 }
 
+/* Folders on the home screen (D-195). A folder is a back panel with a tab, up to three of its
+   newest projects as sheets, and a frosted front they sit behind. Hover lifts the sheets and fans
+   them; a project dragged over tips the front open. Monochrome: the panels are the ink mixed into
+   the surface, so they read in every theme. */
+.folder-art {
+  --folder-back: color-mix(in oklab, var(--text) 13%, var(--surface));
+  --folder-front-top: color-mix(in oklab, color-mix(in oklab, var(--text) 3%, var(--surface)) 78%, transparent);
+  --folder-front-bottom: color-mix(in oklab, color-mix(in oklab, var(--text) 8%, var(--surface)) 92%, transparent);
+  isolation: isolate;
+  transition: transform 220ms var(--ease);
+}
+:root[data-theme="dark"] .folder-art {
+  --folder-back: color-mix(in oklab, var(--text) 12%, var(--surface));
+  --folder-front-top: color-mix(in oklab, color-mix(in oklab, var(--text) 16%, var(--surface)) 72%, transparent);
+  --folder-front-bottom: color-mix(in oklab, color-mix(in oklab, var(--text) 9%, var(--surface)) 90%, transparent);
+}
+/* A linked card lifts on hover. */
+.folder-card:hover .folder-art {
+  transform: translateY(-2px);
+}
+.folder-back {
+  position: absolute;
+  inset: 9% 3% 0;
+  border-radius: 12px;
+  background: var(--folder-back);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+/* The tab, on the back panel's top left. */
+.folder-back::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: calc(100% - 6px);
+  width: 36%;
+  height: 16%;
+  border-radius: 9px 9px 0 0;
+  background: inherit;
+}
+.folder-sheet {
+  --x: 0%;
+  --y: 0%;
+  --r: 0deg;
+  position: absolute;
+  left: 50%;
+  bottom: 24%;
+  width: 66%;
+  aspect-ratio: 16 / 10;
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--text) 9%, transparent),
+    0 2px 6px rgb(0 0 0 / 0.1);
+  transform: translateX(-50%) translate(var(--x), var(--y)) rotate(var(--r));
+  transition: transform 220ms var(--ease);
+}
+.folder-thumb {
+  background: var(--canvas);
+  border-radius: inherit;
+}
+.folder-sheet[data-i="1"] {
+  --x: -9%;
+  --y: -7%;
+  --r: -3deg;
+}
+.folder-sheet[data-i="2"] {
+  --x: 9%;
+  --y: -11%;
+  --r: 3deg;
+}
+.folder-front {
+  position: absolute;
+  inset: auto 0 0;
+  height: 50%;
+  border-radius: 12px;
+  background: linear-gradient(to bottom, var(--folder-front-top), var(--folder-front-bottom));
+  backdrop-filter: blur(12px) saturate(1.15);
+  /* A lip over the sheets: a lit top edge, and a soft shadow cast up onto what is inside. */
+  box-shadow:
+    inset 0 1px 0 var(--highlight),
+    inset 0 0 0 1px color-mix(in oklab, var(--text) 6%, transparent),
+    0 -6px 16px -10px rgb(0 0 0 / 0.28),
+    0 2px 6px rgb(0 0 0 / 0.06);
+  transform-origin: 50% 100%;
+  transition: transform 240ms var(--ease);
+}
+/* The small folder in list rows. */
+.folder-art-sm .folder-back {
+  border-radius: 5px;
+}
+.folder-art-sm .folder-back::before {
+  border-radius: 4px 4px 0 0;
+  bottom: calc(100% - 3px);
+}
+.folder-art-sm .folder-sheet {
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--text) 10%, transparent);
+}
+.folder-art-sm .folder-front {
+  border-radius: 5px;
+  backdrop-filter: blur(4px);
+}
+:root[data-theme="dark"] .folder-front {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 0 0 0 1px rgb(255 255 255 / 0.04),
+    0 -6px 16px -10px rgb(0 0 0 / 0.6),
+    0 2px 6px rgb(0 0 0 / 0.3);
+}
+/* Hover: the sheets rise out of the folder and fan apart. */
+.folder-card:hover .folder-sheet,
+.folder-card:focus-visible .folder-sheet,
+.folder-art[data-over] .folder-sheet {
+  --y: -18%;
+}
+.folder-card:hover .folder-sheet[data-i="1"],
+.folder-card:focus-visible .folder-sheet[data-i="1"],
+.folder-art[data-over] .folder-sheet[data-i="1"] {
+  --x: -26%;
+  --y: -12%;
+  --r: -8deg;
+}
+.folder-card:hover .folder-sheet[data-i="2"],
+.folder-card:focus-visible .folder-sheet[data-i="2"],
+.folder-art[data-over] .folder-sheet[data-i="2"] {
+  --x: 26%;
+  --y: -12%;
+  --r: 8deg;
+}
+.folder-card:hover .folder-back {
+  background: color-mix(in oklab, var(--text) 13%, var(--surface));
+}
+/* A project held over the folder: its front tips open to take it. */
+.folder-art[data-over] .folder-front {
+  transform: perspective(520px) rotateX(-26deg);
+}
+.folder-art[data-over] .folder-back {
+  background: color-mix(in oklab, var(--text) 15%, var(--surface));
+}
+/* Just took a project: the sheets settle with a small bounce. */
+.folder-art[data-landed] .folder-sheet {
+  animation: folder-land 520ms var(--ease);
+}
+@keyframes folder-land {
+  30% {
+    transform: translateX(-50%) translate(var(--x), calc(var(--y) - 10%)) rotate(var(--r));
+  }
+}
+.folder-card:focus-visible {
+  outline: none;
+}
+.folder-card:focus-visible .folder-back,
+.folder-card:focus-visible .folder-front {
+  box-shadow: 0 0 0 2px var(--selection);
+}
+/* List rows. */
+.home-row {
+  position: relative;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.home-row:hover,
+li:hover > .home-row {
+  background: var(--hover);
+}
+.home-hit:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--selection);
+}
+/* Drag to file. */
+.home[data-dragging] {
+  cursor: grabbing;
+}
+li[data-dragged] > .home-card {
+  opacity: 0.35;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.home[data-dragging] .home-card {
+  pointer-events: none;
+}
+/* Held over another project: the pair will become a folder. */
+li[data-over] > .home-card:not(.folder-card) .home-thumb,
+li[data-over] > .home-row {
+  box-shadow: 0 0 0 2px var(--selection);
+}
+.home-crumb[data-over] {
+  color: var(--text);
+  background: var(--hover);
+  box-shadow: 0 0 0 2px var(--selection);
+}
+.home-ghost {
+  transform: translate(-50%, -40%);
+}
+.home-ghost-card {
+  transform: scale(0.96);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--text) 10%, transparent),
+    0 12px 32px rgb(0 0 0 / 0.22);
+  animation: home-ghost-in 160ms var(--ease) both;
+}
+@keyframes home-ghost-in {
+  from {
+    transform: scale(0.88);
+    opacity: 0;
+  }
+}
+.home-ghost-label {
+  margin-inline: auto;
+  color: var(--surface);
+  background: var(--text);
+}
+.home-rename {
+  background: var(--surface-2);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--accent) 55%, var(--border)),
+    0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .folder-sheet,
+  .folder-front {
+    transition: none;
+  }
+  .folder-art[data-landed] .folder-sheet,
+  .home-ghost-card {
+    animation: none;
+  }
+}
+
 /* The effort slider in the model picker: a pill track with a stop per level. The fill and the
    knob move on the same curve, so the knob always caps the fill. */
 .effort-track {

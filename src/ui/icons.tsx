@@ -65,6 +65,7 @@ import {
   Layers01Icon,
   LayoutBottomIcon,
   LayoutGridIcon,
+  ListViewIcon,
   LayoutLeftIcon,
   LayoutRightIcon,
   Link01Icon,
@@ -173,6 +174,8 @@ export const I = {
   chevronRight: make(ArrowRight01Icon, 'chevronRight'),
   check: make(Tick02Icon, 'check'),
   more: make(MoreHorizontalIcon, 'more'),
+  rename: make(PencilEdit02Icon, 'rename'),
+  list: make(ListViewIcon, 'list'),
   search: make(Search01Icon, 'search'),
   command: make(CommandIcon, 'command'),
 

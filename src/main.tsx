@@ -13,6 +13,7 @@ import { memoryApi, useMemory } from './design/memory'
 import { designApi, previewDials, useDesign } from './design/system'
 import { tasteApi } from './design/taste'
 import { useDoc } from './doc/store'
+import { useWorkspace } from './state/workspace'
 import { useReview } from './review/store'
 import { keepAlive } from './shell/background'
 import { useImportReport } from './shell/importReportStore'
@@ -132,6 +133,7 @@ if (!inTauri) {
   // Tests drive the preview's document directly (perf and stream simulations); never in the app.
   ;(window as unknown as { __beryl: unknown }).__beryl = {
     useDoc,
+    useWorkspace,
     useSettings,
     useAgentSession,
     usePresence,

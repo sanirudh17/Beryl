@@ -51,7 +51,7 @@ test('pinning moves a project into Pinned; search filters', async ({ page }) => 
   const pinned = page.getByRole('region', { name: 'Pinned' })
   await expect(pinned.getByRole('button', { name: 'Open Untitled project 2' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Search projects' }).fill('zzz')
-  await expect(page.getByText('No project matches “zzz”.')).toBeVisible()
+  await expect(page.getByText('No project or folder matches “zzz”.')).toBeVisible()
 })
 
 test('Ctrl+P switches projects', async ({ page }) => {

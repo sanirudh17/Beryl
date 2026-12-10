@@ -26,7 +26,7 @@ Status: steps 1–9 built (shell, document engine in `src-tauri/crates/core`, ca
   + one hidden render window (same code) for background tabs, taste measuring, export
 ```
 
-**Engine.** `beryl-core` (D-071): `model` (node fields in yrs), `page` (Doc, index, revisions, undo), `sanitize` + `tailwind` + `css` (input path), `html` (projection), `ops` (simulate-then-write batches, D-072), `history` (diff, restore, revert, repair), `store` (`beryl.db`), `project` (folders, project doc, claims, checkpoints, DocPatch), `appdb` (recent projects). The app crate exposes them as typed commands in `src-tauri/src/documents.rs`.
+**Engine.** `beryl-core` (D-071): `model` (node fields in yrs), `page` (Doc, index, revisions, undo), `sanitize` + `tailwind` + `css` (input path), `html` (projection), `ops` (simulate-then-write batches, D-072), `history` (diff, restore, revert, repair), `store` (`beryl.db`), `project` (folders, project doc, claims, checkpoints, DocPatch), `appdb` (recent projects and the home screen's folders, D-195). The app crate exposes them as typed commands in `src-tauri/src/documents.rs`.
 
 **One writer.** The webview never mutates the document. A user gesture becomes an op (`set_styles`, `move`…), is sent to Rust, applied as a yrs transaction with an origin, logged, and the resulting **DocPatch** (node-level: insert/remove/move/set-attr/set-style/set-text) is broadcast to every view over a Tauri Channel. While a drag is in progress the view shows a *local preview* (transient inline style in the iframe) and commits once on release; previews never enter the document.
 

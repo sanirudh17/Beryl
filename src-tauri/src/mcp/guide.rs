@@ -409,7 +409,7 @@ Besides designing, you can operate Beryl the way the user does:
 - History: `undo` and `redo` step back and forward through your own changes; the user's stay theirs.
 - Versions: `save_version(name)`, `list_versions`, `restore_version(id)` (asks the user first).
 - Frames: `create_frame`, `update_frame`, `duplicate_frames`, `delete_frames`.
-- Projects: `list_projects`, `new_project(name)` (a fresh canvas in a new tab), `open_canvas` (opens a project in a tab).
+- Projects: `list_projects` (with the home screen's folders), `new_project(name, folder?)` (a fresh canvas in a new tab, filed in a folder if given), `open_canvas` (opens a project in a tab), `file_project(project, folder)` (files a project in a home-screen folder, made if missing; `folder: null` takes it out; nothing on disk moves).
 - Assets: `search_assets` and `insert_asset` (everything in the Assets panel), `import_asset`, `import_webpage`, `import_figma`.
 - Export: `export` (PNG, JPG, WebP, AVIF, SVG, PDF, .fig, PPTX, HTML, JSX, Tailwind), the same as the Export dialog.
 

@@ -127,7 +127,7 @@ fn defs() -> Vec<Def> {
           "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, logo (always, for any logo, mark or app icon), website, web-interface, web, android, ios, macos, windows, impeccable, taste, frontend-design, ui-ux-pro-max, solid-glass, repo.",
           schema(json!({"topic": s("A topic name")}), &[], false)),
         d("list_projects", "orientation", false, true,
-          "Open and recent projects, with their pages, and which one the user is looking at.",
+          "Open and recent projects, with their pages, which one the user is looking at, and the home screen's folders.",
           schema(json!({}), &[], false)),
         d("open_canvas", "orientation", true, false,
           "Point your later calls at a project and page (opening the project folder if needed). Returns its pages and the page's frames.",
@@ -431,8 +431,11 @@ fn defs() -> Vec<Def> {
           "One short line the user sees beside your work, e.g. \"Building the pricing cards\". Empty clears it.",
           schema(json!({"line": s("Status line")}), &["line"], false)),
         d("new_project", "app", false, false,
-          "Create a new project (a fresh canvas) and open it in a new tab, as the user's New project does; later calls write to its first page.",
-          schema(json!({"name": s("Project name (default: Untitled project)")}), &[], false)),
+          "Create a new project (a fresh canvas) and open it in a new tab, as the user's New project does; later calls write to its first page. `folder` files it in a home-screen folder (made if missing).",
+          schema(json!({"name": s("Project name (default: Untitled project)"), "folder": s("Home-screen folder name")}), &[], false)),
+        d("file_project", "app", false, false,
+          "File a project in a home-screen folder by name (the folder is made if missing), or take it out with folder: null. Folders only group projects on the home screen; nothing on disk moves.",
+          schema(json!({"project": s("Project id or folder path, from list_projects"), "folder": json!({"type": ["string", "null"], "description": "Folder name; null takes it out"})}), &["project", "folder"], false)),
         d("create_page", "app", false, false,
           "Add a page to the project; later calls without `page` write to it. show: true also switches the user's view to it.",
           schema(json!({"name": s("Page name"), "show": json!({"type": "boolean"})}), &["name"], true)),
@@ -943,14 +946,16 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                            "pages": pages.iter().map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>(), "repo": repo})
                 })
                 .collect();
+            let folders = ws.project_folders()?;
             let recent: Vec<Value> = ws
                 .recent_projects()?
                 .into_iter()
                 .filter(|r| Path::new(&r.path).exists())
                 .take(20)
-                .map(|r| json!({"name": r.name, "path": r.path, "pinned": r.pinned}))
+                .map(|r| json!({"name": r.name, "path": r.path, "pinned": r.pinned, "folder": folder_name_of(&folders, r.folder.as_deref())}))
                 .collect();
-            Ok(Out::Json(json!({"open": open, "recent": recent})))
+            let folders: Vec<Value> = folders.iter().map(|f| json!({"id": f.id, "name": f.name})).collect();
+            Ok(Out::Json(json!({"open": open, "recent": recent, "folders": folders})))
         }
 
         "new_project" => {
@@ -958,8 +963,36 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let info = ws.create_project(None, &name)?;
             let page = ws.with(&info.id, |p| Ok(p.pages().first().map(|pg| pg.id.clone())))?.ok_or("the new project has no page")?;
             mcp.set_target(&ctx.client, Target { project: info.id.clone(), page: Some(page.clone()) });
+            let folder = match opt(a, "folder").filter(|f| !f.trim().is_empty()) {
+                Some(f) => Some(ws.file_project(&info.path, Some(&f))?),
+                None => None,
+            };
             show(ctx, &info.id, &page);
-            Ok(Out::Json(json!({"project": info.id, "name": info.name, "path": info.path, "page": page})))
+            app_cmd(ctx, json!({"kind": "projects"}));
+            Ok(Out::Json(json!({"project": info.id, "name": info.name, "path": info.path, "page": page, "folder": folder})))
+        }
+
+        "file_project" => {
+            let project = opt(a, "project").filter(|p| !p.trim().is_empty()).ok_or("project is required: an id or path from list_projects")?;
+            // An open project's id, or a recent project's folder path.
+            let path = ws
+                .open_projects()
+                .into_iter()
+                .find(|i| i.id == project)
+                .map(|i| i.path)
+                .or_else(|| {
+                    ws.recent_projects().ok()?.into_iter().find(|r| beryl_core::appdb::recent_key(&r.path) == beryl_core::appdb::recent_key(&project)).map(|r| r.path)
+                })
+                .ok_or_else(|| format!("No project {project}; list_projects shows open and recent ones"))?;
+            let folder = match a.get("folder") {
+                Some(Value::Null) => None,
+                Some(Value::String(f)) if !f.trim().is_empty() => Some(f.clone()),
+                Some(Value::String(_)) => return Err("A folder name cannot be empty; pass folder: null to take the project out".into()),
+                _ => return Err("folder is required: a folder name, or null to take the project out".into()),
+            };
+            let filed = ws.file_project(&path, folder.as_deref())?;
+            app_cmd(ctx, json!({"kind": "projects"}));
+            Ok(Out::Json(json!({"project": path, "folder": filed})))
         }
 
         "open_canvas" => {
@@ -2838,6 +2871,12 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 /// Asks the main window to do something in the user's view (see `src/agents/bridge.tsx`).
 fn app_cmd(ctx: &Ctx, payload: Value) {
     let _ = ctx.app.emit_to("main", "app-command", payload);
+}
+
+/// A folder id's name, for agents (which file by name).
+fn folder_name_of(folders: &[beryl_core::appdb::ProjectFolder], id: Option<&str>) -> Option<String> {
+    let id = id?;
+    folders.iter().find(|f| f.id == id).map(|f| f.name.clone())
 }
 
 fn show(ctx: &Ctx, project: &str, page: &str) {
