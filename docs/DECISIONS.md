@@ -664,3 +664,20 @@ Measured in the app with OpenCode: the prompt left 36 ms after Enter (was about 
   - No code of it is bundled.
 - **Export dialog, laid out by section.** The right column is now Kind, Format, "In the file" (two or three lines on what each format keeps and what it turns into pictures), Options, and a "Save to" block at the foot. It was a tight stack with empty space below.
   - The frame strip has no scrollbar: arrows on either side and the mouse wheel move it, and fades mark the hidden frames. A native scrollbar there ignored the app's thin, auto-hiding style.
+
+## D-191 — Lens open is the app icon; switches size by content; sliding palette highlight; the Activity dot means unseen; the render window closes when idle (2026-12-10)
+
+- **App icon.** Lens open, chosen by the user, replaces the flat squares in `src-tauri/icons` (Windows `.ico`, macOS `.icns`, Store and PNG sizes; mobile sets are not kept). A running Beryl shows the new icon once it is rebuilt from this commit; a taskbar pin may keep the old picture until Windows refreshes its icon cache.
+- **Stretched switches size by content.** Each option gets its own width plus an even share of the spare room, instead of equal slots with 4 px of padding. "Tablet 834" and "Phone 390" no longer touch, and they stay on one line. A switch option can carry a dimmed `hint`: the breakpoint switch shows each screen's width that way.
+- **The Review filters (Open, All, Mine, Agents, Hand-off)** are the sliding switch, like In order / In parallel, instead of five buttons.
+- **Export, Picture tab.** The picture formats now say what the file holds, like the other tabs. Options sit in one card with evenly spaced rows and a hairline between them. "Save to" has more room.
+- **Command palette.** One highlight slides to the selected row, for both arrow keys and the pointer, and the list scrolls smoothly. Reduced motion turns both off.
+- **Open a folder** uses a folder with a lens, the pair of New project's folder with a plus. The open-folder glyph is gone everywhere.
+- **The Activity dot** now means "agent activity since you last looked", and opening the panel clears it. It used to count agents present on the project, and an outside agent (Claude Code, Codex) never ends a turn there. That kept the dot lit with an empty feed, and looking at the feed could not clear it.
+  - Agents with no call for 60 s now drop out of presence, which also frees their colours.
+  - The presence layer re-renders only while an agent is there.
+- **Memory.**
+  - The hidden render window used to stay open for good after its first use, holding its last page (up to 8192 px a side). It now closes after 90 s without a render, which frees about 260 MB (measured: 715 MB down to 453 MB for the whole app). It reopens on the next render.
+  - Measured on the dev build with 10 canvas frames open, idle: about 455 MB private in 8 processes (GPU process 205 MB), and no CPU use over 30 s.
+  - Fifteen rounds of opening and closing the palette, the Export dialog and Activity left the JS heap and the DOM flat, so nothing leaks.
+  - A hot reload of `main.tsx` used to mount a second React tree over the first in development. It now renders into the one root.

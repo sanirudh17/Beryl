@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { StrictMode, useEffect } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { applyActivity, board, refreshBoard, usePresence } from './agents/presence'
 import { designLines, useAgentSession } from './agents/session'
 import { useRunner } from './agents/taskRunner'
@@ -163,7 +163,11 @@ useSettings
   .init()
   .catch((err: unknown) => console.error('could not load settings', err))
   .finally(() => {
-    createRoot(rootEl).render(
+    // One root for the life of the page: a hot reload of this file renders into it again instead of
+    // mounting a second tree over the first (and leaking the old one).
+    const holder = rootEl as HTMLElement & { berylRoot?: Root }
+    holder.berylRoot ??= createRoot(rootEl)
+    holder.berylRoot.render(
       <StrictMode>
         <App />
       </StrictMode>,

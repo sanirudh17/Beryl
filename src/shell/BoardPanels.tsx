@@ -8,7 +8,7 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { type ReactNode, useState } from 'react'
-import { agentName, type FeedItem, type Task, usePresence } from '../agents/presence'
+import { agentName, type FeedItem, markSeen, type Task, unseenCount, usePresence } from '../agents/presence'
 import { ROLES, type RoleId } from '../agents/session'
 import { queueTasks, removeTask, retryTask, useRunner } from '../agents/taskRunner'
 import { zoomToIds, zoomToRect } from '../canvas/commands'
@@ -35,22 +35,27 @@ function Panel({
   label,
   icon: Icon,
   badge,
+  badgeWord = 'active',
+  onOpenChange,
   children,
   width = 'w-80',
 }: {
   label: string
   icon: IconType
   badge?: number
+  /** What the badge counts, for screen readers: "3 active", "2 new". */
+  badgeWord?: string
+  onOpenChange?: (open: boolean) => void
   children: ReactNode
   width?: string
 }) {
   return (
-    <Popover.Root>
+    <Popover.Root onOpenChange={onOpenChange}>
       <Tip label={label} side="top">
         <Popover.Trigger asChild>
           <button
             type="button"
-            aria-label={badge ? `${label}, ${badge} active` : label}
+            aria-label={badge ? `${label}, ${badge} ${badgeWord}` : label}
             className="relative inline-flex size-8 items-center justify-center rounded-control text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-accent-subtle data-[state=open]:text-accent"
           >
             <Icon size={16} />
@@ -390,7 +395,8 @@ export function ActivityPanel() {
   const project = useDoc((s) => s.project?.id)
   const pageId = useDoc((s) => s.pageId)
   const feed = usePresence((s) => (project ? s.feed[project] : undefined)) ?? NO_FEED
-  const working = usePresence((s) => Object.values(s.agents).filter((a) => a.project === project).length)
+  // The dot means "something happened since you last looked", and opening the panel is looking.
+  const unseen = usePresence((s) => unseenCount(s, project))
   const show = (f: FeedItem) => {
     const ids = f.ids.filter((id) => useDoc.getState().nodes.has(id))
     if (ids.length === 0) return
@@ -398,7 +404,16 @@ export function ActivityPanel() {
     zoomToIds(ids)
   }
   return (
-    <Panel label="Activity" icon={I.activity} badge={working}>
+    <Panel
+      label="Activity"
+      icon={I.activity}
+      badge={unseen}
+      badgeWord="new"
+      onOpenChange={() => {
+        // On opening, and again on closing: lines that came in while it was open were seen too.
+        if (project) markSeen(project)
+      }}
+    >
       <PanelHeader title="Activity" />
       {feed.length === 0 ? (
         <Empty art={<IconTile icon={I.activity} />} title="Nothing has happened yet">

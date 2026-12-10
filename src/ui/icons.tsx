@@ -50,7 +50,7 @@ import {
   Flowchart01Icon,
   Folder01Icon,
   FolderAddIcon,
-  FolderOpenIcon,
+  FolderSearchIcon,
   FrameIcon,
   GitBranchIcon,
   GlobeIcon,
@@ -212,7 +212,8 @@ export const I = {
   home: make(Home01Icon, 'home'),
   pin: make(PinIcon, 'pin'),
   unpin: make(PinOffIcon, 'unpin'),
-  folderOpen: make(FolderOpenIcon, 'folder-open'),
+  // Open a folder: a folder with a lens, the pair of New project's folder with a plus.
+  folderOpen: make(FolderSearchIcon, 'folder-open'),
   clock: make(Clock01Icon, 'clock'),
   copy: make(Copy01Icon, 'copy'),
   trash: make(Delete02Icon, 'trash'),

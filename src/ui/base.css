@@ -590,8 +590,38 @@
   letter-spacing: 0.2px;
   color: var(--text-3);
 }
-.palette [cmdk-item][data-selected="true"] {
-  background: var(--hover);
+/* One highlight slides behind the rows (CommandPalette's PaletteHighlight); rows stay clear. */
+.palette [cmdk-list] {
+  scroll-behavior: smooth;
+}
+.palette [cmdk-list-sizer] {
+  position: relative;
+}
+.palette-highlight {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 4%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 170ms cubic-bezier(0.25, 1, 0.5, 1),
+    height 170ms cubic-bezier(0.25, 1, 0.5, 1),
+    opacity 120ms linear;
+}
+.palette-highlight[data-still] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .palette-highlight {
+    transition: none;
+  }
+  .palette [cmdk-list] {
+    scroll-behavior: auto;
+  }
 }
 .palette [cmdk-item][data-selected="true"] svg {
   color: var(--text);
@@ -828,6 +858,7 @@
 
 /* Command palette rows: icon tile, label, quiet keys that brighten on the active row. */
 .palette-row {
+  position: relative;
   display: flex;
   height: 40px;
   align-items: center;
@@ -838,9 +869,6 @@
   color: var(--text);
   cursor: default;
   user-select: none;
-}
-.palette-row[data-selected="true"] {
-  background: color-mix(in oklab, var(--text) 6%, transparent);
 }
 .palette-icon {
   display: inline-flex;
@@ -1514,6 +1542,16 @@
 .export-about {
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--hairline);
+}
+/* Options as one card: rows of an even height, a hairline between them. */
+.export-options > div {
+  padding-block: 10px;
+}
+.export-options > div + div {
+  box-shadow: 0 -1px 0 var(--hairline);
+}
+.export-options .switch-row {
+  border-radius: 0;
 }
 .export-dest {
   box-shadow: 0 -1px 0 var(--hairline);

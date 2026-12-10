@@ -15,6 +15,31 @@ const LABEL: &str = "render";
 const MAX_SIDE: f64 = 8192.0;
 
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Bumped by every render; the idle closer checks it did not move.
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// With no render for this long the window closes: its renderer process and its last surface
+/// (up to 8192 px a side) are freed. The next render opens it again in about a second.
+const IDLE_CLOSE: Duration = Duration::from_secs(90);
+
+fn close_when_idle(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(IDLE_CLOSE).await;
+        // A later render restarts the wait; one still running holds the lock.
+        if GENERATION.load(Ordering::SeqCst) != generation {
+            return;
+        }
+        let Ok(_held) = LOCK.try_lock() else { return };
+        if GENERATION.load(Ordering::SeqCst) != generation {
+            return;
+        }
+        if let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.destroy();
+        }
+    });
+}
 
 fn window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     if let Some(w) = app.get_webview_window(LABEL) {
@@ -90,6 +115,7 @@ pub async fn load(app: &AppHandle, html: &str, width: f64, height: f64, scale: f
     }
     let scale = scale.clamp(0.1, 4.0).min(MAX_SIDE / width.max(height));
     let guard = LOCK.lock().await;
+    close_when_idle(app);
     let w = window(app)?;
     wait_until(&w, "document.readyState === 'complete' && typeof window.__render === 'function'", Duration::from_secs(10))
         .await?;

@@ -11,7 +11,7 @@
 
 import { useEffect, useState } from 'react'
 import { useAgents as useBridge } from '../agents/bridge'
-import { type AgentPresence, type Task, usePresence } from '../agents/presence'
+import { type AgentPresence, STALE_MS, type Task, usePresence } from '../agents/presence'
 import type { AgentAwareness } from '../bindings'
 import { type PeerAwareness, useCollab } from '../collab/store'
 import { frameOf, useDoc } from '../doc/store'
@@ -22,7 +22,6 @@ import { useMeasure } from './measure'
 import { worldRect } from './selection'
 
 /** Agents from outside this window (external MCP clients) fade out a minute after their last call. */
-const STALE_MS = 60_000
 const NO_TASKS: Task[] = []
 const NO_AWARENESS: PeerAwareness[] = []
 /** Below this on-screen width a frame's title and an editors pill would collide above it. */
@@ -31,6 +30,7 @@ const NARROW_FRAME_PX = 260
 function useTicker(ms: number) {
   const [, set] = useState(0)
   useEffect(() => {
+    if (ms <= 0) return
     const t = setInterval(() => set((n) => n + 1), ms)
     return () => clearInterval(t)
   }, [ms])
@@ -45,7 +45,8 @@ const overlapRatio = (a: Rect, b: Rect) => {
 export function PresenceLayer() {
   const { zoom, panX, panY } = useUi()
   useMeasure((s) => s.v)
-  useTicker(5000)
+  // Cursors fade as agents go quiet: look again now and then, but only while any are here.
+  useTicker(usePresence((s) => Object.keys(s.agents).length > 0) ? 5000 : 0)
   const project = useDoc((s) => s.project?.id)
   const pageId = useDoc((s) => s.pageId)
   const nodes = useDoc((s) => s.nodes)

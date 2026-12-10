@@ -6,7 +6,7 @@
 
 import * as Dialog from '@radix-ui/react-dialog'
 import { Command } from 'cmdk'
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { zoomIn, zoomOut, zoomTo100 } from '../canvas/commands'
 import { copySelectionForFigma, importDesignPicked, importPicked } from '../canvas/importing'
@@ -411,6 +411,45 @@ function useActions(): Action[] {
   ]
 }
 
+/**
+ * One highlight behind the rows that slides to the selected one (keys or pointer), instead of each
+ * row lighting up on its own. It watches cmdk's `data-selected` and places itself by the row's
+ * offset in the list, so filtering and scrolling need nothing extra.
+ */
+function PaletteHighlight() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const me = ref.current
+    const list = me?.parentElement
+    if (!me || !list) return
+    let shown = false
+    const place = () => {
+      const row = list.querySelector<HTMLElement>('[cmdk-item][data-selected="true"]')
+      if (!row) {
+        me.style.opacity = '0'
+        shown = false
+        return
+      }
+      // The first placement (and the one after the list empties) appears in place, without a slide.
+      if (!shown) me.dataset.still = ''
+      me.style.height = `${row.offsetHeight}px`
+      me.style.transform = `translateY(${row.offsetTop}px)`
+      me.style.opacity = '1'
+      if (!shown) {
+        shown = true
+        requestAnimationFrame(() => {
+          delete me.dataset.still
+        })
+      }
+    }
+    place()
+    const mo = new MutationObserver(place)
+    mo.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-selected'] })
+    return () => mo.disconnect()
+  }, [])
+  return <div ref={ref} aria-hidden className="palette-highlight" />
+}
+
 export function CommandPalette() {
   const { paletteOpen, setPaletteOpen } = useUi(
     useShallow((s) => ({ paletteOpen: s.paletteOpen, setPaletteOpen: s.setPaletteOpen })),
@@ -452,6 +491,7 @@ export function CommandPalette() {
               />
             </div>
             <Command.List className="max-h-[min(440px,60vh)] overflow-auto px-2 pt-1 pb-2">
+              <PaletteHighlight />
               <Command.Empty className="t-secondary px-3 py-8 text-center text-ink-3">
                 No command matches that.
               </Command.Empty>

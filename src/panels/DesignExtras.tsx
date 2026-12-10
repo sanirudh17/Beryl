@@ -722,7 +722,7 @@ export function BreakpointBar({ frame }: { frame: string | null }) {
         onChange={(v) => useUi.getState().setBreakpoint(v === 'base' ? null : Number(v))}
         options={[
           { value: 'base', label: 'Base' },
-          ...screens.map((s) => ({ value: String(s.width), label: `${s.name} ${s.width}` })),
+          ...screens.map((s) => ({ value: String(s.width), label: s.name, hint: String(s.width) })),
         ]}
       />
       {bp && (

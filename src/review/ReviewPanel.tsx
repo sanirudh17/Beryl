@@ -12,7 +12,7 @@ import { useDoc } from '../doc/store'
 import { layerName } from '../doc/types'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
-import { Button, cx, IconButton, radioKeys, Segmented } from '../ui/kit'
+import { Button, cx, IconButton, Segmented } from '../ui/kit'
 import { isRemoved, pinWorld } from './ReviewLayer'
 import { sendComments } from './send'
 import { type Comment, type Filter, STATUS_LABEL, useReview } from './store'
@@ -134,27 +134,19 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
         />
         <IconButton icon={I.close} label="Close review" onClick={() => useReview.getState().set({ panel: false })} />
       </div>
-      <div role="radiogroup" aria-label="Filter" className="flex items-center gap-0.5 px-3 pb-2" onKeyDown={radioKeys}>
-        {FILTERS.map((f) => (
-          // biome-ignore lint/a11y/useSemanticElements: a styled radio
-          <button
-            key={f.value}
-            type="button"
-            role="radio"
-            aria-checked={filter === f.value}
-            tabIndex={filter === f.value ? 0 : -1}
-            onClick={() => {
-              useReview.getState().set({ filter: f.value })
-              setCursor(0)
-            }}
-            className={cx(
-              'flex h-7 items-center rounded-[7px] px-2 text-[12px] font-medium transition-colors motion',
-              filter === f.value ? 'bg-[var(--press)] text-ink' : 'text-ink-3 hover:bg-[var(--hover)] hover:text-ink',
-            )}
-          >
-            <span className="cap">{f.label}</span>
-          </button>
-        ))}
+      <div className="px-3 pb-2.5">
+        {/* A sliding switch, like In order / In parallel below: one control, not five buttons. */}
+        <Segmented<Filter>
+          label="Filter"
+          size="sm"
+          stretch
+          value={filter}
+          onChange={(v) => {
+            useReview.getState().set({ filter: v })
+            setCursor(0)
+          }}
+          options={FILTERS}
+        />
       </div>
       <ul
         className="min-h-0 flex-1 overflow-auto border-t border-[var(--hairline)] p-1.5"

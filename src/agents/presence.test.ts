@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
-import { type AgentActivity, feedLine } from './presence'
+import {
+  type AgentActivity,
+  addFeed,
+  feedLine,
+  markSeen,
+  pruneQuiet,
+  STALE_MS,
+  unseenCount,
+  usePresence,
+} from './presence'
 import { taskPrompt } from './taskRunner'
 
 const act = (o: Partial<AgentActivity>): AgentActivity => ({
@@ -59,5 +68,45 @@ describe('task prompts', () => {
     expect(p).toContain('x 1560, y 0, 1440×1024 on page pg')
     expect(p).toContain('claim_task("k1")')
     expect(p).toContain('complete_task("k1"')
+  })
+})
+
+describe('the Activity dot', () => {
+  it('counts agent lines since you last looked, and opening clears it', () => {
+    const line = (client: string | null, at: number) => ({
+      client,
+      who: 'x',
+      colour: null,
+      text: 't',
+      ids: [],
+      page: 'pg',
+      at,
+    })
+    addFeed('dot', line('claude-1', 1000))
+    addFeed('dot', line(null, 2000))
+    addFeed('dot', line('claude-1', Date.now() + 5))
+    expect(unseenCount(usePresence.getState(), 'dot')).toBe(2)
+    markSeen('dot')
+    usePresence.setState((s) => ({ seen: { ...s.seen, dot: Date.now() + 10 } }))
+    expect(unseenCount(usePresence.getState(), 'dot')).toBe(0)
+    expect(unseenCount(usePresence.getState(), undefined)).toBe(0)
+  })
+
+  it('drops agents that have gone quiet', () => {
+    const now = 1_000_000
+    const agent = (client: string, at: number) => ({
+      client,
+      agentId: 'a',
+      label: 'A',
+      colour: '#000',
+      threadId: null,
+      project: 'p',
+      page: 'pg',
+      focus: [],
+      at,
+    })
+    usePresence.setState({ agents: { old: agent('old', now - STALE_MS - 1), live: agent('live', now - 1000) } })
+    pruneQuiet(now)
+    expect(Object.keys(usePresence.getState().agents)).toEqual(['live'])
   })
 })

@@ -22,10 +22,34 @@ type Kind = 'picture' | 'vector' | 'code' | 'share'
 
 const FORMATS: Record<Kind, { id: Format; name: string; hint: string; ext: string; about?: string[] }[]> = {
   picture: [
-    { id: 'png', name: 'PNG', hint: 'Lossless, keeps transparency', ext: 'png' },
-    { id: 'jpg', name: 'JPG', hint: 'Small photos, no transparency', ext: 'jpg' },
-    { id: 'webp', name: 'WebP', hint: 'Lossless and smaller than PNG', ext: 'webp' },
-    { id: 'avif', name: 'AVIF', hint: 'The smallest files', ext: 'avif' },
+    {
+      id: 'png',
+      name: 'PNG',
+      hint: 'Lossless, keeps transparency',
+      ext: 'png',
+      about: ['One .png a frame, exactly as the canvas draws it', 'Transparent wherever the frame draws nothing'],
+    },
+    {
+      id: 'jpg',
+      name: 'JPG',
+      hint: 'Small photos, no transparency',
+      ext: 'jpg',
+      about: ['One .jpg a frame, compressed at the quality you set', 'Empty areas turn white: JPG has no transparency'],
+    },
+    {
+      id: 'webp',
+      name: 'WebP',
+      hint: 'Lossless and smaller than PNG',
+      ext: 'webp',
+      about: ['One .webp a frame, a third smaller than PNG', 'Keeps transparency; opens in every current browser'],
+    },
+    {
+      id: 'avif',
+      name: 'AVIF',
+      hint: 'The smallest files',
+      ext: 'avif',
+      about: ['One .avif a frame, about half the size of PNG', 'Keeps transparency; some older apps cannot open it'],
+    },
   ],
   vector: [
     {
@@ -667,7 +691,7 @@ export function ExportDialog() {
 
                 {(isPicture || format === 'pdf' || format === 'share') && (
                   <Section title="Options">
-                    <div className="flex flex-col gap-3.5" data-export-options>
+                    <div className="export-about export-options flex flex-col rounded-[10px] px-3" data-export-options>
                       {isPicture && (
                         <Row label="Size">
                           <Segmented<Scale>
@@ -816,7 +840,7 @@ export function ExportDialog() {
                   </div>
                 )}
               </div>
-              <div className="export-dest flex flex-col gap-2 px-5 py-3.5">
+              <div className="export-dest flex flex-col gap-2.5 px-5 pt-4 pb-4">
                 <Row label="Save to">
                   <Segmented<Dest>
                     label="Save to"

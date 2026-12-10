@@ -66,9 +66,42 @@ interface PresenceState {
   feed: Record<string, FeedItem[]>
   claims: Record<string, Claim[]>
   tasks: Record<string, Task[]>
+  /** When you last looked at each project's activity feed: newer lines light the Activity dot. */
+  seen: Record<string, number>
 }
 
-export const usePresence = create<PresenceState>(() => ({ agents: {}, feed: {}, claims: {}, tasks: {} }))
+export const usePresence = create<PresenceState>(() => ({ agents: {}, feed: {}, claims: {}, tasks: {}, seen: {} }))
+
+/** An agent with no call for this long has gone quiet: its cursor goes and its colour frees up. */
+export const STALE_MS = 60_000
+
+/** You looked at a project's feed: what is there now is no longer new. */
+export function markSeen(project: string) {
+  usePresence.setState((s) => ({ seen: { ...s.seen, [project]: Date.now() } }))
+}
+
+/** Feed lines on a project newer than your last look (your own edits never count). */
+export function unseenCount(s: PresenceState, project: string | undefined): number {
+  if (!project) return 0
+  const since = s.seen[project] ?? 0
+  let n = 0
+  for (const f of s.feed[project] ?? []) {
+    if (f.at <= since) break
+    if (f.client) n++
+  }
+  return n
+}
+
+/** Drops agents that have gone quiet. External agents (Claude Code, Codex…) never end a turn here. */
+export function pruneQuiet(now = Date.now()) {
+  usePresence.setState((s) => {
+    const quiet = Object.values(s.agents).filter((a) => now - a.at >= STALE_MS)
+    if (quiet.length === 0) return s
+    const agents = { ...s.agents }
+    for (const a of quiet) delete agents[a.client]
+    return { agents }
+  })
+}
 
 const FEED_MAX = 200
 let seq = 0
@@ -294,8 +327,9 @@ export function ensurePresence() {
     if (d.project?.id && d.project.id !== p.project?.id) void refreshBoard(d.project.id)
   })
   if (project()) void refreshBoard(project() as string)
-  // Claims expire on their own; look again now and then while any are held.
+  // Claims expire on their own; look again now and then while any are held. Quiet agents go too.
   setInterval(() => {
+    pruneQuiet()
     const id = project()
     if (id && (usePresence.getState().claims[id]?.length ?? 0) > 0) void refreshBoard(id)
   }, 15_000)

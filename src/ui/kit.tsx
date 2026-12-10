@@ -245,7 +245,7 @@ export function Segmented<T extends string>({
 }: {
   value: T
   /** An icon-only option (empty label) is named by `title`, read out and shown on hover. */
-  options: { value: T; label: string; icon?: IconType; title?: string }[]
+  options: { value: T; label: string; icon?: IconType; title?: string; hint?: string }[]
   onChange: (v: T) => void
   label: string
   size?: 'sm' | 'md'
@@ -377,14 +377,27 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cx(
               'relative z-[1] flex items-center justify-center gap-1.5 overflow-x-clip whitespace-nowrap rounded-[6px] font-medium transition-colors motion',
-              stretch ? 'min-w-0 px-1' : 'px-3',
+              // Stretched options share the spare room evenly on top of their own width, so a long
+              // label ("Tablet 834") keeps the same breathing room as a short one ("Base").
+              stretch ? 'min-w-0 flex-[1_1_auto] px-2' : 'px-3',
               size === 'md' ? 'min-w-16 text-[12px]' : 'text-[12px]',
-              stretch && 'flex-1',
               on ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}
           >
             {o.icon && <o.icon size={14} />}
-            {o.label != null && o.label !== '' && <span className="seg-label truncate leading-[16px]">{o.label}</span>}
+            {o.label != null && o.label !== '' && (
+              <span className="seg-label truncate leading-[16px]">
+                {o.label}
+                {o.hint && (
+                  <>
+                    {' '}
+                    <span className={cx('ml-0.5 font-normal tabular-nums', on ? 'text-ink-2' : 'text-ink-3')}>
+                      {o.hint}
+                    </span>
+                  </>
+                )}
+              </span>
+            )}
           </button>
         )
       })}
