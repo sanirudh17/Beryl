@@ -2,6 +2,12 @@
 //! Beryl's app shell: settings, appearance probing, window material, and the typed commands
 //! over the document engine (crate beryl-core).
 
+/// WebView2 flags every Beryl window shares (they share one browser process, which refuses a
+/// window with different flags). Agents keep working while Beryl is minimised or covered:
+/// no timer throttling, no renderer backgrounding, no pause for an occluded window. The first
+/// three disabled features are the ones wry turns off by default.
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+
 pub mod agents;
 pub mod appearance;
 pub mod board;

@@ -153,8 +153,15 @@ export function Player() {
               sandbox="allow-same-origin"
               srcDoc={s.html}
               data-frame={s.id}
-              className="absolute rounded-[6px] bg-white shadow-[0_20px_80px_rgb(0_0_0/0.5)]"
-              style={{ width: s.w, height: s.h, transform: `scale(${scale})`, zIndex: i, border: 0 }}
+              className="absolute drop-shadow-[0_20px_50px_rgb(0_0_0/0.45)]"
+              style={{
+                width: s.w,
+                height: s.h,
+                transform: `scale(${scale})`,
+                zIndex: i,
+                border: 0,
+                colorScheme: 'light',
+              }}
               onLoad={(e) => {
                 const el = e.currentTarget
                 wire(el)

@@ -166,6 +166,9 @@ pub struct Settings {
     /// The first-run welcome (detect agents, connect apps, choose appearance) was finished or
     /// skipped.
     pub onboarded: bool,
+    /// A two-finger swipe up or down (or a mouse wheel) zooms at the pointer; off, it pans as in
+    /// a browser. Default on.
+    pub scroll_zooms: bool,
 }
 
 impl Default for Settings {
@@ -183,6 +186,7 @@ impl Default for Settings {
             agent_limit: 4,
             measure_sites: false,
             onboarded: false,
+            scroll_zooms: true,
         }
     }
 }

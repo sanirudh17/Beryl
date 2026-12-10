@@ -138,6 +138,15 @@ Logo Design skill (kaankiziltug/logo-design-skill), MIT, Copyright (c) 2026 kaan
   canvas_guide("logo/<name>") (src-tauri/src/mcp/guides/logo/, licence beside them and in the
   logo topic). Its scripts and its logo library are not included.
 
+Web Interface Guidelines (vercel-labs/web-interface-guidelines), MIT, Copyright (c) 2025 Vercel
+  Labs: the guidelines text, without its install section, is bundled as
+  canvas_guide("web-interface") (src-tauri/src/mcp/guides/web-interface/, licence beside it and
+  in the topic).
+
+Platform Design Skills (ehmo/platform-design-skills), MIT: the web, Android, iOS and macOS
+  skills, unchanged, are bundled as canvas_guide("web"), ("android"), ("ios") and ("macos")
+  (src-tauri/src/mcp/guides/platforms/, licence beside them and in each topic).
+
 Inspiration, no code or text copied (the agent design brief in src-tauri/src/mcp/guide.rs,
 the curated design kits in src-tauri/src/mcp/kits.rs, the element grabber in src/canvas/grab.ts,
 the live loopback mirror in src-tauri/src/mcp/mirror.rs, and the taste studies behind the home

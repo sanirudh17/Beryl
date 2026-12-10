@@ -324,6 +324,7 @@ async fn open(app: &AppHandle, url: &str, width: u32, height: u32) -> Result<tau
     let u = tauri::Url::parse(url).map_err(|e| format!("{url} is not an address: {e}"))?;
     let origin = u.origin();
     let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(u.clone()))
+        .additional_browser_args(crate::BROWSER_ARGS)
         .title("Beryl preview")
         .visible(false)
         .skip_taskbar(true)

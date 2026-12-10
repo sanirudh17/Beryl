@@ -191,6 +191,7 @@ pub async fn measure_site(app: &AppHandle, url: &tauri::Url) -> Result<(Digest, 
         let _ = old.destroy();
     }
     let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url.clone()))
+        .additional_browser_args(crate::BROWSER_ARGS)
         .title("Beryl measure")
         .visible(false)
         .skip_taskbar(true)

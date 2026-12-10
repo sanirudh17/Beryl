@@ -625,3 +625,24 @@ Measured in the app with OpenCode: the prompt left 36 ms after Enter (was about 
   - `insert_asset` places any result. A pattern goes into a frame, or into a new padded frame as the panel does. A component goes in as an instance, an icon or logo as SVG, a background onto a frame and a material onto layers. A photo URL is imported first, and the user is asked.
   - Each kind goes through the tool the agent would otherwise call, so permissions, undo and review are unchanged.
 - **Importer fix found on the way.** A flex or grid container whose children were all inline tags (a nav's `<span>` links) was stored as one run of text: the spans merged, and the gap between them was lost. This affected the panel's own inserts too. Such children now stay separate layers; prose inside a flex box stays rich text.
+
+## D-189 — Shapes export as shapes; platform and website guides; trackpad zoom; background work (2026-12-10)
+
+- **Transparent export.** The render window's WebView2 ground is now transparent, so whatever a frame leaves empty stays empty in PNG, WebP and AVIF: a rounded icon on a transparent frame exports as its own shape, with no white corners. JPG has no alpha and still fills with white.
+  - A new **Trim transparent edges** option (Export dialog; `export(trim: true)` for agents) crops a picture to its drawn pixels, so nothing needs trimming by hand.
+  - The prototype player no longer puts a white card under frames. Its iframe uses the light colour scheme, as canvas frames do, because Chromium paints an iframe white when its scheme differs from the dark app around it. Its shadow follows the frame's shape.
+  - The Export dialog had two older faults, which square and tall frames exposed:
+    - Its preview overflowed the stage, because `max-height` has nothing to resolve against in an auto grid row. The stage and the thumbnails now use flex boxes of definite size.
+    - Its thumbnails showed only a frame's top-left corner, because a render surface smaller than the window minimum is cropped. Pictures below 1× are now laid out at 1× and painted smaller, as `render_html` already did.
+- **Design guides agents load by task.** These are bundled, with their MIT licences appended:
+  - `web-interface`: Vercel's Web Interface Guidelines, without the install section.
+  - `web`, `android`, `ios` and `macos`: from the Platform Design Skills pack (Material Design 3, Apple HIG and WCAG 2.2 rules). A Beryl preface gives the frame sizes for each platform and says to take the numbers, not to paste Kotlin or Swift.
+  - `website` (personal, portfolio and product sites) and `windows` (Fluent 2) are written for Beryl.
+  - The workflow's routing step sends website work to `website`, `web-interface` and `web`, and platform apps to their topic.
+  - taste-skill (MIT) was read but not bundled: it runs on its own Node scripts and assets, which the canvas does not have. Its structural ideas inform `website`.
+- **`new_project`.** Agents can make a fresh canvas (a new project in a new tab), as the user's New project does. Project creation is one workspace method shared by the command and the tool.
+- **Two-finger scroll zooms.** Precision touchpads send whole-number vertical deltas that looked like mouse-wheel notches, so one swipe mixed zooming and panning. A vertical swipe now zooms around the pointer, a sideways swipe pans, and a pinch zooms. Settings › Canvas › Two-finger scroll switches swipes back to panning.
+- **Work continues in the background.** All of Beryl's webviews start with the same arguments, which turn off timer throttling, renderer backgrounding and occlusion. A held Web Lock keeps the page from being frozen. Agents' writes render while Beryl is minimised; measured, a frame rendered 0.3 s after a write.
+  - "Keep Beryl on top of other windows" is a command.
+  - The taskbar flashes when an agent finishes while Beryl is not focused.
+- **Kit buttons reset the browser's default button styles** (border and font). The frost navbar's "Sign in" showed a bevel and the system font. 16 buttons are fixed, and a test keeps them so. Inserted patterns keep their designed width.

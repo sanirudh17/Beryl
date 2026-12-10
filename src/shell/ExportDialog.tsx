@@ -180,15 +180,19 @@ function Stage({
       className="export-stage relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px]"
       data-ground={ground}
     >
-      <div className="relative grid min-h-0 flex-1 place-items-center p-6">
+      <div className="relative min-h-0 flex-1">
         {url ? (
-          <img
-            src={url}
-            alt={frame ? `Preview of ${frame.name}` : ''}
-            className="export-shot max-h-full max-w-full object-contain"
-          />
+          // A flex box of definite size, so a square or tall frame fits the stage instead of
+          // overflowing it (max-height has nothing to resolve against in an auto grid row).
+          <div className="absolute inset-6 flex items-center justify-center">
+            <img
+              src={url}
+              alt={frame ? `Preview of ${frame.name}` : ''}
+              className="export-shot max-h-full max-w-full object-contain"
+            />
+          </div>
         ) : (
-          <p className="t-secondary text-ink-3" aria-live="polite">
+          <p className="t-secondary absolute inset-0 grid place-items-center text-ink-3" aria-live="polite">
             {!frame ? 'Choose a frame below' : failed || !inTauri ? 'Preview in the desktop app' : 'Drawing…'}
           </p>
         )}
@@ -234,7 +238,7 @@ function Thumb({
         data-peek={peeking || undefined}
         className="export-thumb group flex w-[112px] flex-col gap-1.5 rounded-[10px] p-1.5 text-left"
       >
-        <span className="export-thumb-pic relative grid h-[64px] w-full place-items-center overflow-hidden rounded-[6px]">
+        <span className="export-thumb-pic relative flex h-[64px] w-full items-center justify-center overflow-hidden rounded-[6px]">
           {url ? (
             <img
               src={url}
@@ -330,6 +334,7 @@ export function ExportDialog() {
   const [width, setWidth] = useState('')
   const [quality, setQuality] = useState(90)
   const [combine, setCombine] = useState(true)
+  const [trim, setTrim] = useState(false)
   const [whole, setWhole] = useState<'page' | 'project'>('page')
   const [dest, setDest] = useState<Dest>('ask')
   const [busy, setBusy] = useState(false)
@@ -404,6 +409,7 @@ export function ExportDialog() {
         scale: isPicture && scale !== 'custom' ? Number(scale) : null,
         width: isPicture && scale === 'custom' ? Number(width) : null,
         quality: format === 'jpg' || format === 'webp' || format === 'avif' ? quality : null,
+        trim: isPicture ? trim : null,
         combine: format === 'pdf' ? combine : null,
         wholeProject: format === 'share' ? whole === 'project' : null,
         dest: dest === 'project' ? `${project.path.replace(/[\\/]+$/, '')}/exports/` : null,
@@ -539,6 +545,14 @@ export function ExportDialog() {
                       />
                       <span className="w-7 text-right font-mono text-[12px] text-ink-2 tabular-nums">{quality}</span>
                     </Row>
+                  )}
+                  {isPicture && (
+                    <SwitchRow
+                      label="Trim transparent edges"
+                      hint="Crops to what is drawn, so an icon or a shape exports at its own size."
+                      checked={trim}
+                      onChange={setTrim}
+                    />
                   )}
                   {format === 'pdf' && (
                     <SwitchRow

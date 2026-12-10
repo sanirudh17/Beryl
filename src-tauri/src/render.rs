@@ -21,6 +21,7 @@ fn window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         return Ok(w);
     }
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("render.html".into()))
+        .additional_browser_args(crate::BROWSER_ARGS)
         .title("Beryl render")
         .visible(false)
         .skip_taskbar(true)
@@ -135,7 +136,7 @@ async fn wait_until(w: &tauri::WebviewWindow, expr: &str, limit: Duration) -> Re
 pub(crate) mod platform {
     use tauri::async_runtime::channel;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2Controller3, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        ICoreWebView2Controller2, ICoreWebView2Controller3, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, COREWEBVIEW2_COLOR,
     };
     use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler, ExecuteScriptCompletedHandler};
     use windows062::core::{Interface, HSTRING};
@@ -157,6 +158,11 @@ pub(crate) mod platform {
                     if let Ok(c3) = c.cast::<ICoreWebView2Controller3>() {
                         c3.SetShouldDetectMonitorScaleChanges(false)?;
                         c3.SetRasterizationScale(scale)?;
+                    }
+                    // A transparent ground: what the design leaves empty stays empty in the PNG
+                    // (a rounded icon exports as its shape, with no white corners to trim).
+                    if let Ok(c2) = c.cast::<ICoreWebView2Controller2>() {
+                        c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 0, R: 255, G: 255, B: 255 })?;
                     }
                     c.SetBounds(RECT { left: 0, top: 0, right: pw, bottom: ph })?;
                     // A hidden window still paints when its controller says it is visible.

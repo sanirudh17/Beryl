@@ -1176,6 +1176,8 @@ export type ExportRequest_Deserialize = {
 	width?: number | null,
 	/**  JPG, WebP (lossy when below 100) and AVIF quality, 1–100 (default 90). */
 	quality?: number | null,
+	/**  Pictures: crop away fully transparent edges, so a shape exports at its own bounds. */
+	trim?: boolean | null,
 	/**  PDF: every frame in one file, a page each (default true). */
 	combine?: boolean | null,
 	/**  Share: every page of the project, not only this one. */
@@ -1196,6 +1198,8 @@ export type ExportRequest_Serialize = {
 	width: number | null,
 	/**  JPG, WebP (lossy when below 100) and AVIF quality, 1–100 (default 90). */
 	quality: number | null,
+	/**  Pictures: crop away fully transparent edges, so a shape exports at its own bounds. */
+	trim: boolean | null,
 	/**  PDF: every frame in one file, a page each (default true). */
 	combine: boolean | null,
 	/**  Share: every page of the project, not only this one. */
@@ -2286,6 +2290,11 @@ export type Settings_Deserialize = {
 	 *  skipped.
 	 */
 	onboarded?: boolean,
+	/**
+	 *  A two-finger swipe up or down (or a mouse wheel) zooms at the pointer; off, it pans as in
+	 *  a browser. Default on.
+	 */
+	scrollZooms?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -2313,6 +2322,11 @@ export type Settings_Serialize = {
 	 *  skipped.
 	 */
 	onboarded: boolean,
+	/**
+	 *  A two-finger swipe up or down (or a mouse wheel) zooms at the pointer; off, it pans as in
+	 *  a browser. Default on.
+	 */
+	scrollZooms: boolean,
 };
 
 export type SourceKind = "image" | "url" | "video" | "frame";

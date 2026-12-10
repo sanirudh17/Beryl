@@ -23,6 +23,7 @@ import { useDesign } from '../design/system'
 import { contextLines } from '../design/taste'
 import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
+import { notifyDone } from '../shell/background'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { expandSlash } from './commands'
@@ -1067,6 +1068,7 @@ export function applyTurnEvent(ev: TurnEvent) {
     case 'done': {
       const state: DockMessage['state'] =
         ev.status === 'completed' ? 'done' : ev.status === 'cancelled' ? 'cancelled' : 'error'
+      if (ev.status !== 'cancelled') void notifyDone()
       patch(thread.id, (t) => ({
         ...t,
         updated: Date.now(),

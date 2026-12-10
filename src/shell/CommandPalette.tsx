@@ -19,6 +19,7 @@ import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
 import { Kbd } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS } from '../ui/theme'
+import { isOnTop, toggleOnTop } from './background'
 import { useDiagramDialog } from './DiagramDialog'
 import { useExportDialog } from './ExportDialog'
 import { openVersions } from './Versions'
@@ -250,6 +251,14 @@ function useActions(): Action[] {
       keys: 'Ctrl J',
       keywords: ['chat', 'ai', 'dock'],
       run: () => setDock({ open: !panels.dock.open }),
+    },
+    {
+      id: 'on-top',
+      group: 'Agent',
+      label: isOnTop() ? 'Stop keeping Beryl on top' : 'Keep Beryl on top of other windows',
+      icon: I.float,
+      keywords: ['pin', 'always on top', 'multitask', 'background'],
+      run: () => void toggleOnTop(),
     },
     {
       id: 'agent-float',

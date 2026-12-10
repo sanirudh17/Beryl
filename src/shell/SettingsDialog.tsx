@@ -417,6 +417,21 @@ function Appearance() {
             </label>
           </div>
         </Row>
+        <Row
+          label="Two-finger scroll"
+          hint="Zoom keeps what is under the pointer in place: swipe up to zoom out, down to zoom in. A pinch always zooms; a sideways swipe always pans."
+        >
+          <Segmented
+            label="Two-finger scroll"
+            size="sm"
+            value={settings.scrollZooms ? 'zoom' : 'pan'}
+            onChange={(v) => update((s) => ({ ...s, scrollZooms: v === 'zoom' }))}
+            options={[
+              { value: 'zoom', label: 'Zoom' },
+              { value: 'pan', label: 'Pan' },
+            ]}
+          />
+        </Row>
       </Section>
     </>
   )

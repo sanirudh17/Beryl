@@ -27,7 +27,10 @@ user to open it.
 
 1. Call `canvas_guide` once per thread, then `canvas_guide("direction")` before designing anything
    new. Topics: workflow, direction, layout, type, color, components, motion, mobile, review,
-   polish, craft, materials, hig, dashboards, assets, app, repo.
+   polish, craft, materials, glass-frost, hig, dashboards, assets, logo, app, repo, website,
+   web-interface, web, android, ios, macos, windows. Any logo, wordmark, monogram, app icon or
+   favicon: `canvas_guide("logo")` (the bundled Logo Design skill) first, every time. A website:
+   `website`, `web-interface` and `web`. A platform app: `android`, `ios`, `macos` or `windows`.
 2. Find your way: `list_projects`, `open_canvas`, `list_pages`, `get_tree_summary`,
    `find_nodes`, `query_nodes` (CSS selectors), `get_html`, `get_node_info`. Tools act on the
    project and page in front unless you pass `project` and `page`.
@@ -37,9 +40,11 @@ user to open it.
 4. Check: `get_screenshot` or `inspect_frame`, then write one line, `Verdict: …`, and fix what it
    names. `lint` (presets recommended, strict, accessibility) and `fix_lint` catch contrast,
    touch targets, text size and scale problems. Finish with `canvas_guide("polish")`.
-5. Use the project's design system: `get_design_system`, `list_components`, `create_instance`,
+5. Look in the asset library before drawing by hand: `search_assets` (design-kit patterns,
+   components, icons, brand logos, backgrounds, materials) and `insert_asset(id, frame)`.
+6. Use the project's design system: `get_design_system`, `list_components`, `create_instance`,
    tokens as `var(--name)`, `get_guidelines`, `get_brief`, tastes (`list_tastes`, `apply_taste`).
-6. More tools load on demand: `find_tools("<what you need>")`, then `call_tool`. Examples: assets
+7. More tools load on demand: `find_tools("<what you need>")`, then `call_tool`. Examples: assets
    (`search_icons`, `search_logos`, `search_images`), import (`import_figma`, `import_webpage`),
    export (`export` to PNG, JPG, WebP, AVIF, SVG, PDF, .fig, PPTX, HTML, JSX, Tailwind), the
    linked repo (`get_repo`, `push_to_code`) and review (`list_comments`, `reply_comment`).

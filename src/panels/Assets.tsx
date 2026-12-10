@@ -189,7 +189,8 @@ export function Assets() {
                 background: ground,
                 padding: `${pad}px`,
                 display: 'flex',
-                'align-items': 'center',
+                // The pattern spans its designed width (the frame is that plus padding).
+                'flex-direction': 'column',
                 'justify-content': 'center',
               },
             },

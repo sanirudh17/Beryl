@@ -14,12 +14,15 @@ import { designApi, previewDials, useDesign } from './design/system'
 import { tasteApi } from './design/taste'
 import { useDoc } from './doc/store'
 import { useReview } from './review/store'
+import { keepAlive } from './shell/background'
 import { useImportReport } from './shell/importReportStore'
 import { Shell } from './shell/Shell'
 import { inTauri, lastSave, useSettings } from './state/settings'
 import { useUi } from './state/ui'
 import { applyAppearance, effectiveMaterial } from './ui/theme'
 import './ui/base.css'
+
+if (inTauri) keepAlive()
 
 function App() {
   const settings = useSettings((s) => s.settings)

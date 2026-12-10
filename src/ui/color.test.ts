@@ -37,6 +37,7 @@ const base: Settings = {
   measureSites: false,
   agentLimit: 4,
   onboarded: true,
+  scrollZooms: true,
   panels: {
     leftWidth: 248,
     rightWidth: 264,

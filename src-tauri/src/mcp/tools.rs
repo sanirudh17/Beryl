@@ -124,7 +124,7 @@ fn defs() -> Vec<Def> {
     let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
     vec![
         d("canvas_guide", "orientation", true, true,
-          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, logo (always, for any logo, mark or app icon), repo (a linked code repo).",
+          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, logo (always, for any logo, mark or app icon), website (personal, portfolio and product sites), web-interface, web, android, ios, macos, windows, repo (a linked code repo).",
           schema(json!({"topic": s("A topic name")}), &[], false)),
         d("list_projects", "orientation", false, true,
           "Open and recent projects, with their pages, and which one the user is looking at.",
@@ -427,6 +427,9 @@ fn defs() -> Vec<Def> {
         d("set_status", "presence", true, false,
           "One short line the user sees beside your work, e.g. \"Building the pricing cards\". Empty clears it.",
           schema(json!({"line": s("Status line")}), &["line"], false)),
+        d("new_project", "app", false, false,
+          "Create a new project (a fresh canvas) and open it in a new tab, as the user's New project does; later calls write to its first page.",
+          schema(json!({"name": s("Project name (default: Untitled project)")}), &[], false)),
         d("create_page", "app", false, false,
           "Add a page to the project; later calls without `page` write to it. show: true also switches the user's view to it.",
           schema(json!({"name": s("Page name"), "show": json!({"type": "boolean"})}), &["name"], true)),
@@ -465,7 +468,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"ids": json!({"type": "array", "items": {"type": "string"}})}), &["ids"], true)),
         d("export", "seeing", false, true,
           "Export frames: png, jpg, webp, avif, svg, pdf (a page per frame), html, jsx, tailwind, tokens (DTCG), pptx, fig, storybook, share (one offline HTML file with states and links). Writes to `path` (default: the project's exports folder) and returns the files and what was rasterized; png without path returns the image.",
-          schema(json!({"id": s("Frame id"), "ids": ids("Frame ids (several)"), "format": s("png (default), jpg, webp, avif, svg, pdf, html, jsx, tailwind, tokens, pptx, fig, storybook, share"), "scale": n("Pictures: pixels per CSS pixel, 0.1-4 (default 2)"), "width": n("Pictures: output width in px instead of scale"), "quality": n("jpg, webp, avif: 1-100 (default 90)"), "path": s("File or folder to write (asks the user first; default: the project's exports folder)"), "wholeProject": {"type": "boolean", "description": "share: every page, not only this one"}}), &[], true)),
+          schema(json!({"id": s("Frame id"), "ids": ids("Frame ids (several)"), "format": s("png (default), jpg, webp, avif, svg, pdf, html, jsx, tailwind, tokens, pptx, fig, storybook, share"), "scale": n("Pictures: pixels per CSS pixel, 0.1-4 (default 2)"), "width": n("Pictures: output width in px instead of scale"), "quality": n("jpg, webp, avif: 1-100 (default 90)"), "trim": {"type": "boolean", "description": "Pictures: crop away transparent edges so a shape (an icon, a sticker) exports at its own bounds"}, "path": s("File or folder to write (asks the user first; default: the project's exports folder)"), "wholeProject": {"type": "boolean", "description": "share: every page, not only this one"}}), &[], true)),
     ]
 }
 
@@ -852,7 +855,7 @@ async fn insert_asset(ctx: &Ctx, a: &Value) -> Result<Out, String> {
             let made = Box::pin(dispatch(ctx, "create_frame", args)).await?;
             let Out::Json(made) = made else { return Ok(made) };
             let fid = made.get("id").or(made.get("frameId")).and_then(Value::as_str).ok_or("the frame was not made")?.to_owned();
-            let styles = json!({"background": ground, "padding": format!("{pad}px"), "display": "flex", "align-items": "center", "justify-content": "center"});
+            let styles = json!({"background": ground, "padding": format!("{pad}px"), "display": "flex", "flex-direction": "column", "justify-content": "center"});
             Box::pin(dispatch(ctx, "apply_ops", with_target(json!({"frame": fid, "ops": [{"op": "set_styles", "id": fid, "styles": styles}]})))).await?;
             Ok(Out::Json(made))
         }
@@ -945,6 +948,15 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 .map(|r| json!({"name": r.name, "path": r.path, "pinned": r.pinned}))
                 .collect();
             Ok(Out::Json(json!({"open": open, "recent": recent})))
+        }
+
+        "new_project" => {
+            let name = opt(a, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Untitled project".into());
+            let info = ws.create_project(None, &name)?;
+            let page = ws.with(&info.id, |p| Ok(p.pages().first().map(|pg| pg.id.clone())))?.ok_or("the new project has no page")?;
+            mcp.set_target(&ctx.client, Target { project: info.id.clone(), page: Some(page.clone()) });
+            show(ctx, &info.id, &page);
+            Ok(Out::Json(json!({"project": info.id, "name": info.name, "path": info.path, "page": page})))
         }
 
         "open_canvas" => {
@@ -1356,7 +1368,8 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 fs.push(ctx.frame_of(&project, &page, id)?);
             }
             let path = opt(a, "path");
-            if format == crate::export::Format::Png && path.is_none() && fs.len() == 1 {
+            let trim = a.get("trim").and_then(Value::as_bool).unwrap_or(false);
+            if format == crate::export::Format::Png && path.is_none() && fs.len() == 1 && !trim {
                 return screenshot(ctx, &project, &page, &fs[0], &fs[0], num(a, "scale"), true).await;
             }
             let dest = match path {
@@ -1381,6 +1394,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 scale: num(a, "scale"),
                 width: num(a, "width"),
                 quality: num(a, "quality").map(|q| q.clamp(1.0, 100.0) as u8),
+                trim: Some(trim),
                 combine: None,
                 whole_project: Some(whole),
                 dest: Some(dest),
@@ -1634,6 +1648,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                         scale: None,
                         width: None,
                         quality: None,
+                        trim: None,
                         combine: None,
                         whole_project: None,
                         dest: Some(dest),

@@ -112,6 +112,25 @@ impl Workspace {
 }
 
 impl Workspace {
+    /// Creates a project folder in `parent` (default: the projects folder) and opens it. A name
+    /// in use gets a number ("Untitled project 2"), never an error.
+    pub(crate) fn create_project(&self, parent: Option<PathBuf>, name: &str) -> Result<ProjectInfo, String> {
+        let parent = parent.unwrap_or_else(|| self.default_dir.clone());
+        std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+        let base = name.trim().to_owned();
+        let mut name = base.clone();
+        let mut n = 2;
+        while parent.join(beryl_core::project::folder_name(&name)).exists() {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        let p = Project::create(&parent, &name).map_err(|e| e.to_string())?;
+        let info = p.info();
+        self.remember(&p);
+        self.projects().insert(info.id.clone(), p);
+        Ok(info)
+    }
+
     /// Opens a project folder (or returns it if it is open already).
     pub(crate) fn open_path(&self, path: &str) -> Result<ProjectInfo, String> {
         if let Some(p) = self
@@ -232,26 +251,7 @@ pub fn project_create(
     parent: Option<String>,
     name: String,
 ) -> Result<ProjectInfo, String> {
-    let parent = parent
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ws.default_dir.clone());
-    std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
-    // "Untitled project" again becomes "Untitled project 2", never an error.
-    let base = name.trim().to_owned();
-    let mut name = base.clone();
-    let mut n = 2;
-    while parent
-        .join(beryl_core::project::folder_name(&name))
-        .exists()
-    {
-        name = format!("{base} {n}");
-        n += 1;
-    }
-    let p = Project::create(&parent, &name).map_err(|e| e.to_string())?;
-    let info = p.info();
-    ws.remember(&p);
-    ws.projects().insert(info.id.clone(), p);
-    Ok(info)
+    ws.create_project(parent.map(PathBuf::from), &name)
 }
 
 #[tauri::command]

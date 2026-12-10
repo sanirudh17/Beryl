@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The canvas: pan (wheel, Space-drag, middle-drag, Hand tool), zoom (Ctrl+wheel, pinch), the
+ * The canvas: zoom (two-finger swipe, wheel, pinch), pan (sideways swipe, Space-drag, middle-drag,
+ * Hand tool), the
  * frames of the open page, and the editing gestures over them. While the view moves,
  * `data-canvas-moving` is set on the root so glass islands drop their blur and scrolling holds
  * 60 fps (BUILD §12).
@@ -51,6 +52,7 @@ import { useDoc } from '../doc/store'
 import { placeComponent } from '../panels/ComponentPanel'
 import { ReviewLayer } from '../review/ReviewLayer'
 import { ReviewPanel } from '../review/ReviewPanel'
+import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { firstVisit } from '../state/workspace'
 import { canDropTaste, TasteDropCard, tasteSource, useTasteDrop } from './TasteDrop'
@@ -205,17 +207,39 @@ export function Canvas({
       markMoving()
       useCollab.getState().stopFollow()
       const s = useUi.getState()
-      // A mouse wheel moves in whole notches (lines, or 100-ish px with no sideways part); a
-      // touchpad scrolls in small, smooth steps. The wheel zooms, the touchpad pans, and a pinch
-      // (which arrives as Ctrl + wheel) zooms. Shift + wheel pans sideways, Alt + wheel pans down.
+      // A pinch arrives as Ctrl + wheel and zooms toward the fingers. A two-finger swipe up or
+      // down (or a mouse wheel) zooms at the pointer, so what is under it stays put: swipe up to
+      // zoom out, down to zoom in. A sideways swipe pans sideways; Shift + wheel pans sideways,
+      // Alt + wheel pans up and down. With "Two-finger scroll: Pan" in Settings, swipes pan and
+      // only a mouse wheel's whole notches zoom.
+      const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1
+      const dx = e.deltaX * unit
+      const dy = e.deltaY * unit
+      const rect = el.getBoundingClientRect()
+      const px = e.clientX - rect.left
+      const py = e.clientY - rect.top
       const notch = e.deltaMode === 1 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY))
-      if (e.ctrlKey || e.metaKey || (notch && !e.shiftKey && !e.altKey)) {
-        const rect = el.getBoundingClientRect()
-        const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY
-        zoomAt(s.zoom * Math.exp(-dy * (notch ? 0.002 : 0.0025)), e.clientX - rect.left, e.clientY - rect.top)
+      // One event never jumps more than a notch, however fast the flick.
+      const step = (d: number) => Math.max(-120, Math.min(120, d))
+      if (e.ctrlKey || e.metaKey) {
+        zoomAt(s.zoom * Math.exp(-step(dy) * (notch ? 0.002 : 0.01)), px, py)
+        return
+      }
+      if (e.shiftKey) {
+        s.setView({ panX: s.panX - (dx !== 0 ? dx : dy) })
+        return
+      }
+      if (e.altKey) {
+        s.setView({ panY: s.panY - dy })
+        return
+      }
+      const zooms = useSettings.getState().settings?.scrollZooms ?? true
+      if (zooms) {
+        if (Math.abs(dx) > Math.abs(dy) * 1.2) s.setView({ panX: s.panX - dx })
+        else zoomAt(s.zoom * Math.exp(-step(dy) * (notch ? 0.002 : 0.004)), px, py)
+      } else if (notch) {
+        zoomAt(s.zoom * Math.exp(-step(dy) * 0.002), px, py)
       } else {
-        const dx = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX
-        const dy = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY
         s.setView({ panX: s.panX - dx, panY: s.panY - dy })
       }
     }

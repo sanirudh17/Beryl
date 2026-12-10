@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agentLimit: 4,
   // The browser preview skips the welcome unless `?onboarding` asks for it (Rust's default is false).
   onboarded: true,
+  scrollZooms: true,
   panels: {
     leftWidth: 248,
     rightWidth: 264,

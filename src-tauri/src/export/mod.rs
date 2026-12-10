@@ -107,6 +107,8 @@ pub struct ExportRequest {
     pub width: Option<f64>,
     /// JPG, WebP (lossy when below 100) and AVIF quality, 1–100 (default 90).
     pub quality: Option<u8>,
+    /// Pictures: crop away fully transparent edges, so a shape exports at its own bounds.
+    pub trim: Option<bool>,
     /// PDF: every frame in one file, a page each (default true).
     pub combine: Option<bool>,
     /// Share: every page of the project, not only this one.
@@ -176,16 +178,45 @@ fn frames_of(app: &AppHandle, project: &str, page: &str, frames: &[String]) -> R
 
 /// A frame as a picture. `width` wins over `scale`.
 #[allow(clippy::too_many_arguments)]
-pub async fn picture(app: &AppHandle, project: &str, page: &str, frame_id: &str, fmt: Format, scale: Option<f64>, width: Option<f64>, quality: Option<u8>) -> Result<Vec<u8>, String> {
+pub async fn picture(app: &AppHandle, project: &str, page: &str, frame_id: &str, fmt: Format, scale: Option<f64>, width: Option<f64>, quality: Option<u8>, trim: bool) -> Result<Vec<u8>, String> {
     let doc = frame::document(app, project, page, frame_id)?;
     let scale = match width {
         Some(w) if w >= 1.0 => w / doc.w.max(1.0),
         _ => scale.unwrap_or(2.0),
     };
-    let loaded = render::load(app, &doc.html, doc.w, doc.h, scale).await?;
-    let png = loaded.capture().await?;
-    drop(loaded);
+    let png = if scale < 1.0 {
+        // A surface smaller than the window minimum is cropped, not shrunk: lay the frame out at
+        // 1× and let DevTools paint it smaller (the Export dialog's thumbnails).
+        let loaded = render::load(app, &doc.html, doc.w, doc.h, 1.0).await?;
+        loaded.capture_clip(0.0, 0.0, doc.w, doc.h, scale.max(0.02)).await?
+    } else {
+        render::load(app, &doc.html, doc.w, doc.h, scale).await?.capture().await?
+    };
+    let png = if trim { trim_transparent(&png)? } else { png };
     encode_picture(&png, fmt, quality.unwrap_or(90))
+}
+
+/// Crops a PNG to the bounds of its visible pixels (alpha above zero). A fully transparent
+/// picture is returned unchanged.
+pub fn trim_transparent(png: &[u8]) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_err(|e| e.to_string())?.to_rgba8();
+    let (w, h) = img.dimensions();
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for (x, y, p) in img.enumerate_pixels() {
+        if p[3] > 0 {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+    }
+    if x0 > x1 || (x0 == 0 && y0 == 0 && x1 == w - 1 && y1 == h - 1) {
+        return Ok(png.to_vec());
+    }
+    let cut = image::imageops::crop_imm(&img, x0, y0, x1 - x0 + 1, y1 - y0 + 1).to_image();
+    let mut out = std::io::Cursor::new(Vec::new());
+    cut.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
 }
 
 /// Re-encodes a PNG as `fmt`.
@@ -298,6 +329,7 @@ fn print_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     // the swapped-in document and block its styles. The window has no capability (no commands).
     let blank = tauri::Url::parse("about:blank").map_err(|e| e.to_string())?;
     WebviewWindowBuilder::new(app, PRINT, WebviewUrl::External(blank))
+        .additional_browser_args(crate::BROWSER_ARGS)
         .title("Beryl print")
         .visible(false)
         .skip_taskbar(true)
@@ -691,7 +723,7 @@ pub async fn run(app: &AppHandle, req: ExportRequest) -> Result<ExportResult, St
     let mut report = SceneReport::default();
     for (id, name) in &frames {
         let bytes = match fmt {
-            f if f.is_picture() => picture(app, &req.project, &req.page, id, f, req.scale, req.width, req.quality).await?,
+            f if f.is_picture() => picture(app, &req.project, &req.page, id, f, req.scale, req.width, req.quality, req.trim.unwrap_or(false)).await?,
             Format::Svg => {
                 let (s, rep) = svg(app, &req.project, &req.page, id).await?;
                 report.vector += rep.vector;
@@ -774,7 +806,7 @@ pub async fn export_frames(app: AppHandle, req: ExportRequest) -> Result<ExportR
 #[tauri::command]
 #[specta::specta]
 pub async fn export_preview(app: AppHandle, project: String, page: String, frame: String, scale: f64) -> Result<Vec<u8>, String> {
-    picture(&app, &project, &page, &frame, Format::Png, Some(scale.clamp(0.1, 2.0)), None, None).await
+    picture(&app, &project, &page, &frame, Format::Png, Some(scale.clamp(0.1, 2.0)), None, None, false).await
 }
 
 /// Opens Explorer with the exported file selected.
@@ -799,6 +831,23 @@ pub use pptx_impl::pptx;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trim_crops_to_visible_pixels() {
+        let mut img = image::RgbaImage::new(10, 8);
+        img.put_pixel(3, 2, image::Rgba([255, 0, 0, 255]));
+        img.put_pixel(6, 5, image::Rgba([0, 0, 0, 40]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let out = trim_transparent(png.get_ref()).unwrap();
+        let cut = image::load_from_memory(&out).unwrap();
+        assert_eq!((cut.width(), cut.height()), (4, 4));
+        // Nothing visible: unchanged.
+        let empty = image::RgbaImage::new(5, 5);
+        let mut e = std::io::Cursor::new(Vec::new());
+        empty.write_to(&mut e, image::ImageFormat::Png).unwrap();
+        assert_eq!(trim_transparent(e.get_ref()).unwrap(), e.into_inner());
+    }
 
     #[test]
     fn names_and_formats() {
