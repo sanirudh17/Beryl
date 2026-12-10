@@ -2,8 +2,7 @@
 /**
  * Folders on the home screen (D-195): make and name one, file projects by dragging (pointer
  * events) or from a card's menu, a project dropped on another makes a folder of the two, the
- * crumb takes a project out, deleting a folder keeps its projects, search names the folder, and
- * the grid/list choice is kept.
+ * crumb takes a project out, deleting a folder keeps its projects, and search names the folder.
  */
 
 import { expect, type Locator, type Page, test } from '@playwright/test'
@@ -99,13 +98,13 @@ test('the card menu files a project, and deleting a folder keeps its projects', 
   await page.getByRole('textbox', { name: 'Search projects' }).fill('')
   // Delete the folder from its menu (a right-click opens it too).
   await folderCard(page, 'Client').click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: /Delete folder/ })).toContainText('Projects are kept')
+  await expect(page.getByRole('menuitem', { name: /Delete folder/ })).toContainText('Its projects are kept')
   await page.getByRole('menuitem', { name: /Delete folder/ }).click()
   await expect(folderCard(page, 'Client')).toHaveCount(0)
   await expect(card(page, 'Untitled project')).toBeVisible()
 })
 
-test('F2 renames a folder, and the list layout is kept', async ({ page }) => {
+test('F2 renames a folder', async ({ page }) => {
   await threeProjects(page)
   await newFolder(page, 'Drafts')
   await folderCard(page, 'Drafts').focus()
@@ -114,12 +113,25 @@ test('F2 renames a folder, and the list layout is kept', async ({ page }) => {
   await field.fill('Archive')
   await field.press('Enter')
   await expect(folderCard(page, 'Archive')).toBeVisible()
-  await page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'List' }).click()
-  await expect(page.locator('.home-list').first()).toBeVisible()
-  await page.reload()
-  await home(page).click()
-  await expect(page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'List' })).toBeChecked()
-  await page.evaluate(() => localStorage.removeItem('beryl.homeLayout'))
+})
+
+test('card menus fit their notes inside the popup', async ({ page }) => {
+  await threeProjects(page)
+  await card(page, 'Untitled project').hover()
+  await page.getByRole('button', { name: 'More for Untitled project', exact: true }).click()
+  const menu = page.getByRole('menu')
+  const row = page.getByRole('menuitem', { name: /Remove from this list/ })
+  await expect(row).toContainText('The folder stays on disk')
+  const m = await menu.boundingBox()
+  const r = await row.boundingBox()
+  if (!m || !r) throw new Error('menu not visible')
+  // The row, and so its highlight, sits inside the popup's padding.
+  expect(r.x).toBeGreaterThanOrEqual(m.x + 2)
+  expect(r.x + r.width).toBeLessThanOrEqual(m.x + m.width - 2)
+  const fits = await row.evaluate((el) =>
+    [...el.querySelectorAll('span')].every((s) => s.scrollWidth <= s.clientWidth + 1),
+  )
+  expect(fits).toBe(true)
 })
 
 test('a card with a picture drags too (the browser does not take the image)', async ({ page }) => {

@@ -1364,22 +1364,6 @@
   transform-origin: 50% 100%;
   transition: transform 240ms var(--ease);
 }
-/* The small folder in list rows. */
-.folder-art-sm .folder-back {
-  border-radius: 5px;
-}
-.folder-art-sm .folder-back::before {
-  border-radius: 4px 4px 0 0;
-  bottom: calc(100% - 3px);
-}
-.folder-art-sm .folder-sheet {
-  border-radius: 3px;
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--text) 10%, transparent);
-}
-.folder-art-sm .folder-front {
-  border-radius: 5px;
-  backdrop-filter: blur(4px);
-}
 :root[data-theme="dark"] .folder-front {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.1),
@@ -1433,19 +1417,6 @@
 .folder-card:focus-visible .folder-front {
   box-shadow: 0 0 0 2px var(--selection);
 }
-/* List rows. */
-.home-row {
-  position: relative;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-.home-row:hover,
-li:hover > .home-row {
-  background: var(--hover);
-}
-.home-hit:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--selection);
-}
 /* Drag to file. */
 .home[data-dragging] {
   cursor: grabbing;
@@ -1458,8 +1429,7 @@ li[data-dragged] > .home-card {
   pointer-events: none;
 }
 /* Held over another project: the pair will become a folder. */
-li[data-over] > .home-card:not(.folder-card) .home-thumb,
-li[data-over] > .home-row {
+li[data-over] > .home-card:not(.folder-card) .home-thumb {
   box-shadow: 0 0 0 2px var(--selection);
 }
 .home-crumb[data-over] {

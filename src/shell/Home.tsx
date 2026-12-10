@@ -16,7 +16,7 @@ import type { FolderItem, RecentItem } from '../doc/backend'
 import { inTauri } from '../state/settings'
 import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
-import { Button, cx, Segmented, Tip } from '../ui/kit'
+import { Button, cx, Tip } from '../ui/kit'
 import { type DropTarget, type ProjectDrag, useProjectDrag } from './homeDrag'
 
 const MIN = 60_000
@@ -40,11 +40,7 @@ export function ago(ts: number, now = Date.now()): string {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
-type Layout = 'grid' | 'list'
-const LAYOUT_KEY = 'beryl.homeLayout'
-
 interface HomeCtx {
-  layout: Layout
   folders: FolderItem[]
   drag: ProjectDrag | null
   startDrag: (p: RecentItem, e: React.PointerEvent<HTMLElement>) => void
@@ -97,21 +93,11 @@ function Thumb({ p, className, bare }: { p: RecentItem; className?: string; bare
 }
 
 /** A folder: a back panel with a tab, its newest projects as sheets, and a frosted front. */
-function FolderArt({
-  items,
-  over,
-  landed,
-  small,
-}: {
-  items: RecentItem[]
-  over?: boolean
-  landed?: boolean
-  small?: boolean
-}) {
+function FolderArt({ items, over, landed }: { items: RecentItem[]; over?: boolean; landed?: boolean }) {
   const sheets = items.slice(0, 3)
   return (
     <div
-      className={cx('folder-art relative aspect-[16/10]', small && 'folder-art-sm')}
+      className="folder-art relative aspect-[16/10]"
       data-over={over || undefined}
       data-landed={landed || undefined}
       data-count={sheets.length}
@@ -173,21 +159,27 @@ function RenameField({
   )
 }
 
+/** A menu row; `note` is a quiet second line under the label (what the action keeps), `hint` a shortcut. */
 function MenuRow({
   icon: Icon,
   children,
   hint,
+  note,
   onSelect,
 }: {
   icon: IconType
   children: ReactNode
   hint?: string
+  note?: string
   onSelect: () => void
 }) {
   return (
-    <Menu.Item onSelect={onSelect} className="menu-row">
-      <Icon size={16} className="text-ink-2" />
-      <span className="flex-1 whitespace-nowrap">{children}</span>
+    <Menu.Item onSelect={onSelect} className={cx('menu-row', note && 'menu-row-tall items-start')}>
+      <Icon size={16} className={cx('shrink-0 text-ink-2', note && 'mt-0.5')} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="whitespace-nowrap">{children}</span>
+        {note && <span className="t-secondary text-ink-3">{note}</span>}
+      </span>
       {hint && <span className="t-secondary shrink-0 pl-4 whitespace-nowrap text-ink-3">{hint}</span>}
     </Menu.Item>
   )
@@ -266,7 +258,7 @@ function ProjectMenuItems({ p }: { p: RecentItem }) {
         </>
       )}
       <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
-      <MenuRow icon={I.trash} hint="The folder stays on disk" onSelect={() => void forget(p.path)}>
+      <MenuRow icon={I.trash} note="The folder stays on disk" onSelect={() => void forget(p.path)}>
         Remove from this list
       </MenuRow>
     </>
@@ -285,7 +277,7 @@ function FolderMenuItems({ f }: { f: FolderItem }) {
         Rename
       </MenuRow>
       <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
-      <MenuRow icon={I.trash} hint="Projects are kept" onSelect={() => void deleteFolder(f.id)}>
+      <MenuRow icon={I.trash} note="Its projects are kept" onSelect={() => void deleteFolder(f.id)}>
         Delete folder
       </MenuRow>
     </>
@@ -311,7 +303,6 @@ function ProjectCard({ p, showPlace }: { p: RecentItem; showPlace: boolean }) {
   const { openProject, pin } = useWorkspace.getState()
   const [menu, setMenu] = useState(false)
   const over = h.drag?.over?.kind === 'project' && h.drag.over.path === p.path
-  const list = h.layout === 'list'
   return (
     <li
       className="group relative"
@@ -331,20 +322,13 @@ function ProjectCard({ p, showPlace }: { p: RecentItem; showPlace: boolean }) {
         }}
         aria-label={`Open ${p.name}`}
         title={p.path.startsWith('preview://') ? undefined : p.path}
-        className={cx(
-          'home-card w-full text-left disabled:cursor-default',
-          list ? 'home-row flex items-center gap-3.5 rounded-[10px] py-2 pr-28 pl-2' : 'block',
-        )}
+        className="home-card block w-full text-left disabled:cursor-default"
       >
-        <Thumb
-          p={p}
-          className={list ? 'aspect-[16/10] w-16 shrink-0 rounded-[6px]' : 'aspect-[16/10] rounded-[10px]'}
-        />
-        <div className={cx('min-w-0 flex-1', !list && 'px-0.5 pt-3.5')}>
+        <Thumb p={p} className="aspect-[16/10] rounded-[10px]" />
+        <div className="min-w-0 px-0.5 pt-3.5">
           <p
             className={cx(
-              'truncate font-medium tracking-[-0.01em]',
-              list ? 'text-[14px] leading-5' : 'text-[15px] leading-5',
+              'truncate text-[15px] leading-5 font-medium tracking-[-0.01em]',
               p.exists ? 'text-ink' : 'text-ink-3',
             )}
           >
@@ -357,8 +341,7 @@ function ProjectCard({ p, showPlace }: { p: RecentItem; showPlace: boolean }) {
       </button>
       <div
         className={cx(
-          'absolute flex gap-1 transition-opacity motion',
-          list ? 'top-1/2 right-2 -translate-y-1/2' : 'top-2 right-2',
+          'absolute top-2 right-2 flex gap-1 transition-opacity motion',
           p.pinned || menu ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
         )}
       >
@@ -389,28 +372,20 @@ function FolderCard({ f, items }: { f: FolderItem; items: RecentItem[] }) {
   const [menu, setMenu] = useState(false)
   const over = h.drag?.over?.kind === 'folder' && h.drag.over.id === f.id
   const renaming = h.renaming === f.id
-  const list = h.layout === 'list'
   const name = renaming ? (
     <RenameField
       initial={f.name}
-      className={list ? 'h-7 w-full px-1.5 text-[14px] font-medium' : 'h-7 w-full px-1.5 text-[15px] font-medium'}
+      className="h-7 w-full px-1.5 text-[15px] font-medium"
       onDone={(n) => {
         h.setRenaming(null)
         if (n?.trim() && n.trim() !== f.name) void renameFolder(f.id, n)
       }}
     />
   ) : (
-    <p
-      className={cx(
-        'truncate font-medium tracking-[-0.01em] text-ink',
-        list ? 'text-[14px] leading-5' : 'text-[15px] leading-5',
-      )}
-    >
-      {f.name}
-    </p>
+    <p className="truncate text-[15px] leading-5 font-medium tracking-[-0.01em] text-ink">{f.name}</p>
   )
   const meta = <p className="mt-1 truncate font-mono text-[11px] leading-4 text-ink-3">{folderMeta(items)}</p>
-  const art = <FolderArt items={items} over={over} landed={h.landed === f.id} small={list} />
+  const art = <FolderArt items={items} over={over} landed={h.landed === f.id} />
   const open = () => h.openFolder(f.id)
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === 'F2') {
@@ -420,58 +395,35 @@ function FolderCard({ f, items }: { f: FolderItem; items: RecentItem[] }) {
   }
   return (
     <li className="group relative" data-drop={`folder:${f.id}`} data-over={over || undefined}>
-      {list ? (
-        <div className="home-card home-row flex items-center gap-3.5 rounded-[10px] py-2 pr-28 pl-2">
-          <button
-            type="button"
-            onClick={open}
-            onKeyDown={keys}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              setMenu(true)
-            }}
-            aria-label={`Open folder ${f.name}, ${items.length} project${items.length === 1 ? '' : 's'}`}
-            className="home-hit absolute inset-0 rounded-[10px]"
-          />
-          <div className="pointer-events-none w-16 shrink-0">{art}</div>
-          <div className={cx('relative min-w-0 flex-1', !renaming && 'pointer-events-none')}>
+      <button
+        type="button"
+        onClick={open}
+        onKeyDown={keys}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenu(true)
+        }}
+        aria-label={`Open folder ${f.name}, ${items.length} project${items.length === 1 ? '' : 's'}`}
+        className="home-card folder-card block w-full text-left"
+      >
+        {art}
+        {!renaming && (
+          <div className="px-0.5 pt-3.5">
             {name}
             {meta}
           </div>
+        )}
+      </button>
+      {renaming && (
+        <div className="px-0.5 pt-3">
+          {name}
+          {meta}
         </div>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={open}
-            onKeyDown={keys}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              setMenu(true)
-            }}
-            aria-label={`Open folder ${f.name}, ${items.length} project${items.length === 1 ? '' : 's'}`}
-            className="home-card folder-card block w-full text-left"
-          >
-            {art}
-            {!renaming && (
-              <div className="px-0.5 pt-3.5">
-                {name}
-                {meta}
-              </div>
-            )}
-          </button>
-          {renaming && (
-            <div className="px-0.5 pt-3">
-              {name}
-              {meta}
-            </div>
-          )}
-        </>
       )}
+
       <div
         className={cx(
-          'absolute flex gap-1 transition-opacity motion',
-          list ? 'top-1/2 right-2 -translate-y-1/2' : 'top-3 right-3',
+          'absolute top-3 right-3 flex gap-1 transition-opacity motion',
           menu ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
         )}
       >
@@ -484,19 +436,7 @@ function FolderCard({ f, items }: { f: FolderItem; items: RecentItem[] }) {
 }
 
 function Grid({ children }: { children: ReactNode }) {
-  const { layout } = useHome()
-  return (
-    <ul
-      className={cx(
-        'home-grid',
-        layout === 'grid'
-          ? 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-6 gap-y-8'
-          : 'home-list flex flex-col gap-0.5',
-      )}
-    >
-      {children}
-    </ul>
-  )
+  return <ul className="home-grid grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-6 gap-y-8">{children}</ul>
 }
 
 function Section({ title, children, count }: { title: string; children: ReactNode; count: number }) {
@@ -539,13 +479,6 @@ export function Home() {
   const [inside, setInside] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [landed, setLanded] = useState<string | null>(null)
-  const [layout, setLayoutState] = useState<Layout>(() =>
-    localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'grid',
-  )
-  const setLayout = (l: Layout) => {
-    setLayoutState(l)
-    localStorage.setItem(LAYOUT_KEY, l)
-  }
   const folder = inside ? (folders.find((f) => f.id === inside) ?? null) : null
   // A folder deleted (here or by an agent) while open: back to the top.
   useEffect(() => {
@@ -600,7 +533,6 @@ export function Home() {
   }, [inside, renaming])
 
   const ctx: HomeCtx = {
-    layout,
     folders,
     drag,
     startDrag: (p, e) => onPointerDown(p, e),
@@ -687,20 +619,6 @@ export function Home() {
                   className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
                 />
               </label>
-            )}
-            {recent.length > 0 && (
-              <div className="mr-1">
-                <Segmented
-                  label="Layout"
-                  size="sm"
-                  value={layout}
-                  onChange={setLayout}
-                  options={[
-                    { value: 'grid', label: '', icon: I.grid, title: 'Grid' },
-                    { value: 'list', label: '', icon: I.list, title: 'List' },
-                  ]}
-                />
-              </div>
             )}
             {inTauri && !folder && (
               <Button variant="ghost" onClick={() => void pickFolder()}>

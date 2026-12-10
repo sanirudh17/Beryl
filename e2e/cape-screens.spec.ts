@@ -126,11 +126,10 @@ for (const [theme, material] of COMBOS) {
     await page.screenshot({ path: `docs/screens/16-cape/folders-drop-${theme}-${material}.png` })
     await page.keyboard.press('Escape')
     await page.mouse.up()
-    // The list layout.
-    await page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'List' }).click()
-    await page.mouse.move(5, 5)
-    await page.waitForTimeout(400)
-    await page.screenshot({ path: `docs/screens/16-cape/folders-list-${theme}-${material}.png` })
-    await page.evaluate(() => localStorage.removeItem('beryl.homeLayout'))
+    // A card's menu: notes sit under their labels, inside the popup.
+    await page.getByRole('button', { name: 'Open Harbor', exact: true }).click({ button: 'right' })
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: `docs/screens/16-cape/folders-menu-${theme}-${material}.png` })
+    await page.keyboard.press('Escape')
   })
 }

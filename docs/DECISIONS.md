@@ -767,9 +767,8 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
 - **Controls:**
   - New folder sits beside New project; inside a folder, New project files the new project there.
   - Rename from the menu, with F2 on a focused folder, or by double-clicking the folder's name in the breadcrumb. The spec's double-click on the card's name was dropped, because a click on the card already opens the folder.
-  - Delete folder says "Projects are kept".
+  - Delete folder notes "Its projects are kept". Notes like this sit on a second line under the menu label, not beside it: beside it, "The folder stays on disk" ran past the popup's edge and so did the row's highlight (reported in use).
   - Escape inside a folder goes back up.
-  - A Grid/List switch, kept per machine.
   - Search covers projects inside folders and names the folder under each ("Client · Opened …"); matching folders show too.
   - Pinned projects show at the top level wherever they are filed.
 - **Agents:**
@@ -777,4 +776,5 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
   - `new_project` takes `folder`.
   - The new `file_project(project, folder)` files a project by id or path in a folder by name (made if missing), or takes it out with `null`.
   - Errors name the project or folder that wasn't found. The home screen refreshes when an agent files a project (app command `projects`).
-- Checked by `appdb` unit tests, `e2e/home-folders.spec.ts`, and over MCP against the running app. Screens: `docs/screens/16-cape/folders-*`.
+- **No Grid/List switch.** It shipped briefly. In use it crowded the header for little gain, so the cards are the only layout (the user's call).
+- Checked by `appdb` unit tests, `e2e/home-folders.spec.ts` (including a check that menu rows fit their popup), and over MCP against the running app. Screens: `docs/screens/16-cape/folders-*`.
