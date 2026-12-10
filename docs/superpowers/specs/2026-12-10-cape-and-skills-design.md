@@ -1,6 +1,6 @@
 # Cape study and design skills: design
 
-Date: 2026-12-10. Status: waiting for the user's review.
+Date: 2026-12-10. Status: approved by the user on 2026-12-10, with the amendments below folded in.
 
 Sources:
 - The Cape demo video (`wcn6rALUzSHDPZxb.mp4`), studied frame by frame, and the user's screenshot.
@@ -31,10 +31,13 @@ Today the tabs use HTML5 drag-and-drop (`TitleBar.tsx`). On Windows, Tauri's fil
 
 A small mark sits before the tab's name whenever an agent turn is running for that tab's project, using the per-project `running` count that Home already reads.
 
-- It is three tiny dots in the agent's colour, shimmering in sequence over 1.2 s. It is not a pulsing halo.
+- **Monochrome (user, 2026-12-10).** Three tiny dots in the theme's own inks, never the agent's brand colour.
+  - A light sweeps across them in sequence over 1.2 s, from `ink-3` to `ink` and back, so it reads as quiet silver on dark and graphite on light.
+  - It must be noticeable at a glance but never loud: no colour, no halo, no pulse.
 - The tooltip names the agent and what it is doing.
-- Reduced motion shows the dots still.
+- Reduced motion shows the dots still, at `ink-2`.
 - It is gone as soon as the turn ends.
+- Designed with the bundled Impeccable and taste-skill guidance (the user asked for both).
 
 ## 3. Tools at the bottom, with a setting
 
@@ -44,6 +47,12 @@ There is a new setting under Settings › Appearance: **Tools: Bottom (default) 
   - A floating pill, centred on the canvas, 12 px above its lower edge. It is glass or solid to match the appearance.
   - It has the same tools as the rail, in groups with hairline dividers: Move, Hand | Frame, Rectangle, Ellipse, Pen, Text | Comment, Select area.
   - Tooltips open upwards, with the shortcut.
+- **The bottom-right cluster comes first (user, 2026-12-10).** The canvas already has things at the bottom: the cluster of Tasks/Activity, History and the Minimap toggle; the zoom control; and the minimap preview, which opens above them. None of them may be covered, clipped or pushed out of place.
+  - The pill and the cluster share one bottom bar layout: the pill is centred in the space left of the cluster, with at least 12 px between them.
+  - The minimap preview keeps its place above the cluster. It stays clear of the pill because the pill never reaches the cluster's column.
+  - With the agent dock at the bottom, everything sits above the dock, as the cluster does now.
+  - Checked at 100/125/150/200% scaling, at narrow and wide windows, and with the minimap open, in all four appearances.
+- Designed with the bundled Impeccable and taste-skill guidance.
 - **Layout around it:**
   - The zoom and history cluster stays bottom-right.
   - If the canvas gets narrow enough that the pill would touch that cluster, the pill moves left so it stays clear. Below 640 px of canvas, it drops the group labels and dividers so it stays compact.
@@ -104,6 +113,21 @@ There is a new setting under Settings › Appearance: **Canvas: Framed (default)
 - Fit and zoom-to-selection fit frames into the area between the panels, not under them.
 - **Minimap:** while panning, a minimap fades in at the bottom right and fades out 1.5 s after panning stops. This applies in either mode. Its existing toggle still pins it on.
 - **Framed:** the current layout.
+
+## 6b. Floating agent dock: minimize (user, 2026-12-10)
+
+The floating dock gets a visible **Minimize** button in its header, next to Close. Today the only way to shrink it is "Collapse to a bubble", hidden in the layout menu.
+
+- **Minimized**, the dock shrinks in place to a compact pill about 240 × 40 px, anchored where its header was. The pill shows:
+  - the agent mark;
+  - the chat's title, cut short;
+  - the monochrome working dots (§2) while a turn runs;
+  - a Restore button.
+- Clicking the pill, Restore or Ctrl+J brings the full dock back at the same place and size. The pill can still be dragged.
+- The pill always stays visible. It is not closed, and it never moves to the edge.
+- The state persists as `dock.minimized`. Docked modes ignore it.
+- "Collapse to a bubble" stays in the menu for people who use it.
+- Shrinking and restoring animate the height in 180 ms (ease-out). Reduced motion swaps them instantly.
 
 ## 7. Design skills
 
@@ -183,6 +207,7 @@ Each skill keeps its text unchanged and gets a `BERYL.md` preface that maps its 
 4. Skills: extract-taste, new skills, `pick_skills`, ban list and polish loop.
 5. Shaders.
 6. Full-screen canvas.
+7. Floating dock minimize (small, may be done alongside 2).
 
 Each milestone ends with the same steps:
 - unit tests for what can be tested without the UI (folder table, `pick_skills` ranking, GLSL checks, the new lint rules);
