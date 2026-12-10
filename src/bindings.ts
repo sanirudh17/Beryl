@@ -284,6 +284,11 @@ export const commands = {
 	/**  Discover live models for one agent or all installed agents. */
 	agentsModels: (agentId: string | null, force: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<AgentModels_Serialize[]>("agents_models", { agentId, force }, options),
 	agentSend: (req: AgentTurnRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AgentTurnAck>("agent_send", { req }, options),
+	/**
+	 *  Starts the agent ahead of the first message (the dock's message box got focus), so the
+	 *  message skips the start-up. Returns whether one was started.
+	 */
+	agentPrewarm: (agentId: string, projectDir: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_prewarm", { agentId, projectDir }, options),
 	agentCancel: (turnId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_cancel", { turnId }, options),
 	/**  Answers a permission card: the option the user chose, or none to decline. */
 	agentPermission: (turnId: string, requestId: string, optionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_permission", { turnId, requestId, optionId }, options),

@@ -948,6 +948,20 @@ async function drain(threadId: string) {
 let listenerStarted = false
 
 /** Subscribes once to `agent-turn-event` from the Rust agent harness. */
+const warmedAt = new Map<string, number>()
+
+/** Starts the agent before the first message (the message box got focus), so sending skips
+ *  its seconds-long start-up. Asked at most once a minute per agent and folder. */
+export function prewarmAgent(agentId: string) {
+  if (!inTauri) return
+  const dir = useDoc.getState().project?.path ?? null
+  const key = `${agentId}|${dir ?? ''}`
+  const now = Date.now()
+  if (now - (warmedAt.get(key) ?? 0) < 60_000) return
+  warmedAt.set(key, now)
+  void commands.agentPrewarm(agentId, dir).catch(() => warmedAt.delete(key))
+}
+
 export function ensureAgentSessionListener() {
   if (listenerStarted || !inTauri) return
   listenerStarted = true

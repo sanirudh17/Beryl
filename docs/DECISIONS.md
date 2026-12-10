@@ -601,3 +601,15 @@ A review of `handoff/agent-3` (Step 9) found the permission model and joining br
   - **NOTICE** now credits Gui (Apache-2.0), whose patterns Beryl follows without copying code.
   - **Release procedure:** written step by step in `docs/RELEASE.md`. The build, the GitHub release and the registry publish wait for the user.
 - **Proof:** in the desktop app, Check for updates reaches the feed and, with no release published yet, shows the plain message within a second. The About screen shows 0.1.0, read from `package.json`.
+
+## D-180 — Kept ACP agents: started ahead, reused between messages (2026-12-10)
+
+Every dock message used to start its agent from scratch: spawn, `initialize`, `session/new`. That took about 6.5 s with OpenCode before the prompt was even sent. Now the agent process and its session are kept (`WarmAcp` in `harness/manager.rs`), as Synara does with its long-lived agent sessions:
+
+- **Ahead of the first message.** Focusing the dock's message box calls `agent_prewarm`, which starts the agent and opens an unused session in the background, at most once a minute per agent and folder.
+- **Between messages.** A turn that ends normally hands its process and session back instead of killing them. The chat's next message goes straight to `session/prompt`; model, effort and mode are still applied each turn.
+- **Taking one.** The chat's own session comes first, then an unused one for a new chat, then any kept agent for the same agent, program and folder (that one opens a session but skips the start-up).
+- **Limits.** At most 2 are kept, each for 10 minutes; dropping one ends its process (kill-on-close job, `kill_on_drop`). Cancelled or failed turns are never kept.
+- **The MCP token** stays with the kept agent and is revoked when it goes; a turn's review-verdict state is cleared at turn end (`Mcp::end_turn`).
+
+Measured in the app with OpenCode: the prompt left 36 ms after Enter (was about 6.5 s), and a reply took about 2 s in all. A later turn on the kept session used Beryl's MCP tools correctly.

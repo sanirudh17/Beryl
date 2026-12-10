@@ -184,6 +184,10 @@ pub struct AgentManager {
     turns: Mutex<HashMap<String, Arc<TurnHandle>>>,
     running: std::sync::atomic::AtomicU32,
     queued: std::sync::atomic::AtomicU32,
+    /// Started agents waiting for their next message.
+    warm: Mutex<Vec<WarmAcp>>,
+    /// Agents being started ahead of a message, by key, so one is started at a time.
+    warming: Mutex<std::collections::HashSet<String>>,
 }
 
 impl Default for AgentManager {
@@ -200,7 +204,176 @@ impl AgentManager {
             turns: Mutex::new(HashMap::new()),
             running: std::sync::atomic::AtomicU32::new(0),
             queued: std::sync::atomic::AtomicU32::new(0),
+            warm: Mutex::new(Vec::new()),
+            warming: Mutex::new(std::collections::HashSet::new()),
         }
+    }
+
+    /// Takes a kept agent for this key: the chat's own session first, then an unused one for a
+    /// new chat, then any (it opens a session, but skips starting the agent).
+    fn take_warm(&self, key: &str, resume: Option<&str>) -> Option<WarmAcp> {
+        let mut pool = self.warm.lock().unwrap_or_else(|e| e.into_inner());
+        pool.retain_mut(|w| {
+            w.idle_since.elapsed() < WARM_IDLE && matches!(w.child.try_wait(), Ok(None))
+        });
+        let at = |f: &dyn Fn(&WarmAcp) -> bool| pool.iter().position(|w| w.key == key && f(w));
+        let i = resume
+            .and_then(|r| at(&|w| w.session_id == r))
+            .or_else(|| resume.is_none().then(|| at(&|w| w.fresh)).flatten())
+            .or_else(|| at(&|_| true))?;
+        Some(pool.swap_remove(i))
+    }
+
+    /// Keeps a started agent for a while; the oldest goes past `WARM_MAX`.
+    fn put_warm(self: &Arc<Self>, w: WarmAcp) {
+        let mut pool = self.warm.lock().unwrap_or_else(|e| e.into_inner());
+        pool.push(w);
+        while pool.len() > WARM_MAX {
+            let oldest = (0..pool.len())
+                .min_by_key(|&i| pool[i].idle_since)
+                .unwrap_or(0);
+            pool.swap_remove(oldest);
+        }
+        drop(pool);
+        // Ended agents go once they have waited too long (dropping one ends its process).
+        let me = Arc::downgrade(self);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(WARM_IDLE + std::time::Duration::from_secs(1)).await;
+            if let Some(me) = me.upgrade() {
+                me.warm
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .retain(|w| w.idle_since.elapsed() < WARM_IDLE);
+            }
+        });
+    }
+
+    /// Starts an agent and opens a session before the first message (the dock calls this when
+    /// the message box gets focus), so that message goes straight to the prompt.
+    pub async fn prewarm(
+        self: Arc<Self>,
+        app: AppHandle,
+        agent_id: String,
+        project_dir: Option<String>,
+    ) -> Result<bool, String> {
+        let Some(exe_path) = agents::detect()
+            .into_iter()
+            .find(|a| a.id == agent_id)
+            .and_then(|a| a.path)
+        else {
+            return Ok(false);
+        };
+        let cwd = project_dir
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        let Some((program, args)) = super::acp::launch(&app, &agent_id, &exe_path) else {
+            return Ok(false);
+        };
+        let key = warm_key(&agent_id, &program, &args, &cwd);
+        let ready = self
+            .warm
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|w| w.key == key && w.fresh);
+        if ready
+            || !self
+                .warming
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key.clone())
+        {
+            return Ok(false);
+        }
+        let started = std::time::Instant::now();
+        let out = self.start_warm(&app, &agent_id, key.clone(), program, args, &cwd).await;
+        self.warming
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
+        match out {
+            Ok(w) => {
+                tracing::info!(agent = %agent_id, ms = started.elapsed().as_millis() as u64, "agent started ahead of the message");
+                self.put_warm(w);
+                Ok(true)
+            }
+            Err(e) => {
+                tracing::info!(agent = %agent_id, error = %e, "could not start the agent ahead");
+                Ok(false)
+            }
+        }
+    }
+
+    async fn start_warm(
+        &self,
+        app: &AppHandle,
+        agent_id: &str,
+        key: String,
+        program: String,
+        args: Vec<String>,
+        cwd: &std::path::Path,
+    ) -> Result<WarmAcp, String> {
+        let bytes: [u8; 6] = rand::rng().random();
+        let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let mcp = new_injection(app, agent_id, &id);
+        let guard = guard_for(app, mcp.as_ref());
+        let spec = adapters::acp_spec(program, args, None, None, "");
+        let handle = Arc::new(TurnHandle::new());
+        let (child, mut stdin, mut lines) = spawn_acp(&spec, cwd, &handle)?;
+        let turn = AcpTurn {
+            access: "auto-edits",
+            allowed: &[],
+            images: &[],
+            resume: None,
+        };
+        let emit = |_: AgentTurnEvent| {};
+        let mut rpc = Rpc {
+            lines: &mut lines,
+            stdin: &mut stdin,
+            turn: &turn,
+            turn_id: "warm",
+            handle: &handle,
+            emit: &emit,
+            next: 1,
+            allowed_now: Vec::new(),
+        };
+        let init = initialize(&mut rpc).await?;
+        let http = init
+            .pointer("/agentCapabilities/mcpCapabilities/http")
+            .and_then(Value::as_bool)
+            == Some(true);
+        let res = rpc
+            .call(
+                "session/new",
+                json!({ "cwd": cwd.display().to_string(), "mcpServers": mcp_servers(mcp.as_ref(), http)? }),
+                false,
+            )
+            .await?;
+        let session = ok_result(res)?;
+        let session_id = session
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or("ACP session/new returned no sessionId")?
+            .to_owned();
+        let next = rpc.next;
+        let job = handle.job.lock().unwrap_or_else(|e| e.into_inner()).take();
+        Ok(WarmAcp {
+            key,
+            child,
+            stdin,
+            lines,
+            next,
+            init,
+            session_id,
+            session,
+            fresh: true,
+            mcp,
+            guard,
+            job,
+            idle_since: std::time::Instant::now(),
+        })
     }
 
     pub fn status(&self) -> AgentManagerStatus {
@@ -367,23 +540,6 @@ impl AgentManager {
         self.running
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
 
-        let mcp_inj = {
-            let mcp = app.state::<Arc<Mcp>>();
-            let client_name = format!("{}-{}", req.agent_id, &turn_id[..6]);
-            mcp.url().map(|url| McpInjection {
-                url,
-                bearer_token: mcp.session_token(&client_name),
-                client_name,
-            })
-        };
-        // The turn's token stops working however the turn ends.
-        let _session = mcp_inj.as_ref().map(|m| {
-            SessionGuard(
-                app.state::<Arc<Mcp>>().inner().clone(),
-                m.client_name.clone(),
-            )
-        });
-
         let cwd = req
             .project_dir
             .as_deref()
@@ -396,6 +552,22 @@ impl AgentManager {
         let acp_launch = (req.protocol.as_deref() != Some("direct"))
             .then(|| super::acp::launch(&app, &req.agent_id, &exe_path))
             .flatten();
+        // A kept agent (pre-started, or left from this chat's last turn) skips the start-up.
+        let key = acp_launch
+            .as_ref()
+            .map(|(program, args)| warm_key(&req.agent_id, program, args, &cwd));
+        let mut warm = key
+            .as_deref()
+            .and_then(|k| self.take_warm(k, req.resume_id.as_deref()));
+        // The turn's token stops working however the turn ends, unless the agent is kept.
+        let (mcp_inj, guard) = match warm.as_mut() {
+            Some(w) => (w.mcp.clone(), w.guard.take()),
+            None => {
+                let inj = new_injection(&app, &req.agent_id, &turn_id);
+                let guard = guard_for(&app, inj.as_ref());
+                (inj, guard)
+            }
+        };
         let protocol = if acp_launch.is_some() || req.agent_id == "antigravity" {
             "acp"
         } else {
@@ -446,7 +618,12 @@ impl AgentManager {
                 images: &images,
                 resume: req.resume_id.as_deref(),
             };
-            run_acp_turn(
+            let keep = key.map(|key| Keep {
+                key,
+                mcp: mcp_inj.clone(),
+                guard,
+            });
+            match run_acp_turn(
                 &spec,
                 &cwd,
                 mcp_inj.as_ref(),
@@ -454,9 +631,22 @@ impl AgentManager {
                 &turn_id,
                 &handle,
                 &emit,
+                warm,
+                keep,
             )
             .await
+            {
+                Ok(Some(kept)) if !handle.is_cancelled() => {
+                    if let Some(m) = &kept.mcp {
+                        app.state::<Arc<Mcp>>().end_turn(&m.client_name);
+                    }
+                    self.put_warm(kept);
+                    Ok(())
+                }
+                other => other.map(|_| ()),
+            }
         } else {
+            drop(guard);
             run_direct_turn(&spec, &cwd, &turn_id, &handle, &emit).await
         };
 
@@ -600,6 +790,7 @@ struct AcpTurn<'a> {
 /// `authenticate` when the agent asks for it, `session/load` or `session/new` with Beryl's MCP
 /// server (HTTP if the agent takes it, else the stdio shim), the model, effort and access mode
 /// as session settings, then `session/prompt` with text and images.
+#[allow(clippy::too_many_arguments)]
 async fn run_acp_turn(
     spec: &adapters::LaunchSpec,
     cwd: &std::path::Path,
@@ -608,18 +799,23 @@ async fn run_acp_turn(
     turn_id: &str,
     handle: &Arc<TurnHandle>,
     emit: &impl Fn(AgentTurnEvent),
-) -> Result<(), String> {
-    let mut cmd = adapters::configure_command(spec, cwd)?;
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("failed to start ACP agent: {e}"))?;
-    attach_job(&child, handle);
-
-    let mut stdin = child.stdin.take().ok_or("ACP stdin unavailable")?;
-    let mut lines = BufReader::new(child.stdout.take().ok_or("ACP stdout unavailable")?).lines();
+    warm: Option<WarmAcp>,
+    keep: Option<Keep>,
+) -> Result<Option<WarmAcp>, String> {
+    let (mut child, mut stdin, mut lines, next, init, ready) = match warm {
+        Some(w) => {
+            if let Some(job) = &w.job {
+                *handle.job.lock().unwrap_or_else(|e| e.into_inner()) = Some(job.clone());
+            }
+            let ready = (w.session_id, w.session, w.fresh);
+            (w.child, w.stdin, w.lines, w.next, Some(w.init), Some(ready))
+        }
+        None => {
+            let (child, stdin, lines) = spawn_acp(spec, cwd, handle)?;
+            (child, stdin, lines, 1, None, None)
+        }
+    };
+    drain(&mut lines).await;
     let mut rpc = Rpc {
         lines: &mut lines,
         stdin: &mut stdin,
@@ -627,22 +823,14 @@ async fn run_acp_turn(
         turn_id,
         handle,
         emit,
-        next: 1,
+        next,
         allowed_now: Vec::new(),
     };
 
-    let init = rpc
-        .call(
-            "initialize",
-            json!({
-                "protocolVersion": 1,
-                "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
-                "clientInfo": { "name": "beryl", "version": env!("CARGO_PKG_VERSION") }
-            }),
-            false,
-        )
-        .await?;
-    let init = ok_result(init)?;
+    let init = match init {
+        Some(init) => init,
+        None => initialize(&mut rpc).await?,
+    };
     let caps = init
         .get("agentCapabilities")
         .cloned()
@@ -657,29 +845,19 @@ async fn run_acp_turn(
         == Some(true);
     let can_load = caps.get("loadSession").and_then(Value::as_bool) == Some(true);
 
-    let mcp_servers = match mcp {
-        Some(m) if http => json!([{
-            "type": "http",
-            "name": "beryl",
-            "url": m.url,
-            "headers": [{ "name": "Authorization", "value": format!("Bearer {}", m.bearer_token) }]
-        }]),
-        Some(m) => {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            json!([{
-                "name": "beryl",
-                "command": exe.display().to_string(),
-                "args": ["mcp", "--client", m.client_name],
-                "env": []
-            }])
-        }
-        None => json!([]),
-    };
+    let mcp_servers = mcp_servers(mcp, http)?;
 
-    // Resume the thread's session when the agent can load it; its replayed history stays quiet.
+    // A kept session serves the same chat again, or (unused) a new one.
     let mut session_id = None;
     let mut session = Value::Null;
-    if let (Some(sid), true) = (turn.resume, can_load) {
+    if let Some((sid, sess, fresh)) = ready
+        && ((fresh && turn.resume.is_none()) || turn.resume == Some(sid.as_str()))
+    {
+        session_id = Some(sid);
+        session = sess;
+    }
+    // Resume the thread's session when the agent can load it; its replayed history stays quiet.
+    if let (None, Some(sid), true) = (&session_id, turn.resume, can_load) {
         let res = rpc
             .call(
                 "session/load",
@@ -806,8 +984,157 @@ async fn run_acp_turn(
             false,
         )
         .await?;
-    let _ = child.kill().await;
-    ok_result(res).map(|_| ())
+    let next = rpc.next;
+    ok_result(res)?;
+    // Keep the agent and its session for this chat's next message.
+    match keep {
+        Some(k) => Ok(Some(WarmAcp {
+            key: k.key,
+            child,
+            stdin,
+            lines,
+            next,
+            init,
+            session_id,
+            session,
+            fresh: false,
+            mcp: k.mcp,
+            guard: k.guard,
+            job: handle.job.lock().unwrap_or_else(|e| e.into_inner()).take(),
+            idle_since: std::time::Instant::now(),
+        })),
+        None => {
+            let _ = child.kill().await;
+            Ok(None)
+        }
+    }
+}
+
+/// How long a kept agent waits for the next message, and how many are kept at once.
+const WARM_IDLE: std::time::Duration = std::time::Duration::from_secs(600);
+const WARM_MAX: usize = 2;
+
+/// A started ACP agent kept between turns: its process, its `initialize` answer and one session.
+/// Starting an agent costs seconds (`initialize`, then `session/new`); a kept one answers at once.
+pub(crate) struct WarmAcp {
+    key: String,
+    child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    next: i64,
+    init: Value,
+    session_id: String,
+    session: Value,
+    /// No message has used the session yet: it is ready for a new chat.
+    fresh: bool,
+    mcp: Option<McpInjection>,
+    guard: Option<SessionGuard>,
+    job: Option<Arc<ProcessJob>>,
+    idle_since: std::time::Instant,
+}
+
+/// What a turn needs to hand its agent back to the pool.
+struct Keep {
+    key: String,
+    mcp: Option<McpInjection>,
+    guard: Option<SessionGuard>,
+}
+
+/// Same agent, same program, same folder: the same kept agent serves.
+fn warm_key(agent: &str, program: &str, args: &[String], cwd: &std::path::Path) -> String {
+    format!("{agent}|{program}|{}|{}", args.join(" "), cwd.display())
+}
+
+/// A turn's MCP client name and token (`<agent>-<6 hex>`).
+fn new_injection(app: &AppHandle, agent_id: &str, turn_id: &str) -> Option<McpInjection> {
+    let mcp = app.state::<Arc<Mcp>>();
+    let client_name = format!("{agent_id}-{}", &turn_id[..6]);
+    mcp.url().map(|url| McpInjection {
+        url,
+        bearer_token: mcp.session_token(&client_name),
+        client_name,
+    })
+}
+
+fn guard_for(app: &AppHandle, inj: Option<&McpInjection>) -> Option<SessionGuard> {
+    inj.map(|m| {
+        SessionGuard(
+            app.state::<Arc<Mcp>>().inner().clone(),
+            m.client_name.clone(),
+        )
+    })
+}
+
+/// Starts an ACP agent with piped stdio, inside the turn's kill-on-close job.
+#[allow(clippy::type_complexity)]
+fn spawn_acp(
+    spec: &adapters::LaunchSpec,
+    cwd: &std::path::Path,
+    handle: &Arc<TurnHandle>,
+) -> Result<
+    (
+        tokio::process::Child,
+        tokio::process::ChildStdin,
+        tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    ),
+    String,
+> {
+    let mut cmd = adapters::configure_command(spec, cwd)?;
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to start ACP agent: {e}"))?;
+    attach_job(&child, handle);
+    let stdin = child.stdin.take().ok_or("ACP stdin unavailable")?;
+    let lines = BufReader::new(child.stdout.take().ok_or("ACP stdout unavailable")?).lines();
+    Ok((child, stdin, lines))
+}
+
+/// Drops what a kept agent printed while it waited (late updates of the last turn).
+async fn drain(lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>) {
+    while let Ok(Ok(Some(_))) =
+        tokio::time::timeout(std::time::Duration::from_millis(2), lines.next_line()).await
+    {}
+}
+
+async fn initialize<E: Fn(AgentTurnEvent)>(rpc: &mut Rpc<'_, '_, E>) -> Result<Value, String> {
+    let init = rpc
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
+                "clientInfo": { "name": "beryl", "version": env!("CARGO_PKG_VERSION") }
+            }),
+            false,
+        )
+        .await?;
+    ok_result(init)
+}
+
+/// Beryl's MCP server for `session/new`: HTTP if the agent takes it, else the stdio shim.
+fn mcp_servers(mcp: Option<&McpInjection>, http: bool) -> Result<Value, String> {
+    Ok(match mcp {
+        Some(m) if http => json!([{
+            "type": "http",
+            "name": "beryl",
+            "url": m.url,
+            "headers": [{ "name": "Authorization", "value": format!("Bearer {}", m.bearer_token) }]
+        }]),
+        Some(m) => {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            json!([{
+                "name": "beryl",
+                "command": exe.display().to_string(),
+                "args": ["mcp", "--client", m.client_name],
+                "env": []
+            }])
+        }
+        None => json!([]),
+    })
 }
 
 fn ok_result(v: Value) -> Result<Value, String> {

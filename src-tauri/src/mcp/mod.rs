@@ -218,6 +218,12 @@ impl Mcp {
         t
     }
 
+    /// A turn ended but its agent is kept for the next message: the token stays, the turn's
+    /// own state goes.
+    pub fn end_turn(&self, client: &str) {
+        lock(&self.verdict_owed).remove(client);
+    }
+
     /// Revokes a turn's token when the turn ends.
     pub fn end_session(&self, client: &str) {
         if lock(&self.sessions).remove(client) {

@@ -22,6 +22,20 @@ pub fn agent_send(
     mgr.start_turn(app, req)
 }
 
+/// Starts the agent ahead of the first message (the dock's message box got focus), so the
+/// message skips the start-up. Returns whether one was started.
+#[tauri::command]
+#[specta::specta]
+pub async fn agent_prewarm(
+    app: AppHandle,
+    mgr: tauri::State<'_, Arc<AgentManager>>,
+    agent_id: String,
+    project_dir: Option<String>,
+) -> Result<bool, String> {
+    let mgr = mgr.inner().clone();
+    mgr.prewarm(app, agent_id, project_dir).await
+}
+
 /// Answers a permission card: the option the user chose, or none to decline.
 #[tauri::command]
 #[specta::specta]

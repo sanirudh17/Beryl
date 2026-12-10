@@ -18,6 +18,7 @@ import {
   type DockMessage,
   ensureAgentSessionListener,
   type PermissionRequest,
+  prewarmAgent,
   useAgentSession,
   useThread,
 } from '../agents/session'
@@ -738,6 +739,9 @@ function Composer() {
           if (files.length === 0) return
           e.preventDefault()
           void addFiles(files)
+        }}
+        onFocus={() => {
+          if (currentAgent) prewarmAgent(currentAgent.id)
         }}
         aria-label="Message the agent"
         placeholder={
