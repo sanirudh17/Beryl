@@ -602,7 +602,7 @@ A review of `handoff/agent-3` (Step 9) found the permission model and joining br
   - **Release procedure:** written step by step in `docs/RELEASE.md`. The build, the GitHub release and the registry publish wait for the user.
 - **Proof:** in the desktop app, Check for updates reaches the feed and, with no release published yet, shows the plain message within a second. The About screen shows 0.1.0, read from `package.json`.
 
-## D-180 — Kept ACP agents: started ahead, reused between messages (2026-12-10)
+## D-181 — Kept ACP agents: started ahead, reused between messages (2026-12-10)
 
 Every dock message used to start its agent from scratch: spawn, `initialize`, `session/new`. That took about 6.5 s with OpenCode before the prompt was even sent. Now the agent process and its session are kept (`WarmAcp` in `harness/manager.rs`), as Synara does with its long-lived agent sessions:
 
