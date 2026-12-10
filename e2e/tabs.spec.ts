@@ -108,3 +108,14 @@ test('after Ctrl+Shift+PageUp the highlight follows the moved tab', async ({ pag
   await page.waitForTimeout(400)
   expect(await highlightOnActive(page)).toBe('ok')
 })
+
+test('dropped just over half a neighbour, a tab takes its place and stays', async ({ page }) => {
+  await threeTabs(page)
+  const before = await titles(page)
+  const a = await tabs(page).nth(0).boundingBox()
+  const b = await tabs(page).nth(1).boundingBox()
+  if (!a || !b) throw new Error('tabs not visible')
+  // The leading edge goes a little past the neighbour's middle.
+  await dragTab(page, 0, b.x + b.width / 2 - (a.x + a.width) + 6)
+  await expect.poll(() => titles(page)).toEqual([before[1], before[0], before[2]])
+})

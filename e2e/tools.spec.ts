@@ -80,3 +80,19 @@ test('with the agent docked at the bottom the pill stays above it', async ({ pag
   const dock = await page.getByRole('region', { name: 'Agent' }).boundingBox()
   expect((tools?.y ?? 0) + (tools?.height ?? 0)).toBeLessThanOrEqual(dock?.y ?? 0)
 })
+
+test('with the pen on, the tools, the zoom cluster and the panels still take clicks', async ({ page }) => {
+  await open(page)
+  const bar = page.getByRole('toolbar', { name: 'Tools' })
+  await bar.getByRole('button', { name: /^Pen/ }).click()
+  await expect(page.getByRole('application', { name: 'Pen' })).toBeVisible()
+  // A real click at the button's place: the pen's layer must not be the one under it.
+  const select = bar.getByRole('button', { name: /^Move/ })
+  await select.click({ trial: true })
+  await select.click()
+  await expect(page.getByRole('application', { name: 'Pen' })).toHaveCount(0)
+  await bar.getByRole('button', { name: /^Pen/ }).click()
+  await page.getByRole('button', { name: /^Zoom \d+%/ }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('treeitem', { name: /Home — Desktop/ }).click()
+})

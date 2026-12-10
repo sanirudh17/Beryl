@@ -222,7 +222,9 @@ export function Shell() {
                 top={glass ? GAP * 2 : GAP}
               />
 
-              <div className="pointer-events-none absolute inset-0 flex gap-2 p-2">
+              {/* Above the canvas's own tool layers (the pen's is z-20), so with a drawing tool on the
+                  panels, the tools and the zoom cluster still take clicks. */}
+              <div className="pointer-events-none absolute inset-0 z-20 flex gap-2 p-2">
                 {panels.leftOpen && (
                   <div className="pointer-events-auto flex">
                     <LeftIsland />

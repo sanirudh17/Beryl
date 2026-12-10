@@ -716,6 +716,9 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
   - Tabs glide into their new places from where they were drawn (FLIP, `useTabSettle`), and the highlight waits until they settle.
   - A dragged tab is always a raised chip, so it covers the labels it passes.
   - `e2e/tabs.spec.ts` checks the highlight after a drop and after Ctrl+Shift+PageUp.
+- **Second follow-up:**
+  - A neighbour now gives way once the dragged tab's leading edge reaches its middle, as in browsers, rather than once the two centres met. A tab dropped half over its neighbour no longer slides back to its old place; it lands where it was let go.
+  - With the pen (or any drawing tool) on, its capture layer (z-20) covered the bottom tool pill, the zoom cluster and the solid panels, so nothing could be clicked. The panels' layer now sits above the canvas's tool layers. D-194 put the tools over the canvas, which is how this became reachable.
 
 ## D-194 — Tools at the bottom, with a setting; the floating dock minimizes (2026-12-10)
 

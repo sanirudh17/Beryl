@@ -10,14 +10,15 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 /**
- * The index the dragged tab takes when its centre is at `x`, given every tab's resting centre.
- * Reaching a centre counts: the dragged tab is held inside the strip, so with equal widths its
- * centre can only just reach the last tab's.
+ * The index the dragged tab takes when its edges are at `left` and `right`, given every tab's
+ * resting centre. As in browsers, a neighbour gives way once the dragged tab's leading edge
+ * reaches its middle: half over a tab is enough, so a tab lands where it is let go instead of
+ * sliding back to its old place.
  */
-export function targetIndex(centers: number[], from: number, x: number): number {
+export function targetIndex(centers: number[], from: number, left: number, right: number): number {
   let to = from
-  for (let i = from + 1; i < centers.length; i++) if (x >= (centers[i] ?? Infinity)) to = i
-  for (let i = from - 1; i >= 0; i--) if (x <= (centers[i] ?? -Infinity)) to = i
+  for (let i = from + 1; i < centers.length; i++) if (right >= (centers[i] ?? Infinity)) to = i
+  for (let i = from - 1; i >= 0; i--) if (left <= (centers[i] ?? -Infinity)) to = i
   return to
 }
 
@@ -68,7 +69,12 @@ export function useTabDrag(
           // The pointer may already be gone; the window listeners still follow it.
         }
       }
-      live = { from: i, to: targetIndex(centers, i, (centers[i] ?? 0) + dx), offset: dx, step: mine.width + gap }
+      live = {
+        from: i,
+        to: targetIndex(centers, i, mine.left + dx, mine.right + dx),
+        offset: dx,
+        step: mine.width + gap,
+      }
       setState(live)
     }
     const finish = (commit: boolean) => {
