@@ -15,9 +15,11 @@ import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
+import { AgentBusy } from '../ui/AgentBusy'
 import { inkOn } from '../ui/color'
 import { I } from '../ui/icons'
 import { cx, IconButton, Tip } from '../ui/kit'
+import { useTabDrag } from './useTabDrag'
 
 export function BerylMark({ size = 16 }: { size?: number }) {
   return (
@@ -224,8 +226,8 @@ function Tabs() {
   const moveFile = ws.moveTab
   // With tabs from more than one project, each tab names its project too.
   const multi = new Set(files.map((f) => f.project.id)).size > 1
-  const drag = useRef<number | null>(null)
   const list = useRef<HTMLDivElement>(null)
+  const tabDrag = useTabDrag(list, files.length, moveFile)
   // Tabs already shown; only tabs opened after that animate in (a restored session just appears).
   const known = useRef<Set<string> | null>(null)
   const fresh = new Set<string>()
@@ -238,7 +240,7 @@ function Tabs() {
   const pill = useTabPill(strip, activeId, files.length)
   return (
     <div ref={strip} className="relative flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>
-      {pill && (
+      {pill && tabDrag.dragging === null && (
         <span
           aria-hidden
           className="tab-on tab-pill pointer-events-none absolute top-1/2 left-0 h-8 rounded-control"
@@ -273,19 +275,13 @@ function Tabs() {
               aria-selected={on}
               aria-keyshortcuts="Control+W"
               tabIndex={on ? 0 : -1}
-              draggable={!leaving}
+              data-dragging={tabDrag.dragging === i || undefined}
+              style={tabDrag.dragging === null ? undefined : { transform: `translateX(${tabDrag.shift(i)}px)` }}
               title={`${f.project.name} / ${f.title}`}
               onAnimationEnd={(e) => {
                 if (leaving && e.animationName === 'tab-out') void ws.closeTab(f.id)
               }}
-              onDragStart={() => {
-                drag.current = i
-              }}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={() => {
-                if (drag.current !== null && drag.current !== i) moveFile(drag.current, i)
-                drag.current = null
-              }}
+              onPointerDown={(e) => !leaving && tabDrag.onPointerDown(i, e)}
               onMouseDown={(e) => {
                 if (e.button === 1) {
                   e.preventDefault()
@@ -294,6 +290,18 @@ function Tabs() {
               }}
               onClick={() => !leaving && selectFile(f.id)}
               onKeyDown={(e) => {
+                if (e.ctrlKey && e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+                  // Moves the tab itself, as in browsers.
+                  e.preventDefault()
+                  const to = i + (e.key === 'PageDown' ? 1 : -1)
+                  if (to >= 0 && to < files.length) {
+                    moveFile(i, to)
+                    requestAnimationFrame(() =>
+                      document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+                    )
+                  }
+                  return
+                }
                 if (e.key === 'Enter' || e.key === ' ') selectFile(f.id)
                 if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
                   const n = files[(i + (e.key === 'ArrowRight' ? 1 : files.length - 1)) % files.length]
@@ -310,22 +318,22 @@ function Tabs() {
                 fresh.has(f.id) && 'tab-enter',
                 leaving && 'tab-leave',
                 on ? 'text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
-                on && !pill && 'tab-on',
+                on && (!pill || tabDrag.dragging !== null) && 'tab-on',
               )}
             >
-              <I.page size={14} className={cx('tab-part shrink-0', on ? 'text-accent' : 'text-ink-3')} />
+              {/* While an agent works in this tab's project, its mark takes the page icon's place (D-193). */}
+              {(running[f.project.id] ?? 0) > 0 ? (
+                <AgentBusy
+                  className="tab-part"
+                  label={`${running[f.project.id]} agent${running[f.project.id] === 1 ? '' : 's'} working`}
+                />
+              ) : (
+                <I.page size={14} className={cx('tab-part shrink-0', on ? 'text-accent' : 'text-ink-3')} />
+              )}
               <span className="tab-part tab-label t-secondary min-w-0 flex-1 truncate font-medium tabular-nums">
                 {multi && <span className="font-normal text-ink-3">{f.project.name} / </span>}
                 {f.title}
               </span>
-              {/* Agents keep working in background tabs; a quiet dot says so (BUILD §9). */}
-              {!on && (running[f.project.id] ?? 0) > 0 && (
-                <span
-                  role="img"
-                  aria-label={`${running[f.project.id]} agents working`}
-                  className="tab-part size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
-                />
-              )}
               {/* Like browser tabs: the close mark is a mouse affordance; the keyboard closes with Ctrl+W. */}
               <span
                 aria-hidden

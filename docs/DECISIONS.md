@@ -692,3 +692,22 @@ Measured in the app with OpenCode: the prompt left 36 ms after Enter (was about 
   - Export is a split button. Its main part saves as last chosen: it asks each time by default, or "Export to folder" once you have chosen that.
   - The arrow opens a small menu: Choose each time… or Project folder, with its path.
   - This removes the Save to block, so the Picture tab no longer overflows the column at 125% scaling.
+
+## D-193 — Tabs move by dragging; a monochrome mark shows an agent at work (2026-12-10)
+
+From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.md`).
+
+- **Tab dragging works on Windows.**
+  - The tabs used HTML5 drag-and-drop, which never reached the page: Tauri's file-drop handler takes OS drags first. Reordering silently did nothing.
+  - Tabs now move with pointer events (`useTabDrag`). After 4 px the tab follows the pointer within the strip, and the tabs it passes slide aside by its width (160 ms, none with reduced motion).
+  - Release keeps the new order. Escape puts the tab back. A drag never counts as a click.
+  - Ctrl+Shift+PageUp/PageDown moves the focused tab, as in browsers.
+- **The agent mark.** The user asked for something just visible, in colours that suit the monochrome theme.
+  - It replaces the accent dot that pulsed on background tabs only.
+  - A short arc travels round a faint ring in the theme's own ink: 18% for the track, full ink for the arc, 0.9 s a turn.
+  - It takes the page icon's place while a turn runs, like a browser's loading mark over a favicon, so it shows on the active tab too and never changes a tab's width.
+  - Rejected, after an Impeccable critique and checks at 125% scaling:
+    - Three dots after the name read as a "more" menu beside the close mark.
+    - A 2×2 dot square read as a drag grip, now that tabs drag.
+    - A CSS-masked ring stepped at 125%; the SVG arc anti-aliases cleanly.
+  - Reduced motion shows the ring still.

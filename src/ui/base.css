@@ -513,6 +513,39 @@
   transform: none;
   transition-delay: 0ms;
 }
+/* Tabs slide aside while another is dragged past them (D-193); the dragged one follows the pointer. */
+.tab {
+  transition-property: color, background-color, transform;
+}
+.tab[data-dragging] {
+  z-index: 2;
+  cursor: grabbing;
+  transition-property: color, background-color;
+}
+/* An agent at work: a short arc travels round a faint ring in the theme's inks (D-193). */
+.agent-busy {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--text);
+}
+.agent-busy svg {
+  animation: agent-turn 0.9s linear infinite;
+}
+@keyframes agent-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab {
+    transition-property: color, background-color;
+  }
+  .agent-busy svg {
+    animation: none;
+  }
+}
 /* Long tab names fade out instead of ending in a hard cut. */
 .tab-label {
   text-overflow: ellipsis;
