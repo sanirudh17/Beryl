@@ -7,7 +7,7 @@
  * commits the new place, Escape puts it back.
  */
 
-import { type RefObject, useRef, useState } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 /**
  * The index the dragged tab takes when its centre is at `x`, given every tab's resting centre.
@@ -113,4 +113,58 @@ export function useTabDrag(
   }
 
   return { onPointerDown, dragging: state?.from ?? null, shift }
+}
+
+/** How long a reordered tab takes to glide into its place (the `--dur-slide` token). */
+const SETTLE_MS = 280
+
+/**
+ * Tabs glide into their new places when the order changes (a drop, or Ctrl+Shift+PageUp), from
+ * wherever they were last drawn: a dropped tab from where it was let go, a moved one from its old
+ * slot. Without this, a drop put every tab in its new slot and then replayed its drag offset from
+ * there, so tabs slid in from the wrong side across each other's labels.
+ *
+ * Returns true while they settle; the strip's sliding highlight waits for that, so it never
+ * sits on a tab's old place.
+ */
+export function useTabSettle(list: RefObject<HTMLElement | null>, order: string) {
+  const lefts = useRef(new Map<string, number>())
+  const shown = useRef(order)
+  const [settling, setSettling] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+    },
+    [],
+  )
+  // Every render: after a reorder, start each tab from where it was drawn, then note where tabs are.
+  useLayoutEffect(() => {
+    const tabs = [...(list.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])]
+    if (shown.current !== order) {
+      shown.current = order
+      const moved: HTMLElement[] = []
+      for (const t of tabs) {
+        const before = lefts.current.get(t.dataset.tab ?? '')
+        if (before === undefined) continue
+        const d = before - t.getBoundingClientRect().left
+        if (Math.abs(d) < 0.5) continue
+        t.style.transition = 'none'
+        t.style.transform = `translateX(${d}px)`
+        moved.push(t)
+      }
+      if (moved.length) {
+        void list.current?.offsetWidth
+        for (const t of moved) {
+          t.style.transition = ''
+          t.style.transform = ''
+        }
+        setSettling(true)
+        if (timer.current) clearTimeout(timer.current)
+        timer.current = setTimeout(() => setSettling(false), SETTLE_MS)
+      }
+    }
+    lefts.current = new Map(tabs.map((t) => [t.dataset.tab ?? '', t.getBoundingClientRect().left]))
+  })
+  return settling
 }

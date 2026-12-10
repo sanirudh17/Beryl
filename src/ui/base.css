@@ -522,6 +522,18 @@
   cursor: grabbing;
   transition-property: color, background-color;
 }
+/* Held up off the strip while dragged. */
+.tab[data-dragging].tab-on {
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 4px 14px rgb(0 0 0 / 0.12),
+    inset 0 1px 0 var(--highlight);
+}
+:root[data-theme="dark"] .tab[data-dragging].tab-on {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 4px 14px rgb(0 0 0 / 0.55);
+}
 /* An agent at work: a short arc travels round a faint ring in the theme's inks (D-193). */
 .agent-busy {
   display: inline-grid;

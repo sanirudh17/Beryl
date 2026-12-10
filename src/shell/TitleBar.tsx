@@ -19,7 +19,7 @@ import { AgentBusy } from '../ui/AgentBusy'
 import { inkOn } from '../ui/color'
 import { I } from '../ui/icons'
 import { cx, IconButton, Tip } from '../ui/kit'
-import { useTabDrag } from './useTabDrag'
+import { useTabDrag, useTabSettle } from './useTabDrag'
 
 export function BerylMark({ size = 16 }: { size?: number }) {
   return (
@@ -198,7 +198,9 @@ function ProjectSwitcher() {
 }
 
 /** Slides the active tab's highlight to wherever the active tab is, following its size. */
-function useTabPill(list: React.RefObject<HTMLDivElement | null>, activeId: string | null, count: number) {
+/** Where the active tab's highlight sits. `order` re-measures it after a reorder, where neither the
+ * active tab nor the count changed but the tab moved. */
+function useTabPill(list: React.RefObject<HTMLDivElement | null>, activeId: string | null, order: string) {
   const [pill, setPill] = useState<{ x: number; w: number } | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when tabs come and go
   useLayoutEffect(() => {
@@ -210,7 +212,7 @@ function useTabPill(list: React.RefObject<HTMLDivElement | null>, activeId: stri
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [activeId, count, list])
+  }, [activeId, order, list])
   return pill
 }
 
@@ -237,10 +239,14 @@ function Tabs() {
     for (const f of files) known.current?.add(f.id)
   }, [files])
   const strip = useRef<HTMLDivElement>(null)
-  const pill = useTabPill(strip, activeId, files.length)
+  const order = files.map((f) => f.id).join(' ')
+  const pill = useTabPill(strip, activeId, order)
+  const settling = useTabSettle(list, order)
+  // While a tab is dragged or the tabs settle, the active tab draws its own highlight.
+  const pillShown = pill !== null && tabDrag.dragging === null && !settling
   return (
     <div ref={strip} className="relative flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>
-      {pill && tabDrag.dragging === null && (
+      {pill && pillShown && (
         <span
           aria-hidden
           className="tab-on tab-pill pointer-events-none absolute top-1/2 left-0 h-8 rounded-control"
@@ -318,7 +324,8 @@ function Tabs() {
                 fresh.has(f.id) && 'tab-enter',
                 leaving && 'tab-leave',
                 on ? 'text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
-                on && (!pill || tabDrag.dragging !== null) && 'tab-on',
+                // The dragged tab is a raised chip too, so it never passes bare over the labels it crosses.
+                (on || tabDrag.dragging === i) && !pillShown && 'tab-on',
               )}
             >
               {/* While an agent works in this tab's project, its mark takes the page icon's place (D-193). */}

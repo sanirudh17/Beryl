@@ -711,6 +711,11 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
     - A 2×2 dot square read as a drag grip, now that tabs drag.
     - A CSS-masked ring stepped at 125%; the SVG arc anti-aliases cleanly.
   - Reduced motion shows the ring still.
+- **Follow-up (reported in use):** after a reorder, the sliding highlight stayed on the active tab's old place, so it marked the wrong tab. It only re-measured when the active tab or the count changed. Released tabs also replayed their drag offset from their new slots and slid across each other's labels.
+  - Now the highlight re-measures on any order change.
+  - Tabs glide into their new places from where they were drawn (FLIP, `useTabSettle`), and the highlight waits until they settle.
+  - A dragged tab is always a raised chip, so it covers the labels it passes.
+  - `e2e/tabs.spec.ts` checks the highlight after a drop and after Ctrl+Shift+PageUp.
 
 ## D-194 — Tools at the bottom, with a setting; the floating dock minimizes (2026-12-10)
 

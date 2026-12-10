@@ -57,3 +57,54 @@ test('Ctrl+Shift+PageUp moves the active tab left', async ({ page }) => {
   await page.keyboard.press('Control+Shift+PageUp')
   await expect.poll(() => titles(page)).toEqual([before[0], before[2], before[1]])
 })
+
+/** The active tab's highlight (or, while tabs settle, its own) and the active tab's box. */
+async function highlightOnActive(page: Page) {
+  return page.evaluate(() => {
+    const active = document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    const pill = document.querySelector<HTMLElement>('.tab-pill')
+    if (!active) return 'no active tab'
+    const a = active.getBoundingClientRect()
+    if (!pill) return active.classList.contains('tab-on') ? 'ok' : 'nothing highlighted'
+    const p = pill.getBoundingClientRect()
+    // Nothing else may look selected while the pill shows.
+    if (document.querySelectorAll('[role="tab"].tab-on').length) return 'two highlights'
+    return Math.abs(p.left - a.left) < 1.5 && Math.abs(p.width - a.width) < 1.5
+      ? 'ok'
+      : `pill at ${p.left}, tab at ${a.left}`
+  })
+}
+
+test('after a drag, the highlight is on the active tab and the tabs end in their slots', async ({ page }) => {
+  await threeTabs(page)
+  // Drag the active (last) tab to the front, then an inactive one to the end.
+  const first = await tabs(page).nth(0).boundingBox()
+  const last = await tabs(page).nth(2).boundingBox()
+  if (!first || !last) throw new Error('tabs not visible')
+  await dragTab(page, 2, first.x - (last.x + 20) + 4)
+  await expect(tabs(page).nth(0)).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => highlightOnActive(page)).toBe('ok')
+  await page.waitForTimeout(400)
+  expect(await highlightOnActive(page)).toBe('ok')
+  await dragTab(page, 1, 400)
+  await page.waitForTimeout(400)
+  expect(await highlightOnActive(page)).toBe('ok')
+  // Settled: no tab is left offset from its slot, and none overlaps the next.
+  const boxes = await tabs(page).evaluateAll((els) =>
+    els.map((e) => ({
+      l: e.getBoundingClientRect().left,
+      r: e.getBoundingClientRect().right,
+      t: getComputedStyle(e).transform,
+    })),
+  )
+  for (const b of boxes) expect(b.t === 'none' || b.t === 'matrix(1, 0, 0, 1, 0, 0)').toBe(true)
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i]?.l ?? 0).toBeGreaterThanOrEqual((boxes[i - 1]?.r ?? 0) - 0.5)
+})
+
+test('after Ctrl+Shift+PageUp the highlight follows the moved tab', async ({ page }) => {
+  await threeTabs(page)
+  await tabs(page).nth(2).focus()
+  await page.keyboard.press('Control+Shift+PageUp')
+  await page.waitForTimeout(400)
+  expect(await highlightOnActive(page)).toBe('ok')
+})
