@@ -613,3 +613,15 @@ Every dock message used to start its agent from scratch: spawn, `initialize`, `s
 - **The MCP token** stays with the kept agent and is revoked when it goes; a turn's review-verdict state is cleared at turn end (`Mcp::end_turn`).
 
 Measured in the app with OpenCode: the prompt left 36 ms after Enter (was about 6.5 s), and a reply took about 2 s in all. A later turn on the kept session used Beryl's MCP tools correctly.
+
+## D-188 — The Logo Design skill always on; agents find and insert every asset (2026-12-10)
+
+- **Logo skill.** The Logo Design skill (kaankiziltug/logo-design-skill, MIT) is bundled unchanged as `canvas_guide("logo")` and `canvas_guide("logo/<reference>")`, with its licence in the topic and in NOTICE.
+  - A short Beryl section on top maps the skill's Python scripts to Beryl's tools: screenshots, a Tests frame, a Concepts frame with `ask_user`, `export` and `search_logos`.
+  - Its scripts and its 1,400-logo library (other companies' trademarks) are not shipped.
+  - **Always on:** the MCP instructions tell every client to read it before any logo, mark, monogram, app icon or favicon work. The dock adds the same line to any message about logos or branding, so ACP and Direct agents get it even when they ignore server instructions.
+- **Assets for agents.** Two new default tools (core tools 27, was 25):
+  - `search_assets` searches everything the Assets panel holds: design-kit patterns (Keyline & Frost and the rest), the project's components, icons, brand logos, backgrounds and materials.
+  - `insert_asset` places any result. A pattern goes into a frame, or into a new padded frame as the panel does. A component goes in as an instance, an icon or logo as SVG, a background onto a frame and a material onto layers. A photo URL is imported first, and the user is asked.
+  - Each kind goes through the tool the agent would otherwise call, so permissions, undo and review are unchanged.
+- **Importer fix found on the way.** A flex or grid container whose children were all inline tags (a nav's `<span>` links) was stored as one run of text: the spans merged, and the gap between them was lost. This affected the panel's own inserts too. Such children now stay separate layers; prose inside a flex box stays rich text.

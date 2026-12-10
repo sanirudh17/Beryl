@@ -16,7 +16,7 @@ use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotation
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{AgentStatus, Mcp, Target, assets, frame, guide, icons, kits, lint, stream};
+use super::{AgentStatus, Mcp, Target, asset_hub, assets, frame, guide, icons, kits, lint, stream};
 use crate::AppState;
 use crate::documents::Workspace;
 
@@ -124,7 +124,7 @@ fn defs() -> Vec<Def> {
     let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
     vec![
         d("canvas_guide", "orientation", true, true,
-          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, repo (a linked code repo).",
+          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, logo (always, for any logo, mark or app icon), repo (a linked code repo).",
           schema(json!({"topic": s("A topic name")}), &[], false)),
         d("list_projects", "orientation", false, true,
           "Open and recent projects, with their pages, and which one the user is looking at.",
@@ -186,6 +186,12 @@ fn defs() -> Vec<Def> {
         d("inspect_frame", "quality", true, true,
           "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast) with ids, plus the design in use: fonts, text styles, colours, fills, radii.",
           schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
+        d("search_assets", "assets", true, true,
+          "Search everything the Assets panel holds: design-kit patterns (Keyline & Frost, Apple HIG, shadcn, OpenUI, AI Canvas…), the project's components, icons, brand logos, backgrounds and materials. Returns ids for insert_asset.",
+          schema(json!({"query": s("What you need, e.g. \"frost navbar\", \"pricing\", \"warm ground\""), "kinds": json!({"type": "array", "items": {"type": "string"}, "description": "Only these: pattern, component, icon, logo, background, material"}), "limit": n("Max results (default 12)")}), &[], true)),
+        d("insert_asset", "assets", true, false,
+          "Place an asset from search_assets on the canvas: a pattern (into a frame, or as a new frame), a component instance, an icon or logo (as SVG), a background (on a frame), a material (on layers), or a photo URL (imported first, asks the user).",
+          schema(json!({"id": s("An id from search_assets (pattern:…, component:…, icon:…, logo:…, background:…, material:…) or an image URL"), "frame": s("Frame to put it in (patterns, backgrounds)"), "parent": s("Layer to put it in (default: the frame)"), "ids": json!({"type": "array", "items": {"type": "string"}, "description": "Layers to give a material"}), "theme": s("light (default) or dark, for patterns"), "size": n("Icon or logo size in px (default 24)"), "x": n("Canvas x for a new frame"), "y": n("Canvas y for a new frame"), "values": json!({"type": "object", "description": "Component property values"}), "verdict": s("One-line review verdict after your last screenshot")}), &["id"], true)),
         d("search_icons", "assets", false, true,
           "Bundled icons (Lucide, Tabler, Phosphor; 9,500+) by name or meaning, as SVG ready for write_html. Pass online: true or an Iconify prefix (e.g. material-symbols) for online lookup. Keep one set per design.",
           schema(json!({"query": s("What the icon shows, e.g. \"shopping cart\""), "set": s("lucide, tabler, phosphor, or an Iconify prefix such as material-symbols"), "online": json!({"type": "boolean", "description": "Search Iconify online (requires Online asset search)"}), "limit": n("Max results (default 12)"), "size": n("Pixels (default 24)"), "stroke": n("Stroke width for line sets")}), &[], false)),
@@ -748,7 +754,7 @@ fn apply_verdict_gate(
 }
 
 /// Tools too general to place a cursor or fill the feed.
-const QUIET: &[&str] = &["find_tools", "call_tool", "canvas_guide", "list_projects", "list_pages", "get_selection", "set_status", "get_guidelines", "get_brief", "get_design_system", "list_design_kits", "get_design_pattern", "list_backgrounds", "search_icons", "search_logos", "search_images", "list_versions", "list_tasks"];
+const QUIET: &[&str] = &["search_assets", "find_tools", "call_tool", "canvas_guide", "list_projects", "list_pages", "get_selection", "set_status", "get_guidelines", "get_brief", "get_design_system", "list_design_kits", "get_design_pattern", "list_backgrounds", "search_icons", "search_logos", "search_images", "list_versions", "list_tasks"];
 
 /// Tells the views where an agent is working (`agent-activity`), and refreshes claims and the board.
 fn activity(ctx: &Ctx, tool: &str, probe: &Value, out: &Result<Out, String>) {
@@ -802,6 +808,98 @@ async fn dispatch(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
         }
         _ if all().iter().any(|d| d.name == name) => run(ctx, name, &a).await,
         _ => Err(format!("no tool {name}; find_tools lists them")),
+    }
+}
+
+/// `insert_asset`: the Assets panel's insert, for agents. Each kind goes through the tool the
+/// agent would otherwise call (create_frame, apply_ops, create_instance, import_asset), so
+/// permissions, undo and review work the same.
+async fn insert_asset(ctx: &Ctx, a: &Value) -> Result<Out, String> {
+    let id = req(a, "id")?;
+    let verdict = a.get("verdict").cloned().unwrap_or(Value::Null);
+    let frame = opt(a, "frame");
+    let parent = opt(a, "parent").or_else(|| frame.clone());
+    let with_target = |mut v: Value| {
+        for k in ["project", "page"] {
+            if let Some(x) = a.get(k) {
+                v[k] = x.clone();
+            }
+        }
+        v["verdict"] = verdict.clone();
+        v
+    };
+    let insert_html = |html: String| -> Result<Value, String> {
+        let p = parent.clone().ok_or("pass frame or parent: where it goes")?;
+        Ok(with_target(json!({"frame": frame, "ops": [{"op": "insert_html", "parent": p, "html": html, "position": "last"}]})))
+    };
+    let (kind, rest) = id.split_once(':').unwrap_or(("", id.as_str()));
+    match kind {
+        "pattern" => {
+            let theme = opt(a, "theme");
+            let pat = kits::get_pattern(rest, theme.as_deref())?;
+            if parent.is_some() {
+                return Box::pin(dispatch(ctx, "apply_ops", insert_html(pat.html)?)).await;
+            }
+            // As the panel does: a frame of its own, padded, centred, on a quiet ground.
+            let pad = 48.0;
+            let ground = if pat.theme == "dark" { "#0b0d12" } else { "#f4f6f8" };
+            let mut args = with_target(json!({"name": pat.name, "w": pat.default_width + pad * 2.0, "h": pat.default_height + pad * 2.0, "html": pat.html}));
+            for k in ["x", "y"] {
+                if let Some(v) = a.get(k) {
+                    args[k] = v.clone();
+                }
+            }
+            let made = Box::pin(dispatch(ctx, "create_frame", args)).await?;
+            let Out::Json(made) = made else { return Ok(made) };
+            let fid = made.get("id").or(made.get("frameId")).and_then(Value::as_str).ok_or("the frame was not made")?.to_owned();
+            let styles = json!({"background": ground, "padding": format!("{pad}px"), "display": "flex", "align-items": "center", "justify-content": "center"});
+            Box::pin(dispatch(ctx, "apply_ops", with_target(json!({"frame": fid, "ops": [{"op": "set_styles", "id": fid, "styles": styles}]})))).await?;
+            Ok(Out::Json(made))
+        }
+        "icon" | "logo" => {
+            let size = num(a, "size").unwrap_or(24.0).clamp(8.0, 512.0) as u32;
+            let svg = asset_hub::svg_for(rest, size, kind == "logo").ok_or_else(|| format!("no {kind} {rest}; search_assets lists them"))?;
+            Box::pin(dispatch(ctx, "apply_ops", insert_html(svg)?)).await
+        }
+        "background" => {
+            let bg = assets::all_backgrounds(None).into_iter().find(|b| b.id == rest).ok_or_else(|| format!("no background {rest}"))?;
+            let target = parent.clone().ok_or("pass frame: the frame to give this background")?;
+            let ops = json!([{"op": "set_styles", "id": target, "styles": {"background": bg.css, "color": bg.text_color}}]);
+            Box::pin(dispatch(ctx, "apply_ops", with_target(json!({"frame": frame, "ops": ops})))).await
+        }
+        "material" => {
+            let ids: Vec<Value> = match a.get("ids").and_then(Value::as_array) {
+                Some(v) if !v.is_empty() => v.clone(),
+                _ => vec![json!(parent.clone().ok_or("pass ids: the layers to give this material")?)],
+            };
+            let ops = json!([{"op": "set_material", "ids": ids, "material": {"preset": rest}}]);
+            Box::pin(dispatch(ctx, "apply_ops", with_target(json!({"frame": frame, "ops": ops})))).await
+        }
+        "component" => {
+            let p = parent.clone().ok_or("pass frame or parent: where the instance goes")?;
+            let mut args = with_target(json!({"component": rest, "parent": p}));
+            if let Some(v) = a.get("values") {
+                args["values"] = v.clone();
+            }
+            Box::pin(dispatch(ctx, "create_instance", args)).await
+        }
+        _ if assets::is_http_url(&id) || kind == "image" => {
+            let url = if kind == "image" { rest.to_owned() } else { id.clone() };
+            let imported = match Box::pin(dispatch(ctx, "import_asset", with_target(json!({"url": url})))).await? {
+                Out::Json(v) => v,
+                _ => return Err("the image could not be imported".into()),
+            };
+            let src = imported.get("url").or(imported.get("src")).and_then(Value::as_str).ok_or("the import returned no address")?.to_owned();
+            let html = format!("<img data-name=\"Photo\" src=\"{src}\" alt=\"\" style=\"display:block;width:100%;height:auto;object-fit:cover\">");
+            Box::pin(dispatch(ctx, "apply_ops", insert_html(html)?)).await
+        }
+        // A bare pattern id (as list_design_kits gives them).
+        _ if kits::all_pattern_metas().iter().any(|p| p.id == id) => {
+            let mut b = a.clone();
+            b["id"] = json!(format!("pattern:{id}"));
+            Box::pin(insert_asset(ctx, &b)).await
+        }
+        _ => Err(format!("unknown asset {id}: use an id from search_assets")),
     }
 }
 
@@ -1558,6 +1656,23 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         }
 
         "list_design_kits" => Ok(Out::Json(kits::list_kits_json(opt(a, "category").as_deref()))),
+
+        "search_assets" => {
+            let limit = num(a, "limit").unwrap_or(12.0).clamp(1.0, 60.0) as usize;
+            let kinds: Vec<String> = a
+                .get("kinds")
+                .and_then(Value::as_array)
+                .map(|v| v.iter().filter_map(|k| k.as_str().map(str::to_ascii_lowercase)).collect())
+                .unwrap_or_default();
+            // The project's components too, when there is a project.
+            let comps = match Box::pin(dispatch(ctx, "list_components", a.clone())).await {
+                Ok(Out::Json(v)) => v.get("components").and_then(Value::as_array).cloned().or_else(|| v.as_array().cloned()).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            Ok(Out::Json(asset_hub::search(&opt(a, "query").unwrap_or_default(), &kinds, limit, &comps)))
+        }
+
+        "insert_asset" => Box::pin(insert_asset(ctx, a)).await,
 
         "get_design_pattern" => {
             let q = opt(a, "id").or_else(|| opt(a, "query")).ok_or("pass id or query")?;

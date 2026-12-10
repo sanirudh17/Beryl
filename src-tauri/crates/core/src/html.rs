@@ -96,6 +96,18 @@ fn inline_only(children: &[Frag]) -> bool {
     })
 }
 
+/// A flex or grid container whose children are inline elements with nothing but white space
+/// between them: each child is an item of the layout (its gap and alignment apply), so each
+/// stays a layer instead of merging into one run of text.
+fn separate_items(e: &FragEl) -> bool {
+    let lays_out = e.style.iter().any(|(k, v)| {
+        k == "display" && matches!(v.trim(), "flex" | "inline-flex" | "grid" | "inline-grid")
+    });
+    let items = e.children.iter().filter(|c| matches!(c, Frag::El(el) if el.tag != "br")).count();
+    let prose = e.children.iter().any(|c| matches!(c, Frag::Text(t) if !is_blank(t)));
+    lays_out && items >= 2 && !prose
+}
+
 fn has_content(children: &[Frag]) -> bool {
     children.iter().any(|c| match c {
         Frag::Text(t) => !is_blank(t),
@@ -173,7 +185,7 @@ impl Builder<'_> {
             return NodeTree { data: d, children: vec![] };
         }
         let pre = matches!(e.tag.as_str(), "pre" | "textarea");
-        if !e.children.is_empty() && inline_only(&e.children) && has_content(&e.children) {
+        if !e.children.is_empty() && inline_only(&e.children) && has_content(&e.children) && !separate_items(e) {
             d.kind = Kind::Text;
             d.text = self.text_runs(&e.children, pre);
             return NodeTree { data: d, children: vec![] };
@@ -444,6 +456,18 @@ mod tests {
             h,
             "<div data-b-id=\"n0000001\" style=\"display: flex; gap: 0.5rem\"><h1 data-b-id=\"n0000002\">Title</h1> Loose <img data-b-id=\"n0000004\" alt=\"x\"></div>"
         );
+    }
+
+    #[test]
+    fn flex_items_stay_layers() {
+        let (h, _) = html_of("<div style=\"display:flex;gap:24px\"><span>Components</span><span>Docs</span></div>");
+        assert_eq!(
+            h,
+            "<div data-b-id=\"n0000001\" style=\"display: flex; gap: 24px\"><span data-b-id=\"n0000002\">Components</span><span data-b-id=\"n0000003\">Docs</span></div>"
+        );
+        // Prose in a flex box stays rich text.
+        let (p, _) = html_of("<p style=\"display:flex\">Hello <b>world</b></p>");
+        assert!(p.contains("Hello <b>world</b>"), "{p}");
     }
 
     #[test]

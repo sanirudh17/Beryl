@@ -133,6 +133,11 @@ Bundled typefaces (SIL Open Font License 1.1), used in designs and the font pick
   Instrument Sans and Hedvig Letters Serif are also Beryl's own interface and display faces
   (src/ui/fonts/).
 
+Logo Design skill (kaankiziltug/logo-design-skill), MIT, Copyright (c) 2026 kaankiziltug:
+  its guide text and references, unchanged, are bundled as canvas_guide("logo") and
+  canvas_guide("logo/<name>") (src-tauri/src/mcp/guides/logo/, licence beside them and in the
+  logo topic). Its scripts and its logo library are not included.
+
 Inspiration, no code or text copied (the agent design brief in src-tauri/src/mcp/guide.rs,
 the curated design kits in src-tauri/src/mcp/kits.rs, the element grabber in src/canvas/grab.ts,
 the live loopback mirror in src-tauri/src/mcp/mirror.rs, and the taste studies behind the home

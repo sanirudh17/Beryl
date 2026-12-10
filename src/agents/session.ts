@@ -817,9 +817,17 @@ function buildPrompt(item: QueuedMessage, body: string, role: RoleId | null = nu
   const links = [...new Set(item.text.match(/https?:\/\/[^\s<>"')]+/g) ?? [])]
   if (links.length > 0)
     parts.push(`Links in this message (read one with view_website if it helps): ${links.slice(0, 5).join(' ')}`)
+  // Logo work always runs through the bundled Logo Design skill.
+  if (LOGO_WORK.test(item.text))
+    parts.push(
+      'This is logo or brand-mark work: call canvas_guide("logo") first and follow it (brief, concepts on the canvas, tests at 16–64 px, then show the concepts and ask before building the kit).',
+    )
   parts.push(body)
   return parts.join('\n\n')
 }
+
+const LOGO_WORK =
+  /\b(logos?|logotypes?|wordmarks?|monograms?|brand ?marks?|app ?icons?|favicons?|emblems?|brand identity|branding|rebrand)\b/i
 
 async function startTurn(threadId: string, item: QueuedMessage) {
   const { prompt: body, command } = expandSlash(item.text.trim())
