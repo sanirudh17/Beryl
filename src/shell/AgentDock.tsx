@@ -659,7 +659,9 @@ function Composer() {
     void send({
       text,
       agentId: currentAgent.id,
-      modelId: currentModel?.id ?? null,
+      // The model list loads lazily: before it arrives, send the saved choice, never "none"
+      // (an agent left to its own default may pick a model its provider has retired).
+      modelId: currentModel?.id ?? (currentAgent.id === chosen ? chosenModel : null),
       modelLabel: currentModel?.label ?? currentAgent.name,
       effort: effortFor({ efforts }, currentAgent.id, currentModel),
       protocol: protocolFor({ acp, protocols }, currentAgent.id),
