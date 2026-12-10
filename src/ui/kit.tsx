@@ -32,7 +32,7 @@ export interface Thumb {
  */
 export function useThumb(ref: { current: HTMLElement | null }, selector: string, key: unknown) {
   const [thumb, setThumb] = useState<Thumb | null>(null)
-  const observed = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null)
+  const observed = useRef<{ el: HTMLElement; ro: ResizeObserver; target?: HTMLElement } | null>(null)
   const measure = useCallback(
     (tries = 0): void => {
       const strip = ref.current
@@ -51,6 +51,12 @@ export function useThumb(ref: { current: HTMLElement | null }, selector: string,
       if (!el) {
         setThumb(null)
         return
+      }
+      // The chosen option can change size without the strip doing so (a font arriving): watch it.
+      if (observed.current.target !== el) {
+        if (observed.current.target) observed.current.ro.unobserve(observed.current.target)
+        observed.current.ro.observe(el)
+        observed.current.target = el
       }
       const next = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }
       setThumb((t) =>
@@ -242,6 +248,7 @@ export function Segmented<T extends string>({
   size = 'md',
   stretch,
   columns,
+  oneRow,
 }: {
   value: T
   /** An icon-only option (empty label) is named by `title`, read out and shown on hover. */
@@ -252,6 +259,8 @@ export function Segmented<T extends string>({
   stretch?: boolean
   /** Force a multi-column grid (e.g. 2×2 for 4 longer labels in narrow inspector panels). */
   columns?: 2
+  /** Never fold into a grid: tabs that must stay one row (the Export dialog's kinds). */
+  oneRow?: boolean
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [cramped, setCramped] = useState(false)
@@ -259,7 +268,7 @@ export function Segmented<T extends string>({
 
   // Measure whether the options actually fit in one horizontal row; when they don't, switch to a
   // 2-column grid (when 3+ options) instead of letting labels collide or clip.
-  const canGrid = options.length >= 3
+  const canGrid = options.length >= 3 && !oneRow
   const grid = columns === 2 || (canGrid && cramped)
 
   useLayoutEffect(() => {
@@ -377,9 +386,10 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cx(
               'relative z-[1] flex items-center justify-center gap-1.5 overflow-x-clip whitespace-nowrap rounded-[6px] font-medium transition-colors motion',
-              // Stretched options share the spare room evenly on top of their own width, so a long
-              // label ("Tablet 834") keeps the same breathing room as a short one ("Base").
-              stretch ? 'min-w-0 flex-[1_1_auto] px-2' : 'px-3',
+              // Stretched options are equal, but never narrower than their label and its padding:
+              // a long one ("Tablet 834") takes what it needs and the rest share what is left. The
+              // widths do not depend on when the font arrives, so the thumb never starts too slim.
+              stretch ? 'min-w-max flex-[1_1_0%] px-2.5' : 'px-3',
               size === 'md' ? 'min-w-16 text-[12px]' : 'text-[12px]',
               on ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}

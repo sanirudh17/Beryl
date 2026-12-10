@@ -9,6 +9,7 @@
  */
 
 import * as Dialog from '@radix-ui/react-dialog'
+import * as Menu from '@radix-ui/react-dropdown-menu'
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { commands, type ExportResult, type Format } from '../bindings'
@@ -663,6 +664,7 @@ export function ExportDialog() {
                 <Segmented<Kind>
                   label="Kind of export"
                   stretch
+                  oneRow
                   size="sm"
                   value={k}
                   onChange={(v) => setFormat(FORMATS[v][0]?.id ?? 'png')}
@@ -840,31 +842,6 @@ export function ExportDialog() {
                   </div>
                 )}
               </div>
-              <div className="export-dest flex flex-col gap-2.5 px-5 pt-4 pb-4">
-                <Row label="Save to">
-                  <Segmented<Dest>
-                    label="Save to"
-                    size="sm"
-                    stretch
-                    value={dest}
-                    onChange={setDest}
-                    options={[
-                      { value: 'ask', label: 'Choose…' },
-                      { value: 'project', label: 'Project folder' },
-                    ]}
-                  />
-                </Row>
-                {dest === 'project' && project ? (
-                  <p
-                    className="t-secondary truncate pl-[64px] font-mono text-[11px] text-ink-3"
-                    title={`${project.path}/exports`}
-                  >
-                    {project.name}/exports
-                  </p>
-                ) : (
-                  <p className="t-secondary pl-[64px] text-ink-3">Asks where to save, each time</p>
-                )}
-              </div>
               <div className="export-foot flex items-center gap-2 px-5 py-3">
                 <p className="t-secondary min-w-0 flex-1 truncate text-ink-3 tabular-nums" data-export-summary>
                   {summary}
@@ -874,15 +851,56 @@ export function ExportDialog() {
                     {done ? 'Done' : 'Cancel'}
                   </Button>
                 </Dialog.Close>
-                <Button
-                  size="sm"
-                  variant="ink"
-                  icon={busy ? undefined : I.export}
-                  disabled={!canExport}
-                  onClick={() => void run()}
-                >
-                  {busy ? 'Exporting…' : 'Export'}
-                </Button>
+                {/* Where it goes is a second thought: Export asks (or uses the project folder, once
+                    chosen); the arrow beside it changes that. */}
+                <div className="export-split flex items-stretch" data-export-split>
+                  <Button
+                    size="sm"
+                    variant="ink"
+                    icon={busy ? undefined : I.export}
+                    disabled={!canExport}
+                    onClick={() => void run()}
+                    title={dest === 'project' && project ? `Saves to ${project.name}/exports` : 'Asks where to save'}
+                  >
+                    {busy ? 'Exporting…' : dest === 'project' ? 'Export to folder' : 'Export'}
+                  </Button>
+                  <Menu.Root>
+                    <Menu.Trigger asChild disabled={busy || (inTauri && !canExport)}>
+                      <Button size="sm" variant="ink" icon={I.chevronDown} aria-label="Where to save" />
+                    </Menu.Trigger>
+                    <Menu.Portal>
+                      <Menu.Content
+                        side="top"
+                        align="end"
+                        sideOffset={8}
+                        className="pop glass-pop z-50 w-max min-w-60 max-w-[320px] p-1.5"
+                      >
+                        <Menu.Label className="menu-label">Save to</Menu.Label>
+                        <Menu.RadioGroup value={dest} onValueChange={(v) => setDest(v as Dest)}>
+                          <Menu.RadioItem value="ask" className="menu-row">
+                            <span className="flex size-4 items-center justify-center text-accent">
+                              {dest === 'ask' && <I.check size={14} />}
+                            </span>
+                            <span className="flex-1 whitespace-nowrap">Choose each time…</span>
+                          </Menu.RadioItem>
+                          <Menu.RadioItem value="project" disabled={!project} className="menu-row menu-row-tall">
+                            <span className="flex size-4 items-center justify-center text-accent">
+                              {dest === 'project' && <I.check size={14} />}
+                            </span>
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span className="whitespace-nowrap">Project folder</span>
+                              {project && (
+                                <span className="truncate font-mono text-[11px] text-ink-3">
+                                  {project.name}/exports
+                                </span>
+                              )}
+                            </span>
+                          </Menu.RadioItem>
+                        </Menu.RadioGroup>
+                      </Menu.Content>
+                    </Menu.Portal>
+                  </Menu.Root>
+                </div>
               </div>
             </aside>
           </div>

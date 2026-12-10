@@ -681,3 +681,14 @@ Measured in the app with OpenCode: the prompt left 36 ms after Enter (was about 
   - Measured on the dev build with 10 canvas frames open, idle: about 455 MB private in 8 processes (GPU process 205 MB), and no CPU use over 30 s.
   - Fifteen rounds of opening and closing the palette, the Export dialog and Activity left the JS heap and the DOM flat, so nothing leaks.
   - A hot reload of `main.tsx` used to mount a second React tree over the first in development. It now renders into the one root.
+
+## D-192 — Steady switches; "Save to" moves into the Export button (2026-12-10)
+
+- **Switch widths no longer move.** D-191's content-based widths depended on when the font arrived: the highlight was measured before it did, so "Picture" started too slim. Its overflow check could also fold the Export tabs into a 2×2 grid when the window was a little narrower, and switching tabs undid the fold.
+  - Stretched options are now equal, with a minimum of their own label and padding. "Tablet 834" and "Phone 390" still keep their room on one line.
+  - The highlight re-measures when the chosen option changes size.
+  - A switch can now be marked `oneRow`. The Export dialog's Picture / Vector / Code / Share is, so it never becomes a grid.
+- **"Save to" is a second thought, not a section.**
+  - Export is a split button. Its main part saves as last chosen: it asks each time by default, or "Export to folder" once you have chosen that.
+  - The arrow opens a small menu: Choose each time… or Project folder, with its path.
+  - This removes the Save to block, so the Picture tab no longer overflows the column at 125% scaling.

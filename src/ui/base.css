@@ -1553,8 +1553,16 @@
 .export-options .switch-row {
   border-radius: 0;
 }
-.export-dest {
-  box-shadow: 0 -1px 0 var(--hairline);
+/* Export and its "where to save" arrow read as one button. */
+.export-split > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.export-split > button:last-child {
+  width: 26px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  box-shadow: inset 1px 0 0 color-mix(in oklab, currentColor 22%, transparent);
 }
 :root[data-material="glass"] .export-about {
   background: color-mix(in oklab, var(--surface) 55%, transparent);
