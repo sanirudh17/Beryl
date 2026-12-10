@@ -7,7 +7,7 @@
  * commits the new place, Escape puts it back.
  */
 
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
 
 /**
  * The index the dragged tab takes when its edges are at `left` and `right`, given every tab's
@@ -77,7 +77,17 @@ export function useTabDrag(
       }
       setState(live)
     }
-    const finish = (commit: boolean) => {
+    // A drag is not a click: swallow the click the release produces (on the tab, or wherever it lands).
+    const swallowNextClick = () => {
+      const swallow = (c: MouseEvent) => {
+        c.stopPropagation()
+        c.preventDefault()
+      }
+      window.addEventListener('click', swallow, { capture: true, once: true })
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)
+    }
+    /** `released`: the button is already up; otherwise (Escape) the click comes with the later release. */
+    const finish = (commit: boolean, released = true) => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
@@ -85,10 +95,15 @@ export function useTabDrag(
       cleanup.current = null
       if (live) {
         if (commit && live.to !== live.from) onMove(live.from, live.to)
-        // A drag is not a click: swallow the click the release produces.
-        const swallow = (c: MouseEvent) => c.stopPropagation()
-        el.addEventListener('click', swallow, { capture: true, once: true })
-        setTimeout(() => el.removeEventListener('click', swallow, { capture: true }), 0)
+        if (released) swallowNextClick()
+        else {
+          const later = (ev: PointerEvent) => {
+            if (ev.pointerId !== pointer) return
+            window.removeEventListener('pointerup', later, true)
+            swallowNextClick()
+          }
+          window.addEventListener('pointerup', later, true)
+        }
       }
       live = null
       setState(null)
@@ -99,7 +114,7 @@ export function useTabDrag(
       if (ev.key === 'Escape' && live) {
         ev.preventDefault()
         ev.stopPropagation()
-        finish(false)
+        finish(false, false)
       }
     }
     window.addEventListener('pointermove', move)
@@ -121,56 +136,29 @@ export function useTabDrag(
   return { onPointerDown, dragging: state?.from ?? null, shift }
 }
 
-/** How long a reordered tab takes to glide into its place (the `--dur-slide` token). */
-const SETTLE_MS = 280
-
 /**
- * Tabs glide into their new places when the order changes (a drop, or Ctrl+Shift+PageUp), from
- * wherever they were last drawn: a dropped tab from where it was let go, a moved one from its old
- * slot. Without this, a drop put every tab in its new slot and then replayed its drag offset from
- * there, so tabs slid in from the wrong side across each other's labels.
+ * When the order changes (a drop, or Ctrl+Shift+PageUp), every tab snaps into its new slot at
+ * once. The tabs' drag offsets are cleared in the same render that reorders them, and their
+ * transform transition would otherwise replay each offset from the new slot, so tabs slid in
+ * from the side and across each other's labels. Transitions are switched off for that one
+ * change, which also cancels any that already started.
  *
- * Returns true while they settle; the strip's sliding highlight waits for that, so it never
- * sits on a tab's old place.
+ * Returns true for the frame of the snap; the strip's sliding highlight waits for it, so it
+ * appears on the active tab's new place instead of gliding there.
  */
 export function useTabSettle(list: RefObject<HTMLElement | null>, order: string) {
-  const lefts = useRef(new Map<string, number>())
   const shown = useRef(order)
   const [settling, setSettling] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current)
-    },
-    [],
-  )
-  // Every render: after a reorder, start each tab from where it was drawn, then note where tabs are.
   useLayoutEffect(() => {
+    if (shown.current === order) return
+    shown.current = order
     const tabs = [...(list.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])]
-    if (shown.current !== order) {
-      shown.current = order
-      const moved: HTMLElement[] = []
-      for (const t of tabs) {
-        const before = lefts.current.get(t.dataset.tab ?? '')
-        if (before === undefined) continue
-        const d = before - t.getBoundingClientRect().left
-        if (Math.abs(d) < 0.5) continue
-        t.style.transition = 'none'
-        t.style.transform = `translateX(${d}px)`
-        moved.push(t)
-      }
-      if (moved.length) {
-        void list.current?.offsetWidth
-        for (const t of moved) {
-          t.style.transition = ''
-          t.style.transform = ''
-        }
-        setSettling(true)
-        if (timer.current) clearTimeout(timer.current)
-        timer.current = setTimeout(() => setSettling(false), SETTLE_MS)
-      }
-    }
-    lefts.current = new Map(tabs.map((t) => [t.dataset.tab ?? '', t.getBoundingClientRect().left]))
-  })
+    for (const t of tabs) t.style.transition = 'none'
+    void list.current?.offsetWidth
+    for (const t of tabs) t.style.transition = ''
+    setSettling(true)
+    const raf = requestAnimationFrame(() => setSettling(false))
+    return () => cancelAnimationFrame(raf)
+  }, [order, list])
   return settling
 }

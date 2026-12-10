@@ -713,12 +713,13 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
   - Reduced motion shows the ring still.
 - **Follow-up (reported in use):** after a reorder, the sliding highlight stayed on the active tab's old place, so it marked the wrong tab. It only re-measured when the active tab or the count changed. Released tabs also replayed their drag offset from their new slots and slid across each other's labels.
   - Now the highlight re-measures on any order change.
-  - Tabs glide into their new places from where they were drawn (FLIP, `useTabSettle`), and the highlight waits until they settle.
+  - On a reorder every tab snaps into its new slot in the same frame, with transitions off for that one change (`useTabSettle`). A glide from the release point was tried first; in use it read as the tab wandering off after being placed, so it went. The highlight appears on the new place rather than sliding there.
   - A dragged tab is always a raised chip, so it covers the labels it passes.
   - `e2e/tabs.spec.ts` checks the highlight after a drop and after Ctrl+Shift+PageUp.
 - **Second follow-up:**
   - A neighbour now gives way once the dragged tab's leading edge reaches its middle, as in browsers, rather than once the two centres met. A tab dropped half over its neighbour no longer slides back to its old place; it lands where it was let go.
   - With the pen (or any drawing tool) on, its capture layer (z-20) covered the bottom tool pill, the zoom cluster and the solid panels, so nothing could be clicked. The panels' layer now sits above the canvas's tool layers. D-194 put the tools over the canvas, which is how this became reachable.
+  - Escape during a drag, then releasing, still selected the dragged tab: the guard against the release's click had expired by then. It now waits for the release.
 
 ## D-194 — Tools at the bottom, with a setting; the floating dock minimizes (2026-12-10)
 

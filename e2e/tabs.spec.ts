@@ -119,3 +119,32 @@ test('dropped just over half a neighbour, a tab takes its place and stays', asyn
   await dragTab(page, 0, b.x + b.width / 2 - (a.x + a.width) + 6)
   await expect.poll(() => titles(page)).toEqual([before[1], before[0], before[2]])
 })
+
+test('a dropped tab snaps into its slot: nothing glides after the release', async ({ page }) => {
+  await threeTabs(page)
+  const a = await tabs(page).nth(0).boundingBox()
+  const c = await tabs(page).nth(2).boundingBox()
+  if (!a || !c) throw new Error('tabs not visible')
+  // Let go part-way, so the slot is some distance from where the tab was released.
+  await dragTab(page, 0, c.x - a.x - 30)
+  // Two frames after the release, every tab is already at rest in its slot.
+  const moving = await page.evaluate(
+    () =>
+      new Promise<string[]>((done) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            done(
+              [...document.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')]
+                .filter((t) => {
+                  const m = getComputedStyle(t).transform
+                  return m !== 'none' && m !== 'matrix(1, 0, 0, 1, 0, 0)'
+                })
+                .map((t) => t.textContent ?? ''),
+            ),
+          ),
+        ),
+      ),
+  )
+  expect(moving).toEqual([])
+  expect(await highlightOnActive(page)).toBe('ok')
+})
