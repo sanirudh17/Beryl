@@ -61,7 +61,12 @@ function useShortcuts() {
           })
         } else if (e.key.toLowerCase() === 'j') {
           e.preventDefault()
-          update((s) => ({ ...s, panels: { ...s.panels, dock: { ...s.panels.dock, open: !s.panels.dock.open } } }))
+          // A minimized floating dock comes back rather than closing (D-194).
+          update((s) => {
+            const d = s.panels.dock
+            const next = d.mode === 'floating' && d.minimized ? { open: true, minimized: false } : { open: !d.open }
+            return { ...s, panels: { ...s.panels, dock: { ...d, ...next } } }
+          })
         } else if (e.key === ',') {
           e.preventDefault()
           ui.openSettings()
@@ -180,7 +185,13 @@ export function Shell() {
   const dockMoving = right$.moving || bottom$.moving
   const dockedRight = right$.shown
 
-  const left = GAP + (panels.leftOpen ? panels.leftWidth + GAP : 0) + RAIL + GAP
+  // The tools are a pill at the bottom (D-194) unless the setting puts them in the left rail.
+  const toolsLeft = panels.tools === 'left'
+  const row = useRef<HTMLDivElement>(null)
+  const cluster = useRef<HTMLDivElement>(null)
+  const pill = useRef<HTMLDivElement>(null)
+  const place = useToolPill(row, cluster, pill, !toolsLeft && !home)
+  const left = GAP + (panels.leftOpen ? panels.leftWidth + GAP : 0) + (toolsLeft ? RAIL + GAP : 0)
   const right = GAP + (panels.rightOpen ? panels.rightWidth + GAP : 0) + (dockedRight ? dock.width + GAP : 0)
 
   return (
@@ -217,15 +228,33 @@ export function Shell() {
                     <LeftIsland />
                   </div>
                 )}
-                <div className="pointer-events-auto flex">
-                  <ToolRail />
-                </div>
+                {toolsLeft && (
+                  <div className="pointer-events-auto flex">
+                    <ToolRail />
+                  </div>
+                )}
 
-                <div className="flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
+                <div className="relative flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
+                  {/* Too narrow for the pill beside the zoom cluster: the rail stands on the canvas's left edge instead. */}
+                  {!toolsLeft && !place.fits && (
+                    <div className={cx('pointer-events-auto absolute top-[52px] flex', glass ? 'left-2' : 'left-0')}>
+                      <ToolRail />
+                    </div>
+                  )}
                   <div className="min-h-0 flex-1" />
-                  {/* Sits as far in from the canvas edge as the action row does at the top. */}
-                  <div className={cx('flex justify-end', glass ? 'pb-2' : 'pb-1')}>
-                    <div className="pointer-events-auto">
+                  {/* Sits as far in from the canvas edge as the action row does at the top. The tool pill
+                      shares this row with the zoom cluster and never reaches it (D-194). */}
+                  <div ref={row} className={cx('relative flex justify-end', glass ? 'pb-2' : 'pb-1')}>
+                    {!toolsLeft && place.fits && (
+                      <div
+                        ref={pill}
+                        className="pointer-events-auto absolute"
+                        style={{ left: place.left, bottom: glass ? 8 : 4 }}
+                      >
+                        <ToolRail orientation="horizontal" />
+                      </div>
+                    )}
+                    <div ref={cluster} className="pointer-events-auto">
                       <CanvasExtras />
                     </div>
                   </div>
@@ -274,6 +303,53 @@ export function Shell() {
       </div>
     </RTooltip.Provider>
   )
+}
+
+/** The pill's width before it has been measured: nine 32 px tools, two dividers and padding. */
+const PILL_W = 350
+/** The least space kept between the pill and the zoom cluster, and from the canvas edge. */
+const PILL_GAP = 12
+
+/**
+ * Where the tool pill sits in the bottom row: centred on the canvas, moved left only as far as
+ * keeps it 12 px clear of the zoom cluster, and `fits: false` when even that leaves no room (the
+ * rail then stands on the canvas edge instead). The cluster's width counts the minimap above it.
+ */
+function useToolPill(
+  row: React.RefObject<HTMLDivElement | null>,
+  cluster: React.RefObject<HTMLDivElement | null>,
+  pill: React.RefObject<HTMLDivElement | null>,
+  on: boolean,
+) {
+  const [box, setBox] = useState({ r: 0, c: 0, w: PILL_W })
+  useLayoutEffect(() => {
+    if (!on) return
+    const measure = () =>
+      setBox((b) => {
+        const next = {
+          r: row.current?.clientWidth ?? 0,
+          c: cluster.current?.offsetWidth ?? 0,
+          w: pill.current?.offsetWidth || b.w,
+        }
+        return next.r === b.r && next.c === b.c && next.w === b.w ? b : next
+      })
+    measure()
+    const ro = new ResizeObserver(measure)
+    for (const el of [row.current, cluster.current, pill.current]) if (el) ro.observe(el)
+    // The pill mounts after the first measure when it starts out fitting; watch it once it exists.
+    const mo = new MutationObserver(() => {
+      if (pill.current) ro.observe(pill.current)
+      measure()
+    })
+    if (row.current) mo.observe(row.current, { childList: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
+  }, [on, row, cluster, pill])
+  const room = box.r - box.c - PILL_GAP - box.w
+  const fits = box.r === 0 || room >= PILL_GAP
+  return { fits, left: Math.max(PILL_GAP, Math.min((box.r - box.w) / 2, room)) }
 }
 
 /** How long the dock takes to open or close; matches `--dur-slide`. */

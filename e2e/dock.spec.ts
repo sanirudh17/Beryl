@@ -260,3 +260,39 @@ test('screens: the dock in all four appearances', async ({ page }) => {
     await page.keyboard.press('Escape')
   }
 })
+
+test('a floating dock minimizes to a pill in place and comes back where it was (D-194)', async ({ page }) => {
+  await openDock(page)
+  await page.getByRole('button', { name: 'Agent layout' }).click()
+  await page.getByRole('menuitem', { name: 'Float' }).click()
+  // The docked dock slides away while the floating one appears.
+  const dock = page.getByRole('region', { name: 'Agent' })
+  await expect(dock).toHaveCount(1)
+  await expect(dock).toBeVisible()
+  const before = await dock.boundingBox()
+  await page.getByRole('button', { name: 'Minimize' }).click()
+  const pill = page.getByRole('button', { name: /^Agent, minimized/ })
+  await expect(pill).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Message the agent' })).toHaveCount(0)
+  const box = await pill.boundingBox()
+  expect(Math.round(box?.x ?? 0)).toBe(Math.round(before?.x ?? -1))
+  expect(Math.round(box?.y ?? 0)).toBe(Math.round(before?.y ?? -1))
+  // Dragging moves the pill and does not restore it.
+  if (!box) throw new Error('pill not visible')
+  await page.mouse.move(box.x + 40, box.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 100, box.y + 60, { steps: 5 })
+  await page.mouse.up()
+  await expect(pill).toBeVisible()
+  const moved = await pill.boundingBox()
+  expect(Math.round(moved?.x ?? 0)).toBe(Math.round(box.x + 60))
+  // Ctrl+J restores it, at the place it was dragged to.
+  await page.keyboard.press('Control+j')
+  await expect(page.getByRole('textbox', { name: 'Message the agent' })).toBeVisible()
+  const back = await page.getByRole('region', { name: 'Agent' }).boundingBox()
+  expect(Math.round(back?.x ?? 0)).toBe(Math.round(box.x + 60))
+  // A click on the pill restores it too.
+  await page.getByRole('button', { name: 'Minimize' }).click()
+  await pill.click()
+  await expect(page.getByRole('textbox', { name: 'Message the agent' })).toBeVisible()
+})

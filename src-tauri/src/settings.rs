@@ -107,6 +107,25 @@ pub enum DockSide {
     Bottom,
 }
 
+/// Where the drawing tools sit (D-194): a pill at the bottom of the canvas, or the rail on the left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolsPosition {
+    #[default]
+    Bottom,
+    Left,
+}
+
+/// Framed: the canvas sits between the side panels. Full: it fills the window and the panels
+/// float over it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum CanvasMode {
+    #[default]
+    Framed,
+    Full,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DockLayout {
@@ -118,11 +137,22 @@ pub struct DockLayout {
     /// Floating window or bubble position, in CSS px from the canvas area's top-left.
     pub x: i32,
     pub y: i32,
+    /// The floating dock is shrunk to a small pill where its header was (D-194).
+    pub minimized: bool,
 }
 
 impl Default for DockLayout {
     fn default() -> Self {
-        Self { mode: DockMode::Docked, side: DockSide::Right, open: false, width: 360, height: 300, x: 120, y: 120 }
+        Self {
+            mode: DockMode::Docked,
+            side: DockSide::Right,
+            open: false,
+            width: 360,
+            height: 300,
+            x: 120,
+            y: 120,
+            minimized: false,
+        }
     }
 }
 
@@ -135,11 +165,22 @@ pub struct PanelLayout {
     pub right_open: bool,
     pub minimap: bool,
     pub dock: DockLayout,
+    pub tools: ToolsPosition,
+    pub canvas: CanvasMode,
 }
 
 impl Default for PanelLayout {
     fn default() -> Self {
-        Self { left_width: 248, right_width: 264, left_open: true, right_open: true, minimap: true, dock: DockLayout::default() }
+        Self {
+            left_width: 248,
+            right_width: 264,
+            left_open: true,
+            right_open: true,
+            minimap: true,
+            dock: DockLayout::default(),
+            tools: ToolsPosition::default(),
+            canvas: CanvasMode::default(),
+        }
     }
 }
 
@@ -277,6 +318,20 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"material":"glass"}"#).unwrap();
         assert_eq!(s.material, Material::Glass);
         assert_eq!(s.panels, PanelLayout::default());
+    }
+
+    #[test]
+    fn tools_start_at_the_bottom_on_a_framed_canvas_and_the_dock_is_not_minimized() {
+        // Documents written before these settings existed (D-194).
+        let s: Settings = serde_json::from_str(r#"{"panels":{"dock":{"mode":"floating"}}}"#).unwrap();
+        assert_eq!(s.panels.tools, ToolsPosition::Bottom);
+        assert_eq!(s.panels.canvas, CanvasMode::Framed);
+        assert!(!s.panels.dock.minimized);
+        let left: Settings =
+            serde_json::from_str(r#"{"panels":{"tools":"left","canvas":"full","dock":{"minimized":true}}}"#).unwrap();
+        assert_eq!(left.panels.tools, ToolsPosition::Left);
+        assert_eq!(left.panels.canvas, CanvasMode::Full);
+        assert!(left.panels.dock.minimized);
     }
 
     #[test]

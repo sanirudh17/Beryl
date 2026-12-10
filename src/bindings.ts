@@ -642,6 +642,12 @@ export type CanvasBg_Serialize = {
 	custom: string,
 };
 
+/**
+ *  Framed: the canvas sits between the side panels. Full: it fills the window and the panels
+ *  float over it.
+ */
+export type CanvasMode = "framed" | "full";
+
 export type Checkpoint = Checkpoint_Serialize | Checkpoint_Deserialize;
 
 export type Checkpoint_Deserialize = {
@@ -1127,6 +1133,8 @@ export type DockLayout_Deserialize = {
 	/**  Floating window or bubble position, in CSS px from the canvas area's top-left. */
 	x?: number,
 	y?: number,
+	/**  The floating dock is shrunk to a small pill where its header was (D-194). */
+	minimized?: boolean,
 };
 
 export type DockLayout_Serialize = {
@@ -1138,6 +1146,8 @@ export type DockLayout_Serialize = {
 	/**  Floating window or bubble position, in CSS px from the canvas area's top-left. */
 	x: number,
 	y: number,
+	/**  The floating dock is shrunk to a small pill where its header was (D-194). */
+	minimized: boolean,
 };
 
 export type DockMode = "docked" | "floating" | "bubble";
@@ -1745,6 +1755,8 @@ export type PanelLayout_Deserialize = {
 	rightOpen?: boolean,
 	minimap?: boolean,
 	dock?: DockLayout_Deserialize,
+	tools?: ToolsPosition,
+	canvas?: CanvasMode,
 };
 
 export type PanelLayout_Serialize = {
@@ -1754,6 +1766,8 @@ export type PanelLayout_Serialize = {
 	rightOpen: boolean,
 	minimap: boolean,
 	dock: DockLayout_Serialize,
+	tools: ToolsPosition,
+	canvas: CanvasMode,
 };
 
 /**  Public metadata for a connected peer, shown in the Share dialog and title-bar avatar stack. */
@@ -2676,6 +2690,9 @@ export type Token_Serialize = {
 };
 
 export type Tone = "neutral" | "cool" | "warm";
+
+/**  Where the drawing tools sit (D-194): a pill at the bottom of the canvas, or the rail on the left. */
+export type ToolsPosition = "bottom" | "left";
 
 /**  A one-line-per-node outline, as `get_tree_summary` returns it (BUILD §7 rule 2). */
 export type TreeLine = {

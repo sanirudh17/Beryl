@@ -432,6 +432,21 @@ function Appearance() {
             ]}
           />
         </Row>
+        <Row
+          label="Tools"
+          hint="At the bottom, the tools sit under the middle of the canvas beside the zoom controls. On a narrow canvas they stand on its left edge."
+        >
+          <Segmented
+            label="Tools"
+            size="sm"
+            value={settings.panels.tools}
+            onChange={(tools) => update((s) => ({ ...s, panels: { ...s.panels, tools } }))}
+            options={[
+              { value: 'bottom', label: 'Bottom' },
+              { value: 'left', label: 'Left' },
+            ]}
+          />
+        </Row>
       </Section>
     </>
   )

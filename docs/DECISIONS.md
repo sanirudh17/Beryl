@@ -711,3 +711,27 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
     - A 2×2 dot square read as a drag grip, now that tabs drag.
     - A CSS-masked ring stepped at 125%; the SVG arc anti-aliases cleanly.
   - Reduced motion shows the ring still.
+
+## D-194 — Tools at the bottom, with a setting; the floating dock minimizes (2026-12-10)
+
+- **Tools at the bottom by default.**
+  - The tools are a pill centred under the canvas, as in Cape, Figma, Paper and FigJam. It is the same height (40 px) and island finish as the zoom cluster.
+  - The canvas gains the rail's 56 px of width.
+  - New setting under Settings › Canvas, and in the command palette: **Tools: Bottom / Left** (`panels.tools`). Left is the old vertical rail, unchanged.
+- **The bottom-right cluster comes first** (the user's condition).
+  - The pill and the cluster (tasks, activity, minimap toggle, zoom, and the minimap preview above them) share one row.
+  - The pill moves left only as far as keeps it 12 px clear of the cluster; the cluster's width counts the minimap.
+  - When even that leaves no room, the tools stand as the vertical rail on the canvas's left edge instead of covering anything.
+  - With the agent docked at the bottom, the row stays above the dock.
+  - Fitting already keeps 64 px clear at the bottom, so frames never sit under the pill.
+  - Covered by `e2e/tools.spec.ts` at 1440, 1180, 1000 and 860 px, with the minimap shown.
+- **Floating dock, minimized.**
+  - The floating dock's header gains Minimize. The dock shrinks to a 240 × 40 pill where it stood, naming the chat and showing the working mark while a turn runs.
+  - A click (not a drag), Restore or Ctrl+J brings it back at the same place and size. Ctrl+J restores rather than closes while minimized.
+  - The state persists as `dock.minimized`.
+  - "Collapse to a bubble" stays in the layout menu.
+- **Floating things stay above the bottom row.** The floating dock, its pill and the bubble are shown inside the canvas area and above the tools row; the stored place is kept, so a larger window gives the old place back. Dragging starts from where it is shown.
+- Settings gained `panels.tools`, `panels.canvas` (used by the full-screen option, D-198) and `dock.minimized`. Older documents get Bottom, Framed and not minimized.
+- **Design passes:**
+  - Impeccable (Operate mode): one row, one island language, the pill never reaching the cluster.
+  - taste-skill is written for websites and adds little to app chrome. Its rule of quiet micro-interactions held: no motion added beyond the existing tool thumb.

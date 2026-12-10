@@ -31,7 +31,9 @@ export const DEFAULT_SETTINGS: Settings = {
     leftOpen: true,
     rightOpen: true,
     minimap: true,
-    dock: { mode: 'docked', side: 'right', open: false, width: 360, height: 300, x: 120, y: 120 },
+    dock: { mode: 'docked', side: 'right', open: false, width: 360, height: 300, x: 120, y: 120, minimized: false },
+    tools: 'bottom',
+    canvas: 'framed',
   },
 }
 

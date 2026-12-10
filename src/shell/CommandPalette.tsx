@@ -294,6 +294,13 @@ function useActions(): Action[] {
       },
     },
     {
+      id: 'tools-position',
+      group: 'View',
+      label: panels.tools === 'left' ? 'Tools at the bottom' : 'Tools on the left',
+      icon: panels.tools === 'left' ? I.dockBottom : I.dockLeft,
+      run: () => setPanels({ tools: panels.tools === 'left' ? 'bottom' : 'left' }),
+    },
+    {
       id: 'minimap',
       group: 'View',
       label: panels.minimap ? 'Hide minimap' : 'Show minimap',

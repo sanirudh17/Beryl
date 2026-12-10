@@ -28,6 +28,7 @@ import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
+import { AgentBusy } from '../ui/AgentBusy'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Tip, useThumb } from '../ui/kit'
 import type { Settings } from '../ui/theme'
@@ -1079,7 +1080,7 @@ function LayoutMenu() {
 }
 
 function DockHeader({ onDrag }: { onDrag?: (e: React.PointerEvent) => void }) {
-  const { set } = useDock()
+  const { dock, set } = useDock()
   const hasMessages = useThread((t) => t.messages.length > 0)
   const newChat = useAgentSession((s) => s.newChat)
   const tool = useUi((s) => s.tool)
@@ -1104,20 +1105,48 @@ function DockHeader({ onDrag }: { onDrag?: (e: React.PointerEvent) => void }) {
       />
       {hasMessages && <IconButton icon={I.plus} label="New chat" className="size-7" onClick={newChat} />}
       <LayoutMenu />
+      {/* Floating, the dock can shrink to a small pill where it stands and come back from it (D-194). */}
+      {dock.mode === 'floating' && (
+        <IconButton icon={I.minus} label="Minimize" className="size-7" onClick={() => set({ minimized: true })} />
+      )}
       <IconButton icon={I.close} label="Close" keys="Ctrl J" className="size-7" onClick={() => set({ open: false })} />
     </div>
   )
 }
 
+/** The floating window's height. */
+const FLOAT_H = 480
+/** The canvas's bottom row (tools, zoom, minimap toggle) that floating things stay above. */
+const BOTTOM_ROW = 64
+
+/**
+ * Where a floating thing of size `w` × `h` may stand: inside the canvas area and above its bottom
+ * row, so the tools and zoom are never covered (D-194). The stored place is kept; only the shown
+ * place is held in, so a larger window gives the old place back.
+ */
+function useHeldIn(x: number, y: number, w: number, h: number) {
+  const [area, setArea] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
+  useEffect(() => {
+    const on = () => setArea({ w: window.innerWidth, h: window.innerHeight })
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  // The canvas area is the window less the title bar (44) and the workspace margins (6 + 6).
+  const maxX = Math.max(0, area.w - 12 - w)
+  const maxY = Math.max(0, area.h - 56 - BOTTOM_ROW - h)
+  return { left: Math.min(x, maxX), top: Math.min(y, maxY) }
+}
+
 /** Drags a floating window or the bubble. */
-function useDrag() {
+function useDrag(shown?: { left: number; top: number }) {
   const { dock, set } = useDock()
   const origin = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null)
   return (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button:not([data-drag])')) return
     const el = e.currentTarget as HTMLElement
     el.setPointerCapture(e.pointerId)
-    origin.current = { x: e.clientX, y: e.clientY, dx: dock.x, dy: dock.y }
+    // Start from where it is shown, which may be held in from where it was left.
+    origin.current = { x: e.clientX, y: e.clientY, dx: shown?.left ?? dock.x, dy: shown?.top ?? dock.y }
     const move = (ev: PointerEvent) => {
       const o = origin.current
       if (!o) return
@@ -1149,10 +1178,69 @@ export function DockedDock() {
   )
 }
 
+/**
+ * The floating dock, minimized: a pill where the dock stood, naming the chat and showing the
+ * working mark while a turn runs. A click (not a drag), Restore or Ctrl+J brings the dock back
+ * at the same place and size (D-194).
+ */
+function MinimizedDock() {
+  const { dock, set } = useDock()
+  const place = useHeldIn(dock.x, dock.y, 240, 40)
+  const drag = useDrag(place)
+  const title = useThread((t) => t.title)
+  const busy = useThread((t) => t.activeTurnId !== null)
+  const down = useRef<{ x: number; y: number } | null>(null)
+  const restore = () => set({ minimized: false, open: true })
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: the pill holds a button of its own, so it cannot be one
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Agent, minimized: ${title || 'New chat'}. Restore`}
+      data-drag
+      onPointerDown={(e) => {
+        down.current = { x: e.clientX, y: e.clientY }
+        drag(e)
+      }}
+      onClick={(e) => {
+        const d = down.current
+        // A drag moves the pill; only a click restores it.
+        if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 3) return
+        restore()
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          restore()
+        }
+      }}
+      className="pop glass-pop dock-min absolute z-30 flex h-10 w-60 cursor-pointer items-center gap-2.5 pr-1 pl-3.5 select-none"
+      style={place}
+    >
+      {busy ? <AgentBusy label="Agent working" /> : <I.agent size={15} className="shrink-0 text-ink-2" />}
+      <span className="t-secondary min-w-0 flex-1 truncate font-medium text-ink">{title || 'New chat'}</span>
+      <IconButton
+        icon={I.expand}
+        label="Restore"
+        keys="Ctrl J"
+        tipSide="top"
+        className="size-8"
+        onClick={(e) => {
+          e.stopPropagation()
+          restore()
+        }}
+      />
+    </div>
+  )
+}
+
 /** The floating dock and the bubble, positioned over the canvas. */
 export function FloatingDock() {
   const { dock, set } = useDock()
-  const drag = useDrag()
+  const bubble = dock.mode === 'bubble'
+  const place = useHeldIn(dock.x, dock.y, bubble ? 48 : dock.width, bubble ? 48 : FLOAT_H)
+  const drag = useDrag(place)
+  if (dock.mode === 'floating' && dock.minimized) return <MinimizedDock />
   if (dock.mode === 'bubble') {
     return (
       <button
@@ -1163,7 +1251,7 @@ export function FloatingDock() {
         onDoubleClick={() => set({ mode: 'docked', open: true })}
         onClick={() => set({ mode: 'floating', open: true })}
         className="btn-ink absolute z-30 flex size-12 items-center justify-center rounded-full"
-        style={{ left: dock.x, top: dock.y }}
+        style={place}
       >
         <I.agent size={20} />
       </button>
@@ -1173,7 +1261,7 @@ export function FloatingDock() {
     <section
       aria-label="Agent"
       className="pop glass-pop absolute z-30 flex flex-col overflow-hidden rounded-island"
-      style={{ left: dock.x, top: dock.y, width: dock.width, height: 480 }}
+      style={{ ...place, width: dock.width, height: FLOAT_H }}
     >
       <DockHeader onDrag={drag} />
       <DockBody />
