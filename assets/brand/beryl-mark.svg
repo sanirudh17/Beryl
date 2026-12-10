@@ -1,17 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <title>Beryl</title>
   <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-  <!-- Beryl mark: a cut beryl inside a canvas selection, silver on a near-black tile. Drawn on Beryl's canvas. -->
-  <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232326"/><stop offset="0.55" stop-color="#0B0B0C"/><stop offset="1" stop-color="#050506"/></linearGradient>
-    <linearGradient id="hi" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DADADF"/></linearGradient>
-  </defs>
-  <rect x="40" y="40" width="944" height="944" rx="216" fill="url(#tile)"/>
-  <rect x="41" y="41" width="942" height="942" rx="215" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2"/>
-  <rect x="236" y="236" width="552" height="552" fill="none" stroke="#D4D4D9" stroke-width="18"/>
-<polygon points="317,400 512,287 512,401 416,457" fill="url(#hi)"/><polygon points="512,287 707,400 608,457 512,401" fill="#BDBDC2"/>
-<polygon points="707,400 707,624 608,568 608,457" fill="#6B6B71"/><polygon points="707,624 512,737 512,623 608,568" fill="#2E2E33"/>
-<polygon points="512,737 317,624 416,568 512,623" fill="#48484E"/><polygon points="317,624 317,400 416,457 416,568" fill="#92929A"/>
-<polygon points="512,401 608,457 608,568 512,623 416,568 416,457" fill="#D2D2D7"/>
-<rect x="192" y="192" width="88" height="88" rx="14" fill="#0B0B0C" stroke="#FFFFFF" stroke-width="18"/><rect x="744" y="192" width="88" height="88" rx="14" fill="#0B0B0C" stroke="#FFFFFF" stroke-width="18"/><rect x="192" y="744" width="88" height="88" rx="14" fill="#0B0B0C" stroke="#FFFFFF" stroke-width="18"/><rect x="744" y="744" width="88" height="88" rx="14" fill="#0B0B0C" stroke="#FFFFFF" stroke-width="18"/>
+  <!-- Beryl mark: a light canvas panel set in a dark frame on a near-black tile. Flat, drawn on Beryl's canvas. -->
+  <rect x="40" y="40" width="944" height="944" rx="216" fill="#0B0B0C"/>
+  <rect x="195" y="195" width="635" height="635" rx="145" fill="#3A3A3D"/>
+  <rect x="311" y="311" width="450" height="450" rx="103" fill="#F2F2F2"/>
 </svg>
