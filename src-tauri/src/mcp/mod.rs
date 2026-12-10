@@ -9,6 +9,7 @@
 //! - Tools that reach outside Beryl ask the user first (`ask`).
 
 mod asset_hub;
+mod design_data;
 pub mod assets;
 pub mod frame;
 mod guide;

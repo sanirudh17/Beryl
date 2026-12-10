@@ -31,6 +31,9 @@ user to open it.
    web-interface, web, android, ios, macos, windows. Any logo, wordmark, monogram, app icon or
    favicon: `canvas_guide("logo")` (the bundled Logo Design skill) first, every time. A website:
    `website`, `web-interface` and `web`. A platform app: `android`, `ios`, `macos` or `windows`.
+   Bundled design skills: `impeccable` (with playbooks such as `impeccable/polish` and
+   `impeccable/bolder`), `taste`, `frontend-design`, `ui-ux-pro-max` (search its database with
+   `search_design_data`) and `solid-glass` (a kit in the Assets panel too).
 2. Find your way: `list_projects`, `open_canvas`, `list_pages`, `get_tree_summary`,
    `find_nodes`, `query_nodes` (CSS selectors), `get_html`, `get_node_info`. Tools act on the
    project and page in front unless you pass `project` and `page`.

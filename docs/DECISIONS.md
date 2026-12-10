@@ -646,3 +646,21 @@ Measured in the app with OpenCode: the prompt left 36 ms after Enter (was about 
   - "Keep Beryl on top of other windows" is a command.
   - The taskbar flashes when an agent finishes while Beryl is not focused.
 - **Kit buttons reset the browser's default button styles** (border and font). The frost navbar's "Sign in" showed a bevel and the system font. 16 buttons are fixed, and a test keeps them so. Inserted patterns keep their designed width.
+
+## D-190 — Design skills bundled (Impeccable, taste-skill, UI UX Pro Max, frontend-design); Solid Glass kit; Export dialog laid out by section (2026-12-10)
+
+- **Design skills as guide topics.** Each is bundled unchanged, with its licence after every page and a Beryl preface that maps its tooling onto Beryl's:
+  - `impeccable` and its 41 playbooks as `impeccable/<name>` (Apache-2.0, with its NOTICE). PRODUCT.md and DESIGN.md become `get_brief`, `get_guidelines` and `get_design_system`; `impeccable shot` becomes `get_screenshot`; the detector becomes `inspect_frame` and the audit playbooks. The launcher, live mode, hooks and the font index are not included.
+  - `taste` and its 22 references as `taste/<name>` (MIT). This reverses D-189's call: its scripts are still left out, but each one now has a Beryl equivalent in the preface (deal → `search_design_data`, photos → `search_images` and `import_asset`, gate → screenshots and `inspect_frame` at four widths). The Stop hook in its front matter, a shell command for Claude Code, is removed.
+  - `frontend-design`: Anthropic's skill (Apache-2.0).
+  - `ui-ux-pro-max` with `quick-reference` and `pro-rules` (MIT). Its `search.py` becomes a new tool, `search_design_data(domain, query, limit)`, over the bundled CSV database (11 tables: products, styles, colours, typography, landing, charts, UX, icons, motion, app interface, UI reasoning).
+    - Searching is keyword scoring, with name and keyword columns weighted 3 to 1.
+    - `design-system` follows the matched product row's own links (its named styles, its palette, its landing pattern, its reasoning rule's typography mood) instead of matching each table separately, so a portfolio no longer gets a finance dashboard style.
+  - The workflow's routing step, the topic list, `canvas_guide`'s description and the Beryl skill name them all.
+- **Solid Glass** (deeplethe/solid-glass, MIT): smoked glass whose material is all at the edge.
+  - Its oklch colours are converted to sRGB and redrawn as a design kit of six patterns in light and dark: Card, Menu, Composer, Ask card, Tool steps and a whole Agent workspace. They pass the sanitizer with nothing dropped.
+  - Two material presets, `solid` and `solid-dark`, give any layer the frosted pane.
+  - The `solid-glass` guide holds its material document, plus the exact edge recipe and colours for both themes.
+  - No code of it is bundled.
+- **Export dialog, laid out by section.** The right column is now Kind, Format, "In the file" (two or three lines on what each format keeps and what it turns into pictures), Options, and a "Save to" block at the foot. It was a tight stack with empty space below.
+  - The frame strip has no scrollbar: arrows on either side and the mouse wheel move it, and fades mark the hidden frames. A native scrollbar there ignored the app's thin, auto-hiding style.

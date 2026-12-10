@@ -9,7 +9,7 @@
  */
 
 import * as Dialog from '@radix-ui/react-dialog'
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { commands, type ExportResult, type Format } from '../bindings'
 import { useSel } from '../canvas/selection'
@@ -20,7 +20,7 @@ import { Button, Check, radioKeys, Segmented, SwitchRow } from '../ui/kit'
 
 type Kind = 'picture' | 'vector' | 'code' | 'share'
 
-const FORMATS: Record<Kind, { id: Format; name: string; hint: string; ext: string }[]> = {
+const FORMATS: Record<Kind, { id: Format; name: string; hint: string; ext: string; about?: string[] }[]> = {
   picture: [
     { id: 'png', name: 'PNG', hint: 'Lossless, keeps transparency', ext: 'png' },
     { id: 'jpg', name: 'JPG', hint: 'Small photos, no transparency', ext: 'jpg' },
@@ -28,20 +28,92 @@ const FORMATS: Record<Kind, { id: Format; name: string; hint: string; ext: strin
     { id: 'avif', name: 'AVIF', hint: 'The smallest files', ext: 'avif' },
   ],
   vector: [
-    { id: 'svg', name: 'SVG', hint: 'Shapes and live text', ext: 'svg' },
-    { id: 'pdf', name: 'PDF', hint: 'Selectable text, a page a frame', ext: 'pdf' },
+    {
+      id: 'svg',
+      name: 'SVG',
+      hint: 'Shapes and live text',
+      ext: 'svg',
+      about: [
+        'One .svg a frame, as the browser drew it',
+        'Boxes, gradients and shadows stay vector; text stays text',
+        'Blur, glass and blend effects come in as pictures, listed after export',
+      ],
+    },
+    {
+      id: 'pdf',
+      name: 'PDF',
+      hint: 'Selectable text, a page a frame',
+      ext: 'pdf',
+      about: [
+        'Each frame a page at its own size',
+        'Text stays selectable, shapes stay vector',
+        'Glass is painted in, so it prints as it looks',
+      ],
+    },
   ],
   code: [
-    { id: 'html', name: 'HTML', hint: 'A standalone page, fonts inline', ext: 'html' },
-    { id: 'tailwind', name: 'Tailwind', hint: 'React with Tailwind v4 classes', ext: 'tsx' },
-    { id: 'jsx', name: 'React', hint: 'A component, inline styles', ext: 'tsx' },
-    { id: 'storybook', name: 'Storybook', hint: 'Stories for its components', ext: 'tsx' },
-    { id: 'tokens', name: 'Tokens', hint: 'W3C DTCG JSON with dark mode', ext: 'json' },
+    {
+      id: 'html',
+      name: 'HTML',
+      hint: 'A standalone page, fonts inline',
+      ext: 'html',
+      about: [
+        'One page a frame that opens offline',
+        'Fonts and images inline; matches the canvas pixel for pixel',
+        'Glass falls back to a solid surface where blur is missing',
+      ],
+    },
+    {
+      id: 'tailwind',
+      name: 'Tailwind',
+      hint: 'React with Tailwind v4 classes',
+      ext: 'tsx',
+      about: ['A React component a frame, styled with Tailwind v4 classes', 'Tokens become CSS variables'],
+    },
+    {
+      id: 'jsx',
+      name: 'React',
+      hint: 'A component, inline styles',
+      ext: 'tsx',
+      about: ['A React component a frame, with inline styles', 'No build setup needed beyond React'],
+    },
+    {
+      id: 'storybook',
+      name: 'Storybook',
+      hint: 'Stories for its components',
+      ext: 'tsx',
+      about: ['A story for each component in the frame', 'Variants become args'],
+    },
+    {
+      id: 'tokens',
+      name: 'Tokens',
+      hint: 'W3C DTCG JSON with dark mode',
+      ext: 'json',
+      about: ['Every colour, size, radius and text style', 'Light and dark values, in the W3C format tools read'],
+    },
   ],
   share: [
-    { id: 'share', name: 'One HTML file', hint: 'States and links, offline', ext: 'html' },
-    { id: 'pptx', name: 'PowerPoint', hint: 'A slide a frame, editable text', ext: 'pptx' },
-    { id: 'fig', name: 'Figma file', hint: 'Auto-layout, live text, fills', ext: 'fig' },
+    {
+      id: 'share',
+      name: 'One HTML file',
+      hint: 'States and links, offline',
+      ext: 'html',
+      about: ['A single file anyone can open, no Beryl needed', 'An overview, a viewer, states and prototype links'],
+    },
+    {
+      id: 'pptx',
+      name: 'PowerPoint',
+      hint: 'A slide a frame, editable text',
+      ext: 'pptx',
+      about: ['A slide a frame, sized to fit', 'Text and shapes stay editable in PowerPoint and Keynote'],
+    },
+    {
+      id: 'fig',
+      name: 'Figma file',
+      hint: 'Auto-layout, live text, fills',
+      ext: 'fig',
+      about: ['Opens in Figma with auto-layout, live text and fills', 'Images come across as image fills'],
+    },
   ],
 }
 
@@ -281,13 +353,13 @@ function FormatTile({ f, on, onPick }: { f: (typeof FORMATS)[Kind][number]; on: 
       data-format={f.id}
       data-on={on || undefined}
       onClick={onPick}
-      className="export-tile flex min-w-0 flex-col gap-1.5 rounded-[10px] px-2.5 pt-2 pb-2.5 text-left"
+      className="export-tile flex min-h-[70px] min-w-0 flex-col gap-1.5 rounded-[10px] px-3 pt-2.5 pb-3 text-left"
     >
       <span className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-[12.5px] leading-4 font-medium text-ink">{f.name}</span>
         <span
           aria-hidden
-          className="export-badge grid h-[18px] shrink-0 place-items-center rounded-[5px] px-1.5 font-mono text-[9.5px] font-medium uppercase"
+          className="export-badge grid h-[18px] shrink-0 place-items-center rounded-[5px] px-1 font-mono text-[9.5px] font-medium uppercase"
         >
           .{f.ext}
         </span>
@@ -296,6 +368,80 @@ function FormatTile({ f, on, onPick }: { f: (typeof FORMATS)[Kind][number]; on: 
         {f.hint}
       </span>
     </button>
+  )
+}
+
+/**
+ * The frame strip scrolls sideways without a scrollbar: an arrow at each end steps a page of
+ * thumbnails, a vertical wheel or swipe scrolls it, and the ends fade while there is more.
+ */
+function Strip({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState({ before: false, after: false })
+  const measure = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    const before = el.scrollLeft > 1
+    const after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setMore((m) => (m.before === before && m.after === after ? m : { before, after }))
+  }, [])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
+  }, [measure])
+  const step = (dir: 1 | -1) => {
+    const el = ref.current
+    if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth - 120), behavior: 'smooth' })
+  }
+  return (
+    <div className="relative" data-more-before={more.before || undefined} data-more-after={more.after || undefined}>
+      <div
+        ref={ref}
+        className="export-strip -ml-1 overflow-x-auto py-0.5 pr-4 pl-1"
+        onScroll={measure}
+        onWheel={(e) => {
+          const el = ref.current
+          if (el && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY
+        }}
+      >
+        {children}
+      </div>
+      <button
+        type="button"
+        aria-label="Earlier frames"
+        tabIndex={-1}
+        disabled={!more.before}
+        onClick={() => step(-1)}
+        className="export-strip-arrow left-1"
+      >
+        <I.back size={14} />
+      </button>
+      <button
+        type="button"
+        aria-label="Later frames"
+        tabIndex={-1}
+        disabled={!more.after}
+        onClick={() => step(1)}
+        className="export-strip-arrow right-1"
+      >
+        <I.chevronRight size={14} />
+      </button>
+    </div>
+  )
+}
+
+/** A section of the right column with its small heading. */
+function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+  return (
+    <section aria-label={title} className={`flex flex-col gap-2.5 ${className ?? ''}`}>
+      <h3 className="t-label text-ink-3">{title}</h3>
+      {children}
+    </section>
   )
 }
 
@@ -437,7 +583,7 @@ export function ExportDialog() {
         <Dialog.Content
           data-export-dialog
           aria-describedby={undefined}
-          className="pop dialog glass-pop fixed top-1/2 left-1/2 z-50 flex h-[min(640px,calc(100vh-64px))] w-[min(920px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog text-ink outline-none"
+          className="pop dialog glass-pop fixed top-1/2 left-1/2 z-50 flex h-[min(720px,calc(100vh-64px))] w-[min(1000px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog text-ink outline-none"
         >
           <div className="flex min-h-0 flex-1">
             {/* What goes out: the stage, then the frames. */}
@@ -457,7 +603,7 @@ export function ExportDialog() {
                       {list.length} of {frames.length}
                     </span>
                   </div>
-                  <div className="export-strip -mx-1 overflow-x-auto px-1 pb-1">
+                  <Strip>
                     <ul aria-label="Frames to export" className="flex gap-1.5">
                       {frames.map((f) => (
                         <Thumb
@@ -470,7 +616,7 @@ export function ExportDialog() {
                         />
                       ))}
                     </ul>
-                  </div>
+                  </Strip>
                 </div>
               ) : (
                 <p className="t-secondary shrink-0 px-1.5 text-ink-2">
@@ -482,14 +628,14 @@ export function ExportDialog() {
             </section>
 
             {/* As what, and where. */}
-            <aside className="export-side flex w-[320px] shrink-0 flex-col">
+            <aside className="export-side flex w-[360px] shrink-0 flex-col">
               <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
                 <Dialog.Title className="t-dialog-title">Export</Dialog.Title>
                 <Dialog.Close asChild>
                   <Button variant="ghost" size="sm" icon={I.close} aria-label="Close" />
                 </Dialog.Close>
               </div>
-              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-4">
+              <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 pt-1 pb-5">
                 <Segmented<Kind>
                   label="Kind of export"
                   stretch
@@ -498,105 +644,108 @@ export function ExportDialog() {
                   onChange={(v) => setFormat(FORMATS[v][0]?.id ?? 'png')}
                   options={KINDS}
                 />
-                <div role="radiogroup" aria-label="Format" className="grid grid-cols-2 gap-1.5" onKeyDown={radioKeys}>
-                  {FORMATS[k].map((f) => (
-                    <FormatTile key={f.id} f={f} on={f.id === format} onPick={() => setFormat(f.id)} />
-                  ))}
-                </div>
+                <Section title="Format">
+                  <div role="radiogroup" aria-label="Format" className="grid grid-cols-2 gap-2" onKeyDown={radioKeys}>
+                    {FORMATS[k].map((f) => (
+                      <FormatTile key={f.id} f={f} on={f.id === format} onPick={() => setFormat(f.id)} />
+                    ))}
+                  </div>
+                </Section>
 
-                <div className="space-y-2.5 border-t border-[var(--hairline)] pt-4" data-export-options>
-                  {isPicture && (
-                    <Row label="Size">
-                      <Segmented<Scale>
-                        label="Scale"
-                        size="sm"
-                        value={scale}
-                        onChange={setScale}
-                        options={SCALES.map((v) => ({ value: v, label: v === 'custom' ? 'Width' : `${v}×` }))}
-                      />
-                    </Row>
-                  )}
-                  {isPicture && scale === 'custom' && (
-                    <Row label="Width">
-                      <label className="flex h-7 w-[112px] items-center rounded-control bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
-                        <input
-                          aria-label="Width in pixels"
-                          inputMode="numeric"
-                          value={width}
-                          placeholder={first ? String(Math.round(first.w * 2)) : '2880'}
-                          onChange={(e) => setWidth(e.currentTarget.value.replace(/[^\d]/g, '').slice(0, 5))}
-                          className="h-full min-w-0 flex-1 bg-transparent pl-2 font-mono text-[12px] text-ink tabular-nums outline-none placeholder:text-ink-3"
+                {fmt?.about && !done && !error && (
+                  <Section title="In the file">
+                    <ul className="export-about flex flex-col gap-2 rounded-[10px] p-3" data-export-about>
+                      {fmt.about.map((line) => (
+                        <li key={line} className="flex gap-2.5 text-[12px] leading-[17px] text-ink-2">
+                          <I.check size={12} className="mt-[3px] shrink-0 text-ink-3" />
+                          <span className="min-w-0">{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </Section>
+                )}
+
+                {(isPicture || format === 'pdf' || format === 'share') && (
+                  <Section title="Options">
+                    <div className="flex flex-col gap-3.5" data-export-options>
+                      {isPicture && (
+                        <Row label="Size">
+                          <Segmented<Scale>
+                            label="Scale"
+                            size="sm"
+                            stretch
+                            value={scale}
+                            onChange={setScale}
+                            options={SCALES.map((v) => ({ value: v, label: v === 'custom' ? 'Width' : `${v}×` }))}
+                          />
+                        </Row>
+                      )}
+                      {isPicture && scale === 'custom' && (
+                        <Row label="Width">
+                          <label className="flex h-7 w-[112px] items-center rounded-control bg-surface-2 shadow-[inset_0_0_0_1px_var(--hairline)] focus-within:shadow-[inset_0_0_0_1px_var(--selection)]">
+                            <input
+                              aria-label="Width in pixels"
+                              inputMode="numeric"
+                              value={width}
+                              placeholder={first ? String(Math.round(first.w * 2)) : '2880'}
+                              onChange={(e) => setWidth(e.currentTarget.value.replace(/[^\d]/g, '').slice(0, 5))}
+                              className="h-full min-w-0 flex-1 bg-transparent pl-2 font-mono text-[12px] text-ink tabular-nums outline-none placeholder:text-ink-3"
+                            />
+                            <span className="t-secondary pr-2 text-ink-3">px</span>
+                          </label>
+                        </Row>
+                      )}
+                      {isPicture && format !== 'png' && (
+                        <Row label="Quality">
+                          <input
+                            type="range"
+                            min={40}
+                            max={100}
+                            value={quality}
+                            aria-label="Quality"
+                            onChange={(e) => setQuality(Number(e.currentTarget.value))}
+                            className="range flex-1"
+                            style={{ '--v': `${((quality - 40) / 60) * 100}%` } as CSSProperties}
+                          />
+                          <span className="w-7 text-right font-mono text-[12px] text-ink-2 tabular-nums">
+                            {quality}
+                          </span>
+                        </Row>
+                      )}
+                      {isPicture && (
+                        <SwitchRow
+                          label="Trim transparent edges"
+                          hint="Crops to what is drawn, so an icon or a shape exports at its own size."
+                          checked={trim}
+                          onChange={setTrim}
                         />
-                        <span className="t-secondary pr-2 text-ink-3">px</span>
-                      </label>
-                    </Row>
-                  )}
-                  {isPicture && format !== 'png' && (
-                    <Row label="Quality">
-                      <input
-                        type="range"
-                        min={40}
-                        max={100}
-                        value={quality}
-                        aria-label="Quality"
-                        onChange={(e) => setQuality(Number(e.currentTarget.value))}
-                        className="range flex-1"
-                        style={{ '--v': `${((quality - 40) / 60) * 100}%` } as CSSProperties}
-                      />
-                      <span className="w-7 text-right font-mono text-[12px] text-ink-2 tabular-nums">{quality}</span>
-                    </Row>
-                  )}
-                  {isPicture && (
-                    <SwitchRow
-                      label="Trim transparent edges"
-                      hint="Crops to what is drawn, so an icon or a shape exports at its own size."
-                      checked={trim}
-                      onChange={setTrim}
-                    />
-                  )}
-                  {format === 'pdf' && (
-                    <SwitchRow
-                      label="One file"
-                      hint="A page per frame, each at its own size."
-                      checked={combine}
-                      onChange={setCombine}
-                    />
-                  )}
-                  {format === 'share' && (
-                    <Row label="Include">
-                      <Segmented<'page' | 'project'>
-                        label="Include"
-                        size="sm"
-                        value={whole}
-                        onChange={setWhole}
-                        options={[
-                          { value: 'page', label: 'This page' },
-                          { value: 'project', label: 'Every page' },
-                        ]}
-                      />
-                    </Row>
-                  )}
-                  <Row label="Save to">
-                    <Segmented<Dest>
-                      label="Save to"
-                      size="sm"
-                      value={dest}
-                      onChange={setDest}
-                      options={[
-                        { value: 'ask', label: 'Choose…' },
-                        { value: 'project', label: 'Project folder' },
-                      ]}
-                    />
-                  </Row>
-                  {dest === 'project' && project && (
-                    <p
-                      className="t-secondary truncate pl-[64px] font-mono text-[11px] text-ink-3"
-                      title={`${project.path}/exports`}
-                    >
-                      {project.name}/exports
-                    </p>
-                  )}
-                </div>
+                      )}
+                      {format === 'pdf' && (
+                        <SwitchRow
+                          label="One file"
+                          hint="A page per frame, each at its own size."
+                          checked={combine}
+                          onChange={setCombine}
+                        />
+                      )}
+                      {format === 'share' && (
+                        <Row label="Include">
+                          <Segmented<'page' | 'project'>
+                            label="Include"
+                            size="sm"
+                            stretch
+                            value={whole}
+                            onChange={setWhole}
+                            options={[
+                              { value: 'page', label: 'This page' },
+                              { value: 'project', label: 'Every page' },
+                            ]}
+                          />
+                        </Row>
+                      )}
+                    </div>
+                  </Section>
+                )}
 
                 {(done || error) && (
                   <div
@@ -665,6 +814,31 @@ export function ExportDialog() {
                       )
                     )}
                   </div>
+                )}
+              </div>
+              <div className="export-dest flex flex-col gap-2 px-5 py-3.5">
+                <Row label="Save to">
+                  <Segmented<Dest>
+                    label="Save to"
+                    size="sm"
+                    stretch
+                    value={dest}
+                    onChange={setDest}
+                    options={[
+                      { value: 'ask', label: 'Choose…' },
+                      { value: 'project', label: 'Project folder' },
+                    ]}
+                  />
+                </Row>
+                {dest === 'project' && project ? (
+                  <p
+                    className="t-secondary truncate pl-[64px] font-mono text-[11px] text-ink-3"
+                    title={`${project.path}/exports`}
+                  >
+                    {project.name}/exports
+                  </p>
+                ) : (
+                  <p className="t-secondary pl-[64px] text-ink-3">Asks where to save, each time</p>
                 )}
               </div>
               <div className="export-foot flex items-center gap-2 px-5 py-3">

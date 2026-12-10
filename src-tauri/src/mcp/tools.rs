@@ -124,7 +124,7 @@ fn defs() -> Vec<Def> {
     let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
     vec![
         d("canvas_guide", "orientation", true, true,
-          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, logo (always, for any logo, mark or app icon), website (personal, portfolio and product sites), web-interface, web, android, ios, macos, windows, repo (a linked code repo).",
+          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, logo (always, for any logo, mark or app icon), website, web-interface, web, android, ios, macos, windows, impeccable, taste, frontend-design, ui-ux-pro-max, solid-glass, repo.",
           schema(json!({"topic": s("A topic name")}), &[], false)),
         d("list_projects", "orientation", false, true,
           "Open and recent projects, with their pages, and which one the user is looking at.",
@@ -189,6 +189,9 @@ fn defs() -> Vec<Def> {
         d("search_assets", "assets", true, true,
           "Search everything the Assets panel holds: design-kit patterns (Keyline & Frost, Apple HIG, shadcn, OpenUI, AI Canvas…), the project's components, icons, brand logos, backgrounds and materials. Returns ids for insert_asset.",
           schema(json!({"query": s("What you need, e.g. \"frost navbar\", \"pricing\", \"warm ground\""), "kinds": json!({"type": "array", "items": {"type": "string"}, "description": "Only these: pattern, component, icon, logo, background, material"}), "limit": n("Max results (default 12)")}), &[], true)),
+        d("search_design_data", "assets", true, true,
+          "Search UI UX Pro Max's design database: styles, colour palettes, font pairings, product types, landing patterns, charts, UX rules, icons, motion. domain \"design-system\" returns one coherent set for a product.",
+          schema(json!({"domain": s("product, style, color, typography, landing, chart, ux, icons, motion, app, reasoning, or design-system"), "query": s("A few words: product, industry, mood, e.g. \"fintech dashboard trust\""), "limit": n("Results (default 3, max 10)")}), &["domain", "query"], true)),
         d("insert_asset", "assets", true, false,
           "Place an asset from search_assets on the canvas: a pattern (into a frame, or as a new frame), a component instance, an icon or logo (as SVG), a background (on a frame), a material (on layers), or a photo URL (imported first, asks the user).",
           schema(json!({"id": s("An id from search_assets (pattern:…, component:…, icon:…, logo:…, background:…, material:…) or an image URL"), "frame": s("Frame to put it in (patterns, backgrounds)"), "parent": s("Layer to put it in (default: the frame)"), "ids": json!({"type": "array", "items": {"type": "string"}, "description": "Layers to give a material"}), "theme": s("light (default) or dark, for patterns"), "size": n("Icon or logo size in px (default 24)"), "x": n("Canvas x for a new frame"), "y": n("Canvas y for a new frame"), "values": json!({"type": "object", "description": "Component property values"}), "verdict": s("One-line review verdict after your last screenshot")}), &["id"], true)),
@@ -1671,6 +1674,13 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         }
 
         "list_design_kits" => Ok(Out::Json(kits::list_kits_json(opt(a, "category").as_deref()))),
+
+        "search_design_data" => {
+            let domain = opt(a, "domain").unwrap_or_else(|| "design-system".into());
+            let query = opt(a, "query").unwrap_or_default();
+            let limit = num(a, "limit").map(|n| n as usize).unwrap_or(3);
+            Ok(Out::Text(super::design_data::search(&domain, &query, limit)?))
+        }
 
         "search_assets" => {
             let limit = num(a, "limit").unwrap_or(12.0).clamp(1.0, 60.0) as usize;

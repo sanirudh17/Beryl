@@ -53,6 +53,16 @@ export const MATERIAL_PRESETS: { name: string; label: string; value: string }[] 
     value:
       'kind:glass;blur:10;saturate:120;tint:#101014;tint-amount:45;thickness:18;bezel:16;refraction:40;rim:25;rim-angle:135;dispersion:8;glow:0;shadow:35',
   },
+  {
+    name: 'solid',
+    label: 'Solid',
+    value: 'kind:frosted;blur:26;saturate:180;tint:#f7f8fb;tint-amount:60;rim:45;shadow:28',
+  },
+  {
+    name: 'solid-dark',
+    label: 'Solid dark',
+    value: 'kind:frosted;blur:26;saturate:100;tint:#303030;tint-amount:46;rim:16;shadow:60',
+  },
 ]
 
 /** Defaults when a kind is first chosen. */

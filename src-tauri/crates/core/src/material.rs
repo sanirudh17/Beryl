@@ -76,6 +76,9 @@ pub const PRESETS: &[(&str, &str)] = &[
     ("frosted", "kind:frosted;blur:24;saturate:150;tint:#ffffff;tint-amount:30;rim:30;shadow:20"),
     ("tinted", "kind:tinted;blur:16;saturate:160;tint:#3b6cff;tint-amount:35;rim:30;shadow:20"),
     ("dark", "kind:glass;blur:10;saturate:120;tint:#101014;tint-amount:45;thickness:18;bezel:16;refraction:40;rim:25;rim-angle:135;dispersion:8;glow:0;shadow:35"),
+    // Solid Glass (deeplethe/solid-glass, MIT): smoked panes that read solid, the material at the edge.
+    ("solid", "kind:frosted;blur:26;saturate:180;tint:#f7f8fb;tint-amount:60;rim:45;shadow:28"),
+    ("solid-dark", "kind:frosted;blur:26;saturate:100;tint:#303030;tint-amount:46;rim:16;shadow:60"),
 ];
 
 fn num(m: &[(String, String)], k: &str, d: f64) -> f64 {

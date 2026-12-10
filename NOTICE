@@ -147,6 +147,28 @@ Platform Design Skills (ehmo/platform-design-skills), MIT: the web, Android, iOS
   skills, unchanged, are bundled as canvas_guide("web"), ("android"), ("ios") and ("macos")
   (src-tauri/src/mcp/guides/platforms/, licence beside them and in each topic).
 
+Impeccable (pbakaus/impeccable), Apache-2.0: its skill text and reference
+  playbooks, unchanged, are bundled as canvas_guide("impeccable") and ("impeccable/<name>")
+  (src-tauri/src/mcp/guides/impeccable/, with its LICENSE and NOTICE.md). Its launcher, live mode,
+  hooks, doctor and font index are not included.
+
+taste-skill (Leonxlnx/taste-skill), MIT, Copyright (c) 2026 Leonxlnx: its skill text (the Stop
+  hook removed from its front matter) and references are bundled as canvas_guide("taste") and
+  ("taste/<name>") (src-tauri/src/mcp/guides/taste/). Its scripts and assets are not included.
+
+Frontend design skill (anthropics/skills, skills/frontend-design), Apache-2.0:
+  bundled unchanged as canvas_guide("frontend-design") (src-tauri/src/mcp/guides/frontend-design/).
+
+UI UX Pro Max (nextlevelbuilder/ui-ux-pro-max-skill), MIT, Copyright (c) 2024 Next Level Builder: its skill text, two references and its
+  design database (styles, colours, typography, products, landing, charts, UX guidelines, icons,
+  motion, app-interface and UI reasoning CSV files) are bundled as canvas_guide("ui-ux-pro-max")
+  and the search_design_data tool (src-tauri/src/mcp/guides/ui-ux-pro-max/). Its scripts, stacks
+  and Google Fonts catalogue are not included.
+
+Solid Glass (deeplethe/solid-glass), MIT, Copyright (c) 2026 DeepLethe: its material document is bundled as
+  canvas_guide("solid-glass"); its colours and edge recipe are redrawn as the Solid Glass design
+  kit and the solid and solid-dark material presets. No code of it is included.
+
 Inspiration, no code or text copied (the agent design brief in src-tauri/src/mcp/guide.rs,
 the curated design kits in src-tauri/src/mcp/kits.rs, the element grabber in src/canvas/grab.ts,
 the live loopback mirror in src-tauri/src/mcp/mirror.rs, and the taste studies behind the home
