@@ -2,30 +2,111 @@
 /** Floating extras: zoom control, minimap, task board and activity feed (BUILD §9, §12). */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
-import { zoomAt, zoomIn, zoomOut } from '../canvas/commands'
+import { useMemo, useRef } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { viewport, zoomAt, zoomIn, zoomOut } from '../canvas/commands'
+import { type Rect, union } from '../canvas/geometry'
+import { frameBox, useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { IconButton, Kbd } from '../ui/kit'
 import { ActivityPanel, TaskBoardPanel } from './BoardPanels'
 
+const MAP_W = 160
+const MAP_H = 96
+const MAP_PAD = 6
+
+/** The page in miniature: its frames, and the part on screen as a rectangle you can drag. */
 function Minimap() {
-  const { panX, panY, zoom } = useUi()
-  // The viewport against an empty page: centred, shrinking as you zoom in.
-  const w = Math.max(14, Math.min(120, 84 / zoom))
-  const h = w * 0.6
+  const { panX, panY, zoom } = useUi(useShallow((s) => ({ panX: s.panX, panY: s.panY, zoom: s.zoom })))
+  const ids = useDoc((d) => d.children.get(''))
+  const nodes = useDoc((d) => d.nodes)
+  const frames = useMemo(() => (ids ?? []).map((id) => ({ id, ...frameBox(nodes.get(id)) })), [ids, nodes])
+  // While dragging, the map holds still (otherwise it would rescale under the pointer).
+  const held = useRef<Rect | null>(null)
+  const drag = useRef<{ x: number; y: number } | null>(null)
+
+  // What is on screen, in canvas units.
+  const view: Rect = {
+    x: (viewport.left - panX) / zoom,
+    y: (viewport.top - panY) / zoom,
+    w: Math.max(1, viewport.width - viewport.left - viewport.right) / zoom,
+    h: Math.max(1, viewport.height - viewport.top - viewport.bottom) / zoom,
+  }
+  const bounds = held.current ?? union([...frames.filter((f) => f.w > 0 && f.h > 0), view]) ?? view
+  const s = Math.min((MAP_W - MAP_PAD * 2) / bounds.w, (MAP_H - MAP_PAD * 2) / bounds.h)
+  const ox = (MAP_W - bounds.w * s) / 2 - bounds.x * s
+  const oy = (MAP_H - bounds.h * s) / 2 - bounds.y * s
+  const rect = { left: ox + view.x * s, top: oy + view.y * s, width: view.w * s, height: view.h * s }
+
+  /** Puts the middle of the screen on this map point. */
+  const centreOn = (mx: number, my: number) => {
+    const wx = (mx - ox) / s
+    const wy = (my - oy) / s
+    const ui = useUi.getState()
+    ui.setView({
+      panX: viewport.left + (viewport.width - viewport.left - viewport.right) / 2 - wx * ui.zoom,
+      panY: viewport.top + (viewport.height - viewport.top - viewport.bottom) / 2 - wy * ui.zoom,
+    })
+  }
+  const local = (e: React.PointerEvent) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return { x: e.clientX - r.left, y: e.clientY - r.top }
+  }
+
   return (
-    <div aria-label="Minimap" role="img" className="island relative h-[96px] w-[160px] overflow-hidden">
+    // biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut; the keyboard pans the canvas directly
+    <div
+      aria-label="Minimap: drag the rectangle to move around the page"
+      role="img"
+      className="island relative h-[96px] w-[160px] cursor-pointer touch-none overflow-hidden select-none"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        held.current = bounds
+        const p = local(e)
+        const inside =
+          p.x >= rect.left && p.x <= rect.left + rect.width && p.y >= rect.top && p.y <= rect.top + rect.height
+        // Grabbing the rectangle keeps the grab point; anywhere else jumps there first.
+        if (!inside) centreOn(p.x, p.y)
+        drag.current = p
+      }}
+      onPointerMove={(e) => {
+        if (!drag.current) return
+        const p = local(e)
+        const ui = useUi.getState()
+        ui.setView({
+          panX: ui.panX - ((p.x - drag.current.x) / s) * ui.zoom,
+          panY: ui.panY - ((p.y - drag.current.y) / s) * ui.zoom,
+        })
+        drag.current = p
+      }}
+      onPointerUp={() => {
+        drag.current = null
+        held.current = null
+      }}
+      onPointerCancel={() => {
+        drag.current = null
+        held.current = null
+      }}
+    >
       <div className="minimap-grid absolute inset-0" aria-hidden />
+      {frames.map((f) => (
+        <div
+          key={f.id}
+          aria-hidden
+          className="absolute rounded-[1.5px] bg-[color-mix(in_oklab,var(--text)_22%,transparent)]"
+          style={{ left: ox + f.x * s, top: oy + f.y * s, width: Math.max(1, f.w * s), height: Math.max(1, f.h * s) }}
+        />
+      ))}
       <div
-        className="absolute rounded-[4px]"
+        aria-hidden
+        className="absolute cursor-grab rounded-[3px] active:cursor-grabbing"
         style={{
-          width: w,
-          height: h,
-          left: 80 - w / 2 - panX / 40,
-          top: 48 - h / 2 - panY / 40,
+          ...rect,
           boxShadow: '0 0 0 1.5px var(--selection)',
-          background: 'color-mix(in oklab, var(--selection) 8%, transparent)',
+          background: 'color-mix(in oklab, var(--selection) 10%, transparent)',
         }}
       />
     </div>

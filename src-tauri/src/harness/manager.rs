@@ -335,7 +335,7 @@ impl AgentManager {
         handle: Arc<TurnHandle>,
         was_queued: bool,
     ) {
-        tracing::info!(turn = %turn_id, agent = %req.agent_id, "turn starting");
+        tracing::info!(turn = %turn_id, agent = %req.agent_id, model = ?req.model_id, protocol = ?req.protocol, "turn starting");
         let emit = |ev: AgentTurnEvent| {
             let _ = app.emit_to("main", "agent-turn-event", ev);
         };
