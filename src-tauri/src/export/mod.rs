@@ -187,10 +187,10 @@ pub async fn picture(app: &AppHandle, project: &str, page: &str, frame_id: &str,
     let png = if scale < 1.0 {
         // A surface smaller than the window minimum is cropped, not shrunk: lay the frame out at
         // 1× and let DevTools paint it smaller (the Export dialog's thumbnails).
-        let loaded = render::load(app, &doc.html, doc.w, doc.h, 1.0).await?;
+        let loaded = doc.load(app, 1.0).await?;
         loaded.capture_clip(0.0, 0.0, doc.w, doc.h, scale.max(0.02)).await?
     } else {
-        render::load(app, &doc.html, doc.w, doc.h, scale).await?.capture().await?
+        doc.load(app, scale).await?.capture().await?
     };
     let png = if trim { trim_transparent(&png)? } else { png };
     encode_picture(&png, fmt, quality.unwrap_or(90))
@@ -477,7 +477,7 @@ pub async fn pdf(app: &AppHandle, project: &str, page: &str, frames: &[(String, 
 /// inline, breakpoints, motion, and materials with a fallback where backdrop blur is missing.
 pub fn html_page(app: &AppHandle, project: &str, page: &str, frame_id: &str) -> Result<String, String> {
     let ws = ws(app);
-    let (body, w, name, extra, tokens, dir) = ws.with(project, |p| {
+    let (body, w, name, extra, tokens, dir, shaders) = ws.with(project, |p| {
         let all_tokens = p.tokens();
         let pg = p.page(page)?;
         let node = pg.node(frame_id).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no layer {frame_id}")))?;
@@ -485,15 +485,20 @@ pub fn html_page(app: &AppHandle, project: &str, page: &str, frame_id: &str) -> 
         let sub = pg.subtree(frame_id);
         let links: Vec<(String, Vec<(String, String)>)> = sub.iter().filter_map(|id| pg.node(id).map(|n| (id.clone(), n.link))).collect();
         let mut extra = beryl_core::motion::responsive_css(links.iter().map(|(id, l)| (id.as_str(), l.as_slice())));
+        let mut shaders = Vec::new();
         for id in &sub {
             if let Some(n) = pg.node(id).filter(|n| !n.mat.is_empty()) {
                 let m = beryl_core::material::resolve(&n.mat, &all_tokens);
-                extra.push_str(&beryl_core::material::export_css(&format!("[data-b-id=\"{id}\"]"), &m));
+                let sel = format!("[data-b-id=\"{id}\"]");
+                extra.push_str(&beryl_core::material::export_css(&sel, &m));
+                shaders.push((sel, m));
             }
         }
         let body = pg.html(frame_id, beryl_core::html::SerializeOpts { meta: true });
-        Ok((body, b.w, node.name.unwrap_or_else(|| "Frame".into()), extra, p.design_css(), PathBuf::from(p.info().path)))
+        Ok((body, b.w, node.name.unwrap_or_else(|| "Frame".into()), extra, p.design_css(), PathBuf::from(p.info().path), shaders))
     })?;
+    // Shader layers play on the web (D-197); their still background stays as the poster.
+    let player = page_player(&shaders);
     let body = crate::mcp::assets::resolve_beryl_assets(&dir, &body);
     let (body, css) = keep_ids(&body, &format!("{tokens}{extra}"));
     let code = beryl_core::codegen::generate(&body, beryl_core::codegen::Format::Html, None, Some((w, 0.0)));
@@ -501,13 +506,19 @@ pub fn html_page(app: &AppHandle, project: &str, page: &str, frame_id: &str) -> 
     let code = code.replacen("height: 0px; ", "", 1).replacen("; height: 0px", "", 1);
     let faces = frame::font_faces_inline(app, &dir, &format!("{code} {css}"));
     Ok(format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{}</title>\n<style>\n{faces}\nhtml,body{{margin:0;padding:0;-webkit-font-smoothing:antialiased}}\nbody{{font-family:Inter,system-ui,sans-serif;font-optical-sizing:auto}}\nbody>*:first-child{{position:relative;box-sizing:border-box;margin:0 auto;max-width:100%;min-height:100vh;overflow:hidden;container-type:inline-size}}\n[hidden]{{display:none!important}}\n{css}\n</style>\n</head>\n<body>\n{code}\n</body>\n</html>\n",
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{}</title>\n<style>\n{faces}\nhtml,body{{margin:0;padding:0;-webkit-font-smoothing:antialiased}}\nbody{{font-family:Inter,system-ui,sans-serif;font-optical-sizing:auto}}\nbody>*:first-child{{position:relative;box-sizing:border-box;margin:0 auto;max-width:100%;min-height:100vh;overflow:hidden;container-type:inline-size}}\n[hidden]{{display:none!important}}\n{css}\n</style>\n</head>\n<body>\n{code}\n{player}</body>\n</html>\n",
         html_escape(&name)
     ))
 }
 
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// The page's shader player: its selectors as [`keep_ids`] leaves the layers (`data-id`).
+fn page_player(shaders: &[(String, Vec<(String, String)>)]) -> String {
+    let list: Vec<(String, Vec<(String, String)>)> = shaders.iter().map(|(sel, m)| (sel.replace("[data-b-id=", "[data-id="), m.clone())).collect();
+    crate::shader::player(&list)
 }
 
 /// Code drops Beryl's `data-b-*` markers; the rules that target a layer (breakpoints,
@@ -831,6 +842,22 @@ pub use pptx_impl::pptx;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_player_finds_shader_layers_by_their_kept_ids() {
+        let shader = vec![("kind".to_owned(), "shader".to_owned()), ("shader".to_owned(), "warp".to_owned())];
+        let frost = vec![("kind".to_owned(), "frosted".to_owned())];
+        let mats = vec![("[data-b-id=\"a1\"]".to_owned(), shader.clone()), ("[data-b-id=\"b2\"]".to_owned(), frost), ("[data-b-id=\"c3\"]".to_owned(), shader)];
+        let p = page_player(&mats);
+        // One runtime for the page, both shader layers, by the id the exported markup keeps.
+        assert_eq!(p.matches("<script>").count(), 1);
+        assert!(p.contains(r#"[data-id=\"a1\"]"#) && p.contains(r#"[data-id=\"c3\"]"#), "{}", &p[p.len().saturating_sub(300)..]);
+        assert!(!p.contains("b2") && !p.contains("data-b-id"));
+        let css = "[data-b-id=\"a1\"]{background:red}";
+        let (body, _) = keep_ids(r#"<div data-b-id="a1"></div>"#, css);
+        assert!(body.contains(r#"data-id="a1""#));
+        assert!(page_player(&[]).is_empty());
+    }
 
     #[test]
     fn trim_crops_to_visible_pixels() {

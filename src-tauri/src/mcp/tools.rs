@@ -723,6 +723,12 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     if writes && let Ok((ref project, _)) = ctx.target(&probe) {
         crate::library::fonts::after_write(&ctx.app, project, args);
     }
+    // Custom GLSL compiles before a write accepts it (D-197): an error comes back with its line.
+    if writes {
+        for glsl in crate::shader::glsl_in(args) {
+            crate::shader::check(&ctx.app, &glsl).await?;
+        }
+    }
     let out = dispatch(ctx, name, a).await;
     let out = apply_verdict_gate(ctx, &tool, has_verdict, out);
     let out = attach_other_agent_claims(ctx, &probe, out);
@@ -3057,8 +3063,12 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
     let long = doc.w.max(doc.h);
     if id == f {
         let scale = scale.unwrap_or(if export { 2.0 } else { (SHOT_EDGE / long).min(2.0) });
-        let loaded = crate::render::load(&ctx.app, &doc.html, doc.w, doc.h, scale).await?;
-        let png = loaded.capture().await?;
+        // Below 1× the window would crop, not shrink: lay out at 1× and let DevTools paint smaller.
+        let png = if scale < 1.0 {
+            doc.load(&ctx.app, 1.0).await?.capture_clip(0.0, 0.0, doc.w, doc.h, scale.max(0.02)).await?
+        } else {
+            doc.load(&ctx.app, scale).await?.capture().await?
+        };
         return Ok(Out::Image {
             png,
             note: format!(
@@ -3071,7 +3081,7 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
         });
     }
     // A layer: find its box, then render at a scale that makes it about SHOT_EDGE on its long side.
-    let loaded = crate::render::load(&ctx.app, &doc.html, doc.w, doc.h, 1.0).await?;
+    let loaded = doc.load(&ctx.app, 1.0).await?;
     let r = frame::eval(&loaded, frame::RECT, &json!(id)).await?;
     let (x, y, w, h) = (r["x"].as_f64(), r["y"].as_f64(), r["w"].as_f64(), r["h"].as_f64());
     let (Some(x), Some(y), Some(w), Some(h)) = (x, y, w, h) else {

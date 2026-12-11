@@ -430,7 +430,7 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
     }
     case 'set_material': {
       const KNOWN =
-        /^(kind|preset|blur|saturate|tint|tint-amount|thickness|bezel|refraction|rim|rim-angle|dispersion|glow|shadow|grain|contrast|shader|colors|speed)$/
+        /^(kind|preset|blur|saturate|tint|tint-amount|thickness|bezel|refraction|rim|rim-angle|dispersion|glow|shadow|grain|contrast|shader|glsl|colors|speed)$/
       for (const id of op.ids) {
         const n = need(id)
         const mat = new Map(n.mat ?? [])

@@ -99,6 +99,19 @@ impl Loaded {
         Ok(scale)
     }
 
+    /// Waits until `cond` (a script) is true in the render page, for up to 5 s.
+    pub async fn until(&self, cond: &str) -> Result<(), String> {
+        wait_until(&self.w, cond, Duration::from_secs(5)).await
+    }
+
+    /// Waits until the page has painted twice (after a script changed what it shows).
+    pub async fn painted(&self) -> Result<(), String> {
+        self.w
+            .eval("window.__painted = false; requestAnimationFrame(() => requestAnimationFrame(() => { window.__painted = true }))")
+            .map_err(|e| e.to_string())?;
+        wait_until(&self.w, "window.__painted === true", Duration::from_secs(5)).await
+    }
+
     /// Evaluates a script in the render page (it reaches the design through `window.__doc()`) and
     /// returns its JSON result.
     pub async fn eval(&self, expr: &str) -> Result<serde_json::Value, String> {

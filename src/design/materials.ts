@@ -239,7 +239,8 @@ export async function materialsFor(
         .filter(Boolean)
       const speed = num(m, 'speed', 30)
       if (speed > 0) animated = true
-      const img = size && renderShader(m.shader ?? 'mesh', colors, size.w, size.h, (t * speed) / 30 + num(m, 'seed', 0))
+      const img =
+        size && renderShader(m.shader ?? 'mesh', colors, size.w, size.h, (t * speed) / 30 + num(m, 'seed', 0), m.glsl)
       d.push(`background-image: ${img ? `url("${img}")` : shaderFallback(colors)}`)
       d.push('background-size: 100% 100%')
     }

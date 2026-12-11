@@ -153,3 +153,49 @@ test('eight glass layers hold the frame budget while one is dragged (D-165)', as
   // 16.7 ms is every frame at 60 Hz; rAF timestamps jitter by a few tenths, a dropped frame is 33 ms.
   if (process.env.PERF) expect(r.p95).toBeLessThanOrEqual(16.7 + 0.5)
 })
+
+test('custom GLSL: the editor refuses a broken shader with its line and applies a working one (D-197)', async ({
+  page,
+}) => {
+  const { f, ids } = await setup(page, 1)
+  const id = ids[0] ?? ''
+  await page.evaluate(
+    async ([f, id]) => {
+      const w = (window as unknown as W).__beryl
+      await w.useDoc
+        .getState()
+        .ops(f, [{ op: 'set_material', ids: [id], material: { kind: 'shader', shader: 'warp' } }])
+      w.useSel.getState().set([id])
+    },
+    [f, id] as const,
+  )
+  const panel = page.locator('[data-material-section]')
+  await panel.getByRole('button', { name: /^Shader:/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Custom GLSL' }).click()
+  const box = panel.getByRole('textbox', { name: 'GLSL' })
+  await expect(box).toHaveValue(/void main\(\)/)
+  const mat = () =>
+    page.evaluate((id) => {
+      const n = (
+        window as unknown as {
+          __beryl: { useDoc: { getState: () => { nodes: Map<string, { mat?: [string, string][] }> } } }
+        }
+      ).__beryl.useDoc
+        .getState()
+        .nodes.get(id)
+      return Object.fromEntries(n?.mat ?? [])
+    }, id)
+  await expect.poll(async () => (await mat()).shader).toBe('custom')
+  const before = (await mat()).glsl
+  // A missing semicolon: refused, the line named, nothing written.
+  await box.fill('void main() {\n  vec3 a = c0;\n  o = vec4(a, 1.0)\n}')
+  await box.press('Control+Enter')
+  await expect(panel.getByRole('alert')).toContainText(/Line [34]:/)
+  expect((await mat()).glsl).toBe(before)
+  // A working one is applied.
+  const good = 'void main() {\n  o = vec4(mix(c0, c1, uv.x), 1.0);\n}'
+  await box.fill(good)
+  await box.press('Control+Enter')
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+  await expect.poll(async () => (await mat()).glsl).toBe(good)
+})

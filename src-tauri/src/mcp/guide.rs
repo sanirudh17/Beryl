@@ -264,6 +264,7 @@ extract-taste licence (MIT, ibelick/skills):
     ("review", REVIEW),
     ("polish", POLISH),
     ("library", include_str!("guides/library.md")),
+    ("shaders", include_str!("guides/shaders.md")),
     ("craft", CRAFT),
     ("materials", MATERIALS),
     ("glass-frost", GLASS_FROST),
@@ -495,7 +496,7 @@ const MATERIALS: &str = r#"# Materials
 - Keep text on glass at AA contrast: raise the fill's opacity or add a scrim rather than shrinking blur.
 - At most a few glass layers on screen; nested glass reads as mud.
 - Shadows on light: two layers (a tight 1–2 px contact shadow and a wide soft one at 4–8% opacity). On dark: hairlines instead.
-- **Use the material, not hand-made CSS:** `apply_ops` `set_material` on a layer, e.g. `{"op":"set_material","ids":["n1"],"material":{"preset":"regular"}}`. Presets: clear, regular, frosted, tinted, dark (and the project's Material tokens). Kinds: `frosted`, `glass` (liquid glass: real refraction at the edge, clear centre), `tinted`, `grain`, `shader` (`shader`: mesh, aurora or noise; `colors`: up to 4; `speed`). Settings over a preset: blur, saturate, tint, tint-amount, thickness, bezel, refraction, rim, rim-angle, dispersion, glow, shadow, grain (numbers 0–100 except blur 0–60, saturate 0–300, thickness and bezel in px), `contrast: on` to keep text readable over anything.
+- **Use the material, not hand-made CSS:** `apply_ops` `set_material` on a layer, e.g. `{"op":"set_material","ids":["n1"],"material":{"preset":"regular"}}`. Presets: clear, regular, frosted, tinted, dark (and the project's Material tokens). Kinds: `frosted`, `glass` (liquid glass: real refraction at the edge, clear centre), `tinted`, `grain`, `shader` (`shader`: mesh, aurora, noise, warp, waves, metal, grain, halftone or dither, or `custom` with `glsl`; `colors`: up to 4; `speed`; canvas_guide("shaders")). Settings over a preset: blur, saturate, tint, tint-amount, thickness, bezel, refraction, rim, rim-angle, dispersion, glow, shadow, grain (numbers 0–100 except blur 0–60, saturate 0–300, thickness and bezel in px), `contrast: on` to keep text readable over anything.
 - Glass helps over imagery and colour, for floating controls (tab bars, toolbars, sheets over photos). It hurts over flat white and for body text: use a solid surface there.
 - Give glass its layer's real `border-radius`: the refraction follows the shape. Your screenshots show glass as frost; the user sees the refraction."#;
 

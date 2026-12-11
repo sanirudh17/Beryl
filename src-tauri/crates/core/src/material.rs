@@ -22,11 +22,13 @@ const NUMS: &[(&str, f64, f64)] = &[
 ];
 
 pub const KINDS: &[&str] = &["frosted", "glass", "tinted", "grain", "shader"];
-pub const SHADERS: &[&str] = &["mesh", "aurora", "noise"];
+/// The longest custom GLSL a layer keeps.
+pub const GLSL_MAX: usize = 16 * 1024;
+pub const SHADERS: &[&str] = &["mesh", "aurora", "noise", "grain", "waves", "dither", "halftone", "metal", "warp"];
 
 /// Whether `k` names a material setting.
 pub fn known(k: &str) -> bool {
-    matches!(k, "kind" | "shader" | "contrast" | "preset" | "tint" | "colors") || NUMS.iter().any(|n| n.0 == k)
+    matches!(k, "kind" | "shader" | "glsl" | "contrast" | "preset" | "tint" | "colors") || NUMS.iter().any(|n| n.0 == k)
 }
 
 /// Checks one material setting and returns its stored form.
@@ -35,8 +37,12 @@ pub fn check(k: &str, v: &str) -> Result<String, String> {
     match k {
         "kind" if KINDS.contains(&v) => Ok(v.to_owned()),
         "kind" => Err(format!("material kind is one of {}", KINDS.join(", "))),
-        "shader" if SHADERS.contains(&v) => Ok(v.to_owned()),
-        "shader" => Err(format!("shader is one of {}", SHADERS.join(", "))),
+        "shader" if SHADERS.contains(&v) || v == "custom" => Ok(v.to_owned()),
+        "shader" => Err(format!("shader is one of {}, or custom (with glsl)", SHADERS.join(", "))),
+        // Custom GLSL (D-197): its text, compiled by the editor before it is accepted.
+        "glsl" if v.len() > GLSL_MAX => Err(format!("glsl is at most {} KB", GLSL_MAX / 1024)),
+        "glsl" if !v.contains("main") => Err("glsl needs a void main() writing o, or Shadertoy's mainImage(out vec4, in vec2)".into()),
+        "glsl" => Ok(v.to_owned()),
         "contrast" if v == "on" || v == "off" => Ok(v.to_owned()),
         "contrast" => Err("contrast is on or off".into()),
         "preset" if !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => Ok(v.to_owned()),
@@ -58,7 +64,7 @@ pub fn check(k: &str, v: &str) -> Result<String, String> {
                 _ => Err(format!("{k} is a number from {lo} to {hi}")),
             },
             None => Err(format!(
-                "{k:?} is not a material setting (kind, preset, blur, saturate, tint, tint-amount, thickness, bezel, refraction, rim, rim-angle, dispersion, glow, shadow, grain, contrast, shader, colors, speed)"
+                "{k:?} is not a material setting (kind, preset, blur, saturate, tint, tint-amount, thickness, bezel, refraction, rim, rim-angle, dispersion, glow, shadow, grain, contrast, shader, glsl, colors, speed)"
             )),
         },
     }
@@ -85,7 +91,7 @@ fn num(m: &[(String, String)], k: &str, d: f64) -> f64 {
     m.iter().find(|(x, _)| x == k).and_then(|(_, v)| v.parse().ok()).unwrap_or(d)
 }
 
-fn get<'a>(m: &'a [(String, String)], k: &str) -> Option<&'a str> {
+pub fn get<'a>(m: &'a [(String, String)], k: &str) -> Option<&'a str> {
     m.iter().find(|(x, _)| x == k).map(|(_, v)| v.as_str())
 }
 
@@ -227,6 +233,14 @@ mod tests {
         assert_eq!(check("colors", "#fff, red").unwrap(), "#fff, red");
         assert!(check("colors", "#fff, url(x)").is_err());
         assert!(check("refractoin", "1").is_err());
+        for preset in ["grain", "waves", "dither", "halftone", "metal", "warp"] {
+            assert_eq!(check("shader", preset).unwrap(), preset);
+        }
+        assert!(check("shader", "plasma").unwrap_err().contains("warp"));
+        assert_eq!(check("shader", "custom").unwrap(), "custom");
+        assert!(check("glsl", "void main(){ o = vec4(1.0); }").is_ok());
+        assert!(check("glsl", "float x = 1.0;").is_err());
+        assert!(check("glsl", &format!("void main(){{}}//{}", "x".repeat(GLSL_MAX))).is_err());
     }
 
     #[test]

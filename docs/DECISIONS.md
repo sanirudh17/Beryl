@@ -806,6 +806,47 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
 - **extract_taste audit against the skill.** It already met most of the skill: Feels and Swaps lines, `≈` on values read by eye, 10 fps video sampling, one Application piece, a Motion piece, button states. Two gaps closed: the button piece now shows Disabled too, and every board's notes open with the skill's check-and-compare order. The Motion piece stays a single looping piece that plays only while its frame is selected: on the canvas, that already serves as the skill's pause.
 - **Bklit charts as a kit** come in the library milestone (D-200). They will be captured from Bklit's live demos with `capture_component`, so the patterns are its real SVG rather than redrawn approximations.
 
+## D-197 — Shaders: nine presets, custom GLSL, and pages that play them (2026-12-11)
+
+**Context.** Shader materials (D-165) had three presets, drew only on the canvas, and showed
+their CSS fallback in every agent screenshot and export. ShaderPad-style custom shaders were
+asked for, and an exported page should play what the canvas plays.
+
+**Decision.**
+- Nine presets: mesh, aurora, noise, warp, waves, metal, grain, halftone and dither. `c0` is
+  the ground in every one, so "darkest first" holds for all of them.
+- `shader: "custom"` with `glsl` (up to 16 KB). Three forms work: Beryl's `main()` writing `o`
+  with `uv`, `res`, `t` and `c0` to `c3`; Shadertoy's `mainImage` with `iTime` and
+  `iResolution`; and ShaderPad's `#version 300 es` with `u_time`, `u_resolution` and its own
+  `out vec4`. There is no mouse and there are no textures.
+- One small runtime, `src/design/shaderRuntime.js`, is shared by the editor, the render window
+  and exported pages. Beryl writes its own (about 250 lines) rather than vendoring ShaderPad:
+  the uniforms and presets are Beryl's, and one file keeps all three places in step.
+- Custom GLSL compiles before it is written:
+  - Over MCP, `apply_ops` compiles any `glsl` in the render window and refuses with
+    `glsl line N: message`, counted in the user's own text.
+  - In the Material panel's "Custom GLSL" box, Ctrl Enter or blur compiles first. The error
+    names the line and nothing is written; Esc restores the code.
+- Screenshots and pictures draw each shader's still into the frame, after load. The drawn
+  still becomes an image, so any capture shows it and the GL context is freed.
+- Exported HTML pages get one `<script>`: the runtime plus `boot()`. It puts a
+  `<canvas data-shader>` behind each shader layer, and the CSS still stays as the poster.
+  Content stays above the canvas (`isolation: isolate`). Off-screen layers pause, and reduced
+  motion gets one frame.
+- The one-file share stays a still: its frames render in a script-free sandbox.
+- Also fixed: below 1× a frame screenshot is laid out at 1× and painted smaller, as export
+  already did.
+
+**Checked.**
+- Over MCP, `set_material` with each preset; a broken custom shader is refused with its line,
+  and a Shadertoy one is accepted.
+- `get_screenshot` shows the shaders (docs/screens/16-cape/shader-presets-agent-screenshot.png).
+- The exported page in Edge has 9 canvases animating and no errors
+  (shader-export-edge.png).
+- The GLSL box in the real app names line 4 (app-glsl-error-real-dark.png).
+- Tests: e2e/shaders.spec.ts (every preset compiles and draws, error lines, the player) and
+  the GLSL editor case in e2e/materials.spec.ts.
+
 ## D-199 — Tabs open and close by their slot, after monocode (2026-12-11)
 
 The user found opening and closing a tab rough and pointed at hardbeat920/monocode (MIT) as the model.

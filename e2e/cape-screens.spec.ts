@@ -133,3 +133,64 @@ for (const [theme, material] of COMBOS) {
     await page.keyboard.press('Escape')
   })
 }
+
+// Shader layers (D-197): a hero on a liquid-warp ground, and the Custom GLSL editor naming a
+// broken line.
+const CUSTOM = `void main() {
+  vec2 p = (uv - 0.5) * vec2(res.x / res.y, 1.0);
+  float r = length(p) + 0.06 * sin(t * 0.8 + p.x * 6.0);
+  vec3 col = mix(c1, c0, smoothstep(0.0, 0.75, r));
+  o = vec4(mix(col, c2, smoothstep(0.55, 0.95, r) * 0.5), 1.0);
+}`
+for (const [theme, material] of COMBOS) {
+  test(`shader layers and the GLSL editor: ${theme} ${material}`, async ({ page }) => {
+    await page.goto(`/?theme=${theme}&material=${material}`)
+    await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
+    await page.waitForTimeout(400)
+    await page.evaluate(async (glsl) => {
+      type N = { id: string; kind: string; name?: string | null }
+      const w = window as unknown as {
+        __beryl: {
+          useDoc: { getState: () => { nodes: Map<string, N>; ops: (f: string, ops: unknown[]) => Promise<unknown> } }
+          useSel: { getState: () => { set: (ids: string[]) => void } }
+        }
+      }
+      const doc = w.__beryl.useDoc.getState()
+      const f = [...doc.nodes.values()].find((n) => n.kind === 'frame' && n.name === 'Home — Desktop')?.id ?? ''
+      await doc.ops(f, [
+        {
+          op: 'insert_html',
+          parent: f,
+          position: 'first',
+          html: `<section data-b-name="Shader hero" style="position: relative; height: 560px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding: 64px; box-sizing: border-box"><h1 style="margin: 0px; font-family: Geist; font-size: 72px; line-height: 1; letter-spacing: -0.03em; color: #ffffff; max-width: 12ch">Models that read the room</h1><p style="margin: 0px; font-family: Geist; font-size: 18px; color: rgba(255,255,255,0.72)">Shader grounds play on the web and hold still in pictures.</p></section>`,
+        },
+      ])
+      const nodes = [...w.__beryl.useDoc.getState().nodes.values()]
+      const hero = nodes.find((n) => n.name === 'Shader hero')?.id ?? ''
+      await w.__beryl.useDoc.getState().ops(f, [
+        {
+          op: 'set_material',
+          ids: [hero],
+          material: {
+            kind: 'shader',
+            shader: 'custom',
+            glsl,
+            colors: '#0b1020, #6d5dfc, #22d3ee',
+            speed: '20',
+            contrast: 'on',
+          },
+        },
+      ])
+      w.__beryl.useSel.getState().set([hero])
+    }, CUSTOM)
+    const panel = page.locator('[data-material-section]')
+    await panel.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(900)
+    await page.screenshot({ path: `docs/screens/16-cape/shader-custom-${theme}-${material}.png` })
+    const box = panel.getByRole('textbox', { name: 'GLSL' })
+    await box.fill(CUSTOM.replace('1.0);\n}', '1.0)\n}'))
+    await box.press('Control+Enter')
+    await expect(panel.getByRole('alert')).toBeVisible()
+    await page.screenshot({ path: `docs/screens/16-cape/shader-error-${theme}-${material}.png` })
+  })
+}

@@ -19,6 +19,23 @@ pub struct FrameDoc {
     pub html: String,
     pub w: f64,
     pub h: f64,
+    /// Draws the frame's shader layers into it once it is loaded (see [`FrameDoc::load`]).
+    pub stills: Option<String>,
+}
+
+impl FrameDoc {
+    /// Loads the frame in the render window, with its shader layers drawn (D-197): the document's
+    /// CSP keeps scripts out, so the render page draws them into it.
+    pub async fn load(&self, app: &AppHandle, scale: f64) -> Result<Loaded, String> {
+        let loaded = render::load(app, &self.html, self.w, self.h, scale).await?;
+        if let Some(js) = &self.stills {
+            loaded.eval(js).await?;
+            // The stills' images decode, then paint, before anything captures.
+            loaded.until("window.__stills === true").await?;
+            loaded.painted().await?;
+        }
+        Ok(loaded)
+    }
 }
 
 /// A frame's pieces: its `@font-face` rules, its CSS (tokens, motions, breakpoints, materials),
@@ -30,6 +47,7 @@ pub struct FrameParts {
     pub w: f64,
     pub h: f64,
     pub name: String,
+    pub stills: Option<String>,
 }
 
 /// Builds the document for `frame` on `page`. Layers keep their `data-b-id`, so reads can map
@@ -43,7 +61,7 @@ pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Resu
         base_css(app),
         p.body
     );
-    Ok(FrameDoc { html, w: p.w, h: p.h })
+    Ok(FrameDoc { html, w: p.w, h: p.h, stills: p.stills })
 }
 
 /// The frame runtime's base styles (the same reset the canvas uses).
@@ -54,7 +72,7 @@ pub fn base_css(app: &AppHandle) -> String {
 /// The pieces of `frame`'s document (see [`FrameParts`]).
 pub fn parts(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<FrameParts, String> {
     let ws = app.state::<Arc<Workspace>>();
-    let (body, b, name, project_dir, tokens) = ws.with(project, |p| {
+    let (body, b, name, project_dir, tokens, shaders) = ws.with(project, |p| {
         let tokens = format!("{}{}", p.design_css(), beryl_core::motion::SETTLED_CSS);
         let all_tokens = p.tokens();
         let pg = p.page(page)?;
@@ -68,11 +86,12 @@ pub fn parts(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<
         let mats: Vec<(String, Vec<(String, String)>)> = pg.subtree(frame).into_iter().filter_map(|id| pg.node(&id).filter(|n| !n.mat.is_empty()).map(|n| (id, n.mat))).collect();
         let materials = beryl_core::material::css(mats.iter().map(|(id, m)| (id.as_str(), m.as_slice())), &all_tokens);
         let tokens = format!("{tokens}{responsive}{materials}");
-        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, name, PathBuf::from(p.info().path), tokens))
+        let shaders: Vec<(String, Vec<(String, String)>)> = mats.iter().map(|(id, m)| (format!("[data-b-id=\"{id}\"]"), beryl_core::material::resolve(m, &all_tokens))).collect();
+        Ok((pg.html(frame, beryl_core::html::SerializeOpts { meta: true }), b, name, PathBuf::from(p.info().path), tokens, shaders))
     })?;
     let body = assets::resolve_beryl_assets(&project_dir, &body);
     let faces = font_faces(app, &project_dir, &format!("{body} {tokens}"));
-    Ok(FrameParts { faces, css: tokens, body, w: b.w, h: b.h, name })
+    Ok(FrameParts { faces, css: tokens, body, w: b.w, h: b.h, name, stills: crate::shader::stills(&shaders) })
 }
 
 /// As [`font_faces`], with every font inlined as a data URL, for files that leave Beryl.
@@ -140,7 +159,7 @@ pub fn font_faces(app: &AppHandle, project_dir: &std::path::Path, text: &str) ->
 /// Loads a frame into the render window at `scale`.
 pub async fn load(app: &AppHandle, project: &str, page: &str, frame: &str, scale: f64) -> Result<(Loaded, FrameDoc), String> {
     let doc = document(app, project, page, frame)?;
-    let loaded = render::load(app, &doc.html, doc.w, doc.h, scale).await?;
+    let loaded = doc.load(app, scale).await?;
     Ok((loaded, doc))
 }
 

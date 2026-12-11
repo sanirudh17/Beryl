@@ -25,6 +25,7 @@ mod backdrop;
 pub mod harness;
 pub mod mcp;
 pub mod render;
+pub mod shader;
 pub mod repo;
 pub mod review;
 pub mod settings;
