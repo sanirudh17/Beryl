@@ -16,10 +16,31 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# The installed app is optimised for size (D-201): a design tool's work is in WebView2 and in
+# a few codecs, so everything else trades a little speed for a smaller download and install.
 [profile.release]
+opt-level = "s"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The codecs behind screenshots and exports stay optimised for speed.
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.image-webp]
+opt-level = 3
+[profile.release.package.rav1e]
+opt-level = 3
+[profile.release.package.ravif]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
 
 # Dependencies build without debug info: much smaller target/ (tens of GB), same behaviour;
 # only backtraces inside libraries lose line numbers. Our own crates keep full debug info.

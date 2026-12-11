@@ -21,5 +21,6 @@ export default defineConfig({
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   // One version for the app: package.json (tauri.conf.json reads it too).
   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version) },
-  build: { target: 'chrome120', sourcemap: true },
+  // No source maps in the build: they would ship inside the installed app (about 4 MB) and help no one there.
+  build: { target: 'chrome120', sourcemap: false },
 })

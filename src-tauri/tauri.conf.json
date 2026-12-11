@@ -30,14 +30,17 @@
       }
     ],
     "security": {
+      "dangerousDisableAssetCspModification": true,
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self'",
+        "script-src": "'self' 'unsafe-inline'",
         "style-src": "'self' 'unsafe-inline'",
-        "font-src": "'self'",
+        "font-src": "'self' data: blob:",
         "img-src": "'self' data: blob: asset: http://asset.localhost",
-        "connect-src": "'self' ipc: http://ipc.localhost",
-        "frame-src": "'self' blob: about:"
+        "media-src": "'self' data: blob:",
+        "worker-src": "'self' blob:",
+        "connect-src": "'self' ipc: http://ipc.localhost data: blob:",
+        "frame-src": "'self' blob: about: data:"
       }
     }
   },
