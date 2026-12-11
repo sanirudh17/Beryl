@@ -718,6 +718,11 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
             .state::<Arc<crate::collab::CollabManager>>()
             .ensure_can_edit_nodes(project)?;
     }
+    // Library fonts a write names are copied into its project first (D-200), so the frame and
+    // its exports carry them.
+    if writes && let Ok((ref project, _)) = ctx.target(&probe) {
+        crate::library::fonts::after_write(&ctx.app, project, args);
+    }
     let out = dispatch(ctx, name, a).await;
     let out = apply_verdict_gate(ctx, &tool, has_verdict, out);
     let out = attach_other_agent_claims(ctx, &probe, out);

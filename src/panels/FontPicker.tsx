@@ -2,17 +2,41 @@
 /** The font field: the library's families, each previewed in its own face, plus a written value. */
 
 import * as Popover from '@radix-ui/react-popover'
-import { useEffect, useState } from 'react'
-import { FONTS, type FontCategory, familiesIn, loadInEditor, useProjectFonts } from '../canvas/fonts'
+import { useEffect, useMemo, useState } from 'react'
+import { commands } from '../bindings'
+import {
+  FONTS,
+  type Font,
+  type FontCategory,
+  familiesIn,
+  loadInEditor,
+  pickerFonts,
+  useLibraryFonts,
+  useProjectFonts,
+} from '../canvas/fonts'
 import { I } from '../ui/icons'
 
-const ORDER: FontCategory[] = ['Project', 'Sans', 'Display', 'Serif', 'Mono']
+const ORDER: FontCategory[] = ['Project', 'Library', 'Sans', 'Display', 'Serif', 'Mono']
 
 export function FontPicker({ value, onCommit }: { value: string | undefined; onCommit: (v: string | null) => void }) {
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState('')
   const projectFonts = useProjectFonts((s) => s.fonts)
-  const allFonts = projectFonts.length > 0 ? [...projectFonts, ...FONTS] : FONTS
+  const projectId = useProjectFonts((s) => s.projectId)
+  const libraryFonts = useLibraryFonts((s) => s.fonts)
+  const allFonts = useMemo(() => pickerFonts(projectFonts, libraryFonts, FONTS), [projectFonts, libraryFonts])
+  /** A library family is copied into the project first, so the design keeps it (and exports embed it). */
+  const choose = async (f: Font) => {
+    setOpen(false)
+    if (f.category === 'Library' && projectId) {
+      try {
+        await commands.libraryFontToProject(projectId, f.family)
+      } catch {
+        // Still applied: the family shows wherever the library has it.
+      }
+    }
+    onCommit(f.stack)
+  }
   const current = familiesIn(value ?? '')[0]
   const label = current ?? (value ? value.split(',')[0]?.replace(/["']/g, '').trim() : 'Default (Inter)')
 
@@ -63,10 +87,7 @@ export function FontPicker({ value, onCommit }: { value: string | undefined; onC
                         key={`${cat}:${f.family}`}
                         type="button"
                         className={`menu-row flex h-9 w-full items-center gap-2 px-2 text-left ${on ? 'text-ink' : 'text-ink-2'}`}
-                        onClick={() => {
-                          onCommit(f.stack)
-                          setOpen(false)
-                        }}
+                        onClick={() => void choose(f)}
                       >
                         <span className="min-w-0 flex-1 truncate text-[15px]" style={{ fontFamily: `"${f.family}"` }}>
                           {f.family}

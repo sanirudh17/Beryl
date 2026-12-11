@@ -8,6 +8,7 @@
 //! only index; files a manifest entry does not list are not served.
 
 pub mod fontname;
+pub mod fonts;
 pub mod inspect;
 pub mod install;
 pub mod source;

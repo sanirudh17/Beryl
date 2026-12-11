@@ -33,7 +33,7 @@ import { inTauri } from '../state/settings'
 import geist from '../ui/fonts/Geist-Variable.woff2?url'
 import geistMono from '../ui/fonts/GeistMono-Variable.woff2?url'
 
-export type FontCategory = 'Project' | 'Sans' | 'Serif' | 'Display' | 'Mono'
+export type FontCategory = 'Project' | 'Library' | 'Sans' | 'Serif' | 'Display' | 'Mono'
 
 export interface Face {
   url: string
@@ -123,6 +123,7 @@ export const DEFAULT_FONT = 'Inter'
 
 const byName = new Map(FONTS.map((f) => [f.family.toLowerCase(), f]))
 const projectByName = new Map<string, Font>()
+const libraryByName = new Map<string, Font>()
 
 interface ProjectFontsState {
   projectId: string | null
@@ -136,6 +137,57 @@ export const useProjectFonts = create<ProjectFontsState>(() => ({
   version: 0,
 }))
 
+/** Families in faces from the backend (project or library fonts), grouped by family. */
+function groupFaces(
+  list: { family: string; weight: string; style: string; dataUrl: string }[],
+  category: FontCategory,
+): Font[] {
+  const grouped = new Map<string, Font>()
+  for (const pf of list) {
+    const key = pf.family.toLowerCase()
+    const face: Face = {
+      url: pf.dataUrl,
+      weight: pf.weight || '400',
+      style: pf.style === 'italic' ? 'italic' : 'normal',
+    }
+    const existing = grouped.get(key)
+    if (existing) existing.faces.push(face)
+    else {
+      const quoted = /\s/.test(pf.family) ? `"${pf.family}"` : pf.family
+      grouped.set(key, { family: pf.family, category, faces: [face], stack: `${quoted}, sans-serif` })
+    }
+  }
+  return [...grouped.values()]
+}
+
+export const useLibraryFonts = create<{ fonts: Font[]; version: number }>(() => ({ fonts: [], version: 0 }))
+
+/** Loads the app-wide library's fonts (D-200) for the font picker's Library group. */
+export async function loadLibraryFonts() {
+  if (!inTauri) return
+  try {
+    const list = groupFaces(await commands.libraryFonts(), 'Library')
+    libraryByName.clear()
+    for (const f of list) libraryByName.set(f.family.toLowerCase(), f)
+    useLibraryFonts.setState((s) => ({ fonts: list, version: s.version + 1 }))
+  } catch {
+    // The picker keeps its other groups.
+  }
+}
+
+/** The picker's list: project fonts, then the library's, then the bundled ones; one entry per family. */
+export function pickerFonts(project: Font[], library: Font[], bundled: Font[]): Font[] {
+  const seen = new Set<string>()
+  const out: Font[] = []
+  for (const f of [...project, ...library, ...bundled]) {
+    const key = f.family.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(f)
+  }
+  return out
+}
+
 /** Loads `<project>/assets/fonts/` for the active project so designs and the font picker use them. */
 export async function loadProjectFonts(projectId: string | null) {
   projectByName.clear()
@@ -144,29 +196,7 @@ export async function loadProjectFonts(projectId: string | null) {
     return
   }
   try {
-    const listRes = await commands.projectFonts(projectId)
-    const grouped = new Map<string, Font>()
-    for (const pf of listRes) {
-      const key = pf.family.toLowerCase()
-      const face: Face = {
-        url: pf.dataUrl,
-        weight: pf.weight || '400',
-        style: pf.style === 'italic' ? 'italic' : 'normal',
-      }
-      const existing = grouped.get(key)
-      if (existing) {
-        existing.faces.push(face)
-      } else {
-        const quoted = /\s/.test(pf.family) ? `"${pf.family}"` : pf.family
-        grouped.set(key, {
-          family: pf.family,
-          category: 'Project',
-          faces: [face],
-          stack: `${quoted}, sans-serif`,
-        })
-      }
-    }
-    const list = [...grouped.values()]
+    const list = groupFaces(await commands.projectFonts(projectId), 'Project')
     for (const f of list) projectByName.set(f.family.toLowerCase(), f)
     useProjectFonts.setState((s) => ({ projectId, fonts: list, version: s.version + 1 }))
   } catch {
@@ -190,7 +220,7 @@ export function familiesIn(value: string): string[] {
       .join(' ')
       .replace(/^["']|["']$/g, '')
       .toLowerCase()
-    const f = projectByName.get(name) ?? byName.get(name)
+    const f = projectByName.get(name) ?? libraryByName.get(name) ?? byName.get(name)
     if (f) out.push(f.family)
   }
   return out
@@ -198,7 +228,7 @@ export function familiesIn(value: string): string[] {
 
 export const fontByFamily = (family: string) => {
   const key = family.toLowerCase()
-  return projectByName.get(key) ?? byName.get(key)
+  return projectByName.get(key) ?? libraryByName.get(key) ?? byName.get(key)
 }
 
 const bytes = new Map<string, Promise<ArrayBuffer>>()

@@ -314,6 +314,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::project_folders,
             library::library_list,
             library::library_remove,
+            library::fonts::library_fonts,
+            library::fonts::library_font_to_project,
             documents::folder_create,
             documents::folder_rename,
             documents::folder_delete,

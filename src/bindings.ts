@@ -77,6 +77,10 @@ export const commands = {
 	projectFolders: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFolder[]>("project_folders", undefined, options),
 	libraryList: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize[]>("library_list", undefined, options),
 	libraryRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("library_remove", { id }, options),
+	/**  The library's fonts for the font picker, as data URLs. */
+	libraryFonts: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFont[]>("library_fonts", undefined, options),
+	/**  Copies a library family into the project (the font picker's choice of a Library font). */
+	libraryFontToProject: (project: string, family: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("library_font_to_project", { project, family }, options),
 	folderCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFolder>("folder_create", { name }, options),
 	folderRename: (id: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("folder_rename", { id, name }, options),
 	/**  Deletes a folder. Its projects go back to the top level; nothing on disk changes. */

@@ -14,7 +14,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import { commands } from '../bindings'
 import { zoomToIds } from '../canvas/commands'
-import { FONTS, loadProjectFonts } from '../canvas/fonts'
+import { FONTS, loadLibraryFonts, loadProjectFonts } from '../canvas/fonts'
 import { BASE_CSS } from '../canvas/runtime'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
@@ -76,6 +76,7 @@ export function useMcpBridge() {
     }
     sendFocus()
     void loadProjectFonts(useDoc.getState().project?.id ?? null)
+    void loadLibraryFonts()
     const unsubs = [
       useDoc.subscribe((d, p) => {
         if (d.project?.id !== p.project?.id) void loadProjectFonts(d.project?.id ?? null)
@@ -90,6 +91,7 @@ export function useMcpBridge() {
       listen<{ client: string; line: string }>('agent-status', (e) =>
         useAgents.setState((s) => ({ status: { ...s.status, [e.payload.client]: e.payload.line } })),
       ),
+      listen('library-changed', () => void loadLibraryFonts()),
       listen<{ project?: string }>(
         'project-fonts-changed',
         () => void loadProjectFonts(useDoc.getState().project?.id ?? null),
