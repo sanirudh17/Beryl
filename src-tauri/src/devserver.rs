@@ -414,6 +414,133 @@ pub async fn pull(app: &AppHandle, url: &str, selector: &str, width: u32) -> Res
     result
 }
 
+const CAPTURE: &str = include_str!("capture.js");
+
+/// One theme of a captured component (D-200).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CaptureRun {
+    pub html: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub title: String,
+    pub theme: Option<String>,
+    pub ground: String,
+    #[serde(rename = "hasDark")]
+    pub has_dark: bool,
+    pub keyframes: u32,
+    pub pseudo: u32,
+    pub states: Vec<serde_json::Value>,
+    pub images: u32,
+    pub notes: Vec<String>,
+}
+
+/// A component demo captured from a live page, with pictures of the original and of the draft.
+#[derive(Debug, Clone)]
+pub struct Captured {
+    pub light: CaptureRun,
+    pub dark: Option<CaptureRun>,
+    /// Sanitiser losses: anything here means the draft is not canvas-ready as is.
+    pub dropped: Vec<String>,
+    /// 0–100: how close the draft's picture is to the original's (light theme).
+    pub similarity: u32,
+    pub dark_similarity: Option<u32>,
+    pub original_png: Vec<u8>,
+    pub result_png: Vec<u8>,
+}
+
+async fn capture_run(w: &tauri::WebviewWindow, selector: Option<&str>, theme: Option<&str>) -> Result<CaptureRun, String> {
+    let args = serde_json::json!({"selector": selector, "theme": theme});
+    let script = CAPTURE.replace("})(ARGS)", &format!("}})({args})"));
+    render::platform::eval_json(w, &format!("(() => {{ window.__berylCapture = null; {script}; return true }})()")).await?;
+    wait_until(w, "window.__berylCapture !== null && window.__berylCapture !== undefined", Duration::from_secs(60))
+        .await
+        .map_err(|_| "reading the component took too long".to_owned())?;
+    let v = json_str(&render::platform::eval_json(w, "window.__berylCapture").await?)?;
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        return Err(e.to_owned());
+    }
+    serde_json::from_value(v).map_err(|e| e.to_string())
+}
+
+/// The picked element, in view, as a PNG of its box.
+async fn shoot_element(w: &tauri::WebviewWindow, width: u32, run: &CaptureRun) -> Result<Vec<u8>, String> {
+    let view_h = (run.height.ceil() as u32 + 80).clamp(600, 4000);
+    render::platform::prepare(w, width as f64, view_h as f64, 1.0)?;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let rect = json_str(&render::platform::eval_json(w, "(() => { const e = window.__berylCaptureEl; e.scrollIntoView({block: 'center', inline: 'center'}); const r = e.getBoundingClientRect(); return JSON.stringify({x: r.left, y: r.top, w: r.width, h: r.height}) })()").await?)?;
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let png = render::platform::capture(w).await?;
+    let f = |k: &str| rect[k].as_f64().unwrap_or(0.0);
+    crate::mcp::frame::crop(&png, f("x"), f("y"), f("w").max(1.0), f("h").max(1.0), 1.0)
+}
+
+/// 0–100 from the mean difference of two pictures as 64×64 greyscale thumbnails: 100 is the same
+/// picture; each point of mean difference (in percent) costs four.
+pub fn similarity(a: &[u8], b: &[u8]) -> Result<u32, String> {
+    let load = |p: &[u8]| -> Result<image::GrayImage, String> {
+        let img = image::load_from_memory(p).map_err(|e| e.to_string())?;
+        Ok(img.resize_exact(64, 64, image::imageops::FilterType::Triangle).to_luma8())
+    };
+    let (x, y) = (load(a)?, load(b)?);
+    let total: u64 = x.pixels().zip(y.pixels()).map(|(p, q)| (p[0] as i32 - q[0] as i32).unsigned_abs() as u64).sum();
+    let diff_pct = total as f64 / (64.0 * 64.0 * 255.0) * 100.0;
+    Ok((100.0 - diff_pct * 4.0).clamp(0.0, 100.0).round() as u32)
+}
+
+/// The draft as the canvas would show it, on the page's ground colour.
+async fn render_draft(app: &AppHandle, run: &CaptureRun) -> Result<Vec<u8>, String> {
+    let doc = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;background:{}}}</style></head><body>{}</body></html>",
+        if run.ground.is_empty() { "#fff" } else { &run.ground },
+        run.html
+    );
+    render::render_html(app.clone(), doc, run.width.max(1.0), run.height.max(1.0), 1.0).await
+}
+
+/// Captures one component demo from the page at `url` (both themes when the page has a dark
+/// switch), checks it against the canvas sanitiser and scores the draft against the original.
+pub async fn capture(app: &AppHandle, url: &str, selector: Option<&str>, width: u32) -> Result<Captured, String> {
+    let (light, dark, original_png, dark_png) = {
+        let _guard = PREVIEW.lock().await;
+        let w = open(app, url, width, 900).await?;
+        let result = async {
+            let first = capture_run(&w, selector, None).await?;
+            let (light, dark, dark_png) = if first.has_dark {
+                let light = capture_run(&w, selector, Some("light")).await?;
+                let lp = shoot_element(&w, width, &light).await?;
+                let dark = capture_run(&w, selector, Some("dark")).await?;
+                let dp = shoot_element(&w, width, &dark).await?;
+                ((light, Some(lp)), Some(dark), Some(dp))
+            } else {
+                let lp = shoot_element(&w, width, &first).await?;
+                ((first, Some(lp)), None, None)
+            };
+            Ok::<_, String>((light.0, dark, light.1.unwrap_or_default(), dark_png))
+        }
+        .await;
+        let _ = w.destroy();
+        result?
+    };
+    let mut dropped = beryl_core::sanitize::parse(&light.html).dropped;
+    if let Some(d) = &dark {
+        dropped.extend(beryl_core::sanitize::parse(&d.html).dropped.into_iter().map(|x| format!("(dark) {x}")));
+    }
+    let result_png = render_draft(app, &light).await?;
+    let similarity = similarity(&original_png, &result_png)?;
+    let dark_similarity = match (&dark, &dark_png) {
+        (Some(d), Some(p)) => Some(similarity_of(app, d, p).await?),
+        _ => None,
+    };
+    Ok(Captured { light, dark, dropped, similarity, dark_similarity, original_png, result_png })
+}
+
+async fn similarity_of(app: &AppHandle, run: &CaptureRun, original: &[u8]) -> Result<u32, String> {
+    similarity(original, &render_draft(app, run).await?)
+}
+
 /// Opens `url` in a hidden window and captures it at each width (the first screen, or the whole
 /// page up to 8000 px with `full`).
 pub async fn preview(app: &AppHandle, url: &str, widths: &[u32], height: u32, full: bool) -> Result<Preview, String> {
@@ -497,6 +624,28 @@ pub fn dev_stop(ws: Ws<'_>, project: String) -> DevStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What capture.js writes for a spinner, a button with ::before and a token-coloured chart
+    /// (the shapes e2e/capture.spec.ts checks) goes onto the canvas without losses.
+    #[test]
+    fn captured_html_is_canvas_ready() {
+        let html = r#"<style>@keyframes spin { 100% { transform: rotate(360deg); } }</style><div style="padding-top: 24px; padding-right: 24px; padding-bottom: 24px; padding-left: 24px; font-family: Inter; font-size: 16px; color: rgb(17, 17, 17); background-color: rgb(255, 255, 255); border-top-left-radius: 12px; position: relative; width: 530px; box-sizing: border-box; font-variant-numeric: tabular-nums; mix-blend-mode: multiply; aspect-ratio: 16 / 9; backdrop-filter: blur(12px); filter: blur(1px); text-decoration-line: underline; list-style-type: none; overflow-x: hidden; overflow-y: hidden; grid-template-columns: 1fr 1fr; justify-items: center; z-index: 2; text-shadow: rgb(0, 0, 0) 0px 1px 2px; white-space: nowrap; letter-spacing: -0.2px; flex-basis: 50%; order: 1; align-content: center; object-fit: cover"><div style="width: 24px; height: 24px; border-top-width: 3px; border-top-style: solid; border-top-color: rgb(17, 17, 17); animation-name: spin; animation-duration: 0.8s; animation-timing-function: linear; animation-delay: 0s; animation-iteration-count: infinite; animation-direction: normal; animation-fill-mode: none; transform: matrix(1, 0, 0, 1, 0, 0); transform-origin: 12px 12px; box-sizing: border-box"></div><button data-b-name="btn 1" style="display: inline-flex; column-gap: 6px; outline-style: solid; outline-width: 2px; outline-color: rgb(37, 99, 235)"><span data-b-name="::before" style="color: rgb(125, 211, 252)">→</span>Continue</button><svg viewBox="0 0 100 50" width="300" height="150"><rect x="10" y="10" width="20" height="40" fill="var(--chart-1, rgb(37, 99, 235))"></rect><path d="M0 40 L50 10" stroke="var(--chart-2, rgb(1, 2, 3))" stroke-width="2px" fill="none" style="animation-name: spin; animation-duration: 1s; animation-timing-function: ease; animation-delay: 0s; animation-iteration-count: 1; animation-direction: normal; animation-fill-mode: none; transform-box: fill-box; transform-origin: center"></path></svg><img data-b-name="canvas drawing" alt="" src="data:image/png;base64,iVBORw0KGgo=" style="width: 200px; height: 100px"></div>"#;
+        let p = beryl_core::sanitize::parse(html);
+        assert!(p.dropped.is_empty(), "{:?}", p.dropped);
+    }
+
+    #[test]
+    fn similarity_is_100_for_the_same_picture_and_low_for_another() {
+        let png = |c: u8| {
+            let img = image::RgbaImage::from_pixel(80, 40, image::Rgba([c, c, c, 255]));
+            let mut b = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut b, image::ImageFormat::Png).unwrap();
+            b.into_inner()
+        };
+        assert_eq!(similarity(&png(200), &png(200)).unwrap(), 100);
+        assert!(similarity(&png(255), &png(0)).unwrap() < 10);
+        assert!(similarity(&png(255), &png(250)).unwrap() > 85);
+    }
 
     #[test]
     fn finds_dev_urls() {
