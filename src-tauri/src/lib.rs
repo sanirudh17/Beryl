@@ -20,6 +20,7 @@ pub mod documents;
 pub mod export;
 pub mod figma;
 pub mod import;
+pub mod library;
 mod backdrop;
 pub mod harness;
 pub mod mcp;
@@ -307,6 +308,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::project_pin,
             documents::project_forget,
             documents::project_folders,
+            library::library_list,
+            library::library_remove,
             documents::folder_create,
             documents::folder_rename,
             documents::folder_delete,
@@ -506,6 +509,7 @@ pub fn run() {
                 Some(d) => d.clone(),
                 None => app.path().app_config_dir().unwrap_or_else(|_| dir.clone()),
             };
+            app.manage(Arc::new(library::Library::at(config_dir.join("library"))));
             app.manage(Arc::new(mcp::Mcp::new(config_dir)));
             let manager = Arc::new(harness::AgentManager::new());
             manager.set_limit(state.settings.lock().unwrap_or_else(|e| e.into_inner()).agent_limit);

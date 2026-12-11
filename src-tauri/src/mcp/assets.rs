@@ -17,7 +17,7 @@ use specta::Type;
 const MAX_ASSET_BYTES: usize = 15 * 1024 * 1024;
 const MAX_WEB_BYTES: usize = 2 * 1024 * 1024;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(12);
-const USER_AGENT: &str = "BerylDesignCanvas/0.1 (+https://github.com/sanirudh17/Beryl)";
+pub(crate) const USER_AGENT: &str = "BerylDesignCanvas/0.1 (+https://github.com/sanirudh17/Beryl)";
 
 /// One project-scoped font stored under `<project>/assets/fonts/`.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
