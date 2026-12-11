@@ -467,6 +467,15 @@ fn defs() -> Vec<Def> {
         d("file_project", "app", false, false,
           "File a project in a home-screen folder by name (the folder is made if missing), or take it out with folder: null. Folders only group projects on the home screen; nothing on disk moves.",
           schema(json!({"project": s("Project id or folder path, from list_projects"), "folder": json!({"type": ["string", "null"], "description": "Folder name; null takes it out"})}), &["project", "folder"], false)),
+        d("list_backups", "app", false, true,
+          "The project backups in Documents\\Beryl\\Backups, newest first: automatic ones (taken when a project opens, once a day, three kept per project), ones made with backup_project, and the last copy of every deleted project. Each has its file, project name, kind, date and whether the original project still exists.",
+          schema(json!({"project": s("Only backups of this project (name, id or folder path)")}), &[], false)),
+        d("backup_project", "app", false, false,
+          "Back up a project now into Documents\\Beryl\\Backups (one .berylbackup file: its pages, history, assets and settings). Do this before a large or risky change the user may want to undo wholesale.",
+          schema(json!({"project": s("Project id or folder path (default: the current one)")}), &[], false)),
+        d("restore_backup", "app", false, false,
+          "Restore a backup from list_backups and open it. A deleted project returns to where it was; a backup of a project that still exists opens as a copy named \"<name> (restored)\", so nothing is overwritten.",
+          schema(json!({"file": s("The backup's file, from list_backups")}), &["file"], false)),
         d("create_page", "app", false, false,
           "Add a page to the project; later calls without `page` write to it. show: true also switches the user's view to it.",
           schema(json!({"name": s("Page name"), "show": json!({"type": "boolean"})}), &["name"], true)),
@@ -954,17 +963,28 @@ async fn insert_asset(ctx: &Ctx, a: &Value) -> Result<Out, String> {
     }
 }
 
+/// The tools that fit a query, best first: a word in the tool's name counts 3, in its group 2,
+/// in its description 1. "back up" also matches "backup"; filler words count for nothing.
 fn find_tools(a: &Value) -> Out {
-    let q = opt(a, "query").unwrap_or_default().to_ascii_lowercase();
-    let words: Vec<&str> = q.split_whitespace().collect();
-    let hits: Vec<Value> = all()
-        .iter()
-        .filter(|d| {
-            let hay = format!("{} {} {}", d.name, d.group, d.desc).to_ascii_lowercase();
-            words.is_empty() || words.iter().any(|w| hay.contains(w))
-        })
-        .map(|d| json!({"name": d.name, "group": d.group, "description": d.desc, "inputSchema": d.schema}))
+    const FILLER: &[&str] = &["a", "an", "the", "to", "of", "for", "and", "or", "in", "on", "my", "it", "with", "from", "this", "that"];
+    let q = opt(a, "query").unwrap_or_default().to_ascii_lowercase().replace("back up", "backup back up");
+    let words: Vec<String> = q
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty() && !FILLER.contains(w))
+        .map(|w| w.trim_end_matches('s').to_owned())
+        .filter(|w| !w.is_empty())
         .collect();
+    let mut scored: Vec<(usize, &Def)> = all()
+        .iter()
+        .map(|d| {
+            let (name, group, desc) = (d.name.to_ascii_lowercase(), d.group.to_ascii_lowercase(), d.desc.to_ascii_lowercase());
+            let score = words.iter().map(|w| if name.contains(w.as_str()) { 3 } else if group.contains(w.as_str()) { 2 } else { usize::from(desc.contains(w.as_str())) }).sum();
+            (score, d)
+        })
+        .filter(|(score, _)| words.is_empty() || *score > 0)
+        .collect();
+    scored.sort_by_key(|x| std::cmp::Reverse(x.0));
+    let hits: Vec<Value> = scored.into_iter().map(|(_, d)| json!({"name": d.name, "group": d.group, "description": d.desc, "inputSchema": d.schema})).collect();
     Out::Json(json!({ "tools": hits }))
 }
 
@@ -1004,7 +1024,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             // the bundled pick instead of listed twice.
             let squash = |s: &str| s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>();
             for (s, why) in skills::pick(&task, limit) {
-                let twin = picks.iter().position(|p| p["library"] == true && squash(p["name"].as_str().unwrap_or("")) == squash(s.topic));
+                // "baseline-ui" in the library is the bundled "ibelick/baseline-ui".
+                let leaf = s.topic.rsplit('/').next().unwrap_or(s.topic);
+                let twin = picks.iter().position(|p| p["library"] == true && [squash(s.topic), squash(leaf)].contains(&squash(p["name"].as_str().unwrap_or(""))));
                 let why = match twin.map(|i| picks.remove(i)) {
                     Some(lib) => format!("{why} (your library copy: {})", lib["topic"].as_str().unwrap_or("")),
                     None => why.to_string(),
@@ -1074,6 +1096,42 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let filed = ws.file_project(&path, folder.as_deref())?;
             app_cmd(ctx, json!({"kind": "projects"}));
             Ok(Out::Json(json!({"project": path, "folder": filed})))
+        }
+
+        "list_backups" => {
+            let dir = ws.backups_dir();
+            let all = tokio::task::spawn_blocking(move || crate::backup::list(&dir)).await.map_err(|e| e.to_string())?;
+            let want = opt(a, "project").map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty());
+            let rows: Vec<Value> = all
+                .into_iter()
+                .filter(|b| match &want {
+                    None => true,
+                    Some(w) => b.meta.name.to_lowercase() == *w || b.meta.project_id.to_lowercase() == *w || beryl_core::appdb::recent_key(&b.meta.path) == beryl_core::appdb::recent_key(w),
+                })
+                .map(|b| json!({"file": b.file, "project": b.meta.name, "projectId": b.meta.project_id, "kind": b.meta.kind, "createdAt": b.meta.created_at as i64, "bytes": b.size as u64, "originalExists": b.original_exists}))
+                .collect();
+            Ok(Out::Json(json!({"backups": rows, "folder": ws.backups_dir().display().to_string(), "note": "restore_backup(file) opens one; deleted projects come back where they were."})))
+        }
+
+        "backup_project" => {
+            let path = match opt(a, "project").filter(|p| !p.trim().is_empty()) {
+                Some(p) => ws.open_projects().into_iter().find(|i| i.id == p).map(|i| i.path).unwrap_or(p),
+                None => {
+                    let (project, _) = ctx.target(a)?;
+                    ws.open_projects().into_iter().find(|i| i.id == project).map(|i| i.path).ok_or("no current project: pass project (an id or folder path from list_projects)")?
+                }
+            };
+            let ws2 = ws.clone();
+            let made = tokio::task::spawn_blocking(move || ws2.backup_now(&path)).await.map_err(|e| e.to_string())??;
+            Ok(Out::Json(json!({"file": made.file, "project": made.meta.name, "bytes": made.size as u64})))
+        }
+
+        "restore_backup" => {
+            let file = req(a, "file")?;
+            let ws2 = ws.clone();
+            let info = tokio::task::spawn_blocking(move || ws2.restore_backup(&file)).await.map_err(|e| e.to_string())??;
+            app_cmd(ctx, json!({"kind": "projects"}));
+            Ok(Out::Json(json!({"project": info.id, "name": info.name, "path": info.path, "next": "open_canvas(project) to work in it"})))
         }
 
         "open_canvas" => {
@@ -3106,6 +3164,21 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
 
 #[cfg(test)]
 mod registry_tests {
+    fn first_found(q: &str) -> String {
+        match super::find_tools(&serde_json::json!({ "query": q })) {
+            super::Out::Json(v) => v["tools"][0]["name"].as_str().unwrap_or_default().to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn find_tools_puts_the_best_fit_first() {
+        assert_eq!(first_found("restore a deleted project"), "restore_backup");
+        assert_eq!(first_found("back up this project"), "backup_project");
+        assert_eq!(first_found("backups"), "list_backups");
+        assert_eq!(first_found("search icons"), "search_icons");
+    }
+
     /// BUILD §7: 80+ tools in groups, about 25 core ones listed by default with find_tools and
     /// call_tool for the rest, and every description under 400 characters.
     #[test]

@@ -49,6 +49,10 @@ interface WorkspaceState {
   goHome: () => Promise<void>
   pin: (path: string, pinned: boolean) => Promise<void>
   forget: (path: string) => Promise<void>
+  /** Closes the project's tabs, then deletes its folder; a backup of it stays in Backups (D-202). */
+  deleteProject: (path: string) => Promise<boolean>
+  /** Restores a backup and opens it in a tab. */
+  restoreBackup: (file: string) => Promise<boolean>
   /** A new folder, named after the others ("New folder 2"), holding `paths` if given. */
   createFolder: (paths?: string[]) => Promise<FolderItem | null>
   renameFolder: (id: string, name: string) => Promise<void>
@@ -317,6 +321,33 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     async forget(path) {
       await backend.forgetProject(path)
       await get().refreshRecent()
+    },
+
+    async deleteProject(path) {
+      for (const t of get().tabs.filter((x) => x.project.path === path)) await get().closeTab(t.id)
+      try {
+        const b = await backend.deleteProject(path)
+        await get().refreshRecent()
+        useDoc.getState().say(`Deleted ${b.name}. Its backup is in Backups, ready to restore.`)
+        return true
+      } catch (e) {
+        say(`Could not delete the project: ${(e as Error).message ?? e}`)
+        await get().refreshRecent()
+        return false
+      }
+    },
+
+    async restoreBackup(file) {
+      try {
+        const p = await backend.restoreBackup(file)
+        await get().refreshRecent()
+        await get().openOpenedProject(p)
+        useDoc.getState().say(`Restored ${p.name}`)
+        return true
+      } catch (e) {
+        say(`Could not restore the backup: ${(e as Error).message ?? e}`)
+        return false
+      }
     },
 
     async createFolder(paths = []) {

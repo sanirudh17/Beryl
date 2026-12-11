@@ -363,7 +363,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("beryl", env!("CARGO_PKG_VERSION")))
-            .with_instructions(guide::INSTRUCTIONS)
+            .with_instructions(guide::instructions())
     }
 
     async fn list_tools(

@@ -7,7 +7,7 @@
  */
 
 import { Channel } from '@tauri-apps/api/core'
-import { commands, type LibraryItem_Serialize } from '../bindings'
+import { type BackupInfo, commands, type LibraryItem_Serialize } from '../bindings'
 import { inTauri, useSettings } from '../state/settings'
 import { previewBackend } from './preview'
 import type { Box, DocPatch, NodeData, Op, OpsResult, PageInfo } from './types'
@@ -45,6 +45,21 @@ export interface Version {
   label: string | null
 }
 
+/** A project backup (D-202): one `.berylbackup` file in Documents\Beryl\Backups. */
+export interface BackupItem {
+  file: string
+  projectId: string
+  name: string
+  /** The project folder it was taken from. */
+  path: string
+  /** `auto`: daily, on open; `manual`: Back up now; `deleted`: the last copy of a deleted project. */
+  kind: 'auto' | 'manual' | 'deleted'
+  createdAt: number
+  size: number
+  /** The project it came from still exists (restoring then makes a copy). */
+  originalExists: boolean
+}
+
 export interface DocBackend {
   /** Drops views left over from before a reload. */
   reset(): Promise<unknown>
@@ -59,6 +74,16 @@ export interface DocBackend {
   renameFolder(id: string, name: string): Promise<unknown>
   /** Its projects go back to the top level; none is deleted. */
   deleteFolder(id: string): Promise<unknown>
+  /** Deletes a closed project's folder after keeping a backup of it. */
+  deleteProject(path: string): Promise<BackupItem>
+  backups(): Promise<BackupItem[]>
+  backupNow(path: string): Promise<BackupItem>
+  /** Restores and opens: a deleted project where it was, otherwise a copy beside the original. */
+  restoreBackup(file: string): Promise<OpenProject>
+  removeBackup(file: string): Promise<unknown>
+  revealBackups(): Promise<unknown>
+  /** The system file picker for a backup; null when cancelled. */
+  pickBackupFile(): Promise<string | null>
   /** Files a project in a folder, or takes it out with null. */
   setProjectFolder(path: string, folder: string | null): Promise<unknown>
   setThumbnail(project: string, png: Uint8Array): Promise<unknown>
@@ -86,6 +111,19 @@ export interface DocBackend {
   updateLibraryItem(id: string): Promise<unknown>
 }
 
+function backupItem(b: BackupInfo): BackupItem {
+  return {
+    file: b.file,
+    projectId: b.projectId,
+    name: b.name,
+    path: b.path,
+    kind: b.kind,
+    createdAt: b.createdAt ?? 0,
+    size: b.size ?? 0,
+    originalExists: b.originalExists,
+  }
+}
+
 const tauriBackend: DocBackend = {
   reset: () => commands.docViewsReset(),
   recent: async () =>
@@ -111,6 +149,13 @@ const tauriBackend: DocBackend = {
   },
   renameFolder: (id, name) => commands.folderRename(id, name),
   deleteFolder: (id) => commands.folderDelete(id),
+  deleteProject: async (path) => backupItem(await commands.projectDelete(path)),
+  backups: async () => (await commands.backupList()).map(backupItem),
+  backupNow: async (path) => backupItem(await commands.backupCreate(path)),
+  restoreBackup: (file) => commands.backupRestore(file),
+  removeBackup: (file) => commands.backupRemove(file),
+  revealBackups: () => commands.backupReveal(),
+  pickBackupFile: () => commands.backupPickFile(),
   setProjectFolder: (path, folder) => commands.projectSetFolder(path, folder),
   setThumbnail: (project, png) => commands.projectSetThumbnail(project, [...png]),
   pickFolder: () => commands.projectPickFolder(),

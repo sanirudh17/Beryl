@@ -6,7 +6,7 @@
  */
 
 import type { LibraryItem_Serialize } from '../bindings'
-import type { DocBackend } from './backend'
+import type { BackupItem, DocBackend } from './backend'
 import { seedPage } from './seed'
 import type { DocPatch, NodeData, Op, OpsResult, Run } from './types'
 
@@ -33,6 +33,18 @@ const projects = new Map<string, PreviewProject>([
     },
   ],
 ])
+/** Backups of this browser session (D-202); a deleted project's record is kept for Restore. */
+const backups: { item: BackupItem; project: PreviewProject }[] = []
+const backupOf = (p: PreviewProject, kind: BackupItem['kind']): BackupItem => ({
+  file: `preview-backup://${p.name} ${Date.now()}-${++seq}.berylbackup`,
+  projectId: p.id,
+  name: p.name,
+  path: p.path,
+  kind,
+  createdAt: Date.now(),
+  size: 48_000,
+  originalExists: kind !== 'deleted',
+})
 const versions = new Map<
   string,
   { id: string; kind: string; ts: number; label: string | null; page: string; nodes: Map<string, NodeData> }
@@ -499,6 +511,65 @@ export const previewBackend: DocBackend = {
   },
   async folders() {
     return folders.map((f) => ({ ...f }))
+  },
+  async deleteProject(path) {
+    const p = [...projects.values()].find((x) => x.path === path)
+    if (!p) throw new Error('No such project')
+    projects.delete(p.id)
+    const item = backupOf(p, 'deleted')
+    backups.unshift({ item, project: { ...p } })
+    return item
+  },
+  async backups() {
+    const live = new Set([...projects.values()].map((p) => p.path))
+    return backups.map((b) => ({ ...b.item, originalExists: live.has(b.item.path) }))
+  },
+  async backupNow(path) {
+    const p = [...projects.values()].find((x) => x.path === path)
+    if (!p) throw new Error('No such project')
+    const item = backupOf(p, 'manual')
+    backups.unshift({ item, project: { ...p } })
+    return item
+  },
+  async restoreBackup(file) {
+    const i = backups.findIndex((b) => b.item.file === file)
+    const b = backups[i]
+    if (!b) throw new Error(`${file} is not a Beryl backup`)
+    const live = [...projects.values()].some((p) => p.path === b.project.path)
+    if (!live) {
+      projects.set(b.project.id, { ...b.project, openedAt: Date.now() })
+      if (b.item.kind === 'deleted') backups.splice(i, 1)
+      return info(b.project)
+    }
+    // The original is still there: a copy beside it with its own id and pages.
+    const taken = new Set([...projects.values()].map((p) => p.name))
+    let name = `${b.project.name} (restored)`
+    for (let n = 2; taken.has(name); n++) name = `${b.project.name} (restored) ${n}`
+    const copy: PreviewProject = {
+      id: `proj${++seq}`,
+      name,
+      path: `preview://${name}`,
+      pinned: false,
+      openedAt: Date.now(),
+    }
+    projects.set(copy.id, copy)
+    for (const [, pg] of [...pages]) {
+      if (pg.project !== b.project.id) continue
+      pages.set(`page${++seq}`, {
+        ...pg,
+        project: copy.id,
+        state: { ...pg.state, nodes: new Map(pg.state.nodes), undo: [], redo: [] },
+      })
+    }
+    return info(copy)
+  },
+  async removeBackup(file) {
+    const i = backups.findIndex((b) => b.item.file === file)
+    if (i >= 0) backups.splice(i, 1)
+  },
+  async revealBackups() {},
+  async pickBackupFile() {
+    return null
   },
   async createFolder(name) {
     const n = name.trim()

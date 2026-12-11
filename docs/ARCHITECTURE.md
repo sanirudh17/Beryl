@@ -250,6 +250,13 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 - **Capture:** `src-tauri/src/capture.js` runs in the hidden preview window (`devserver.rs::capture`); the draft is rendered with bundled fonts through `render::render_html` and scored by `devserver::similarity`.
 - **Built-in kit from a capture:** `mcp/kits/bklit.rs` with its HTML in `mcp/kits/bklit/`.
 - **UI:** `src/shell/LibrarySettings.tsx` (Settings › Library); library fonts in `src/canvas/fonts.ts` and the font picker.
+- **Seen on connecting (D-202):** `mcp::guide::instructions()` appends `skills::library_brief()` (every item and how to use it) to the fixed instructions at each `initialize`.
+
+## 8d. Project backups (D-202)
+
+- **Format:** one `.berylbackup` zip: `backup.json` (`BackupMeta`: project id, name, original path, kind `auto` | `manual` | `deleted`, time) and `project/…`, the folder with `beryl.db` copied by `VACUUM INTO`. Kept in `<projects folder>/Backups`.
+- **Code:** `src-tauri/src/backup.rs` (create, list, daily `auto` with a cap of three, `restore` through a staging folder, `delete` that backs up and checks before removing; `Workspace::{backup_now, delete_project, restore_backup, auto_backup}`; commands `project_delete`, `backup_*`). `Workspace::open_path` starts the daily backup. MCP: `list_backups`, `backup_project`, `restore_backup` in `mcp/tools.rs`.
+- **UI:** `src/shell/Backups.tsx` (Backups dialog, Delete project confirmation), the card menu and header button in `src/shell/Home.tsx`, store actions `deleteProject` and `restoreBackup` in `src/state/workspace.ts`. Notices from `useDoc().say()` render in `src/shell/Notice.tsx`.
 
 ## 9. Front end
 

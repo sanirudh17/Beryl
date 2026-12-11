@@ -121,6 +121,11 @@ fn words(q: &str) -> Vec<String> {
 fn svg(set: &Set, body: &str, size: u32, attrs: &Map<String, Value>) -> String {
     let mut a = format!(r#"xmlns="http://www.w3.org/2000/svg" viewBox="{}" width="{size}" height="{size}""#, set.view_box);
     for (k, v) in attrs {
+        // The root's namespace is written once above; a set installed by an older build may
+        // still carry a stray `:xmlns` or `xmlns:*` from its source files.
+        if k.contains("xmlns") || k.starts_with(':') {
+            continue;
+        }
         if let Some(v) = v.as_str() {
             a.push_str(&format!(r#" {k}="{v}""#));
         }
@@ -197,6 +202,18 @@ mod tests {
         let tag = super::search_icons("anchor", Some("lucide"), 3, 20, Some(1.5));
         assert!(tag["results"][0]["svg"].as_str().unwrap().contains(r#"stroke-width="1.5""#));
         assert!(super::search_icons("", None, 5, 24, None)["sets"].as_array().unwrap().len() == 3);
+    }
+
+    #[test]
+    fn stray_namespace_attributes_are_dropped() {
+        let set: super::Set = serde_json::from_value(serde_json::json!({
+            "id": "old", "name": "Old", "license": "MIT", "url": "", "viewBox": "0 0 24 24",
+            "attrs": {":xmlns": "http://www.w3.org/2000/svg", "xmlns:xlink": "x", "fill": "none"}, "icons": []
+        }))
+        .unwrap();
+        let svg = super::svg(&set, "<path d=\"M0 0\"/>", 24, &set.attrs);
+        assert_eq!(svg.matches("xmlns").count(), 1, "{svg}");
+        assert!(svg.contains(r#"fill="none""#) && !svg.contains(":xmlns"));
     }
 
     #[test]

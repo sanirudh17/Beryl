@@ -73,6 +73,20 @@ export const commands = {
 	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
 	/**  Removes a project from the recent list. The folder on disk is left alone. */
 	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
+	/**  Deletes a project, keeping a backup of it. */
+	projectDelete: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("project_delete", { path }, options),
+	/**  Every backup, newest first. */
+	backupList: (options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo[]>("backup_list", undefined, options),
+	/**  "Back up now". */
+	backupCreate: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("backup_create", { path }, options),
+	/**  Restores a backup and opens the project. */
+	backupRestore: (file: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo>("backup_restore", { file }, options),
+	/**  Deletes a backup for good (the person asked, after a confirmation). */
+	backupRemove: (file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("backup_remove", { file }, options),
+	/**  Opens the backups folder in Explorer. */
+	backupReveal: (options?: InvokeOptions) => __TAURI_INVOKE<null>("backup_reveal", undefined, options),
+	/**  The system file picker for a `.berylbackup` file; None when cancelled. */
+	backupPickFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("backup_pick_file", undefined, options),
 	/**  The home screen's folders (D-195): Beryl's own grouping of projects. */
 	projectFolders: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFolder[]>("project_folders", undefined, options),
 	libraryList: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize[]>("library_list", undefined, options),
@@ -620,6 +634,29 @@ export type BackgroundItem = {
 	palette: string[],
 	textColor: string,
 	css: string,
+};
+
+/**  A backup file as the Backups list shows it. */
+export type BackupInfo = {
+	file: string,
+	/**  Bytes on disk. */
+	size: number | null,
+	/**  The folder it was taken from still holds a project. */
+	originalExists: boolean,
+} & BackupMeta;
+
+export type BackupKind = "auto" | "manual" | "deleted";
+
+/**  What a backup holds, as written in its `backup.json`. */
+export type BackupMeta = {
+	version: number,
+	projectId: string,
+	name: string,
+	/**  The project folder it was taken from. */
+	path: string,
+	kind: BackupKind,
+	/**  Milliseconds since 1970. */
+	createdAt: number | null,
 };
 
 /**  A working control (OpenPencil): what the instance does when tried live or exported. */

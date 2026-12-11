@@ -9,6 +9,7 @@
 pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
 pub mod agents;
+pub mod backup;
 pub mod appearance;
 pub mod board;
 pub mod cli;
@@ -312,6 +313,13 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             figma::copy_for_figma,
             documents::project_pin,
             documents::project_forget,
+            backup::project_delete,
+            backup::backup_list,
+            backup::backup_create,
+            backup::backup_restore,
+            backup::backup_remove,
+            backup::backup_reveal,
+            backup::backup_pick_file,
             documents::project_folders,
             library::library_list,
             library::library_remove,

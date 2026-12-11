@@ -12,11 +12,13 @@
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { FolderItem, RecentItem } from '../doc/backend'
+import { backend, type FolderItem, type RecentItem } from '../doc/backend'
+import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, Tip } from '../ui/kit'
+import { BackupsDialog, bytes, DeleteProjectDialog, useBackups } from './Backups'
 import { type DropTarget, type ProjectDrag, useProjectDrag } from './homeDrag'
 
 const MIN = 60_000
@@ -219,6 +221,16 @@ function CardMenu({
   )
 }
 
+async function backUp(p: RecentItem) {
+  const say = useDoc.getState().say
+  try {
+    const b = await backend.backupNow(p.path)
+    say(`Backed up ${b.name} · ${bytes(b.size)}`)
+  } catch (e) {
+    say(`Could not back up ${p.name}: ${(e as Error).message ?? e}`, 'error')
+  }
+}
+
 /** Move to a folder, a new folder, or out of one: the keyboard's way to file a project. */
 function ProjectMenuItems({ p }: { p: RecentItem }) {
   const { folders, setRenaming } = useHome()
@@ -257,10 +269,27 @@ function ProjectMenuItems({ p }: { p: RecentItem }) {
           )}
         </>
       )}
+      {p.exists && (
+        <>
+          <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
+          <MenuRow icon={I.backup} note="A copy you can restore from Backups" onSelect={() => void backUp(p)}>
+            Back up now
+          </MenuRow>
+        </>
+      )}
       <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
-      <MenuRow icon={I.trash} note="The folder stays on disk" onSelect={() => void forget(p.path)}>
+      <MenuRow icon={I.close} note="The folder stays on disk" onSelect={() => void forget(p.path)}>
         Remove from this list
       </MenuRow>
+      {p.exists && (
+        <MenuRow
+          icon={I.trash}
+          note="Backed up first; restore it from Backups"
+          onSelect={() => useBackups.getState().askDelete(p)}
+        >
+          Delete project…
+        </MenuRow>
+      )}
     </>
   )
 }
@@ -630,6 +659,11 @@ export function Home() {
                 New folder
               </Button>
             )}
+            {!folder && (
+              <Button variant="ghost" icon={I.backups} onClick={() => useBackups.getState().show()}>
+                Backups
+              </Button>
+            )}
             <Button variant="ink" icon={I.plus} onClick={() => void newProject(folder?.id ?? null)}>
               New project
             </Button>
@@ -708,6 +742,8 @@ export function Home() {
         </div>
       </div>
       {drag && <Ghost d={drag} p={recent.find((r) => r.path === drag.path)} folders={folders} />}
+      <BackupsDialog />
+      <DeleteProjectDialog />
     </Ctx.Provider>
   )
 }

@@ -57,13 +57,15 @@ export async function connect(url, token) {
     return reply?.result
   }
   const request = (method, params) => post({ jsonrpc: '2.0', id: ++seq, method, params })
-  await request('initialize', {
+  const init = await request('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
     clientInfo: { name: 'beryl-evals', version: '0' },
   })
   await post({ jsonrpc: '2.0', method: 'notifications/initialized' })
   return {
+    /** The server's instructions, as an agent sees them on connecting. */
+    instructions: init?.instructions ?? '',
     close: () => agent.destroy(),
     listTools: async () => (await request('tools/list', {})).tools,
     /** Calls a tool; returns { text, json, images, isError, ms }. */

@@ -45,6 +45,18 @@ impl Workspace {
         self.projects().remove(id);
     }
 
+    /// Where new projects go by default (Documents\Beryl); backups live in its `Backups`.
+    pub(crate) fn projects_dir(&self) -> &Path {
+        &self.default_dir
+    }
+
+    /// Drops a project from the recent list.
+    pub(crate) fn forget_recent(&self, path: &str) {
+        if let Err(err) = self.recent.lock().unwrap_or_else(|e| e.into_inner()).forget(path) {
+            tracing::warn!(?err, "could not forget the project");
+        }
+    }
+
     fn remember(&self, p: &Project) {
         let info = p.info();
         if let Err(err) = self
@@ -144,6 +156,8 @@ impl Workspace {
         let info = p.info();
         self.remember(&p);
         self.projects().insert(info.id.clone(), p);
+        // A daily safety copy in Backups (D-202), taken in the background.
+        self.auto_backup(&info.path);
         Ok(info)
     }
 

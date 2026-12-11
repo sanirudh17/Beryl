@@ -915,3 +915,27 @@ The user pastes skills, GitHub repos (fonts, icons, component libraries) or a po
 - **Project size, for reference:** a Beryl project folder measured 65 KB to 6.5 MB; it grows with the images and fonts copied into it, not with frames.
 
 **Verified** on the release exe: open a project, canvas frames render, liquid glass renders, Settings › Library opens, MCP `get_screenshot` of the shader board matches the dev app, `export` AVIF works, the GLSL check rejects bad code; no console errors, no failed fonts.
+
+## D-202 — Project backups; agents see the whole library on connecting; notices shown (2026-12-11)
+
+**Context.** Before closing the Cape and library work, the user asked two things: that every skill, font and icon set (including ones installed from GitHub) is visible to an agent the moment it connects, so it uses them; and a way to get projects back after deleting them, from a backup that can simply be loaded again.
+
+**What an agent sees on connecting (checked live as a fresh MCP session).**
+- The instructions every agent gets on `initialize` now end with the user's library, one line per item with how to use it (`canvas_guide("lib/…")`, `search_icons(set: …)`, `font-family: …`), built at connect time so a new install shows in the next session. The first `canvas_guide()` index lists the library's fonts, icon sets, kits and styles too, not only its skills.
+- Bundled skills (Impeccable, taste, ibelick, platform and chart skills…) were already indexed and picked; `pick_skills` gave sensible picks for a settings clean-up, a SaaS dashboard, a coffee landing page and an iOS onboarding.
+- `pick_skills` no longer lists a library copy of a bundled skill twice: a library `baseline-ui` is now recognised as the bundled `ibelick/baseline-ui` (matched by the topic's last part), and the bundled pick names "your library copy".
+- Icon sets installed by an older build kept a stray `:xmlns` attribute on every SVG (Feather did); `search_icons` now drops any namespace attribute but the one it writes.
+- `find_tools` ranks by fit (name 3, group 2, description 1, filler words ignored, "back up" = "backup"); before, it returned every tool matching any word in registry order, so "restore a deleted project" led with `canvas_guide`.
+
+**Backups.**
+- A backup is one `.berylbackup` file (a zip: `backup.json` plus the project folder, the database copied whole with `VACUUM INTO`, so a backup of an open project is consistent). They live in `Documents\Beryl\Backups`, beside the projects, so they sync and copy with them. Exports are left out except in a deleted project's last copy.
+- **Daily:** opening a project backs it up in the background when its newest automatic backup is over 20 hours old; the newest three per project are kept.
+- **Back up now** in a project card's menu; `backup_project` for agents (before a risky change).
+- **Delete project…** (new, in the card menu, after a confirmation) closes the project, writes a backup, checks it reads back with `project.json` inside, and only then removes the folder. Nothing in Beryl deleted project folders before; "Remove from this list" is unchanged. The deleted copy replaces the project's daily copies; saved ones stay.
+- **Backups** on the Projects screen lists deleted projects first, then each project's backups (kind, local time, size), with Restore, Delete forever for deleted and saved ones (two clicks), Open folder and Restore from file… for a backup kept anywhere else.
+- **Restore** puts a deleted project back where it was with its id (so repo links and history still match) and opens it; a backup of a project that still exists opens as a copy, "Name (restored)", with a fresh id, so nothing is overwritten. Unpacking goes to a staging folder first and takes only paths inside the archive's project folder.
+- Agents: `list_backups`, `backup_project`, `restore_backup` (no delete tool: deleting stays with the person).
+
+**Notices.** `useDoc().say()` (used for "Could not open the project", "Imported …", and the backup messages) set a toast that nothing drew, so those messages, errors included, never reached the screen. A notice now shows at the bottom centre, above the canvas toolbar, on the home screen and in projects; errors are announced at once (`role="alert"`), others politely; a click dismisses it, and it leaves after four seconds.
+
+**Verified** in the dev app: a fresh MCP session's instructions list baseline-ui, Feather and League Spartan; a small settings card written with Feather icons and League Spartan rendered; `backup_project` then `restore_backup` opened a working copy (three pages, screenshots fine); a non-backup file is refused; in the UI, Delete project on a copy an agent still had open, Restore from Backups (back at its path, opened in a tab), delete again, and Delete forever all worked with no console errors. Tests: `backup::tests` (round trip with assets, exports and database, copy-beside-original, daily cap, only own backups removable, non-projects never deleted), `find_tools` ranking, the icon namespace test, `e2e/backups.spec.ts`; screens in `docs/screens/18-backups/`.

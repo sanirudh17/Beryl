@@ -160,6 +160,41 @@ pub fn index() -> String {
         s.push_str(&format!("- `{}`: {} — {}\n", k.topic, k.name, k.when));
     }
     s.push_str(&library_index(&library_skills()));
+    let rest = library_others();
+    if !rest.is_empty() {
+        s.push_str(&format!("
+Also in your library:
+
+{rest}"));
+    }
+    s
+}
+
+/// Every item in the user's library, one line each with how to use it, for the instructions an
+/// agent gets on connecting (D-202): nothing the user installed is hidden from a new session.
+pub fn library_brief() -> String {
+    let Some(lib) = crate::library::global() else { return String::new() };
+    brief(&lib.items(), 24)
+}
+
+/// The library's fonts, icon sets, kits and styles (skills have their own index lines).
+fn library_others() -> String {
+    use crate::library::Kind;
+    let Some(lib) = crate::library::global() else { return String::new() };
+    let items: Vec<_> = lib.items().into_iter().filter(|i| !matches!(i.kind, Kind::Skill | Kind::Reference)).collect();
+    brief(&items, 40)
+}
+
+fn brief(items: &[crate::library::Item], max: usize) -> String {
+    let mut s = String::new();
+    for i in items.iter().take(max) {
+        s.push_str(&format!("- {} {}: {}
+", i.kind.name(), i.name, i.usage()));
+    }
+    if items.len() > max {
+        s.push_str(&format!("- and {} more: list_library
+", items.len() - max));
+    }
     s
 }
 
