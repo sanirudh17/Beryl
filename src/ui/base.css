@@ -569,52 +569,41 @@
     transform var(--dur-slide) var(--ease),
     width var(--dur-slide) var(--ease);
 }
-.tab-enter {
+/* Tab open and close (after monocode, MIT): the slot's width moves, the tab inside keeps its size
+   and is clipped, so its label never reflows. The negative margin takes back the strip's 4 px gap. */
+.tab-slot {
+  display: flex;
   overflow: hidden;
-  animation: tab-in 300ms var(--ease) both;
+  flex: 0 1 auto;
+  width: var(--tab-slot-w, 0px);
+  min-width: 0;
+  margin-right: 0;
+  transition:
+    width var(--tab-motion) var(--tab-ease),
+    margin-right var(--tab-motion) var(--tab-ease);
 }
-.tab-enter .tab-part {
-  animation: tab-part-in 380ms var(--ease) both;
+.tab-slot[data-collapsed] {
+  width: 0;
+  margin-right: -4px;
 }
-.tab-enter .tab-label {
-  animation-delay: 40ms;
+.tab-opening > .tab {
+  flex: none;
+  width: max-content;
 }
-.tab-leave {
-  overflow: hidden;
+.tab-closing {
+  flex-shrink: 0;
   pointer-events: none;
-  animation: tab-out 200ms var(--ease) forwards;
 }
-@keyframes tab-in {
-  from {
-    max-width: 0;
-    padding-left: 0;
-    padding-right: 0;
-    opacity: 0;
-  }
-  to {
-    max-width: 240px;
-    opacity: 1;
-  }
+.tab-closing > .tab {
+  flex: none;
+  width: var(--tab-slot-w);
 }
-@keyframes tab-part-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px) scale(0.94);
-    filter: blur(2px);
+@media (prefers-reduced-motion: reduce) {
+  .tab-slot {
+    transition: none;
   }
-  to {
-    opacity: 1;
-    transform: none;
-    filter: none;
-  }
-}
-@keyframes tab-out {
-  to {
-    max-width: 0;
-    padding-left: 0;
-    padding-right: 0;
-    margin-left: -4px;
-    opacity: 0;
+  .tab-closing {
+    display: none;
   }
 }
 .search-field {

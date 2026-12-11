@@ -44,7 +44,7 @@ export function useTabDrag(
   const onPointerDown = (i: number, e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || count < 2) return
     cleanup.current?.()
-    const tabs = [...(list.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])]
+    const tabs = [...(list.current?.querySelectorAll<HTMLElement>('[role="tab"]:not([data-ghost])') ?? [])]
     const rects = tabs.map((t) => t.getBoundingClientRect())
     const mine = rects[i]
     if (!mine) return
@@ -152,7 +152,7 @@ export function useTabSettle(list: RefObject<HTMLElement | null>, order: string)
   useLayoutEffect(() => {
     if (shown.current === order) return
     shown.current = order
-    const tabs = [...(list.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])]
+    const tabs = [...(list.current?.querySelectorAll<HTMLElement>('[role="tab"]:not([data-ghost])') ?? [])]
     for (const t of tabs) t.style.transition = 'none'
     void list.current?.offsetWidth
     for (const t of tabs) t.style.transition = ''

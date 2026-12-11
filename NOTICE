@@ -106,6 +106,13 @@ ibelick/skills — https://github.com/ibelick/skills — MIT
   numeric rules, and the board's pieces) in src-tauri/crates/core/src/taste.rs, and measure.mjs's
   page digest, consent click and palette k-means in src-tauri/src/taste.rs and taste.rs (core).
 
+monocode — https://github.com/hardbeat920/monocode — MIT
+  Copyright (c) 2026 Nick. MIT; full text in LICENSES/MIT-monocode.txt.
+  Ported (D-199) from src/features/workspace/hooks/useTabCloseMotion.ts, src/app/shell/ClosingTab.tsx
+  and the tab slot rules in src/styles/index.css @ 09d0443: tabs open and close by their slot's
+  width with the tab clipped inside, in src/shell/useTabMotion.ts, src/shell/TitleBar.tsx and
+  src/ui/base.css, with its 200 ms timing and curve in src/ui/tokens.css.
+
 polygon-clipping — https://github.com/mfogel/polygon-clipping — MIT
   Copyright (c) 2018 Mike Fogel; portions (c) 2016 Alexander Milevski (w8r/martinez).
   Used (step 11, D-161) for boolean operations on shapes in src/canvas/vector.ts.

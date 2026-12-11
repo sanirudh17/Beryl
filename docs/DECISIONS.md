@@ -778,3 +778,12 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
   - Errors name the project or folder that wasn't found. The home screen refreshes when an agent files a project (app command `projects`).
 - **No Grid/List switch.** It shipped briefly. In use it crowded the header for little gain, so the cards are the only layout (the user's call).
 - Checked by `appdb` unit tests, `e2e/home-folders.spec.ts` (including a check that menu rows fit their popup), and over MCP against the running app. Screens: `docs/screens/16-cape/folders-*`.
+
+## D-199 — Tabs open and close by their slot, after monocode (2026-12-11)
+
+The user found opening and closing a tab rough and pointed at hardbeat920/monocode (MIT) as the model.
+
+- **A tab never animates itself; its slot does.** A new tab's slot grows from nothing to the tab's own width. A closed tab stays where it was as an inert ghost while its slot shrinks to nothing, so the neighbours close the gap. The tab inside keeps its size throughout and is clipped, never squeezed, so its label never reflows.
+- **Timing and curve are monocode's:** 200 ms, `cubic-bezier(0.3333, 0.6667, 0.6667, 1)` (`--tab-motion`, `--tab-ease`). Reduced motion: no motion.
+- **Closing is immediate in the store.** The old `closing` list, which kept a tab alive until its CSS animation ended, is gone: the tab closes at once and its neighbour is active at once; only the ghost lingers. Ghosts carry `data-ghost`, sit in an `aria-hidden`, inert slot, and are skipped by tab dragging (D-193) and the settle snap.
+- Checked by a `withGhosts` unit test (a ghost returns after the tab it followed), `e2e/tabs.spec.ts` (per-frame slot widths while opening and closing; the tab's own width never changes), the other tab suites, and frame captures of the real app over CDP. Credited in NOTICE.

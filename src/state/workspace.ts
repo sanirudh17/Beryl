@@ -28,8 +28,6 @@ interface WorkspaceState {
   /** The home screen's folders (D-195). */
   folders: FolderItem[]
   ready: boolean
-  /** Tabs animating out; each closes when its animation ends. */
-  closing: string[]
 
   init: () => Promise<void>
   refreshRecent: () => Promise<void>
@@ -158,7 +156,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     recent: [],
     folders: [],
     ready: false,
-    closing: [],
 
     async init() {
       await backend.reset()
@@ -257,12 +254,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     },
 
     beginClose(id) {
-      if (!id || get().closing.includes(id) || !get().tabs.some((t) => t.id === id)) return
-      set({ closing: [...get().closing, id] })
+      // The tab bar animates the closed tab out on its own (useTabMotion), so the tab goes now and
+      // its neighbour is active at once.
+      if (id) void get().closeTab(id)
     },
 
     async closeTab(id) {
-      set({ closing: get().closing.filter((c) => c !== id) })
       const before = stash()
       const i = before.findIndex((t) => t.id === id)
       const gone = before[i]

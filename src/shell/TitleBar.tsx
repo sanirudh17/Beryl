@@ -20,6 +20,7 @@ import { inkOn } from '../ui/color'
 import { I } from '../ui/icons'
 import { cx, IconButton, Tip } from '../ui/kit'
 import { useTabDrag, useTabSettle } from './useTabDrag'
+import { useSlotMotion, useTabMotion } from './useTabMotion'
 
 export function BerylMark({ size = 16 }: { size?: number }) {
   return (
@@ -200,47 +201,89 @@ function ProjectSwitcher() {
 /** Slides the active tab's highlight to wherever the active tab is, following its size. */
 /** Where the active tab's highlight sits. `order` re-measures it after a reorder, where neither the
  * active tab nor the count changed but the tab moved. */
-function useTabPill(list: React.RefObject<HTMLDivElement | null>, activeId: string | null, order: string) {
+function useTabPill(
+  list: React.RefObject<HTMLDivElement | null>,
+  activeId: string | null,
+  order: string,
+  moving: boolean,
+) {
   const [pill, setPill] = useState<{ x: number; w: number } | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when tabs come and go
   useLayoutEffect(() => {
     // Home is a stop on the same track, so going home and back slides like any tab change.
     const el = list.current?.querySelector<HTMLElement>(`[data-tab="${activeId ?? 'home'}"]`)
     if (!el) return setPill(null)
-    const measure = () => setPill({ x: el.offsetLeft, w: el.offsetWidth })
+    // A tab in a growing slot shows only as much of itself as the slot does.
+    const slot = el.parentElement?.classList.contains('tab-slot') ? el.parentElement : null
+    const measure = () =>
+      setPill((p) => {
+        const next = { x: el.offsetLeft, w: slot ? Math.min(el.offsetWidth, slot.offsetWidth) : el.offsetWidth }
+        return p && p.x === next.x && p.w === next.w ? p : next
+      })
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
-    return () => ro.disconnect()
-  }, [activeId, order, list])
+    // While tabs open or close, neighbours move without changing size: follow them every frame.
+    let raf = 0
+    const follow = () => {
+      measure()
+      raf = requestAnimationFrame(follow)
+    }
+    if (moving) raf = requestAnimationFrame(follow)
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(raf)
+      if (moving) measure()
+    }
+  }, [activeId, order, list, moving])
   return pill
+}
+
+/** A tab's slot: idle it is invisible to layout; opening it grows to the tab, closing it shrinks away. */
+function TabSlot({
+  phase,
+  width,
+  onFinish,
+  children,
+}: {
+  phase: 'opening' | 'closing' | null
+  width: number
+  onFinish: () => void
+  children: React.ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useSlotMotion(phase, ref, onFinish)
+  return (
+    <div
+      ref={ref}
+      className={phase ? `tab-slot tab-${phase}` : 'contents'}
+      data-collapsed={phase === 'opening' || undefined}
+      inert={phase === 'closing' || undefined}
+      aria-hidden={phase === 'closing' || undefined}
+      style={phase === 'closing' ? ({ '--tab-slot-w': `${width}px` } as React.CSSProperties) : undefined}
+    >
+      {children}
+    </div>
+  )
 }
 
 function Tabs() {
   const running = useRunning()
-  const { files, activeId, closing } = useWorkspace(
-    useShallow((s) => ({ files: s.tabs, activeId: s.activeId, closing: s.closing })),
-  )
+  const { files, activeId } = useWorkspace(useShallow((s) => ({ files: s.tabs, activeId: s.activeId })))
   const ws = useWorkspace.getState()
   const selectFile = (id: string) => void ws.selectTab(id)
-  const closeFile = (id: string) => ws.beginClose(id)
+  const closeFile = (id: string) => void ws.closeTab(id)
   const newFile = () => void ws.newTab()
   const moveFile = ws.moveTab
   // With tabs from more than one project, each tab names its project too.
   const multi = new Set(files.map((f) => f.project.id)).size > 1
   const list = useRef<HTMLDivElement>(null)
   const tabDrag = useTabDrag(list, files.length, moveFile)
-  // Tabs already shown; only tabs opened after that animate in (a restored session just appears).
-  const known = useRef<Set<string> | null>(null)
-  const fresh = new Set<string>()
-  if (known.current === null) known.current = new Set(files.map((f) => f.id))
-  else for (const f of files) if (!known.current.has(f.id)) fresh.add(f.id)
-  useEffect(() => {
-    for (const f of files) known.current?.add(f.id)
-  }, [files])
+  // Opened tabs grow in and closed ones shrink away in their slots (a restored session just appears).
+  const motion = useTabMotion(files)
   const strip = useRef<HTMLDivElement>(null)
   const order = files.map((f) => f.id).join(' ')
-  const pill = useTabPill(strip, activeId, order)
+  const pill = useTabPill(strip, activeId, order, motion.moving)
   const settling = useTabSettle(list, order)
   // While a tab is dragged or the tabs settle, the active tab draws its own highlight.
   const pillShown = pill !== null && tabDrag.dragging === null && !settling
@@ -270,93 +313,97 @@ function Tabs() {
         </button>
       </Tip>
       <div ref={list} role="tablist" aria-label="Open files" className="flex min-w-0 items-center gap-1">
-        {files.map((f, i) => {
-          const on = f.id === activeId
-          const leaving = closing.includes(f.id)
+        {motion.displayed.map((entry) => {
+          const f = entry.item
+          const ghost = entry.closing
+          // Drag and the keyboard count live tabs only; a closing ghost has no index.
+          const i = ghost ? -1 : files.indexOf(f)
+          const on = !ghost && f.id === activeId
+          const phase = entry.closing ? 'closing' : entry.opening ? 'opening' : null
           return (
-            <div
-              key={f.id}
-              data-tab={f.id}
-              role="tab"
-              aria-selected={on}
-              aria-keyshortcuts="Control+W"
-              tabIndex={on ? 0 : -1}
-              data-dragging={tabDrag.dragging === i || undefined}
-              style={tabDrag.dragging === null ? undefined : { transform: `translateX(${tabDrag.shift(i)}px)` }}
-              title={`${f.project.name} / ${f.title}`}
-              onAnimationEnd={(e) => {
-                if (leaving && e.animationName === 'tab-out') void ws.closeTab(f.id)
-              }}
-              onPointerDown={(e) => !leaving && tabDrag.onPointerDown(i, e)}
-              onMouseDown={(e) => {
-                if (e.button === 1) {
-                  e.preventDefault()
-                  closeFile(f.id)
+            <TabSlot key={f.id} phase={phase} width={entry.width} onFinish={() => motion.finish(f.id)}>
+              <div
+                ref={ghost ? undefined : motion.measure(f.id)}
+                data-tab={ghost ? undefined : f.id}
+                role="tab"
+                data-ghost={ghost || undefined}
+                aria-selected={on}
+                aria-keyshortcuts="Control+W"
+                tabIndex={on ? 0 : -1}
+                data-dragging={tabDrag.dragging === i || undefined}
+                style={
+                  ghost || tabDrag.dragging === null ? undefined : { transform: `translateX(${tabDrag.shift(i)}px)` }
                 }
-              }}
-              onClick={() => !leaving && selectFile(f.id)}
-              onKeyDown={(e) => {
-                if (e.ctrlKey && e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
-                  // Moves the tab itself, as in browsers.
-                  e.preventDefault()
-                  const to = i + (e.key === 'PageDown' ? 1 : -1)
-                  if (to >= 0 && to < files.length) {
-                    moveFile(i, to)
-                    requestAnimationFrame(() =>
-                      document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
-                    )
+                title={`${f.project.name} / ${f.title}`}
+                onPointerDown={(e) => !ghost && tabDrag.onPointerDown(i, e)}
+                onMouseDown={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault()
+                    closeFile(f.id)
                   }
-                  return
-                }
-                if (e.key === 'Enter' || e.key === ' ') selectFile(f.id)
-                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                  const n = files[(i + (e.key === 'ArrowRight' ? 1 : files.length - 1)) % files.length]
-                  if (n) {
-                    selectFile(n.id)
-                    requestAnimationFrame(() =>
-                      document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
-                    )
+                }}
+                onClick={() => !ghost && selectFile(f.id)}
+                onKeyDown={(e) => {
+                  if (e.ctrlKey && e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+                    // Moves the tab itself, as in browsers.
+                    e.preventDefault()
+                    const to = i + (e.key === 'PageDown' ? 1 : -1)
+                    if (to >= 0 && to < files.length) {
+                      moveFile(i, to)
+                      requestAnimationFrame(() =>
+                        document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+                      )
+                    }
+                    return
                   }
-                }
-              }}
-              className={cx(
-                'tab group relative flex h-8 min-w-0 max-w-[240px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
-                fresh.has(f.id) && 'tab-enter',
-                leaving && 'tab-leave',
-                on ? 'text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
-                // The dragged tab is a raised chip too, so it never passes bare over the labels it crosses.
-                (on || tabDrag.dragging === i) && !pillShown && 'tab-on',
-              )}
-            >
-              {/* While an agent works in this tab's project, its mark takes the page icon's place (D-193). */}
-              {(running[f.project.id] ?? 0) > 0 ? (
-                <AgentBusy
-                  className="tab-part"
-                  label={`${running[f.project.id]} agent${running[f.project.id] === 1 ? '' : 's'} working`}
-                />
-              ) : (
-                <I.page size={14} className={cx('tab-part shrink-0', on ? 'text-accent' : 'text-ink-3')} />
-              )}
-              <span className="tab-part tab-label t-secondary min-w-0 flex-1 truncate font-medium tabular-nums">
-                {multi && <span className="font-normal text-ink-3">{f.project.name} / </span>}
-                {f.title}
-              </span>
-              {/* Like browser tabs: the close mark is a mouse affordance; the keyboard closes with Ctrl+W. */}
-              <span
-                aria-hidden
-                title="Close"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  closeFile(f.id)
+                  if (e.key === 'Enter' || e.key === ' ') selectFile(f.id)
+                  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                    const n = files[(i + (e.key === 'ArrowRight' ? 1 : files.length - 1)) % files.length]
+                    if (n) {
+                      selectFile(n.id)
+                      requestAnimationFrame(() =>
+                        document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(),
+                      )
+                    }
+                  }
                 }}
                 className={cx(
-                  'tab-part flex size-5 shrink-0 items-center justify-center rounded-[5px] text-ink-3 transition-opacity motion hover:bg-[var(--press)] hover:text-ink',
-                  on ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                  'tab group relative flex h-8 min-w-0 max-w-[240px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
+                  on ? 'text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
+                  // The dragged tab is a raised chip too, so it never passes bare over the labels it crosses.
+                  (on || tabDrag.dragging === i) && !pillShown && 'tab-on',
                 )}
               >
-                <I.close size={12} />
-              </span>
-            </div>
+                {/* While an agent works in this tab's project, its mark takes the page icon's place (D-193). */}
+                {(running[f.project.id] ?? 0) > 0 ? (
+                  <AgentBusy
+                    className="tab-part"
+                    label={`${running[f.project.id]} agent${running[f.project.id] === 1 ? '' : 's'} working`}
+                  />
+                ) : (
+                  <I.page size={14} className={cx('tab-part shrink-0', on ? 'text-accent' : 'text-ink-3')} />
+                )}
+                <span className="tab-part tab-label t-secondary min-w-0 flex-1 truncate font-medium tabular-nums">
+                  {multi && <span className="font-normal text-ink-3">{f.project.name} / </span>}
+                  {f.title}
+                </span>
+                {/* Like browser tabs: the close mark is a mouse affordance; the keyboard closes with Ctrl+W. */}
+                <span
+                  aria-hidden
+                  title="Close"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    closeFile(f.id)
+                  }}
+                  className={cx(
+                    'tab-part flex size-5 shrink-0 items-center justify-center rounded-[5px] text-ink-3 transition-opacity motion hover:bg-[var(--press)] hover:text-ink',
+                    on ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                  )}
+                >
+                  <I.close size={12} />
+                </span>
+              </div>
+            </TabSlot>
           )
         })}
       </div>
