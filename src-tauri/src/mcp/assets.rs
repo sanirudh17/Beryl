@@ -956,6 +956,16 @@ fn extract_tag_text(html: &str, tag: &str, limit: usize) -> Vec<String> {
     out
 }
 
+/// A page's readable text: its title, then the body without scripts, styles and markup.
+pub(crate) fn page_text(html: &str) -> String {
+    let cleaned = strip_blocks(&strip_blocks(&strip_blocks(html, "script"), "style"), "noscript");
+    let title = extract_tag_text(&cleaned, "title", 1).into_iter().next().unwrap_or_default();
+    let body = strip_tags(&cleaned);
+    if title.is_empty() { body } else { format!("{title}
+
+{}", body.strip_prefix(title.as_str()).unwrap_or(&body).trim()) }
+}
+
 /// Read-only website inspection (ask-first in tools.rs). All content is wrapped as untrusted data.
 pub fn view_website(url: &str) -> Result<Value, String> {
     let (bytes, ct) = fetch_bytes(url, MAX_WEB_BYTES)?;
