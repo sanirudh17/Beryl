@@ -293,6 +293,21 @@ pub fn library_remove(app: AppHandle, id: String) -> Result<Item, String> {
     Ok(item)
 }
 
+/// Fetches an item's source again and reinstalls it (Settings → Library's Update).
+#[tauri::command]
+#[specta::specta]
+pub async fn library_update(app: AppHandle, id: String) -> Result<Vec<Item>, String> {
+    if !app.state::<Arc<crate::AppState>>().online_assets() {
+        return Err("Updating fetches the source again: turn on Online asset search in Settings → Agents".into());
+    }
+    let lib = Library::of(&app);
+    let item = lib.find(&id).ok_or_else(|| format!("nothing in the library is called {id}"))?;
+    let items = tokio::task::spawn_blocking(move || install::reinstall(&lib, &item)).await.map_err(|e| e.to_string())??;
+    use tauri::Emitter;
+    let _ = app.emit("library-changed", ());
+    Ok(items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

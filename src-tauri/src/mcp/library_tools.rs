@@ -238,43 +238,14 @@ pub async fn call(name: &str, a: &Value, ctx: &Ctx, mcp: &Arc<Mcp>) -> Result<Ou
             let id = req(a, "id")?;
             let lib = Library::of(&ctx.app);
             let item = lib.find(&id).ok_or_else(|| format!("nothing in the library is called {id}; list_library shows what is there"))?;
-            let r = &item.detail["request"];
-            if item.kind == Kind::Kit {
-                return Err("a kit is made of captures: capture its demos again with capture_component and install the kit with the same name".into());
-            }
-            if r["fromText"].as_bool().unwrap_or(false) && item.kind != Kind::Reference {
-                return Err("this item was installed from pasted text: install the new text with the same name".into());
-            }
-            let src_text = r["source"].as_str().unwrap_or(&item.source).to_owned();
-            let src = source::parse(&src_text).ok_or_else(|| format!("{} has no source to fetch again", item.id))?;
+            install::can_reinstall(&item)?;
             if !ctx.online_assets() {
                 return Err(OFFLINE.into());
             }
-            let s2 = src.clone();
-            let tree = tokio::task::spawn_blocking(move || fetch_blocking(s2)).await.map_err(|e| e.to_string())??;
-            let strs = |k: &str| r[k].as_array().map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect::<Vec<_>>()).unwrap_or_default();
-            let text = if item.kind == Kind::Reference {
-                // A reference keeps the agent's notes; the README after them is fetched again.
-                let body = install::topic_text(&lib, &format!("lib/{}", item.slug)).unwrap_or_default();
-                let notes = body.split("\n\n---\n\nFrom ").next().unwrap_or_default().split_once("\n\n").map(|(_, b)| b.to_owned()).unwrap_or_default();
-                Some(notes)
-            } else {
-                None
-            };
-            let req = Req {
-                kind: item.kind,
-                name: r["name"].as_str().map(str::to_owned),
-                source: src.label(),
-                commit: tree.commit.clone(),
-                paths: strs("paths"),
-                text,
-                triggers: strs("triggers"),
-                license: r["license"].as_str().map(str::to_owned),
-                summary: None,
-                patterns: vec![],
-            };
+            consent(ctx, mcp, "Update this library item?", describe(std::slice::from_ref(&item))).await?;
             let before = item.commit.clone();
-            let items = install_asked(ctx, mcp, Some(tree), req, "Update this library item?").await?;
+            let items = tokio::task::spawn_blocking(move || install::reinstall(&lib, &item)).await.map_err(|e| e.to_string())??;
+            changed(ctx);
             let now = items.first().and_then(|i| i.commit.clone());
             Ok(Out::Json(json!({"updated": items.iter().map(item_json).collect::<Vec<_>>(), "commit": {"before": before, "now": now}})))
         }

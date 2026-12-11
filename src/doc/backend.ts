@@ -7,7 +7,7 @@
  */
 
 import { Channel } from '@tauri-apps/api/core'
-import { commands } from '../bindings'
+import { commands, type LibraryItem_Serialize } from '../bindings'
 import { inTauri, useSettings } from '../state/settings'
 import { previewBackend } from './preview'
 import type { Box, DocPatch, NodeData, Op, OpsResult, PageInfo } from './types'
@@ -80,6 +80,10 @@ export interface DocBackend {
   html(project: string, page: string, id: string, meta: boolean): Promise<string>
   undo(project: string, page: string): Promise<boolean>
   redo(project: string, page: string): Promise<boolean>
+  /** The app-wide design library (D-200). */
+  library(): Promise<LibraryItem_Serialize[]>
+  removeLibraryItem(id: string): Promise<unknown>
+  updateLibraryItem(id: string): Promise<unknown>
 }
 
 const tauriBackend: DocBackend = {
@@ -142,6 +146,9 @@ const tauriBackend: DocBackend = {
   html: (project, page, id, meta) => commands.docHtml(project, page, id, meta),
   undo: (project, page) => commands.docUndo(project, page),
   redo: (project, page) => commands.docRedo(project, page),
+  library: () => commands.libraryList(),
+  removeLibraryItem: (id) => commands.libraryRemove(id),
+  updateLibraryItem: (id) => commands.libraryUpdate(id),
 }
 
 export const backend: DocBackend = inTauri ? tauriBackend : previewBackend

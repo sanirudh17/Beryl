@@ -699,6 +699,47 @@ pub fn install(lib: &Library, tree: Option<&Tree>, req: Req) -> Result<Vec<Item>
         .collect()
 }
 
+/// Whether an item can be fetched again: kits come from captures and pasted skills from text.
+pub fn can_reinstall(item: &Item) -> Result<(), String> {
+    let r = &item.detail["request"];
+    if item.kind == Kind::Kit {
+        return Err("a kit is made of captures: capture its demos again with capture_component and install the kit with the same name".into());
+    }
+    if r["fromText"].as_bool().unwrap_or(false) && item.kind != Kind::Reference {
+        return Err("this item was installed from pasted text: install the new text with the same name".into());
+    }
+    let src = r["source"].as_str().unwrap_or(&item.source);
+    super::source::parse(src).map(|_| ()).ok_or_else(|| format!("{} has no source to fetch again", item.id))
+}
+
+/// Fetches an item's source again and installs the same part (the caller has asked the user).
+pub fn reinstall(lib: &Library, item: &Item) -> Result<Vec<Item>, String> {
+    can_reinstall(item)?;
+    let r = &item.detail["request"];
+    let src = super::source::parse(r["source"].as_str().unwrap_or(&item.source)).ok_or("no source")?;
+    let tree = super::source::fetch(&src)?;
+    let strs = |k: &str| r[k].as_array().map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect::<Vec<_>>()).unwrap_or_default();
+    // A reference keeps the agent's notes; the README after them is fetched again.
+    let text = (item.kind == Kind::Reference).then(|| {
+        let file = item.files.first().and_then(|f| lib.file(Kind::Reference, f));
+        let body = file.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        body.split("\n\n---\n\nFrom ").next().unwrap_or_default().to_owned()
+    });
+    let req = Req {
+        kind: item.kind,
+        name: r["name"].as_str().map(str::to_owned).or_else(|| Some(item.name.clone())),
+        source: src.label(),
+        commit: tree.commit.clone(),
+        paths: strs("paths"),
+        text,
+        triggers: strs("triggers"),
+        license: r["license"].as_str().map(str::to_owned),
+        summary: None,
+        patterns: vec![],
+    };
+    install(lib, Some(&tree), req)
+}
+
 /// The text of a library skill or reference topic (`lib/<slug>` or `lib/<slug>/<file>`).
 pub fn topic_text(lib: &Library, name: &str) -> Option<String> {
     let rest = name.strip_prefix("lib/")?;

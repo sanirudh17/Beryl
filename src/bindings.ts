@@ -77,6 +77,8 @@ export const commands = {
 	projectFolders: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFolder[]>("project_folders", undefined, options),
 	libraryList: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize[]>("library_list", undefined, options),
 	libraryRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("library_remove", { id }, options),
+	/**  Fetches an item's source again and reinstalls it (Settings → Library's Update). */
+	libraryUpdate: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize[]>("library_update", { id }, options),
 	/**  The library's fonts for the font picker, as data URLs. */
 	libraryFonts: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFont[]>("library_fonts", undefined, options),
 	/**  Copies a library family into the project (the font picker's choice of a Library font). */

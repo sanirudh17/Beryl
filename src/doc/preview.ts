@@ -5,6 +5,7 @@
  * It is deliberately small: no CSS validation, no sanitizer, no claims, no persistence.
  */
 
+import type { LibraryItem_Serialize } from '../bindings'
 import type { DocBackend } from './backend'
 import { seedPage } from './seed'
 import type { DocPatch, NodeData, Op, OpsResult, Run } from './types'
@@ -651,6 +652,24 @@ export const previewBackend: DocBackend = {
   async redo(_project, pageId) {
     return step(pageId, 'redo')
   },
+  async library() {
+    return [...previewLibrary()]
+  },
+  async removeLibraryItem(id) {
+    const list = previewLibrary()
+    const i = list.findIndex((x) => x.id === id)
+    if (i >= 0) list.splice(i, 1)
+  },
+  async updateLibraryItem() {
+    throw new Error('Updating fetches the source again: run Beryl as the desktop app')
+  },
+}
+
+/** The browser preview's library: empty, or what a test put in `window.__berylLibrary`. */
+function previewLibrary(): LibraryItem_Serialize[] {
+  const w = window as unknown as { __berylLibrary?: LibraryItem_Serialize[] }
+  w.__berylLibrary ??= []
+  return w.__berylLibrary
 }
 
 /** The component engine's view of the preview's pages (D-158; registered by design/components). */

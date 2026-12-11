@@ -22,11 +22,13 @@ import { Button, cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../
 import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
 import { AgentMark, useAgents } from './agents'
 import { ConnectPanel } from './ConnectPanel'
+import { LibrarySettings } from './LibrarySettings'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconType }[] = [
   { id: 'appearance', label: 'Appearance', icon: I.paint },
   { id: 'agents', label: 'Agents', icon: I.agent },
   { id: 'connect', label: 'Connect AI', icon: I.plug },
+  { id: 'library', label: 'Library', icon: I.library },
   { id: 'projects', label: 'Projects', icon: I.folder },
   { id: 'shortcuts', label: 'Shortcuts', icon: I.keyboard },
   { id: 'about', label: 'About', icon: I.info },
@@ -1156,6 +1158,7 @@ export function SettingsDialog() {
                 {section === 'agents' && <Agents />}
                 {section === 'connect' && <Connect />}
                 {section === 'projects' && <Projects />}
+                {section === 'library' && <LibrarySettings />}
               </div>
             </div>
           </div>

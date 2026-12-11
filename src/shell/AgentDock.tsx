@@ -670,6 +670,17 @@ function Composer() {
     })
   }
 
+  // Settings → Library hands a paste to the agent: send it once the agent list is in.
+  const draftSend = useUi((s) => s.draftSend)
+  const sentNonce = useRef(0)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fires once per handed-over request, when sending becomes possible
+  useEffect(() => {
+    if (draftSend > sentNonce.current && canSend) {
+      sentNonce.current = draftSend
+      submit()
+    }
+  }, [draftSend, canSend])
+
   return (
     <section
       aria-label="Message composer"

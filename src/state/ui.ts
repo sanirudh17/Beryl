@@ -9,7 +9,7 @@ import { create } from 'zustand'
 export type Tool = 'move' | 'hand' | 'frame' | 'rect' | 'ellipse' | 'pen' | 'text' | 'comment' | 'design'
 export type LeftTab = 'pages' | 'layers' | 'assets' | 'brief'
 export type RightTab = 'design' | 'prototype' | 'code'
-export type SettingsSection = 'appearance' | 'agents' | 'connect' | 'projects' | 'shortcuts' | 'about'
+export type SettingsSection = 'appearance' | 'agents' | 'connect' | 'library' | 'projects' | 'shortcuts' | 'about'
 
 export const TOOLS: { id: Tool; key: string; label: string }[] = [
   { id: 'move', key: 'V', label: 'Move' },
@@ -51,6 +51,8 @@ interface UiState {
   showRulers: boolean
   /** A request typed on the empty canvas, carried into the agent dock. */
   draft: string
+  /** Bumped to have the dock send its draft as soon as it can (Settings → Library's paste box). */
+  draftSend: number
 
   zoom: number
   panX: number
@@ -67,6 +69,8 @@ interface UiState {
   toggleGrid: () => void
   toggleRulers: () => void
   setDraft: (d: string) => void
+  /** Puts `text` in the dock's composer and sends it with the dock's agent. */
+  sendToDock: (text: string) => void
   setView: (v: Partial<View>) => void
 }
 
@@ -81,6 +85,7 @@ export const useUi = create<UiState>((set) => {
     showGrid: true,
     showRulers: false,
     draft: '',
+    draftSend: 0,
 
     zoom: 1,
     panX: 0,
@@ -103,6 +108,7 @@ export const useUi = create<UiState>((set) => {
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
     toggleRulers: () => set((s) => ({ showRulers: !s.showRulers })),
     setDraft: (draft) => set({ draft }),
+    sendToDock: (draft) => set((s) => ({ draft, draftSend: s.draftSend + 1 })),
     setView: (v) =>
       set((s) => ({
         zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom ?? s.zoom)),
