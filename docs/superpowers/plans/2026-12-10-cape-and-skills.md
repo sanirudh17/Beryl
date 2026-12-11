@@ -440,10 +440,10 @@ fn old_databases_gain_the_folder_column() {
 - Create: `src-tauri/src/mcp/guides/references.md`, the `references` topic. It holds the links an agent may suggest to the user but Beryl does not bundle (uizze, inspora, transitions.dev, the beUI, Panelo and affectUI free sets, Sesama UI), each with why it is not bundled.
 - Test: the guide tests in `guide.rs`; every new topic resolves and ends with its licence.
 
-- [ ] **Step 1:** Download each repo into an empty folder under the scratchpad with `git clone --depth 1`. Read every LICENSE file. Bundle only files under MIT or Apache-2.0. Copy the SKILL.md texts unchanged.
-- [ ] **Step 2: Write each `BERYL.md`.** It maps the skill's shell, browser and CLI steps onto Beryl tools (`get_screenshot`, `inspect_frame`, `lint`, `preview_app`, `extract_taste`, `set_taste`, `apply_ops`) and says which steps do not apply on a canvas.
-- [ ] **Step 3:** Add a failing guide test: `topic("extract-taste")` contains "Measure" and the MIT text; `topic("emil/break-ui")` resolves.
-- [ ] **Step 4:** Wire the topics. Run `cargo test -p beryl guide`. Expected: PASS.
+- [x] **Step 1:** Download each repo into an empty folder under the scratchpad with `git clone --depth 1`. Read every LICENSE file. Bundle only files under MIT or Apache-2.0. Copy the SKILL.md texts unchanged.
+- [x] **Step 2: Write each `BERYL.md`.** It maps the skill's shell, browser and CLI steps onto Beryl tools (`get_screenshot`, `inspect_frame`, `lint`, `preview_app`, `extract_taste`, `set_taste`, `apply_ops`) and says which steps do not apply on a canvas.
+- [x] **Step 3:** Add a failing guide test: `topic("extract-taste")` contains "Measure" and the MIT text; `topic("emil/break-ui")` resolves.
+- [x] **Step 4:** Wire the topics. Run `cargo test -p beryl guide`. Expected: PASS.
 
 ### Task 4.2: Audit `extract_taste` against the skill
 
@@ -457,8 +457,8 @@ fn old_databases_gain_the_folder_column() {
   - `≈` on values read by eye;
   - state rows (rest, hover, press, focus, selected, disabled) on interface elements;
   - the check-and-compare order written into the board's notes.
-- [ ] Write the tests for the missing parts, implement them, and run `cargo test -p beryl-core taste`.
-- [ ] Live: `extract_taste` on https://paper.design and on the Cape screenshot (`C:\Users\sanir\AppData\Local\com.glint.app\attachments\glint-44e000595d3094e7-693766.png`) over MCP, then screenshot the boards.
+- [x] Write the tests for the missing parts, implement them, and run `cargo test -p beryl-core taste`.
+- [x] Live: `extract_taste` on https://paper.design and on the Cape screenshot (`C:\Users\sanir\AppData\Local\com.glint.app\attachments\glint-44e000595d3094e7-693766.png`) over MCP, then screenshot the boards.
 
 ### Task 4.3: `pick_skills` and the skill index
 
@@ -483,7 +483,7 @@ fn old_databases_gain_the_folder_column() {
   - any design task → also `impeccable` if fewer than two picks.
 - Return the top `limit` (default 3, at most 4), each with a reason naming the matched words.
 
-- [ ] **Step 1: Failing tests**
+- [x] **Step 1: Failing tests**
 
 ```rust
 #[test]
@@ -505,8 +505,8 @@ fn every_skill_topic_exists() {
 ```
 
   Add `has_topic` to `guide.rs` if it is missing.
-- [ ] **Step 2:** Implement. Run `cargo test -p beryl skills`. Expected: PASS.
-- [ ] **Step 3:** Live over MCP: `canvas_guide()` shows the index, and `pick_skills("redesign the hero of a SaaS landing page")` returns sensible topics.
+- [x] **Step 2:** Implement. Run `cargo test -p beryl skills`. Expected: PASS.
+- [x] **Step 3:** Live over MCP: `canvas_guide()` shows the index, and `pick_skills("redesign the hero of a SaaS landing page")` returns sensible topics.
 
 ### Task 4.4: Anti-slop list and lint rules, and the polish loop
 
@@ -521,9 +521,9 @@ fn every_skill_topic_exists() {
   - `slop-stock-name`: a text containing one of the bundled stock names (Sarah Chen, Marcus Chen, John Doe, Jane Doe, Alex Johnson, Emily Carter, David Kim, and so on).
 - Test: one unit test per rule in `lint.rs`, with a positive and a negative HTML fixture.
 
-- [ ] Write the failing tests, implement, and run `cargo test -p beryl lint`.
-- [ ] Live: `lint` on a frame that has a purple gradient and "Sarah Chen"; both are flagged.
-- [ ] Write D-196 (skills, pick_skills, lint). Commit.
+- [x] Write the failing tests, implement, and run `cargo test -p beryl lint`.
+- [x] Live: `lint` on a frame that has a purple gradient and "Sarah Chen"; both are flagged.
+- [x] Write D-196 (skills, pick_skills, lint). Commit.
 
 ---
 

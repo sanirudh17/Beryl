@@ -593,7 +593,7 @@ pub fn from_palette(name: &str, source: TasteSource, p: &Palette) -> Taste {
         radii: vec![],
         shadows: vec![],
         motion: vec![],
-        notes: vec!["Type, radius and motion were not measured: the source is a picture. Inter at 8px radius stands in.".into()],
+        notes: vec![COMPARE.into(), "Type, radius and motion were not measured: the source is a picture. Inter at 8px radius stands in.".into()],
         board: None,
         active: false,
         updated: 0,
@@ -607,6 +607,9 @@ fn hex_of(t: &Tally) -> Option<String> {
 }
 
 /// A taste from what a page renders (and, when there is one, the palette of its first screen).
+/// The skill's check-and-compare order (extract-taste, ibelick/skills, MIT), kept on every board.
+pub const COMPARE: &str = "Check each piece against the source at 1:1, in this order: size and weight, line height and tracking, ink levels, hairlines and radii, spacing, states and timing.";
+
 pub fn from_digest(name: &str, source: TasteSource, d: &Digest, shot: Option<&Palette>) -> Taste {
     // Colours by weight: fills by area, inks by characters.
     let fill_total: f64 = d.fill.iter().map(|t| t.weight).sum::<f64>().max(1.0);
@@ -779,7 +782,7 @@ pub fn from_digest(name: &str, source: TasteSource, d: &Digest, shot: Option<&Pa
     if swaps.is_empty() {
         swaps.push("none".into());
     }
-    let mut notes = Vec::new();
+    let mut notes = vec![COMPARE.to_owned()];
     if d.drawn >= 15.0 {
         notes.push(format!("{}% of the first screen is canvas, video or iframes: its colours come from the screenshot only.", d.drawn.round()));
     }
@@ -834,7 +837,7 @@ pub fn from_video(name: &str, source: TasteSource, p: &Palette, v: &VideoStats) 
     t.motion = vec![format!("cut every ≈{}s", round1(avg))];
     let pace = if avg < 1.5 { "fast cuts" } else if avg < 4.0 { "steady cuts" } else { "long, slow shots" };
     t.feels = format!("{}; {pace}", t.feels);
-    t.notes = vec!["Type and radius were not measured: the source is a video. Inter at 8px radius stands in.".into()];
+    t.notes = vec![COMPARE.into(), "Type and radius were not measured: the source is a video. Inter at 8px radius stands in.".into()];
     t
 }
 
@@ -1105,13 +1108,13 @@ pub fn board(t: &Taste) -> Vec<Piece> {
         SourceKind::Url | SourceKind::Frame => {
             let hover = mix(&accent, &ink, 0.12);
             let press = mix(&accent, &ink, 0.22);
-            let states: String = [("Rest", button(&accent, &on_accent, "")), ("Hover", button(&hover, &on_accent, "")), ("Press", button(&press, &on_accent, "transform: translateY(1px)")), ("Focus", button(&accent, &on_accent, &format!("box-shadow: 0 0 0 2px {ground}, 0 0 0 4px {accent}")))]
+            let states: String = [("Rest", button(&accent, &on_accent, "")), ("Hover", button(&hover, &on_accent, "")), ("Press", button(&press, &on_accent, "transform: translateY(1px)")), ("Focus", button(&accent, &on_accent, &format!("box-shadow: 0 0 0 2px {ground}, 0 0 0 4px {accent}"))), ("Disabled", button(&mix(&accent, &ground, 0.55), &mix(&on_accent, &ground, 0.25), "cursor: not-allowed"))]
                 .iter()
                 .map(|(n, b)| format!(r#"<div style="display: flex; flex-direction: column; align-items: center; gap: 10px">{b}<p style="margin: 0; font: 400 11px/1 {}; color: {soft}">{n}</p></div>"#, font(&sans)))
                 .collect();
             pieces.push(Piece {
-                name: format!("Button · primary, rest hover press focus · {}", t.name),
-                w: 600.0,
+                name: format!("Button · primary, rest hover press focus disabled · {}", t.name),
+                w: 740.0,
                 h: 140.0,
                 ground: ground.clone(),
                 html: format!(r#"<div style="display: flex; justify-content: center; gap: 20px; padding: 40px 24px">{states}</div>"#),
@@ -1572,6 +1575,18 @@ mod tests {
         assert_eq!(names.first(), Some(&"Palette"));
         assert!(names.contains(&"Signature") && names.contains(&"Application"));
         assert!(pieces.iter().all(|p| !p.html.contains("<img") && !p.html.contains("<script")));
+    }
+
+    #[test]
+    fn boards_keep_the_compare_order_and_every_state() {
+        let p = palette(&picture(), 100, 100);
+        let t = validate(from_palette("Poster", TasteSource { kind: SourceKind::Image, label: "poster.png".into() }, &p)).unwrap();
+        assert_eq!(t.notes.first().map(String::as_str), Some(COMPARE));
+        let site = validate(from_palette("Site", TasteSource { kind: SourceKind::Url, label: "https://example.com".into() }, &p)).unwrap();
+        let button = board(&site).into_iter().find(|p| p.name.starts_with("Button")).expect("a button piece");
+        for state in ["Rest", "Hover", "Press", "Focus", "Disabled"] {
+            assert!(button.html.contains(&format!(">{state}</p>")), "{state} missing");
+        }
     }
 
     #[test]

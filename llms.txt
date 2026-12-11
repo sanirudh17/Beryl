@@ -10,7 +10,8 @@
 
 ## Use the canvas (MCP)
 
-- Start every thread with `canvas_guide`, then `canvas_guide("direction")` before new design work.
+- Start every thread with `canvas_guide` (it ends with the design skill index), then `pick_skills("<your task>")` and read what it returns, then `canvas_guide("direction")` before new design work.
+- Charts and dashboards: `canvas_guide("bklit/design")` (Bklit UI's chart skills); motion: `emil/animate`; polish: `lint(preset: "slop")` for generated-UI tells.
 - Read: `list_projects`, `open_canvas`, `list_pages`, `get_tree_summary`, `find_nodes`, `query_nodes`, `get_html`, `get_node_info`, `get_selection`.
 - Write: `create_frame`, `write_html`, `stream_html`, `apply_ops`, `update_frame`, `claim_nodes`.
 - Check: `get_screenshot`, `inspect_frame`, `lint`, `fix_lint`, `analyze`; end with `canvas_guide("polish")`.

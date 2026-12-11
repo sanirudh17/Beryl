@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
+mod effects;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DesignKit {
@@ -161,6 +163,20 @@ pub fn all_kits() -> Vec<DesignKit> {
                 "sg-tool-steps".into(),
                 "sg-agent-workspace".into(),
             ],
+        },
+        DesignKit {
+            id: "effects".into(),
+            name: "Effects".into(),
+            category: "motion".into(),
+            summary: "Motion and surface effects from the MIT component libraries, rebuilt as plain HTML and CSS: border beam, text shimmer, marquee, spotlight, thinking orb, shimmer button, dot field, perspective grid, blur-in headline, texture card, dynamic island, brushed metal.".into(),
+            inspiration: "Magic UI (magicuidesign/magicui), Motion Primitives (ibelick/motion-primitives), Cult UI (nolly-studio/cult-ui), libraries.dev (Jakub Antalik): all MIT".into(),
+            rules: vec![
+                "One effect per screen, on the thing that matters (the live item, the main action, the key number); everything around it stays still.".into(),
+                "Loops are slow and quiet (2-9 s), entrances play once (under 800 ms), and nothing moves layout: transform, opacity, clip-path and background-position only.".into(),
+                "Adapt the colours to the design's tokens; an effect in the library's demo colours reads as pasted.".into(),
+                "In code, install the original from its library (canvas_guide(\"ui-libraries\")) instead of copying the canvas CSS.".into(),
+            ],
+            pattern_ids: effects::EFFECTS.iter().map(|p| p.id.into()).collect(),
         },
     ]
 }
@@ -384,9 +400,13 @@ const PATTERNS: &[PatternDef] = &[
     },
 ];
 
+/// Every pattern: the kits' own and the Effects kit.
+fn patterns() -> impl Iterator<Item = &'static PatternDef> {
+    PATTERNS.iter().chain(effects::EFFECTS.iter())
+}
+
 pub fn all_pattern_metas() -> Vec<DesignPatternMeta> {
-    PATTERNS
-        .iter()
+    patterns()
         .map(|p| DesignPatternMeta {
             id: p.id.into(),
             kit_id: p.kit_id.into(),
@@ -426,11 +446,10 @@ pub fn get_pattern(query_or_id: &str, theme: Option<&str>) -> Result<DesignPatte
         return Err("pass a pattern id or search query; list_design_kits shows all patterns".into());
     }
     let dark = theme.is_some_and(|t| t.trim().eq_ignore_ascii_case("dark"));
-    let exact = PATTERNS.iter().find(|p| p.id.eq_ignore_ascii_case(&q));
+    let exact = patterns().find(|p| p.id.eq_ignore_ascii_case(&q));
     let found = exact.or_else(|| {
         let words: Vec<&str> = q.split_whitespace().collect();
-        PATTERNS
-            .iter()
+        patterns()
             .filter_map(|p| {
                 let hay = format!("{} {} {} {} {}", p.id, p.kit_id, p.name, p.summary, p.tags.join(" ")).to_ascii_lowercase();
                 let score = words.iter().filter(|w| hay.contains(**w)).count();
@@ -440,7 +459,7 @@ pub fn get_pattern(query_or_id: &str, theme: Option<&str>) -> Result<DesignPatte
             .map(|(_, p)| p)
     });
     let Some(p) = found else {
-        let ids: Vec<&str> = PATTERNS.iter().map(|p| p.id).collect();
+        let ids: Vec<&str> = patterns().map(|p| p.id).collect();
         return Err(format!("no pattern matching \"{query_or_id}\"; available: {}", ids.join(", ")));
     };
     Ok(DesignPatternPayload {
@@ -460,7 +479,7 @@ mod tests {
 
     #[test]
     fn every_pattern_passes_sanitizer_with_zero_drops() {
-        for p in PATTERNS {
+        for p in patterns() {
             for (label, html) in [("light", p.light_html), ("dark", p.dark_html)] {
                 let parsed = beryl_core::sanitize::parse(html);
                 assert!(
@@ -476,8 +495,22 @@ mod tests {
 
     /// A button keeps the browser's bevelled border and system font unless told otherwise.
     #[test]
+    fn effects_keep_every_keyframes_rule_and_name_their_source() {
+        for p in effects::EFFECTS {
+            assert!(p.summary.contains("MIT)"), "{} must name its MIT source", p.id);
+            for html in [p.light_html, p.dark_html] {
+                let written = html.matches("@keyframes").count();
+                let kept = beryl_core::motion::in_html(html).len();
+                assert_eq!(written, kept, "{}: a @keyframes rule would be dropped", p.id);
+            }
+        }
+        assert!(get_pattern("border beam", None).unwrap().id == "fx-border-beam");
+        assert!(get_pattern("marquee logos", Some("dark")).unwrap().id == "fx-logo-marquee");
+    }
+
+    #[test]
     fn every_button_resets_border_and_font() {
-        for p in PATTERNS {
+        for p in patterns() {
             for html in [p.light_html, p.dark_html] {
                 for b in html.split("<button").skip(1) {
                     let style = b.split('>').next().unwrap_or("");

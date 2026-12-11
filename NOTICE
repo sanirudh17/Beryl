@@ -105,6 +105,26 @@ ibelick/skills — https://github.com/ibelick/skills — MIT
   Ported (step 10, D-159): the extract-taste method (measure, then 4-12 role-named values, 3-6
   numeric rules, and the board's pieces) in src-tauri/crates/core/src/taste.rs, and measure.mjs's
   page digest, consent click and palette k-means in src-tauri/src/taste.rs and taste.rs (core).
+  Bundled (D-196): the extract-taste SKILL.md unchanged as canvas_guide("extract-taste")
+  (src-tauri/src/mcp/guides/extract-taste/), and baseline-ui, fixing-accessibility,
+  fixing-motion-performance, improve-ui, create-design-md and component-canvas unchanged as
+  canvas_guide("ibelick/<skill>") (src-tauri/src/mcp/guides/ibelick/), licence beside them.
+
+Emil Kowalski's skills — https://github.com/emilkowalski/skills — MIT
+  Copyright (c) 2026 Emil Kowalski. Bundled (D-196): the skill texts and their recipes,
+  catalogues, standards and cheatsheets, unchanged, as canvas_guide("emil/<skill>")
+  (src-tauri/src/mcp/guides/emil/, licence beside them).
+
+Jakub Krehel's make-interfaces-feel-better skill — https://github.com/jakubkrehel/skills — MIT
+  Copyright (c) 2026 Jakub Krehel. Bundled (D-196): SKILL.md and its typography, surfaces,
+  animations, performance and icons files, unchanged, as canvas_guide("feel-better")
+  (src-tauri/src/mcp/guides/feel-better/, licence beside them).
+
+Effects kit (src-tauri/src/mcp/kits/effects.rs, D-196): zero-JS HTML and CSS recreations written
+  for Beryl after effects in MIT libraries; no source code copied. Each pattern names its source:
+  Magic UI (magicuidesign/magicui, MIT, Copyright (c) 2023 Dillion Verma), Motion Primitives
+  (ibelick/motion-primitives, MIT, Copyright (c) Julien Thibeaut), Cult UI (nolly-studio/cult-ui,
+  MIT), libraries.dev by Jakub Antalik (border-beam, thinking-orbs, metal-fx, MIT).
 
 monocode — https://github.com/hardbeat920/monocode — MIT
   Copyright (c) 2026 Nick. MIT; full text in LICENSES/MIT-monocode.txt.
@@ -112,6 +132,13 @@ monocode — https://github.com/hardbeat920/monocode — MIT
   and the tab slot rules in src/styles/index.css @ 09d0443: tabs open and close by their slot's
   width with the tab clipped inside, in src/shell/useTabMotion.ts, src/shell/TitleBar.tsx and
   src/ui/base.css, with its 200 ms timing and curve in src/ui/tokens.css.
+
+Bklit UI — https://github.com/bklit/bklit-ui — MIT
+  Copyright (c) 2026 uixmat. MIT; full text in src-tauri/src/mcp/guides/bklit/LICENSE.
+  Bundled (D-196): its four agent skills (skills/bklit-ui, bklit-ui-design, bklit-ui-vocabulary,
+  bklit-ui-migrate @ ad10159), SKILL.md files and their rules and references unchanged, as
+  canvas_guide("bklit/<skill>") topics in src-tauri/src/mcp/guides/bklit/. Their scripts are not
+  included. Bklit Studio (packages/studio, LICENSE-STUDIO.md) is proprietary and is not used.
 
 polygon-clipping — https://github.com/mfogel/polygon-clipping — MIT
   Copyright (c) 2018 Mike Fogel; portions (c) 2016 Alexander Milevski (w8r/martinez).

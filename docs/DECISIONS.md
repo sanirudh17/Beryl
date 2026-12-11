@@ -779,6 +779,33 @@ From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.m
 - **No Grid/List switch.** It shipped briefly. In use it crowded the header for little gain, so the cards are the only layout (the user's call).
 - Checked by `appdb` unit tests, `e2e/home-folders.spec.ts` (including a check that menu rows fit their popup), and over MCP against the running app. Screens: `docs/screens/16-cape/folders-*`.
 
+## D-196 — Design skills agents choose for themselves; Bklit charts; anti-slop lint (2026-12-11)
+
+From the Cape study (`docs/superpowers/specs/2026-12-10-cape-and-skills-design.md`), the user's tweet lists, and their later asks: the ten UI libraries and Bklit UI (bklit.com).
+
+- **Bundled skills, unchanged, each with a Beryl preface** (`BERYL.md`) that maps the skill's shell, browser and CLI steps onto Beryl tools and says what doesn't apply on a canvas. Licences are served with every topic and credited in NOTICE:
+  - extract-taste (ibelick, MIT) as `extract-taste`; six more ibelick skills as `ibelick/<skill>`;
+  - Emil Kowalski's eight skills plus their recipes, catalogues and cheatsheets as `emil/<skill>`;
+  - Jakub Krehel's make-interfaces-feel-better as `feel-better`;
+  - Bklit UI's four chart skills as `bklit/ui`, `bklit/design`, `bklit/vocabulary`, `bklit/migrate`, each rule and reference as `bklit/<skill>-<file>`. The preface: on the canvas a chart is SVG in a frame with `var(--chart-1..5)`, its reveal is CSS `@keyframes`, tooltips are states; registry installs happen only in a linked repo. Bklit Studio is proprietary and is not used.
+- **Agents pick their own skills.**
+  - `pick_skills(task)` (listed by default) matches the agent's own sentence against an index of every skill: trigger phrases score 3, name words 2, "when" words 1. Logo tasks always get `logo` first, "in the style of" tasks `extract-taste`, and any design task gets at least two picks.
+  - The first `canvas_guide()` of a thread ends with that index. Server instructions, `skills/beryl/SKILL.md` and `llms.txt` say to call it before designing.
+  - To keep the default list within 30 tools, `query_nodes` is no longer listed by default (it overlaps `find_nodes`); it is still callable through `call_tool`, and the workflow guide says so.
+- **UI libraries.** `canvas_guide("ui-libraries")`: eleven libraries (shadcn/ui, Magic UI, Motion Primitives, Cult UI, libraries.dev, affectUI, React Bits, Animate UI, Aceternity, 21st.dev, Bklit UI), each with what it is good for, its licence, how it gets into a repo, and how it reaches the canvas. Commons Clause and custom licences (React Bits, Animate UI, Aceternity) are not bundled. `references` lists what Beryl points to but cannot bundle.
+- **Effects kit.** Twelve zero-JS patterns written for Beryl after MIT library effects (border beam, text shimmer, marquee, spotlight card, dot field, retro grid, word reveal, texture card, dynamic island, shimmer button, thinking orb, metal badge), in light and dark, each naming its source. Every keyframe survives the sanitiser as a motion (tested).
+- **Anti-slop lint.** Six rules in `lint`, also alone as `preset: "slop"`:
+  - `slop-purple-gradient`: every stop is a saturated blue-to-violet (OKLCH hue 255°–335°, chroma > 0.08) with at least one at 270° or above, so a plain blue gradient passes;
+  - `slop-emoji` in headings, buttons and links;
+  - `slop-glow-text`: a text-shadow with no offset and blur of 8 px or more (fix: none);
+  - `slop-stock-name`: Sarah Chen, John Doe, Acme Inc, lorem ipsum and the like, on word boundaries;
+  - `slop-feature-trio`: 3–6 same-size siblings, each an icon, a title and a line (info);
+  - `slop-eyebrow`: a short, tracked, uppercase label right above a heading (info).
+  They run in the render window like the other rules; `e2e/lint-slop.spec.ts` runs the same script on positive and negative fixtures in a real browser.
+- **Polish loop.** The `polish` guide carries the ban list and a five-step loop mapped to tools (break it, layout shift, phone feel, motion review, lint).
+- **extract_taste audit against the skill.** It already met most of the skill: Feels and Swaps lines, `≈` on values read by eye, 10 fps video sampling, one Application piece, a Motion piece, button states. Two gaps closed: the button piece now shows Disabled too, and every board's notes open with the skill's check-and-compare order. The Motion piece stays a single looping piece that plays only while its frame is selected: on the canvas, that already serves as the skill's pause.
+- **Bklit charts as a kit** come in the library milestone (D-200). They will be captured from Bklit's live demos with `capture_component`, so the patterns are its real SVG rather than redrawn approximations.
+
 ## D-199 — Tabs open and close by their slot, after monocode (2026-12-11)
 
 The user found opening and closing a tab rough and pointed at hardbeat920/monocode (MIT) as the model.

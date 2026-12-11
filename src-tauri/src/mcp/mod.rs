@@ -18,6 +18,7 @@ pub mod kits;
 mod lint;
 pub mod mirror;
 pub mod shim;
+mod skills;
 mod stream;
 mod tools;
 

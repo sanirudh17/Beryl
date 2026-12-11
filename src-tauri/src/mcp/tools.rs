@@ -16,7 +16,7 @@ use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotation
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{AgentStatus, Mcp, Target, asset_hub, assets, frame, guide, icons, kits, lint, stream};
+use super::{AgentStatus, Mcp, Target, asset_hub, assets, frame, guide, icons, kits, lint, skills, stream};
 use crate::AppState;
 use crate::documents::Workspace;
 
@@ -124,8 +124,11 @@ fn defs() -> Vec<Def> {
     let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
     vec![
         d("canvas_guide", "orientation", true, true,
-          "How to work on the Beryl canvas. Call once per thread before other canvas tools. Topics: workflow (default), layout, type, color, components, mobile, review, materials, assets, logo (always, for any logo, mark or app icon), website, web-interface, web, android, ios, macos, windows, impeccable, taste, frontend-design, ui-ux-pro-max, solid-glass, repo.",
+          "How to work on the Beryl canvas. Call once per thread before other canvas tools; it ends with the index of design skills (pick_skills chooses among them). Topics: workflow (default), layout, type, color, components, mobile, review, polish, assets, logo (always, for any logo or app icon), website, dashboards, repo, and every skill in the index (e.g. emil/animate).",
           schema(json!({"topic": s("A topic name")}), &[], false)),
+        d("pick_skills", "orientation", true, true,
+          "Which design skills to read for a task. Pass your own one-line description of the task; returns the 2-4 canvas_guide topics to read before the first write, each with why. Call it at the start of every design task.",
+          schema(json!({"task": s("What you are about to do, in a sentence (e.g. \"redesign the hero of a SaaS landing page\")"), "limit": n("How many topics, 1-4 (default 3)")}), &["task"], false)),
         d("list_projects", "orientation", false, true,
           "Open and recent projects, with their pages, which one the user is looking at, and the home screen's folders.",
           schema(json!({}), &[], false)),
@@ -153,7 +156,7 @@ fn defs() -> Vec<Def> {
         d("get_html", "reading", true, true,
           "A layer's HTML with its data-b-id attributes. Prefer summaries and find_nodes; read HTML only for the part you will rewrite.",
           schema(json!({"id": s("Layer id")}), &["id"], true)),
-        d("query_nodes", "querying", true, true,
+        d("query_nodes", "querying", false, true,
           "Find layers with a CSS selector, run on the rendered frame (e.g. \"h1, h2\", \"button:not([disabled])\", \"[style*=absolute]\").",
           schema(json!({"selector": s("CSS selector"), "frame": s("Frame id (default: every frame on the page, up to 10)"), "limit": n("Max results (default 50)")}), &["selector"], true)),
         d("create_frame", "writing", true, false,
@@ -241,8 +244,8 @@ fn defs() -> Vec<Def> {
           "Start a read-only live loopback browser preview (Paper Mirror style) of a frame on 127.0.0.1 and return its auto-refreshing URL.",
           schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
         d("lint", "quality", true, true,
-          "Design lint of a frame (or a layer's subtree): contrast, touch targets, text size, spacing and radius scale, tokens, naming, structure. Presets: recommended (default), strict, accessibility. Findings carry ids and, where safe, a fix.",
-          schema(json!({"id": s("Frame id, or a layer inside it"), "preset": s("recommended, strict or accessibility"), "rules": json!({"type": "array", "items": {"type": "string"}, "description": "Only these rule ids"})}), &["id"], true)),
+          "Design lint of a frame (or a layer's subtree): contrast, touch targets, text size, spacing and radius scale, tokens, naming, structure, and generated-UI tells (slop-*: purple gradients, emoji in headings, glow text, placeholder names, feature trios, eyebrows). Presets: recommended (default), strict, accessibility, slop. Findings carry ids and, where safe, a fix.",
+          schema(json!({"id": s("Frame id, or a layer inside it"), "preset": s("recommended, strict, accessibility or slop"), "rules": json!({"type": "array", "items": {"type": "string"}, "description": "Only these rule ids"})}), &["id"], true)),
         d("fix_lint", "quality", false, false,
           "Apply the safe fixes lint offers (text size, touch targets, spacing and radius to the scale, whole pixels). Pass ids to limit it to those layers.",
           schema(json!({"id": s("Frame id"), "preset": s("Preset"), "ids": json!({"type": "array", "items": {"type": "string"}})}), &["id"], true)),
@@ -763,7 +766,7 @@ fn apply_verdict_gate(
 }
 
 /// Tools too general to place a cursor or fill the feed.
-const QUIET: &[&str] = &["search_assets", "find_tools", "call_tool", "canvas_guide", "list_projects", "list_pages", "get_selection", "set_status", "get_guidelines", "get_brief", "get_design_system", "list_design_kits", "get_design_pattern", "list_backgrounds", "search_icons", "search_logos", "search_images", "list_versions", "list_tasks"];
+const QUIET: &[&str] = &["search_assets", "find_tools", "call_tool", "canvas_guide", "pick_skills", "list_projects", "list_pages", "get_selection", "set_status", "get_guidelines", "get_brief", "get_design_system", "list_design_kits", "get_design_pattern", "list_backgrounds", "search_icons", "search_logos", "search_images", "list_versions", "list_tasks"];
 
 /// Tells the views where an agent is working (`agent-activity`), and refreshes claims and the board.
 fn activity(ctx: &Ctx, tool: &str, probe: &Value, out: &Result<Out, String>) {
@@ -931,7 +934,25 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
     let mcp = ctx.mcp();
     let origin = ctx.origin();
     match name {
-        "canvas_guide" => Ok(Out::Text(guide::topic(opt(a, "topic").as_deref())?.to_owned())),
+        "canvas_guide" => {
+            let t = opt(a, "topic");
+            let text = guide::topic(t.as_deref())?;
+            // The default topic is the one an agent reads first in a thread: it ends with the skill index.
+            let first = t.as_deref().is_none_or(|t| t.trim().is_empty() || t.trim().eq_ignore_ascii_case("workflow"));
+            Ok(Out::Text(if first { format!("{text}{}", skills::index()) } else { text.to_owned() }))
+        }
+        "pick_skills" => {
+            let task = req(a, "task")?;
+            if task.trim().is_empty() {
+                return Err("pass task: a sentence saying what you are about to design".into());
+            }
+            let limit = num(a, "limit").map_or(3, |v| v as usize);
+            let picks: Vec<Value> = skills::pick(&task, limit)
+                .into_iter()
+                .map(|(s, why)| json!({"topic": s.topic, "name": s.name, "why": why}))
+                .collect();
+            Ok(Out::Json(json!({"skills": picks, "next": "Read each with canvas_guide(topic) before the first write."})))
+        }
 
         "list_projects" => {
             let focus = mcp.focus();

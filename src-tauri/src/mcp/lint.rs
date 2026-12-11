@@ -28,6 +28,13 @@ pub fn preset(name: &str) -> Value {
         "pixel-perfect": "info",
         "no-groups": "info",
         "no-mixed-styles": "info",
+        // Generated-UI tells (the polish guide's ban list, D-196).
+        "slop-purple-gradient": "warning",
+        "slop-emoji": "warning",
+        "slop-glow-text": "warning",
+        "slop-stock-name": "warning",
+        "slop-feature-trio": "info",
+        "slop-eyebrow": "info",
     });
     match name {
         "strict" => {
@@ -35,6 +42,11 @@ pub fn preset(name: &str) -> Value {
             for (k, s) in v.as_object_mut().into_iter().flatten() {
                 *s = json!(if k == "color-contrast" { "error" } else { "warning" });
             }
+            v
+        }
+        "slop" => {
+            let mut v = recommended;
+            v.as_object_mut().into_iter().for_each(|m| m.retain(|k, _| k.starts_with("slop-")));
             v
         }
         "accessibility" => json!({"color-contrast": "error", "touch-target-size": "error", "min-text-size": "error"}),
@@ -134,6 +146,56 @@ for (const el of els) {
       Object.fromEntries(decl.map((p) => [p, `${Math.round(px(el.style.getPropertyValue(p)))}px`])));
   }
 }
+// Generated-UI tells (D-196): the looks that make a design read as made by a model.
+const own = (el) => [...el.childNodes].map((n) => (n.nodeType === 3 ? n.textContent : n.nodeType === 1 && !n.getAttribute('data-b-id') ? own(n) : '')).join('');
+const oklch = (c) => {
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const r = lin(c.r), g = lin(c.g), b = lin(c.b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s2 = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s2, B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s2;
+  return { C: Math.hypot(A, B), H: (Math.atan2(B, A) * 180 / Math.PI + 360) % 360 };
+};
+const PURPLE = (h) => h >= 255 && h <= 335;
+const STOCK = ['sarah chen', 'marcus chen', 'michael chen', 'emily chen', 'john doe', 'jane doe', 'john smith', 'jane smith', 'alex johnson', 'sarah johnson', 'emily carter', 'david kim', 'alex rivera', 'jordan lee', 'priya patel', 'acme inc', 'acme corp', 'acme co', 'lorem ipsum'];
+const EMOJI = /\p{Extended_Pictographic}/u;
+const LABELLED = 'h1, h2, h3, h4, h5, h6, button, a, [role=button], [role=link], [role=tab]';
+const HEADING = 'h1, h2, h3, h4, h5, h6';
+const looksHeading = (e) => e && (e.matches(HEADING) || (Number(win.getComputedStyle(e).fontWeight) >= 600 && px(win.getComputedStyle(e).fontSize) >= 18));
+for (const el of els) {
+  const s = win.getComputedStyle(el);
+  if (s.display === 'none' || s.visibility === 'hidden') continue;
+  if (s.backgroundImage.includes('gradient(')) {
+    const stops = [...s.backgroundImage.matchAll(/rgba?\([^)]+\)/g)].map((m) => parse(m[0])).filter((c) => c && c.a > 0.2).map(oklch);
+    if (stops.length >= 2 && stops.every((o) => o.C > 0.08 && PURPLE(o.H)) && stops.some((o) => o.H >= 270))
+      add('slop-purple-gradient', el, 'Purple-to-blue gradient, the most common generated-UI look', 'Use the palette from the taste or tokens; one flat brand colour reads more deliberate');
+  }
+  const text = own(el).trim();
+  if (text && el.matches(LABELLED) && !el.parentElement?.closest(LABELLED) && EMOJI.test(el.textContent))
+    add('slop-emoji', el, `Emoji in a ${el.matches(HEADING) ? 'heading' : 'control'}: "${el.textContent.trim().slice(0, 40)}"`, 'Use an icon from search_icons, or no icon');
+  if (text && s.textShadow && s.textShadow !== 'none') {
+    const glows = s.textShadow.split(/,(?![^(]*\))/).filter((sh) => { const n = (sh.replace(/rgba?\([^)]*\)|#[0-9a-f]+/gi, '').match(/-?[\d.]+px/g) || []).map(px); return n.length >= 3 && n[0] === 0 && n[1] === 0 && n[2] >= 8; });
+    if (glows.length) add('slop-glow-text', el, 'Glowing text (a blurred shadow with no offset)', 'Drop the glow; let weight, size and contrast carry emphasis', { 'text-shadow': 'none' });
+  }
+  if (text) {
+    const lower = text.toLowerCase();
+    const hit = STOCK.find((n) => new RegExp(`\\b${n}\\b`).test(lower));
+    if (hit) add('slop-stock-name', el, `Placeholder name "${hit.replace(/\b\w/g, (c) => c.toUpperCase())}"`, hit === 'lorem ipsum' ? 'Write real copy for this product' : 'Use a specific, believable name for this product and audience');
+    const words = text.split(/\s+/).filter(Boolean);
+    const upper = s.textTransform === 'uppercase' || (/[A-Z]/.test(text) && text === text.toUpperCase());
+    if (upper && words.length <= 4 && px(s.letterSpacing) >= 0.05 * px(s.fontSize) && looksHeading(el.nextElementSibling))
+      add('slop-eyebrow', el, `Eyebrow label over a heading: "${text.slice(0, 32)}"`, 'Keep eyebrows rare; let the heading stand on its own');
+  }
+  const kids = [...el.children].filter((k) => k.getAttribute('data-b-id') && win.getComputedStyle(k).display !== 'none');
+  if (kids.length >= 3 && kids.length <= 6) {
+    const rs = kids.map((k) => k.getBoundingClientRect());
+    const same = rs.every((r) => Math.abs(r.width - rs[0].width) <= 2 && Math.abs(r.height - rs[0].height) <= 6);
+    const card = (k) => !!k.querySelector('svg, img, [data-icon]') && !!k.querySelector('h2, h3, h4, h5, h6, strong, b') && !!k.querySelector('p');
+    if (same && rs[0].width > 0 && kids.every(card))
+      add('slop-feature-trio', el, `${kids.length} identical cards, each an icon, a title and a line`, 'Vary them: lead with one, show the product, or make it a list');
+  }
+}
 return { checked: els.length, findings: out };
 "#;
 
@@ -200,3 +262,21 @@ if (want('clusters')) {
 }
 return out;
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slop_rules_are_in_recommended_and_slop_presets() {
+        let rec = preset("recommended");
+        let slop = preset("slop");
+        for r in ["slop-purple-gradient", "slop-emoji", "slop-glow-text", "slop-stock-name", "slop-feature-trio", "slop-eyebrow"] {
+            assert!(rec.get(r).is_some(), "{r} missing from recommended");
+            assert!(slop.get(r).is_some(), "{r} missing from slop");
+            assert!(LINT.contains(&format!("'{r}'")), "{r} is never reported");
+        }
+        assert!(slop.as_object().unwrap().keys().all(|k| k.starts_with("slop-")));
+        assert_eq!(preset("strict")["slop-eyebrow"], "warning");
+    }
+}

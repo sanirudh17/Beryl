@@ -25,8 +25,9 @@ user to open it.
 
 ## Work on the canvas
 
-1. Call `canvas_guide` once per thread, then `canvas_guide("direction")` before designing anything
-   new. Topics: workflow, direction, layout, type, color, components, motion, mobile, review,
+1. Call `canvas_guide` once per thread (it ends with the index of design skills), then
+   `pick_skills("<what you are about to design>")` and read the 2-4 topics it returns, then
+   `canvas_guide("direction")` before designing anything new. Topics: workflow, direction, layout, type, color, components, motion, mobile, review,
    polish, craft, materials, glass-frost, hig, dashboards, assets, logo, app, repo, website,
    web-interface, web, android, ios, macos, windows. Any logo, wordmark, monogram, app icon or
    favicon: `canvas_guide("logo")` (the bundled Logo Design skill) first, every time. A website:
