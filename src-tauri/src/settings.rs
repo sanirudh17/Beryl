@@ -210,6 +210,9 @@ pub struct Settings {
     /// A two-finger swipe up or down (or a mouse wheel) zooms at the pointer; off, it pans as in
     /// a browser. Default on.
     pub scroll_zooms: bool,
+    /// Agents install skills, fonts, icon sets, kits and styles to the library (D-200) without
+    /// asking each time. Off by default: every install asks once.
+    pub library_without_asking: bool,
 }
 
 impl Default for Settings {
@@ -228,6 +231,7 @@ impl Default for Settings {
             measure_sites: false,
             onboarded: false,
             scroll_zooms: true,
+            library_without_asking: false,
         }
     }
 }

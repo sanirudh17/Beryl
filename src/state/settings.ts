@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // The browser preview skips the welcome unless `?onboarding` asks for it (Rust's default is false).
   onboarded: true,
   scrollZooms: true,
+  libraryWithoutAsking: false,
   panels: {
     leftWidth: 248,
     rightWidth: 264,

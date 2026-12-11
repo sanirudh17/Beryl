@@ -59,6 +59,10 @@ impl AppState {
             .online_assets
     }
 
+    pub fn library_without_asking(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).library_without_asking
+    }
+
     pub fn measure_sites(&self) -> bool {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).measure_sites
     }

@@ -118,7 +118,7 @@ impl Item {
             Kind::Skill | Kind::Reference => format!("canvas_guide(\"lib/{}\"); pick_skills now finds it", self.slug),
             Kind::Font => format!("font-family: '{}' in any frame (copied into the project on first use); the font picker lists it under Library", self.name),
             Kind::Icons => format!("search_icons(query, set: \"{}\")", self.slug),
-            Kind::Kit => format!("list_design_kits, then get_pattern(\"{}/<pattern>\")", self.slug),
+            Kind::Kit => format!("list_design_kits(\"library\"), then get_design_pattern(\"{}/<pattern>\")", self.slug),
             Kind::Style => format!("apply_taste(id: \"{}\", scope: \"project\")", self.id),
         }
     }

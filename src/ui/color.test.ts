@@ -38,6 +38,7 @@ const base: Settings = {
   agentLimit: 4,
   onboarded: true,
   scrollZooms: true,
+  libraryWithoutAsking: false,
   panels: {
     leftWidth: 248,
     rightWidth: 264,

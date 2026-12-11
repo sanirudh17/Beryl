@@ -669,14 +669,34 @@ fn install_reference(lib: &Library, tree: Option<&Tree>, req: &Req) -> Result<Ve
 /// Installs per the request. `tree` is the fetched source, if it has one.
 pub fn install(lib: &Library, tree: Option<&Tree>, req: Req) -> Result<Vec<Item>, String> {
     let need_tree = || tree.ok_or_else(|| format!("a {} is installed from a source: pass source (a GitHub repo or https URL)", req.kind.name()));
-    match req.kind {
+    let items = match req.kind {
         Kind::Skill => install_skill(lib, tree, &req),
         Kind::Font => install_fonts(lib, need_tree()?, &req),
         Kind::Icons => install_icons(lib, need_tree()?, &req),
         Kind::Kit => install_kit(lib, &req),
         Kind::Style => install_style(lib, tree, &req),
         Kind::Reference => install_reference(lib, tree, &req),
-    }
+    }?;
+    // What was asked, so update_library_item can fetch the source again and install the same part.
+    let one = items.len() == 1;
+    items
+        .into_iter()
+        .map(|mut it| {
+            let paths: Vec<String> = match it.kind {
+                Kind::Skill if !(one && !req.paths.is_empty()) => vec![it.name.clone()],
+                _ => req.paths.clone(),
+            };
+            let name = match it.kind {
+                Kind::Font | Kind::Skill => Some(it.name.clone()),
+                _ => req.name.clone(),
+            };
+            if !it.detail.is_object() {
+                it.detail = json!({});
+            }
+            it.detail["request"] = json!({"source": req.source, "paths": paths, "name": name, "license": req.license, "fromText": req.text.is_some(), "triggers": req.triggers});
+            lib.upsert(it)
+        })
+        .collect()
 }
 
 /// The text of a library skill or reference topic (`lib/<slug>` or `lib/<slug>/<file>`).

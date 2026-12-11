@@ -20,6 +20,7 @@ pub mod mirror;
 pub mod shim;
 pub(crate) mod skills;
 mod stream;
+mod library_tools;
 mod tools;
 
 use std::collections::HashMap;

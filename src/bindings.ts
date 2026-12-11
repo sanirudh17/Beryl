@@ -75,6 +75,8 @@ export const commands = {
 	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
 	/**  The home screen's folders (D-195): Beryl's own grouping of projects. */
 	projectFolders: (options?: InvokeOptions) => __TAURI_INVOKE<ProjectFolder[]>("project_folders", undefined, options),
+	libraryList: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize[]>("library_list", undefined, options),
+	libraryRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryItem_Serialize>("library_remove", { id }, options),
 	folderCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFolder>("folder_create", { name }, options),
 	folderRename: (id: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("folder_rename", { id, name }, options),
 	/**  Deletes a folder. Its projects go back to the top level; nothing on disk changes. */
@@ -1485,6 +1487,52 @@ export type LanRoomAdvert = {
 /**  A library this project subscribes to. */
 export type Library = Library_Serialize | Library_Deserialize;
 
+export type LibraryItem = LibraryItem_Serialize | LibraryItem_Deserialize;
+
+export type LibraryItem_Deserialize = {
+	/**  `<kind>:<slug>`. */
+	id: string,
+	kind: LibraryKind,
+	slug: string,
+	name: string,
+	/**  One line: what it is and when to use it. */
+	summary: string,
+	/**  The URL it came from, or "pasted". */
+	source: string,
+	commit?: string | null,
+	license: string,
+	/**  Paths relative to the kind's folder. */
+	files: string[],
+	/**  Phrases that, in an agent's task, mean this item applies (skills and references). */
+	triggers: string[],
+	/**  Milliseconds since the epoch. */
+	installed: number | null,
+	updated: number | null,
+};
+
+export type LibraryItem_Serialize = {
+	/**  `<kind>:<slug>`. */
+	id: string,
+	kind: LibraryKind,
+	slug: string,
+	name: string,
+	/**  One line: what it is and when to use it. */
+	summary: string,
+	/**  The URL it came from, or "pasted". */
+	source: string,
+	commit: string | null,
+	license: string,
+	/**  Paths relative to the kind's folder. */
+	files: string[],
+	/**  Phrases that, in an agent's task, mean this item applies (skills and references). */
+	triggers: string[],
+	/**  Milliseconds since the epoch. */
+	installed: number | null,
+	updated: number | null,
+};
+
+export type LibraryKind = "skill" | "font" | "icons" | "kit" | "style" | "reference";
+
 /**  Where a component subscribed from another project's library came from. */
 export type LibraryRef = {
 	library: string,
@@ -2338,6 +2386,11 @@ export type Settings_Deserialize = {
 	 *  a browser. Default on.
 	 */
 	scrollZooms?: boolean,
+	/**
+	 *  Agents install skills, fonts, icon sets, kits and styles to the library (D-200) without
+	 *  asking each time. Off by default: every install asks once.
+	 */
+	libraryWithoutAsking?: boolean,
 };
 
 export type Settings_Serialize = {
@@ -2370,6 +2423,11 @@ export type Settings_Serialize = {
 	 *  a browser. Default on.
 	 */
 	scrollZooms: boolean,
+	/**
+	 *  Agents install skills, fonts, icon sets, kits and styles to the library (D-200) without
+	 *  asking each time. Off by default: every install asks once.
+	 */
+	libraryWithoutAsking: boolean,
 };
 
 export type SourceKind = "image" | "url" | "video" | "frame";
