@@ -139,6 +139,8 @@ Bklit UI — https://github.com/bklit/bklit-ui — MIT
   bklit-ui-migrate @ ad10159), SKILL.md files and their rules and references unchanged, as
   canvas_guide("bklit/<skill>") topics in src-tauri/src/mcp/guides/bklit/. Their scripts are not
   included. Bklit Studio (packages/studio, LICENSE-STUDIO.md) is proprietary and is not used.
+  Bklit charts kit (D-200): eight chart demos from bklit.com captured as canvas HTML in light
+  and dark (src-tauri/src/mcp/kits/bklit/), set in Geist; Bklit Studio (proprietary) not used.
 
 polygon-clipping — https://github.com/mfogel/polygon-clipping — MIT
   Copyright (c) 2018 Mike Fogel; portions (c) 2016 Alexander Milevski (w8r/martinez).

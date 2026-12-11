@@ -42,12 +42,24 @@ async fn consent(ctx: &Ctx, mcp: &Arc<Mcp>, title: &str, detail: String) -> Resu
     }
 }
 
+/// A source as a person reads it: no scheme, no `/tree/<commit>`.
+fn short_source(s: &str) -> String {
+    let s = s.trim_start_matches("https://").trim_start_matches("www.");
+    match s.split_once("/tree/") {
+        Some((repo, rest)) => match rest.split_once('/') {
+            Some((_, path)) => format!("{repo}/{path}"),
+            None => repo.to_owned(),
+        },
+        None => s.to_owned(),
+    }
+}
+
 fn describe(items: &[Item]) -> String {
     items
         .iter()
         .map(|i| {
             let n = i.files.len();
-            format!("{} · {} · {} · {} file{}", i.kind.name(), i.name, if i.license.is_empty() { "licence unknown" } else { &i.license }, i.source, if n == 1 { "" } else { "s" })
+            format!("{} · {} · {} · {n} file{} · {}", i.kind.name(), i.name, if i.license.is_empty() { "licence unknown" } else { &i.license }, if n == 1 { "" } else { "s" }, short_source(&i.source))
         })
         .collect::<Vec<_>>()
         .join("\n")

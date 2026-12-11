@@ -56,7 +56,6 @@ function Minimap() {
   }
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut; the keyboard pans the canvas directly
     <div
       aria-label="Minimap: drag the rectangle to move around the page"
       role="img"

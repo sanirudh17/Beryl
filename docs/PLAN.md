@@ -154,6 +154,16 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [x] Tauri updater (signed, user-triggered, GitHub Releases feed), NSIS/MSI configuration, README in the family style, final `NOTICE`, the `beryl.mcpb` script that fills `server.json`'s hash, and `docs/RELEASE.md` (D-186)
 - [ ] Release: build the signed installers and `beryl.mcpb`, publish the GitHub release with `latest.json`, publish to the MCP Registry (owner's GitHub login). Waits for the user's hands-on testing, at their request.
 
+## After step 15 — The design library (D-200) ✅
+
+- [x] App-wide library store, GitHub zips and links pulled out of posts; `inspect_source` (skills, fonts, icons, tokens, components with demos, licences)
+- [x] Installers behind their gates: skills without scripts, open-licence fonts, cleaned icon sets, zero-drop kits, tokens to a style, references; one question per install (Settings switch to skip it)
+- [x] Every reader sees the library: `canvas_guide("lib/…")`, `pick_skills`, `search_icons`, design kits, tastes; library fonts copied into a project when used and listed in the font picker
+- [x] `capture_component`: a live demo as canvas HTML in both themes, scored against the original on its drawn pixels
+- [x] Settings › Library (paste to the agent, view, update, remove)
+- [x] Built-in Bklit charts kit (eight charts, light and dark), captured from bklit.com
+- [x] Verified live over MCP in the dev app (skills, Feather, League Spartan, all eight charts on the canvas)
+
 ## Risks watched
 
 | Risk | Where handled |

@@ -480,20 +480,43 @@ async fn shoot_element(w: &tauri::WebviewWindow, width: u32, run: &CaptureRun) -
 /// 0–100 from the mean difference of two pictures as 64×64 greyscale thumbnails: 100 is the same
 /// picture; each point of mean difference (in percent) costs four.
 pub fn similarity(a: &[u8], b: &[u8]) -> Result<u32, String> {
-    let load = |p: &[u8]| -> Result<image::GrayImage, String> {
+    let load = |p: &[u8], n: u32| -> Result<image::GrayImage, String> {
         let img = image::load_from_memory(p).map_err(|e| e.to_string())?;
-        Ok(img.resize_exact(64, 64, image::imageops::FilterType::Triangle).to_luma8())
+        Ok(img.resize_exact(n, n, image::imageops::FilterType::Triangle).to_luma8())
     };
-    let (x, y) = (load(a)?, load(b)?);
+    // The whole picture: a tint or ground off everywhere.
+    let (x, y) = (load(a, 64)?, load(b, 64)?);
     let total: u64 = x.pixels().zip(y.pixels()).map(|(p, q)| (p[0] as i32 - q[0] as i32).unsigned_abs() as u64).sum();
-    let diff_pct = total as f64 / (64.0 * 64.0 * 255.0) * 100.0;
-    Ok((100.0 - diff_pct * 4.0).clamp(0.0, 100.0).round() as u32)
+    let whole = 100.0 - total as f64 / (64.0 * 64.0 * 255.0) * 100.0 * 4.0;
+    // The ink: of the pixels that are not the ground in either picture (lines, labels, fills), the
+    // share drawn alike. A chart that lost half its drawing scores half, however much white is
+    // around it.
+    let (x, y) = (load(a, 128)?, load(b, 128)?);
+    let mut counts = [0u32; 256];
+    for p in x.pixels() {
+        counts[p[0] as usize] += 1;
+    }
+    let ground = counts.iter().enumerate().max_by_key(|(_, c)| **c).map_or(255, |(v, _)| v as i32);
+    let (mut ink, mut alike) = (0u32, 0u32);
+    for (p, q) in x.pixels().zip(y.pixels()) {
+        let (p, q) = (p[0] as i32, q[0] as i32);
+        if (p - ground).abs() > 12 || (q - ground).abs() > 12 {
+            ink += 1;
+            if (p - q).abs() <= 32 {
+                alike += 1;
+            }
+        }
+    }
+    let drawn = if ink == 0 { 100.0 } else { alike as f64 / ink as f64 * 100.0 };
+    Ok(whole.min(drawn).clamp(0.0, 100.0).round() as u32)
 }
 
 /// The draft as the canvas would show it, on the page's ground colour.
 async fn render_draft(app: &AppHandle, run: &CaptureRun) -> Result<Vec<u8>, String> {
     let doc = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;background:{}}}</style></head><body>{}</body></html>",
+        "<!doctype html><html><head><meta charset=\"utf-8\"><style>{}html,body{{margin:0;overflow:hidden;background:{}}}</style></head><body>{}</body></html>",
+        // The bundled families the draft names, so the score sees the type the canvas shows.
+        crate::mcp::frame::font_faces_inline(app, std::path::Path::new(""), &run.html),
         if run.ground.is_empty() { "#fff" } else { &run.ground },
         run.html
     );
@@ -645,6 +668,21 @@ mod tests {
         assert_eq!(similarity(&png(200), &png(200)).unwrap(), 100);
         assert!(similarity(&png(255), &png(0)).unwrap() < 10);
         assert!(similarity(&png(255), &png(250)).unwrap() > 85);
+        // Half the drawing missing on a white ground is half, not 90.
+        let bars = |both: bool| {
+            let mut img = image::RgbaImage::from_pixel(400, 200, image::Rgba([255, 255, 255, 255]));
+            for x in 40..360 {
+                for y in (20..40).chain(if both { 150..170 } else { 0..0 }) {
+                    img.put_pixel(x, y, image::Rgba([60, 60, 200, 255]));
+                }
+            }
+            let mut b = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut b, image::ImageFormat::Png).unwrap();
+            b.into_inner()
+        };
+        let half = similarity(&bars(true), &bars(false)).unwrap();
+        assert!(half < 60, "{half}");
+        assert_eq!(similarity(&bars(true), &bars(true)).unwrap(), 100);
     }
 
     #[test]

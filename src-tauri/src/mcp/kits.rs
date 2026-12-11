@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
+mod bklit;
 mod effects;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -64,6 +65,22 @@ struct PatternDef {
 
 fn bundled_kits() -> Vec<DesignKit> {
     vec![
+        DesignKit {
+            id: "bklit-charts".into(),
+            name: "Bklit charts".into(),
+            category: "data".into(),
+            summary: "Eight finished charts from Bklit UI in light and dark: area, bar, line, pie, ring, radar, candlestick and composed, with quiet dashed grids and rounded marks.".into(),
+            inspiration: "Bklit UI (bklit.com, bklit/bklit-ui, MIT)".into(),
+            rules: vec![
+                "Replace the sample data with the design's own: keep the scale honest (the grid starts at zero for bars) and change labels with set_text.".into(),
+                "One chart per card; the legend stays beside or under it, never over the drawing.".into(),
+                "Two series at most in one colour pair (indigo and amber here); a third series gets its own chart.".into(),
+            ],
+            pattern_ids: ["area-chart", "bar-chart", "line-chart", "pie-chart", "ring-chart", "radar-chart", "candlestick-chart", "composed-chart"]
+                .iter()
+                .map(|s| format!("bklit-{s}"))
+                .collect(),
+        },
         DesignKit {
             id: "keyline-frost".into(),
             name: "Keyline & Frost UI".into(),
@@ -402,7 +419,7 @@ const PATTERNS: &[PatternDef] = &[
 
 /// Every pattern: the kits' own and the Effects kit.
 fn patterns() -> impl Iterator<Item = &'static PatternDef> {
-    PATTERNS.iter().chain(effects::EFFECTS.iter())
+    PATTERNS.iter().chain(effects::EFFECTS.iter()).chain(bklit::BKLIT.iter())
 }
 
 fn bundled_pattern_metas() -> Vec<DesignPatternMeta> {

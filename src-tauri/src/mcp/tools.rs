@@ -994,7 +994,17 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 .take(2)
                 .map(|(_, s, why)| json!({"topic": s.topic, "name": s.name, "why": why, "library": true}))
                 .collect();
-            picks.extend(skills::pick(&task, limit).into_iter().map(|(s, why)| json!({"topic": s.topic, "name": s.name, "why": why})));
+            // A library copy of a skill Beryl already bundles (adapted to the canvas) is named on
+            // the bundled pick instead of listed twice.
+            let squash = |s: &str| s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>();
+            for (s, why) in skills::pick(&task, limit) {
+                let twin = picks.iter().position(|p| p["library"] == true && squash(p["name"].as_str().unwrap_or("")) == squash(s.topic));
+                let why = match twin.map(|i| picks.remove(i)) {
+                    Some(lib) => format!("{why} (your library copy: {})", lib["topic"].as_str().unwrap_or("")),
+                    None => why.to_string(),
+                };
+                picks.push(json!({"topic": s.topic, "name": s.name, "why": why}));
+            }
             Ok(Out::Json(json!({"skills": picks, "next": "Read each with canvas_guide(topic) before the first write."})))
         }
 

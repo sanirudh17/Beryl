@@ -8,7 +8,7 @@
 import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { LibraryItem_Serialize as Item, LibraryKind } from '../bindings'
-import { useLibraryFonts } from '../canvas/fonts'
+import { loadInEditor, useLibraryFonts } from '../canvas/fonts'
 import { backend } from '../doc/backend'
 import { useDoc } from '../doc/store'
 import { inTauri, useSettings } from '../state/settings'
@@ -195,6 +195,10 @@ function ItemRow({ item, icon: Icon, onChanged }: { item: Item; icon: IconType; 
   const [busy, setBusy] = useState<'update' | 'remove' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fontLoaded = useLibraryFonts((s) => s.fonts.some((f) => f.family === item.name))
+  // The row shows a font in its own face: load it into the editor once the library lists it.
+  useEffect(() => {
+    if (item.kind === 'font' && fontLoaded) void loadInEditor(item.name)
+  }, [item.kind, item.name, fontLoaded])
 
   const run = async (what: 'update' | 'remove') => {
     setBusy(what)

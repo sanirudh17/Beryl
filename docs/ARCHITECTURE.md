@@ -243,6 +243,14 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
 - **Installers:** NSIS (`-setup.exe`) and MSI (fixed WiX `upgradeCode`, so a new MSI replaces the old one), with updater artifacts (`.sig`).
 - **MCP bundle:** `scripts/release-mcpb.mjs` zips `manifest.json` and `beryl.exe` into `beryl.mcpb`, which runs `beryl mcp --client <id>`, then writes the bundle's SHA-256 into `server.json`. The steps are in `docs/RELEASE.md`.
 
+## 8c. The design library (D-200)
+
+- **Store:** `src-tauri/src/library/` (`mod.rs` manifest and commands, `source.rs` GitHub zips and post links, `inspect.rs` with `fontname.rs` (name, OS/2 and fvar tables), `install.rs` installers and gates, `fonts.rs`). One library per app in the app data directory, a folder per kind. `library::global()` serves readers without an `AppHandle`: `mcp/kits.rs` (library kits after the bundled ones), `mcp/icons.rs` (library icon sets), `mcp/skills.rs` (library skills in the index and `pick_skills`), `mcp/tools.rs` (tastes, `lib/` guide topics, font copy before writes).
+- **MCP:** `mcp/library_tools.rs` (`inspect_source`, `install_to_library`, `capture_component`, `list_library`, `remove_from_library`, `update_library_item`, find_tools group `library`), procedure in `mcp/guides/library.md`.
+- **Capture:** `src-tauri/src/capture.js` runs in the hidden preview window (`devserver.rs::capture`); the draft is rendered with bundled fonts through `render::render_html` and scored by `devserver::similarity`.
+- **Built-in kit from a capture:** `mcp/kits/bklit.rs` with its HTML in `mcp/kits/bklit/`.
+- **UI:** `src/shell/LibrarySettings.tsx` (Settings › Library); library fonts in `src/canvas/fonts.ts` and the font picker.
+
 ## 9. Front end
 
 - React 19 + TS strict + Vite; Tailwind v4 with `@theme` mapped to `src/ui/tokens.css`; Radix primitives restyled; zustand stores are *views* of Rust state (selection, camera and UI layout are local).

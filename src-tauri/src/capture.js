@@ -19,9 +19,23 @@
   // ---------- theme ----------
   const sheetText = []
   const rules = []
-  const visit = (list) => {
+  // Each style rule's selector with CSS nesting resolved (`&:hover` inside `.btn` is `.btn:hover`).
+  const fullSel = new Map()
+  const visit = (list, parent) => {
     for (const r of list) {
-      if (r.cssRules && !(r instanceof CSSKeyframesRule)) visit(r.cssRules)
+      let sel = parent
+      if (r.selectorText) {
+        sel = parent
+          ? r.selectorText
+              .split(',')
+              .map((one) =>
+                one.includes('&') ? one.replaceAll('&', `:is(${parent})`) : `:is(${parent}) ${one.trim()}`,
+              )
+              .join(', ')
+          : r.selectorText
+        fullSel.set(r, sel)
+      }
+      if (r.cssRules && !(r instanceof CSSKeyframesRule)) visit(r.cssRules, sel)
       rules.push(r)
     }
   }
@@ -32,7 +46,7 @@
       notes.add(`A stylesheet from another origin could not be read (${(s.href || '').slice(0, 80)})`)
     }
   }
-  for (const r of rules) if (r.selectorText) sheetText.push(r.selectorText)
+  for (const r of rules) if (fullSel.has(r)) sheetText.push(fullSel.get(r))
   const hasDarkClass = sheetText.some((s) => /(^|[\s,(])\.dark\b/.test(s))
   const hasDataTheme = sheetText.some((s) => /\[data-theme/.test(s))
   const html = document.documentElement
@@ -60,29 +74,72 @@
     return r.width >= 120 && r.width <= 1600 && r.height >= 40 && r.height <= 1400
   }
   const holdsDrawing = (el) => el.matches('svg,canvas') || el.querySelector('svg,canvas,button,[role]')
+  // A demo box that also holds its code sample: the part that holds the drawing, without the code.
+  const narrow = (el) => {
+    let c = el
+    for (let i = 0; i < 6 && c.querySelector('pre, code'); i++) {
+      const kids = [...c.children].filter(
+        (k) => visible(k) && fits(k) && holdsDrawing(k) && !k.querySelector('pre, code'),
+      )
+      if (kids.length) {
+        kids.sort((a, b) => {
+          const ra = a.getBoundingClientRect()
+          const rb = b.getBoundingClientRect()
+          return rb.width * rb.height - ra.width * ra.height
+        })
+        return kids[0]
+      }
+      const deeper = [...c.children].find((k) => holdsDrawing(k) && k.querySelector('svg, canvas'))
+      if (!deeper) break
+      c = deeper
+    }
+    return c
+  }
+  // A real drawing (a chart, an illustration), not an icon in a tab bar or a copy button.
+  const bigDrawing = (el) =>
+    [...el.querySelectorAll('svg, canvas')].some((d) => {
+      const r = d.getBoundingClientRect()
+      return r.width >= 120 && r.height >= 60
+    })
+  const framed = (e) => {
+    const cs = getComputedStyle(e)
+    return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderTopLeftRadius) > 4 || cs.boxShadow !== 'none'
+  }
+  // A demo's frame often wraps a toolbar ("Preview", "Open in …") around the card that holds the
+  // drawing: the card is the component.
+  const card = (el) => {
+    const drawings = [...el.querySelectorAll('svg, canvas')].filter((d) => {
+      const r = d.getBoundingClientRect()
+      return r.width >= 120 && r.height >= 60
+    })
+    if (!drawings.length) return el
+    const area = (e) => {
+      const r = e.getBoundingClientRect()
+      return r.width * r.height
+    }
+    const inner = [...el.querySelectorAll('div, section, article')].find(
+      (e) => framed(e) && visible(e) && drawings.every((d) => e.contains(d)) && area(e) >= 0.5 * area(el),
+    )
+    return inner ?? el
+  }
   const pick = () => {
     if (ARGS.selector) return document.querySelector(ARGS.selector)
     const main = document.querySelector('main') || document.body
-    for (const sel of [
-      '[data-preview]',
-      '[class*=preview]',
-      '[class*=Preview]',
-      '[class*=demo]',
-      '[class*=Demo]',
-      'figure',
-    ]) {
-      const c = [...main.querySelectorAll(sel)].filter((e) => visible(e) && fits(e) && holdsDrawing(e))
-      if (c.length) return c[0]
+    const SELS = ['[data-preview]', '[class*=preview]', '[class*=Preview]', '[class*=demo]', '[class*=Demo]', 'figure']
+    // Pass 1 wants a box with a real drawing in it; pass 2 takes controls too (a button demo).
+    for (const wants of [bigDrawing, holdsDrawing]) {
+      for (const sel of SELS) {
+        const c = [...main.querySelectorAll(sel)].filter((e) => visible(e) && fits(e) && wants(e))
+        if (c.length) return card(narrow(c[0]))
+      }
+      // The first bordered or rounded box holding one, from the top of the page.
+      const boxes = [...main.querySelectorAll('div,section,article')].filter(
+        (e) => visible(e) && fits(e) && wants(e) && framed(e) && !e.closest('pre'),
+      )
+      boxes.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      if (boxes[0]) return card(narrow(boxes[0]))
     }
-    // The first bordered or rounded box holding a drawing or controls, largest first among the
-    // top of the page.
-    const boxes = [...main.querySelectorAll('div,section,article')].filter((e) => {
-      if (!visible(e) || !fits(e) || !holdsDrawing(e)) return false
-      const cs = getComputedStyle(e)
-      return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderTopLeftRadius) > 4 || cs.boxShadow !== 'none'
-    })
-    boxes.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
-    return boxes[0] || null
+    return null
   }
   const root = pick()
   if (!root)
@@ -94,6 +151,28 @@
   window.__berylCaptureEl = root
   root.scrollIntoView({ block: 'center', inline: 'center' })
   await frames()
+  // Charts grow in on entrance (CSS animations, or springs that rewrite attributes): wait until
+  // the drawing stops changing, up to 4 s, so the draft is the settled picture.
+  const snapshot = () => {
+    let h = 0
+    const t = root.innerHTML
+    for (let i = 0; i < t.length; i += 7) h = (h * 31 + t.charCodeAt(i)) | 0
+    return `${t.length}:${h}`
+  }
+  {
+    const until = performance.now() + 4000
+    let last = snapshot()
+    let calm = 0
+    while (performance.now() < until && calm < 2) {
+      await new Promise((r) => setTimeout(r, 250))
+      const running = document
+        .getAnimations()
+        .some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)
+      const now = snapshot()
+      calm = now === last && !running ? calm + 1 : 0
+      last = now
+    }
+  }
 
   // ---------- browser defaults (as in pull.js) ----------
   const sandbox = document.createElement('iframe')
@@ -224,17 +303,25 @@
     'visibility',
     'font-variant-numeric',
   ])
+  // Exactly the attributes canvas layers keep (beryl_core::sanitize ATTRIBUTES).
   const KEEP_ATTRS = new Set([
-    'alt',
-    'role',
     'title',
-    'type',
-    'placeholder',
-    'value',
-    'name',
-    'for',
+    'role',
+    'aria-label',
+    'aria-hidden',
+    'alt',
     'colspan',
     'rowspan',
+    'type',
+    'value',
+    'placeholder',
+    'checked',
+    'disabled',
+    'min',
+    'max',
+    'step',
+    'for',
+    'name',
   ])
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META'])
   const REPLACED = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS', 'PICTURE', 'INPUT', 'TEXTAREA', 'SELECT', 'IFRAME'])
@@ -284,7 +371,7 @@
     }
   }
   const stateRules = rules.filter(
-    (r) => r.selectorText && /:(hover|focus-visible|focus)\b/.test(r.selectorText) && r.style,
+    (r) => fullSel.has(r) && /:(hover|focus-visible|focus)\b/.test(fullSel.get(r)) && r.style?.length,
   )
   const states = []
   const named = new Map()
@@ -301,25 +388,46 @@
     }
     return named.get(el)
   }
+  /** Selector lists split at top-level commas (not the ones inside :is(…)). */
+  const splitList = (text) => {
+    const out = []
+    let depth = 0
+    let cur = ''
+    for (const ch of text) {
+      if (ch === '(') depth++
+      if (ch === ')') depth--
+      if (ch === ',' && depth === 0) {
+        out.push(cur.trim())
+        cur = ''
+      } else cur += ch
+    }
+    if (cur.trim()) out.push(cur.trim())
+    return out
+  }
+  const INTERACTIVE =
+    'button, a, input, select, textarea, summary, label, [role=button], [role=tab], [role=menuitem], [role=link], [role=switch], [role=checkbox], [tabindex]'
+  const MAX_STATES = 24
   const statesOf = (el, tag) => {
+    // Only what a person points at or tabs to: hover rules on everything else are page chrome.
+    if (states.length >= MAX_STATES || !(el.matches(INTERACTIVE) || getComputedStyle(el).cursor === 'pointer')) return
+    const found = { hover: {}, focus: {} }
+    const now = getComputedStyle(el)
     for (const r of stateRules) {
-      for (const sel of r.selectorText.split(',')) {
-        const m = sel.match(/:(hover|focus-visible|focus)\b/)
-        if (!m) continue
+      for (const sel of splitList(fullSel.get(r))) {
+        const all = [...sel.matchAll(/:(hover|focus-visible|focus)\b/g)]
+        const last = all[all.length - 1]
+        if (!last) continue
+        // The state must be on the element itself (not `.group:hover .child`, not inside :not()).
+        const rest = sel.slice(last.index + last[0].length)
+        if (/^[^(]*[\s>+~]/.test(rest.replace(/\([^)]*\)/g, '')) || /:not\([^)]*$/.test(sel.slice(0, last.index)))
+          continue
         const plain = sel.replace(/:(hover|focus-visible|focus)\b/g, '').trim() || '*'
         let ok = false
         try {
-          ok =
-            el.matches(plain) &&
-            !/\s/.test(
-              sel
-                .slice(sel.indexOf(m[0]))
-                .trim()
-                .replace(/^:[\w-]+/, ''),
-            )
+          ok = el.matches(plain)
         } catch {}
         if (!ok) continue
-        const styles = {}
+        const bucket = found[last[1] === 'hover' ? 'hover' : 'focus']
         for (const p of r.style) {
           let v = r.style.getPropertyValue(p)
           if (!v || p.startsWith('--')) continue
@@ -331,11 +439,13 @@
             v = getComputedStyle(t).getPropertyValue(p)
             t.remove()
           }
-          if (v) styles[p] = v
+          if (v && v !== now.getPropertyValue(p)) bucket[p] = v
         }
-        if (Object.keys(styles).length)
-          states.push({ state: m[1] === 'hover' ? 'hover' : 'focus', name: nameOf(el, tag), styles })
       }
+    }
+    for (const state of ['hover', 'focus']) {
+      if (Object.keys(found[state]).length && states.length < MAX_STATES)
+        states.push({ state, name: nameOf(el, tag), styles: found[state] })
     }
   }
 
@@ -363,6 +473,78 @@
       im.src = src
     })
 
+  /** Values in the forms the canvas reads: no transparent shadow layers, flex keywords, and a
+   * generic family after web fonts the canvas may not have. */
+  function clean(p, v) {
+    if (p === 'box-shadow') {
+      const layers = v.split(/,(?![^(]*\))/).map((l) => l.trim())
+      const kept = layers.filter((l) => !/^rgba\(0, 0, 0, 0\)|^transparent/.test(l))
+      return kept.length ? kept.join(', ') : ''
+    }
+    if (p === 'justify-content' || p === 'align-items' || p === 'align-self' || p === 'align-content') {
+      return v.replace(/flow-end/, 'flex-end').replace(/flow-start/, 'flex-start')
+    }
+    if (p === 'font-family') return fontStack(v)
+    return v
+  }
+  // next/font and friends rename families (calSans, GeistMono): back to the names fonts carry.
+  const KNOWN = [
+    'Inter',
+    'Geist',
+    'Manrope',
+    'DM Sans',
+    'Plus Jakarta Sans',
+    'Instrument Sans',
+    'Onest',
+    'Hedvig Letters Sans',
+    'Cal Sans',
+    'Space Grotesk',
+    'Bricolage Grotesque',
+    'Fraunces',
+    'Newsreader',
+    'Instrument Serif',
+    'Hedvig Letters Serif',
+    'Halant',
+    'Geist Mono',
+    'JetBrains Mono',
+    'IBM Plex Mono',
+    'IBM Plex Sans',
+    'Roboto',
+    'Roboto Mono',
+    'Fira Code',
+    'Satoshi',
+    'General Sans',
+  ]
+  const squash = (s) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .replace(/variable$/, '')
+  const known = new Map(KNOWN.map((k) => [squash(k), k]))
+  const fontNotes = new Set()
+  function fontStack(v) {
+    const parts = v.split(',').map((x) => x.trim().replace(/^["']|["']$/g, ''))
+    const out = []
+    for (const f of parts) {
+      if (/fallback$/i.test(f) || /^__/.test(f)) continue
+      const k = known.get(squash(f))
+      const name = k ?? f
+      if (
+        !k &&
+        !/^(serif|sans-serif|monospace|system-ui|ui-sans-serif|ui-serif|ui-monospace|cursive|-apple-system|BlinkMacSystemFont|Segoe UI|Helvetica|Arial|Times New Roman|Menlo|Consolas|SFMono-Regular|Apple Color Emoji|Segoe UI Emoji|Segoe UI Symbol|Noto Color Emoji)$/i.test(
+          f,
+        ) &&
+        out.length === 0
+      )
+        fontNotes.add(f)
+      if (!out.includes(name)) out.push(name)
+    }
+    const mono = out.some((f) => /mono|code|consol|menlo/i.test(f))
+    if (!out.some((f) => /^(serif|sans-serif|monospace|system-ui|ui-sans-serif|ui-monospace)$/i.test(f)))
+      out.push(mono ? 'monospace' : 'sans-serif')
+    return out.map((f) => (/\s/.test(f) && !/^[\w-]+$/.test(f) ? `"${f}"` : f)).join(', ')
+  }
+
   function decls(el, cs, parentCs, isRoot, d) {
     const out = []
     const positioned = cs.position !== 'static'
@@ -384,13 +566,23 @@
         if (!isRoot && !CONTROLS.has(el.tagName) && parentCs && parentCs.getPropertyValue(p) === v) continue
         if (isRoot && v === d[p] && !['font-family', 'color', 'font-size'].includes(p)) continue
       } else if (v === d[p]) continue
-      if (p.startsWith('border-') && p.endsWith('-color')) {
-        if (cs.getPropertyValue(`border-${p.split('-')[1]}-style`) === 'none') continue
+      // A border side counts only when it is drawn: Tailwind's preflight makes every border
+      // `0 solid`, and a style without its width would draw the 3 px default.
+      const side = /^border-(top|right|bottom|left)-(style|color)$/.exec(p)
+      if (side) {
+        const sw = parseFloat(cs.getPropertyValue(`border-${side[1]}-width`))
+        if (!(sw > 0) || cs.getPropertyValue(`border-${side[1]}-style`) === 'none') continue
       }
+      if (
+        /^border-(top|right|bottom|left)-width$/.test(p) &&
+        cs.getPropertyValue(p.replace('width', 'style')) === 'none'
+      )
+        continue
+      if (p.startsWith('outline-') && !(parseFloat(cs.outlineWidth) > 0)) continue
       if (p === 'background-image' && v.includes('url(')) continue
-      out.push([p, v])
+      out.push([p, clean(p, v)])
     }
-    return out
+    return out.filter(([, v]) => v !== '')
   }
 
   function sizeOf(el, cs, isRoot) {
@@ -405,14 +597,27 @@
     const out = []
     if (isRoot) {
       out.push(['position', 'relative'], ['width', `${round(r.width)}px`])
-    } else if (!inline && (REPLACED.has(tag) || empty || (pr && r.width < inner - 1) || cs.position === 'absolute')) {
+    } else if (
+      !inline &&
+      (REPLACED.has(tag) ||
+        empty ||
+        (pr && r.width < inner - 1) ||
+        cs.position === 'absolute' ||
+        // A flex row's children do not stretch across it: one that fills the row says so.
+        (pcs && pcs.display.endsWith('flex') && !pcs.flexDirection.startsWith('column') && cs.flexGrow === '0'))
+    ) {
       out.push(['width', `${round(r.width)}px`])
     }
-    if (!inline && !isRoot && (REPLACED.has(tag) || empty || cs.position === 'absolute'))
+    // A box whose children are all positioned (a chart's sized wrapper) or that keeps its height
+    // by aspect-ratio would collapse on the canvas: it keeps its drawn height.
+    const flowKids = [...el.children].filter((k) => !['absolute', 'fixed'].includes(getComputedStyle(k).position))
+    const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
+    const collapses = !hasText && flowKids.length === 0 && el.children.length > 0
+    const ratio = cs.aspectRatio && cs.aspectRatio !== 'auto'
+    if (!inline && !isRoot && (REPLACED.has(tag) || empty || cs.position === 'absolute' || collapses || ratio))
       out.push(['height', `${round(r.height)}px`])
-    // Sizes are border boxes.
-    if (out.some(([k]) => k === 'width' || k === 'height') && cs.boxSizing !== 'border-box')
-      out.push(['box-sizing', 'border-box'])
+    // Sizes are border boxes, and the canvas starts every layer at content-box: always say so.
+    if (out.some(([k]) => k === 'width' || k === 'height')) out.push(['box-sizing', 'border-box'])
     return out
   }
 
@@ -432,6 +637,7 @@
     if (cs.position === 'absolute' || (!text && w > 0)) {
       if (w > 0) list.push(['width', `${round(w)}px`])
       if (h > 0) list.push(['height', `${round(h)}px`])
+      if ((w > 0 || h > 0) && cs.boxSizing === 'border-box') list.push(['box-sizing', 'border-box'])
     }
     if (cs.display === 'inline' && (w > 0 || h > 0) && !text) list.push(['display', 'inline-block'])
     pseudoCount++
@@ -522,6 +728,7 @@
         }
         if (p === 'font-family' && tag !== 'text' && tag !== 'tspan' && i > 0) continue
         if (p.startsWith('font-') && !['text', 'tspan', 'svg', 'g'].includes(tag)) continue
+        if (p === 'font-family') out = fontStack(v)
         t.setAttribute(p, out)
       }
       // Animation on SVG parts (a drawing line, a pulsing dot) stays.
@@ -552,6 +759,22 @@
       u.remove()
       notes.add('An SVG <use> pointing outside the drawing was left out')
     }
+    // A short label in HTML inside the drawing (an emoji badge, a value) becomes SVG text: the
+    // canvas never embeds HTML in an SVG.
+    for (const fo of c.querySelectorAll('foreignObject')) {
+      const text = fo.textContent.trim()
+      if (!text || text.length > 24 || fo.querySelector('img, svg, video, canvas, input')) continue
+      const fw = parseFloat(fo.getAttribute('width')) || 0
+      const fh = parseFloat(fo.getAttribute('height')) || 0
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+      t.setAttribute('x', String(round((parseFloat(fo.getAttribute('x')) || 0) + fw / 2)))
+      t.setAttribute('y', String(round((parseFloat(fo.getAttribute('y')) || 0) + fh / 2)))
+      t.setAttribute('text-anchor', 'middle')
+      t.setAttribute('dominant-baseline', 'central')
+      t.setAttribute('font-size', `${round(Math.max(8, Math.min(fh * 0.7, 16)))}px`)
+      t.textContent = text
+      fo.replaceWith(t)
+    }
     c.setAttribute('width', String(round(r.width)))
     c.setAttribute('height', String(round(r.height)))
     if (!c.getAttribute('viewBox') && r.width && r.height)
@@ -560,6 +783,33 @@
     const ownStyle = []
     if (cs0.display === 'block') ownStyle.push('display: block')
     if (cs0.overflow === 'visible') ownStyle.push('overflow: visible')
+    // How the drawing sits in its parent: a ring stacked under its label in one grid cell, a
+    // drawing pinned by position.
+    const AT_DEFAULT = {
+      position: 'static',
+      'grid-column': 'auto',
+      'grid-row': 'auto',
+      'align-self': 'auto',
+      'justify-self': 'auto',
+      'flex-grow': '0',
+      'flex-shrink': '1',
+      'z-index': 'auto',
+      opacity: '1',
+    }
+    for (const [p, dv] of Object.entries(AT_DEFAULT)) {
+      const v = cs0.getPropertyValue(p)
+      if (v && v !== dv && !(p === 'grid-column' && v === 'auto / auto') && !(p === 'grid-row' && v === 'auto / auto'))
+        ownStyle.push(`${p}: ${v}`)
+    }
+    if (cs0.position !== 'static')
+      for (const p of ['top', 'right', 'bottom', 'left']) {
+        const v = cs0.getPropertyValue(p)
+        if (v !== 'auto') ownStyle.push(`${p}: ${v}`)
+      }
+    for (const p of ['margin-top', 'margin-right', 'margin-bottom', 'margin-left']) {
+      const v = cs0.getPropertyValue(p)
+      if (v !== '0px') ownStyle.push(`${p}: ${v}`)
+    }
     if (ownStyle.length) c.setAttribute('style', ownStyle.join('; '))
     return c.outerHTML.replace(/currentColor/g, tokenOf(color))
   }
@@ -568,6 +818,11 @@
     if (SKIP.has(el.tagName)) return ''
     const cs = getComputedStyle(el)
     if (cs.display === 'none' || (cs.visibility === 'hidden' && !isRoot)) return ''
+    // Visually hidden helpers (a native <select>'s twin, skip links): never seen, never kept.
+    if (!isRoot) {
+      const hr = el.getBoundingClientRect()
+      if (cs.position === 'fixed' || (hr.width <= 1 && hr.height <= 1 && !el.querySelector('svg, img'))) return ''
+    }
     if (++count > 2500) {
       notes.add('Stopped after 2500 elements')
       return ''
@@ -616,8 +871,7 @@
     const d = base(tag)
     const list = [...decls(el, cs, parentCs, isRoot, d), ...sizeOf(el, cs, isRoot)]
     const attrs = []
-    for (const a of el.attributes)
-      if (KEEP_ATTRS.has(a.name) || a.name.startsWith('aria-')) attrs.push([a.name, a.value])
+    for (const a of el.attributes) if (KEEP_ATTRS.has(a.name)) attrs.push([a.name, a.value])
     if (named.has(el)) attrs.push(['data-b-name', named.get(el)])
     if (tag === 'img') {
       const r = el.getBoundingClientRect()
@@ -636,10 +890,34 @@
       else notes.add('A background image could not be copied')
     }
     const style = list.map(([k, v]) => `${k}: ${v}`).join('; ')
-    const outTag = tag === 'a' ? 'span' : tag
+    // Links and custom elements (an animated number) have no canvas layer of their own.
+    const outTag = tag === 'a' ? 'span' : tag.includes('-') ? (cs.display.startsWith('inline') ? 'span' : 'div') : tag
     const head = `<${outTag}${attrs.map(([k, v]) => ` ${k}="${attr(v)}"`).join('')}${style ? ` style="${attr(style)}"` : ''}>`
     if (['img', 'br', 'hr', 'input'].includes(tag)) return head
     let inner = pseudo(el, '::before', cs)
+    // A custom element that draws into its shadow root (an animated number): its text as shown.
+    if (el.shadowRoot && !el.childElementCount && !el.textContent.trim()) {
+      // Only the characters drawn inside the box: rolling digits keep the others stacked out of
+      // view, and the shadow's <style> is text too.
+      const box = el.getBoundingClientRect()
+      let seen = ''
+      const tw = document.createTreeWalker(el.shadowRoot, NodeFilter.SHOW_TEXT)
+      const range = document.createRange()
+      for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+        if (n.parentElement?.closest('style') || !n.textContent.trim()) continue
+        range.selectNodeContents(n)
+        for (const rc of range.getClientRects()) {
+          const cy = rc.top + rc.height / 2
+          const cx = rc.left + rc.width / 2
+          if (cy > box.top && cy < box.bottom && cx > box.left - 2 && cx < box.right + 2) {
+            seen += n.textContent
+            break
+          }
+        }
+      }
+      const shown = el.getAttribute('aria-label') || seen.replace(/\s+/g, ' ').trim()
+      if (shown && shown.length <= 60) inner += esc(shown)
+    }
     for (const n of el.childNodes) {
       if (n.nodeType === 3) inner += esc(n.textContent)
       else if (n.nodeType === 1) inner += await walk(n, cs, false)
@@ -661,6 +939,10 @@
   let body = await walk(root, null, true)
   sandbox.remove()
   if (keyframes.size) body = `<style>${[...keyframes.values()].join('\n')}</style>${body}`
+  if (fontNotes.size)
+    notes.add(
+      `Uses fonts the canvas may not have: ${[...fontNotes].join(', ')}. Install an open-licence copy to the library (kind font), or swap in a bundled family`,
+    )
   out({
     html: body,
     x: r.left,

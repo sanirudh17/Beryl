@@ -90,7 +90,7 @@ pub fn triggers_from(name: &str, description: &str) -> Vec<String> {
             let start = from + i + lead.len();
             let end = lower[start..].find(['.', '\n']).map_or(lower.len(), |e| start + e);
             for part in lower[start..end].split([',', ';']).flat_map(|p| p.split(" or ")) {
-                let words: Vec<&str> = part.split_whitespace().filter(|w| !matches!(*w, "the" | "a" | "an" | "user" | "wants" | "asks" | "to" | "someone" | "describes" | "when" | "you")).collect();
+                let words: Vec<&str> = part.split_whitespace().filter(|w| !matches!(*w, "the" | "a" | "an" | "user" | "wants" | "asks" | "asked" | "is" | "to" | "someone" | "describes" | "when" | "you")).collect();
                 if !words.is_empty() && words.len() <= 4 {
                     add(&words.join(" "));
                 }
@@ -295,7 +295,8 @@ fn split_svg(svg: &str) -> Option<(String, Vec<(String, String)>, String)> {
         let (k, v) = (c[1].to_owned(), c[2].to_owned());
         match k.as_str() {
             "viewBox" | "viewbox" => vb = v,
-            "width" | "height" | "class" | "xmlns" | "id" | "style" | "xmlns:xlink" | "version" => {}
+            "width" | "height" | "class" | "id" | "style" | "version" => {}
+            _ if k.contains("xmlns") || k.starts_with(':') => {}
             _ => attrs.push((k, v)),
         }
     }
@@ -897,11 +898,11 @@ mod tests {
         let l = std::sync::Arc::new(Library::at(d.path().join("library")));
         crate::library::set_global(l.clone());
         let p = PatternIn { name: "Area chart".into(), html: "<div style=\"width:200px;height:100px;background:#111\">chart</div>".into(), dark_html: Some("<div style=\"background:#000\">chart</div>".into()), width: 200.0, height: 100.0, tags: vec!["chart".into()], ..PatternIn::default() };
-        install(&l, None, Req { name: Some("Bklit charts".into()), license: Some("MIT".into()), patterns: vec![p], ..Req::new(Kind::Kit, "https://bklit.com") }).unwrap();
-        let got = crate::mcp::kits::get_pattern("bklit-charts/area-chart", Some("dark")).unwrap();
+        install(&l, None, Req { name: Some("Acme charts".into()), license: Some("MIT".into()), patterns: vec![p], ..Req::new(Kind::Kit, "https://acme.dev") }).unwrap();
+        let got = crate::mcp::kits::get_pattern("acme-charts/area-chart", Some("dark")).unwrap();
         assert_eq!((got.theme.as_str(), got.html.contains("#000")), ("dark", true));
-        assert!(crate::mcp::kits::get_pattern("bklit area chart", None).unwrap().id == "bklit-charts/area-chart");
-        assert!(crate::mcp::kits::all_kits().iter().any(|k| k.id == "bklit-charts" && k.category == "library"));
+        assert!(crate::mcp::kits::get_pattern("acme area chart", None).unwrap().id == "acme-charts/area-chart");
+        assert!(crate::mcp::kits::all_kits().iter().any(|k| k.id == "acme-charts" && k.category == "library"));
         let svgs: Vec<(String, Vec<u8>)> = (0..6).map(|i| (format!("svg/spark-{i}.svg"), format!(r#"<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="{}"/></svg>"#, i + 1).into_bytes())).collect();
         let files: Vec<(&str, &[u8])> = svgs.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
         install(&l, Some(&tree("https://github.com/acme/sparks", &files)), Req { name: Some("Sparks".into()), paths: vec!["svg".into()], ..Req::new(Kind::Icons, "https://github.com/acme/sparks") }).unwrap();
