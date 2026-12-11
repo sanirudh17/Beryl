@@ -509,7 +509,9 @@ pub fn run() {
                 Some(d) => d.clone(),
                 None => app.path().app_config_dir().unwrap_or_else(|_| dir.clone()),
             };
-            app.manage(Arc::new(library::Library::at(config_dir.join("library"))));
+            let library = Arc::new(library::Library::at(config_dir.join("library")));
+            library::set_global(library.clone());
+            app.manage(library);
             app.manage(Arc::new(mcp::Mcp::new(config_dir)));
             let manager = Arc::new(harness::AgentManager::new());
             manager.set_limit(state.settings.lock().unwrap_or_else(|e| e.into_inner()).agent_limit);

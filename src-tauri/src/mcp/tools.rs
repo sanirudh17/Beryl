@@ -199,7 +199,7 @@ fn defs() -> Vec<Def> {
           "Place an asset from search_assets on the canvas: a pattern (into a frame, or as a new frame), a component instance, an icon or logo (as SVG), a background (on a frame), a material (on layers), or a photo URL (imported first, asks the user).",
           schema(json!({"id": s("An id from search_assets (pattern:…, component:…, icon:…, logo:…, background:…, material:…) or an image URL"), "frame": s("Frame to put it in (patterns, backgrounds)"), "parent": s("Layer to put it in (default: the frame)"), "ids": json!({"type": "array", "items": {"type": "string"}, "description": "Layers to give a material"}), "theme": s("light (default) or dark, for patterns"), "size": n("Icon or logo size in px (default 24)"), "x": n("Canvas x for a new frame"), "y": n("Canvas y for a new frame"), "values": json!({"type": "object", "description": "Component property values"}), "verdict": s("One-line review verdict after your last screenshot")}), &["id"], true)),
         d("search_icons", "assets", false, true,
-          "Bundled icons (Lucide, Tabler, Phosphor; 9,500+) by name or meaning, as SVG ready for write_html. Pass online: true or an Iconify prefix (e.g. material-symbols) for online lookup. Keep one set per design.",
+          "Bundled icons (Lucide, Tabler, Phosphor; 9,500+) and sets in the user's library, by name or meaning, as SVG ready for write_html. Pass online: true or an Iconify prefix (e.g. material-symbols) for online lookup. Keep one set per design.",
           schema(json!({"query": s("What the icon shows, e.g. \"shopping cart\""), "set": s("lucide, tabler, phosphor, or an Iconify prefix such as material-symbols"), "online": json!({"type": "boolean", "description": "Search Iconify online (requires Online asset search)"}), "limit": n("Max results (default 12)"), "size": n("Pixels (default 24)"), "stroke": n("Stroke width for line sets")}), &[], false)),
         d("search_logos", "assets", false, true,
           "Brand logos (Simple Icons 3,400+ offline, or svgl with online: true) as SVG. For referring to a brand (integrations, sign-in), never as the product's own mark.",
@@ -936,6 +936,13 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
     match name {
         "canvas_guide" => {
             let t = opt(a, "topic");
+            if let Some(name) = t.as_deref().map(|n| n.trim().to_ascii_lowercase()).filter(|n| n.starts_with("lib/")) {
+                let lib = crate::library::Library::of(&ctx.app);
+                return crate::library::install::topic_text(&lib, &name).map(Out::Text).ok_or_else(|| {
+                    let have: Vec<String> = skills::library_skills().into_iter().map(|k| k.topic).collect();
+                    if have.is_empty() { format!("no {name}: the library has no skills or references yet (canvas_guide('library') says how to install them)") } else { format!("no {name}; the library has: {}", have.join(", ")) }
+                });
+            }
             let text = guide::topic(t.as_deref())?;
             // The default topic is the one an agent reads first in a thread: it ends with the skill index.
             let first = t.as_deref().is_none_or(|t| t.trim().is_empty() || t.trim().eq_ignore_ascii_case("workflow"));
@@ -947,10 +954,14 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 return Err("pass task: a sentence saying what you are about to design".into());
             }
             let limit = num(a, "limit").map_or(3, |v| v as usize);
-            let picks: Vec<Value> = skills::pick(&task, limit)
+            let lib = skills::library_skills();
+            // The user's own installed skills come first when they clearly fit (at most two).
+            let mut picks: Vec<Value> = skills::pick_library(&task, &lib)
                 .into_iter()
-                .map(|(s, why)| json!({"topic": s.topic, "name": s.name, "why": why}))
+                .take(2)
+                .map(|(_, s, why)| json!({"topic": s.topic, "name": s.name, "why": why, "library": true}))
                 .collect();
+            picks.extend(skills::pick(&task, limit).into_iter().map(|(s, why)| json!({"topic": s.topic, "name": s.name, "why": why})));
             Ok(Out::Json(json!({"skills": picks, "next": "Read each with canvas_guide(topic) before the first write."})))
         }
 
@@ -1483,7 +1494,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let q = opt(a, "query").unwrap_or_default();
             let set = opt(a, "set");
             let online = a.get("online").and_then(Value::as_bool).unwrap_or(false)
-                || set.as_deref().is_some_and(|s| !matches!(s.to_ascii_lowercase().as_str(), "lucide" | "tabler" | "phosphor"));
+                || set.as_deref().is_some_and(|s| !icons::is_local_set(s));
             if online && !q.is_empty() {
                 if !ctx.online_assets() {
                     return Err("Online asset search is turned off in Settings. Use bundled sets (lucide, tabler, phosphor) or enable Online asset search.".into());
@@ -2603,13 +2614,26 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         "list_tastes" => {
             let (project, _) = ctx.target(a)?;
             let list = ws.with(&project, |p| Ok(p.tastes()))?;
-            Ok(Out::Json(json!({"tastes": list.iter().map(|t| json!({"id": t.id, "name": t.name, "source": t.source, "active": t.active, "board": t.board, "feels": t.feels})).collect::<Vec<_>>()})))
+            let mut out: Vec<Value> = list.iter().map(|t| json!({"id": t.id, "name": t.name, "source": t.source, "active": t.active, "board": t.board, "feels": t.feels})).collect();
+            let lib = crate::library::Library::of(&ctx.app);
+            for it in lib.of_kind(crate::library::Kind::Style) {
+                if !list.iter().any(|t| t.name.eq_ignore_ascii_case(&it.name)) {
+                    out.push(json!({"id": it.id, "name": it.name, "source": it.source, "library": true, "feels": it.summary, "use": "apply_taste copies it into this project"}));
+                }
+            }
+            Ok(Out::Json(json!({"tastes": out})))
         }
 
         "get_taste" => {
             let (project, _) = ctx.target(a)?;
             let id = req(a, "id")?;
-            let t = ws.with(&project, |p| Ok(p.taste(&id)))?.ok_or_else(|| format!("no taste {id}"))?;
+            let t = match ws.with(&project, |p| Ok(p.taste(&id)))? {
+                Some(t) => t,
+                None => {
+                    let lib = crate::library::Library::of(&ctx.app);
+                    lib.find(&id).filter(|i| i.kind == crate::library::Kind::Style).and_then(|i| crate::library::install::style_taste(&lib, &i)).ok_or_else(|| format!("no taste {id}"))?
+                }
+            };
             Ok(Out::Json(json!({"id": t.id, "name": t.name, "slug": t.slug(), "active": t.active, "taste": beryl_core::taste::context_lines(&t).join("\n"), "values": t.values, "rules": t.rules, "typeScale": t.type_scale, "notes": t.notes})))
         }
 
@@ -2647,7 +2671,27 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "apply_taste" => {
             let (project, page) = ctx.target(a)?;
-            let id = a.get("id").and_then(Value::as_str).map(str::to_owned);
+            let mut id = a.get("id").and_then(Value::as_str).map(str::to_owned);
+            // A style from the library is copied into the project the first time it is used.
+            if let Some(key) = id.clone() {
+                if ws.with(&project, |p| Ok(p.taste(&key)))?.is_none() {
+                    let lib = crate::library::Library::of(&ctx.app);
+                    if let Some(item) = lib.find(&key).filter(|i| i.kind == crate::library::Kind::Style) {
+                        let mut t = crate::library::install::style_taste(&lib, &item).ok_or("that library style's file is missing; reinstall it")?;
+                        let existing = ws.with(&project, |p| Ok(p.taste(&t.name)))?;
+                        let put = match existing {
+                            Some(e) => e,
+                            None => {
+                                t.id = String::new();
+                                t.active = false;
+                                ws.with(&project, |p| p.put_taste(t, &origin))?
+                            }
+                        };
+                        crate::design::changed(&ctx.app, &project, "tastes");
+                        id = Some(put.id);
+                    }
+                }
+            }
             match a.get("scope") {
                 Some(Value::Array(ids)) => {
                     let frames: Vec<String> = ids.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();

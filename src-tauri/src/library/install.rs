@@ -829,6 +829,33 @@ mod tests {
         assert_eq!((t.value("ground"), t.value("ink"), t.value("accent"), t.value("accent-ink")), (Some("#fff"), Some("#111"), Some("#2563eb"), Some("#fff")));
     }
 
+    /// The only test that sets the process-wide library: kits, icons and the skill index read it.
+    #[test]
+    fn the_global_library_reaches_kits_icons_and_skills() {
+        let d = tempfile::tempdir().unwrap();
+        let l = std::sync::Arc::new(Library::at(d.path().join("library")));
+        crate::library::set_global(l.clone());
+        let p = PatternIn { name: "Area chart".into(), html: "<div style=\"width:200px;height:100px;background:#111\">chart</div>".into(), dark_html: Some("<div style=\"background:#000\">chart</div>".into()), width: 200.0, height: 100.0, tags: vec!["chart".into()], ..PatternIn::default() };
+        install(&l, None, Req { name: Some("Bklit charts".into()), license: Some("MIT".into()), patterns: vec![p], ..Req::new(Kind::Kit, "https://bklit.com") }).unwrap();
+        let got = crate::mcp::kits::get_pattern("bklit-charts/area-chart", Some("dark")).unwrap();
+        assert_eq!((got.theme.as_str(), got.html.contains("#000")), ("dark", true));
+        assert!(crate::mcp::kits::get_pattern("bklit area chart", None).unwrap().id == "bklit-charts/area-chart");
+        assert!(crate::mcp::kits::all_kits().iter().any(|k| k.id == "bklit-charts" && k.category == "library"));
+        let svgs: Vec<(String, Vec<u8>)> = (0..6).map(|i| (format!("svg/spark-{i}.svg"), format!(r#"<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="{}"/></svg>"#, i + 1).into_bytes())).collect();
+        let files: Vec<(&str, &[u8])> = svgs.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
+        install(&l, Some(&tree("https://github.com/acme/sparks", &files)), Req { name: Some("Sparks".into()), paths: vec!["svg".into()], ..Req::new(Kind::Icons, "https://github.com/acme/sparks") }).unwrap();
+        assert!(crate::mcp::icons::is_local_set("sparks"));
+        let hits = crate::mcp::icons::search_icons("spark", Some("sparks"), 3, 24, None);
+        assert_eq!(hits["results"].as_array().unwrap().len(), 3, "{hits}");
+        assert!(crate::mcp::icons::search_icons("spark", Some("nope"), 3, 24, None)["note"].as_str().unwrap().contains("sparks"));
+        install(&l, None, Req { text: Some("---
+name: Chart Motion
+description: Use when \"bars grow\" on load.
+---
+Grow from the baseline in 600ms.".into()), ..Req::new(Kind::Skill, "pasted") }).unwrap();
+        assert!(crate::mcp::skills::index().contains("`lib/chart-motion`"));
+    }
+
     #[test]
     fn triggers_come_from_the_description() {
         let t = triggers_from("bklit-ui-design", "Turns chart requests into props. Use when someone describes how a chart should look, e.g. \"diagonal pattern background\", \"squircle bars\".");

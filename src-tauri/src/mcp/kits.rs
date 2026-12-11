@@ -62,7 +62,7 @@ struct PatternDef {
     dark_html: &'static str,
 }
 
-pub fn all_kits() -> Vec<DesignKit> {
+fn bundled_kits() -> Vec<DesignKit> {
     vec![
         DesignKit {
             id: "keyline-frost".into(),
@@ -405,7 +405,7 @@ fn patterns() -> impl Iterator<Item = &'static PatternDef> {
     PATTERNS.iter().chain(effects::EFFECTS.iter())
 }
 
-pub fn all_pattern_metas() -> Vec<DesignPatternMeta> {
+fn bundled_pattern_metas() -> Vec<DesignPatternMeta> {
     patterns()
         .map(|p| DesignPatternMeta {
             id: p.id.into(),
@@ -418,6 +418,86 @@ pub fn all_pattern_metas() -> Vec<DesignPatternMeta> {
             tags: p.tags.iter().map(|t| (*t).into()).collect(),
         })
         .collect()
+}
+
+/// A pattern installed in the library (D-200): its listing and where its HTML lives.
+struct LibPattern {
+    meta: DesignPatternMeta,
+    light: std::path::PathBuf,
+    dark: Option<std::path::PathBuf>,
+}
+
+/// The library's kits, read from each kit's `kit.json`.
+fn library_kits() -> Vec<(DesignKit, Vec<LibPattern>)> {
+    use crate::library::Kind;
+    let Some(lib) = crate::library::global() else { return Vec::new() };
+    lib.of_kind(Kind::Kit)
+        .into_iter()
+        .filter_map(|it| {
+            let dir = lib.dir(Kind::Kit).join(&it.slug);
+            let v: Value = serde_json::from_slice(&std::fs::read(dir.join("kit.json")).ok()?).ok()?;
+            let pats: Vec<LibPattern> = v["patterns"]
+                .as_array()?
+                .iter()
+                .filter_map(|p| {
+                    let id = p["id"].as_str()?.to_owned();
+                    let ps = id.rsplit('/').next()?.to_owned();
+                    let light = dir.join(format!("{ps}.light.html"));
+                    let dark = p["dark"].as_bool().unwrap_or(false).then(|| dir.join(format!("{ps}.dark.html")));
+                    let tags = p["tags"].as_array().map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+                    let meta = DesignPatternMeta {
+                        id,
+                        kit_id: it.slug.clone(),
+                        name: p["name"].as_str().unwrap_or(&ps).to_owned(),
+                        category: "library".into(),
+                        summary: format!("{} (from {})", p["summary"].as_str().unwrap_or_default(), p["source"].as_str().unwrap_or(&it.source)),
+                        default_width: p["width"].as_f64().unwrap_or(640.0),
+                        default_height: p["height"].as_f64().unwrap_or(400.0),
+                        tags,
+                    };
+                    Some(LibPattern { meta, light, dark })
+                })
+                .collect();
+            let kit = DesignKit {
+                id: it.slug.clone(),
+                name: it.name.clone(),
+                category: "library".into(),
+                summary: it.summary.clone(),
+                inspiration: format!("{} ({}), installed in your library", it.source, it.license),
+                rules: vec![],
+                pattern_ids: pats.iter().map(|p| p.meta.id.clone()).collect(),
+            };
+            Some((kit, pats))
+        })
+        .collect()
+}
+
+/// Every kit: Beryl's own, then the library's.
+pub fn all_kits() -> Vec<DesignKit> {
+    let mut v = bundled_kits();
+    v.extend(library_kits().into_iter().map(|(k, _)| k));
+    v
+}
+
+/// Every pattern: Beryl's own, then the library's.
+pub fn all_pattern_metas() -> Vec<DesignPatternMeta> {
+    let mut v = bundled_pattern_metas();
+    v.extend(library_kits().into_iter().flat_map(|(_, ps)| ps.into_iter().map(|p| p.meta)));
+    v
+}
+
+fn library_payload(p: &LibPattern, dark: bool) -> Result<DesignPatternPayload, String> {
+    let path = if dark { p.dark.as_ref().unwrap_or(&p.light) } else { &p.light };
+    let html = std::fs::read_to_string(path).map_err(|e| format!("library pattern {}: {e}", p.meta.id))?;
+    Ok(DesignPatternPayload {
+        id: p.meta.id.clone(),
+        kit_id: p.meta.kit_id.clone(),
+        name: p.meta.name.clone(),
+        theme: if dark && p.dark.is_some() { "dark".into() } else { "light".into() },
+        default_width: p.meta.default_width,
+        default_height: p.meta.default_height,
+        html,
+    })
 }
 
 pub fn list_kits_json(category: Option<&str>) -> Value {
@@ -446,6 +526,10 @@ pub fn get_pattern(query_or_id: &str, theme: Option<&str>) -> Result<DesignPatte
         return Err("pass a pattern id or search query; list_design_kits shows all patterns".into());
     }
     let dark = theme.is_some_and(|t| t.trim().eq_ignore_ascii_case("dark"));
+    let lib: Vec<LibPattern> = library_kits().into_iter().flat_map(|(_, ps)| ps).collect();
+    if let Some(p) = lib.iter().find(|p| p.meta.id.eq_ignore_ascii_case(&q)) {
+        return library_payload(p, dark);
+    }
     let exact = patterns().find(|p| p.id.eq_ignore_ascii_case(&q));
     let found = exact.or_else(|| {
         let words: Vec<&str> = q.split_whitespace().collect();
@@ -458,6 +542,17 @@ pub fn get_pattern(query_or_id: &str, theme: Option<&str>) -> Result<DesignPatte
             .max_by_key(|(score, _)| *score)
             .map(|(_, p)| p)
     });
+    // A library pattern that matches more words than the best bundled one wins.
+    if exact.is_none() {
+        let words: Vec<&str> = q.split_whitespace().collect();
+        let score = |hay: String| words.iter().filter(|w| hay.to_ascii_lowercase().contains(**w)).count();
+        let bundled = found.map_or(0, |p| score(format!("{} {} {} {} {}", p.id, p.kit_id, p.name, p.summary, p.tags.join(" "))));
+        if let Some((n, lp)) = lib.iter().map(|p| (score(format!("{} {} {} {} {}", p.meta.id, p.meta.kit_id, p.meta.name, p.meta.summary, p.meta.tags.join(" "))), p)).max_by_key(|(n, _)| *n) {
+            if n > bundled {
+                return library_payload(lp, dark);
+            }
+        }
+    }
     let Some(p) = found else {
         let ids: Vec<&str> = patterns().map(|p| p.id).collect();
         return Err(format!("no pattern matching \"{query_or_id}\"; available: {}", ids.join(", ")));

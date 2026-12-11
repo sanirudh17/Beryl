@@ -22,6 +22,7 @@ use tauri::{AppHandle, Manager};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Type)]
 #[serde(rename_all = "lowercase")]
+#[serde(rename = "LibraryKind")]
 pub enum Kind {
     Skill,
     Font,
@@ -66,6 +67,7 @@ impl Kind {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Type)]
 #[serde(rename_all = "camelCase")]
+#[serde(rename = "LibraryItem")]
 pub struct Item {
     /// `<kind>:<slug>`.
     pub id: String,
@@ -131,6 +133,18 @@ struct Manifest {
 pub struct Library {
     pub root: PathBuf,
     lock: Mutex<()>,
+}
+
+static GLOBAL: std::sync::OnceLock<Arc<Library>> = std::sync::OnceLock::new();
+
+/// Makes the app's library the one every reader sees (set once, in setup).
+pub fn set_global(lib: Arc<Library>) {
+    let _ = GLOBAL.set(lib);
+}
+
+/// The app's library, for code without an `AppHandle` (kits, icons, the skill index).
+pub fn global() -> Option<Arc<Library>> {
+    GLOBAL.get().cloned()
 }
 
 pub fn now_ms() -> f64 {

@@ -4,7 +4,9 @@
 //! Built by `scripts/build-icons.mjs` from Lucide (ISC), Tabler Icons (MIT), Phosphor (MIT) and
 //! Simple Icons (CC0; the logos are their owners' trademarks). See NOTICE.
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -45,6 +47,37 @@ fn logos() -> &'static Set {
 }
 
 /// Decompresses the sets ahead of the first search, off the request path.
+/// Icon sets installed in the library (D-200), read once per file version.
+fn library_sets() -> Vec<Arc<Set>> {
+    use crate::library::Kind;
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (u64, Arc<Set>)>>> = OnceLock::new();
+    let Some(lib) = crate::library::global() else { return Vec::new() };
+    let cache = CACHE.get_or_init(Default::default);
+    let mut out = Vec::new();
+    for it in lib.of_kind(Kind::Icons) {
+        let Some(path) = it.files.first().and_then(|f| lib.file(Kind::Icons, f)) else { continue };
+        let Ok(len) = std::fs::metadata(&path).map(|m| m.len()) else { continue };
+        let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((l, set)) = c.get(&path).filter(|(l, _)| *l == len) {
+            let _ = l;
+            out.push(set.clone());
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        let Some(set) = miniz_oxide::inflate::decompress_to_vec_zlib(&bytes).ok().and_then(|raw| serde_json::from_slice::<Set>(&raw).ok()) else { continue };
+        let set = Arc::new(set);
+        c.insert(path, (len, set.clone()));
+        out.push(set);
+    }
+    out
+}
+
+/// Whether `id` is a set searched on this machine: bundled or installed in the library.
+pub fn is_local_set(id: &str) -> bool {
+    let id = id.trim().to_ascii_lowercase();
+    icon_sets().iter().any(|s| s.id == id) || library_sets().iter().any(|s| s.id == id)
+}
+
 pub fn warm() {
     std::thread::spawn(|| {
         icon_sets();
@@ -97,12 +130,17 @@ fn svg(set: &Set, body: &str, size: u32, attrs: &Map<String, Value>) -> String {
 /// `search_icons`: the best matches across the bundled sets (or one set), as ready-to-insert SVG.
 pub fn search_icons(query: &str, set: Option<&str>, limit: usize, size: u32, stroke: Option<f64>) -> Value {
     let ws = words(query);
-    let sets = icon_sets();
+    let lib = library_sets();
+    let sets: Vec<&Set> = icon_sets().iter().chain(lib.iter().map(|s| s.as_ref())).collect();
+    if let Some(w) = set.filter(|w| !sets.iter().any(|s| s.id == *w)) {
+        let ids: Vec<&str> = sets.iter().map(|s| s.id.as_str()).collect();
+        return json!({ "count": 0, "results": [], "note": format!("no icon set {w}; sets: {}", ids.join(", ")) });
+    }
     if ws.is_empty() {
         return json!({ "sets": sets.iter().map(|s| json!({"id": s.id, "name": s.name, "icons": s.icons.len(), "license": s.license, "url": s.url})).collect::<Vec<_>>() });
     }
     let mut hits: Vec<(u32, &Set, &Vec<String>)> = Vec::new();
-    for s in sets.iter().filter(|s| set.is_none_or(|w| w == s.id)) {
+    for s in sets.iter().copied().filter(|s| set.is_none_or(|w| w == s.id)) {
         for i in &s.icons {
             let sc = score(&ws, &i[0], i.get(1).map_or("", String::as_str));
             if sc > 0 {

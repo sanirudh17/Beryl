@@ -12,13 +12,13 @@ mod asset_hub;
 mod design_data;
 pub mod assets;
 pub mod frame;
-mod guide;
-mod icons;
+pub(crate) mod guide;
+pub(crate) mod icons;
 pub mod kits;
 mod lint;
 pub mod mirror;
 pub mod shim;
-mod skills;
+pub(crate) mod skills;
 mod stream;
 mod tools;
 

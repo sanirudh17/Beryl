@@ -159,7 +159,75 @@ pub fn index() -> String {
     for k in SKILLS {
         s.push_str(&format!("- `{}`: {} — {}\n", k.topic, k.name, k.when));
     }
+    s.push_str(&library_index(&library_skills()));
     s
+}
+
+/// A skill or reference the user installed in the library (D-200).
+#[derive(Debug, Clone)]
+pub struct LibSkill {
+    pub topic: String,
+    pub name: String,
+    pub when: String,
+    pub triggers: Vec<String>,
+}
+
+/// The library's skills and references, as the picker sees them.
+pub fn library_skills() -> Vec<LibSkill> {
+    use crate::library::Kind;
+    let Some(lib) = crate::library::global() else { return Vec::new() };
+    lib.items()
+        .into_iter()
+        .filter(|i| matches!(i.kind, Kind::Skill | Kind::Reference))
+        .map(|i| LibSkill { topic: format!("lib/{}", i.slug), name: i.name, when: i.summary, triggers: i.triggers })
+        .collect()
+}
+
+fn library_index(lib: &[LibSkill]) -> String {
+    if lib.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from("\nYour library (installed by the user; `pick_skills` finds these too):\n\n");
+    for k in lib {
+        s.push_str(&format!("- `{}`: {} — {}\n", k.topic, k.name, k.when));
+    }
+    s
+}
+
+/// Library skills that fit a task, best first: a trigger phrase scores 3, a word of the name 2, a
+/// word of the summary 1. Only clear matches (3 or more) are returned.
+pub fn pick_library<'a>(task: &str, lib: &'a [LibSkill]) -> Vec<(i32, &'a LibSkill, String)> {
+    let t = task.to_lowercase();
+    let tw = words(&t);
+    let mut out: Vec<(i32, &LibSkill, String)> = lib
+        .iter()
+        .filter_map(|k| {
+            let mut score = 0;
+            let mut hits: Vec<String> = Vec::new();
+            for trig in &k.triggers {
+                if trig.len() >= 3 && has_phrase(&t, trig) {
+                    score += 3;
+                    hits.push(format!("\"{trig}\""));
+                }
+            }
+            let (name, when) = (k.name.to_lowercase().replace(['-', '_'], " "), k.when.to_lowercase());
+            for w in &tw {
+                if hits.iter().any(|h| h.contains(w.as_str())) {
+                    continue;
+                }
+                if has_phrase(&name, w) {
+                    score += 2;
+                    hits.push(w.clone());
+                } else if has_phrase(&when, w) {
+                    score += 1;
+                    hits.push(w.clone());
+                }
+            }
+            (score >= 3).then(|| (score, k, format!("from your library: {} — matched {}", k.when, hits.join(", "))))
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out
 }
 
 #[cfg(test)]
@@ -205,6 +273,20 @@ mod tests {
     fn words_match_on_boundaries() {
         assert!(!pick("tidy the audios list", 4).iter().any(|(s, _)| s.topic == "ios"));
         assert!(pick("an ios settings screen", 4).iter().any(|(s, _)| s.topic == "ios"));
+    }
+
+    #[test]
+    fn library_skills_are_picked_and_indexed() {
+        let lib = vec![
+            LibSkill { topic: "lib/acme-motion".into(), name: "acme-motion".into(), when: "Spring tuning for sheets".into(), triggers: vec!["spring physics".into()] },
+            LibSkill { topic: "lib/tidy".into(), name: "Tidy".into(), when: "An open design canvas".into(), triggers: vec!["tidy".into()] },
+        ];
+        let picks = pick_library("tune the spring physics of the sheet", &lib);
+        assert_eq!(picks.first().map(|p| p.1.topic.as_str()), Some("lib/acme-motion"));
+        assert!(pick_library("a pricing page", &lib).is_empty());
+        let idx = library_index(&lib);
+        assert!(idx.contains("Your library") && idx.contains("`lib/tidy`"));
+        assert!(library_index(&[]).is_empty());
     }
 
     #[test]
