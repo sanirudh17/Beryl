@@ -146,5 +146,9 @@ for (const [theme, material] of [
     await d.getByRole('textbox', { name: 'Paste to install' }).fill('github.com/ibelick/skills\nhttps://bklit.com')
     await page.waitForTimeout(400)
     await page.screenshot({ path: `docs/screens/${STEP}/library-${theme}-${material}.png` })
+    // The list itself: one compact row per item, by kind.
+    await d.getByText('Icon sets', { exact: false }).last().scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `docs/screens/${STEP}/library-list-${theme}-${material}.png` })
   })
 }

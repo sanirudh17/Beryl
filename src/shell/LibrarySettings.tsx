@@ -19,8 +19,8 @@ import { useAgents } from './agents'
 import { Section } from './SettingsDialog'
 
 const KINDS: { kind: LibraryKind; label: string; icon: IconType; empty: string }[] = [
-  { kind: 'skill', label: 'Skills', icon: I.sparkles, empty: 'skills' },
-  { kind: 'font', label: 'Fonts', icon: I.text, empty: 'fonts' },
+  { kind: 'skill', label: 'Skills', icon: I.skill, empty: 'skills' },
+  { kind: 'font', label: 'Fonts', icon: I.typeface, empty: 'fonts' },
   { kind: 'icons', label: 'Icon sets', icon: I.shapes, empty: 'icon sets' },
   { kind: 'kit', label: 'Kits', icon: I.component, empty: 'kits' },
   { kind: 'style', label: 'Styles', icon: I.paint, empty: 'styles' },
@@ -216,19 +216,16 @@ function ItemRow({ item, icon: Icon, onChanged }: { item: Item; icon: IconType; 
   }
 
   return (
-    <div className="lib-row px-3.5 py-2.5" data-kind={item.kind}>
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="lib-glyph grid size-8 shrink-0 place-items-center rounded-[9px] text-ink-2"
-          style={item.kind === 'font' && fontLoaded ? { fontFamily: `"${item.name}"` } : undefined}
-        >
-          {item.kind === 'font' ? <span className="text-[15px] leading-none">Aa</span> : <Icon size={15} />}
+    // As compact as the other settings rows: name, licence and source on one line, the summary on one.
+    <div className="lib-row px-3.5 py-2" data-kind={item.kind}>
+      <div className="flex items-center gap-2.5">
+        <span aria-hidden className="lib-glyph grid size-7 shrink-0 place-items-center rounded-[8px] text-ink-2">
+          <Icon size={14} />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
+          <div className="flex min-w-0 items-baseline gap-2">
             <span
-              className="truncate text-[12.5px] leading-[18px] font-medium text-ink"
+              className="max-w-[60%] shrink-0 truncate text-[12.5px] leading-[18px] font-medium text-ink"
               style={item.kind === 'font' && fontLoaded ? { fontFamily: `"${item.name}"` } : undefined}
             >
               {item.name}
@@ -236,14 +233,14 @@ function ItemRow({ item, icon: Icon, onChanged }: { item: Item; icon: IconType; 
             <span className="lib-licence shrink-0 rounded-[5px] px-1.5 font-mono text-[10.5px] leading-4 text-ink-3">
               {item.license || 'licence unknown'}
             </span>
-          </div>
-          {item.summary && <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-4 text-ink-3">{item.summary}</p>}
-          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-ink-3">
-            <span className="min-w-0 truncate font-mono" title={item.source}>
+            <span
+              className="min-w-0 truncate text-[11px] leading-4 text-ink-3"
+              title={`${item.source}${item.installed ? ` · ${day(item.updated ?? item.installed)}` : ''}`}
+            >
               {host(item.source)}
             </span>
-            {item.installed ? <span className="shrink-0">· {day(item.updated ?? item.installed)}</span> : null}
           </div>
+          {item.summary && <p className="truncate text-[11.5px] leading-4 text-ink-3">{item.summary}</p>}
           {error && <p className="mt-1 text-[11.5px] leading-4 text-danger">{error}</p>}
         </div>
         {confirm ? (
