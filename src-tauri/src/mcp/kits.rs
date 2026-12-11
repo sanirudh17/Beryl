@@ -564,11 +564,10 @@ pub fn get_pattern(query_or_id: &str, theme: Option<&str>) -> Result<DesignPatte
         let words: Vec<&str> = q.split_whitespace().collect();
         let score = |hay: String| words.iter().filter(|w| hay.to_ascii_lowercase().contains(**w)).count();
         let bundled = found.map_or(0, |p| score(format!("{} {} {} {} {}", p.id, p.kit_id, p.name, p.summary, p.tags.join(" "))));
-        if let Some((n, lp)) = lib.iter().map(|p| (score(format!("{} {} {} {} {}", p.meta.id, p.meta.kit_id, p.meta.name, p.meta.summary, p.meta.tags.join(" "))), p)).max_by_key(|(n, _)| *n) {
-            if n > bundled {
+        if let Some((n, lp)) = lib.iter().map(|p| (score(format!("{} {} {} {} {}", p.meta.id, p.meta.kit_id, p.meta.name, p.meta.summary, p.meta.tags.join(" "))), p)).max_by_key(|(n, _)| *n)
+            && n > bundled {
                 return library_payload(lp, dark);
             }
-        }
     }
     let Some(p) = found else {
         let ids: Vec<&str> = patterns().map(|p| p.id).collect();

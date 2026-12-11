@@ -604,7 +604,7 @@
         (pr && r.width < inner - 1) ||
         cs.position === 'absolute' ||
         // A flex row's children do not stretch across it: one that fills the row says so.
-        (pcs && pcs.display.endsWith('flex') && !pcs.flexDirection.startsWith('column') && cs.flexGrow === '0'))
+        (pcs?.display.endsWith('flex') && !pcs.flexDirection.startsWith('column') && cs.flexGrow === '0'))
     ) {
       out.push(['width', `${round(r.width)}px`])
     }

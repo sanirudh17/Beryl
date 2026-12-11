@@ -140,23 +140,21 @@ pub fn extract_links(text: &str) -> Vec<Source> {
                 continue;
             }
             let after_github = i > 0 && words[i - 1].to_ascii_lowercase().trim_end_matches(':').ends_with("github");
-            if after_github {
-                if let Some(s) = bare_repo(w) {
+            if after_github
+                && let Some(s) = bare_repo(w) {
                     push(s, &mut out);
                     found_link = true;
                 }
-            }
         }
         // A line that is just `owner/repo` (maybe numbered: "3. owner/repo") — unless the next
         // line is a link, which makes it that link's label ("4. shadcn/ui" above ui.shadcn.com).
         let labels_next = lines[li + 1..].iter().find(|l| !l.trim().is_empty()).is_some_and(|l| has_link(l));
         if !found_link && !labels_next {
             let core: Vec<&str> = words.iter().copied().filter(|w| !w.trim_end_matches(['.', ')']).chars().all(|c| c.is_ascii_digit()) && *w != "-" && *w != "*").collect();
-            if core.len() == 1 {
-                if let Some(s) = bare_repo(core[0]) {
+            if core.len() == 1
+                && let Some(s) = bare_repo(core[0]) {
                     push(s, &mut out);
                 }
-            }
         }
     }
     out
@@ -205,7 +203,7 @@ pub fn tree_from_zip(bytes: &[u8], sub: Option<&str>) -> Result<Tree, String> {
         }
         let mut name = f.name().map_err(|e| e.to_string())?.replace('\\', "/");
         if single_top {
-            name = name.splitn(2, '/').nth(1).unwrap_or("").to_owned();
+            name = name.split_once('/').map(|x| x.1).unwrap_or("").to_owned();
         }
         if let Some(s) = &sub {
             match name.strip_prefix(&format!("{s}/")) {
@@ -257,18 +255,18 @@ pub fn download(url: &str, max: usize) -> Result<(Vec<u8>, Option<String>), Stri
 }
 
 fn cache() -> &'static Mutex<HashMap<Source, (Instant, Arc<Tree>)>> {
-    static C: OnceLock<Mutex<HashMap<Source, (Instant, Arc<Tree>)>>> = OnceLock::new();
+    type Cache = Mutex<HashMap<Source, (Instant, Arc<Tree>)>>;
+    static C: OnceLock<Cache> = OnceLock::new();
     C.get_or_init(Default::default)
 }
 
 /// The source's files. GitHub sources come from codeload as one zip; a URL to a zip is read the
 /// same way; any other URL is one file (a page keeps its HTML in `page`). Cached ten minutes.
 pub fn fetch(src: &Source) -> Result<Arc<Tree>, String> {
-    if let Some((at, t)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(src) {
-        if at.elapsed() < Duration::from_secs(600) {
+    if let Some((at, t)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(src)
+        && at.elapsed() < Duration::from_secs(600) {
             return Ok(t.clone());
         }
-    }
     let tree = match src {
         Source::GitHub { owner, repo, reference, path } => {
             let r = reference.as_deref().unwrap_or("HEAD");
@@ -315,11 +313,10 @@ pub fn fetch(src: &Source) -> Result<Arc<Tree>, String> {
     };
     let tree = Arc::new(tree);
     let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
-    if c.len() >= 4 {
-        if let Some(oldest) = c.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) {
+    if c.len() >= 4
+        && let Some(oldest) = c.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) {
             c.remove(&oldest);
         }
-    }
     c.insert(src.clone(), (Instant::now(), tree.clone()));
     Ok(tree)
 }

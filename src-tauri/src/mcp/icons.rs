@@ -50,7 +50,8 @@ fn logos() -> &'static Set {
 /// Icon sets installed in the library (D-200), read once per file version.
 fn library_sets() -> Vec<Arc<Set>> {
     use crate::library::Kind;
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (u64, Arc<Set>)>>> = OnceLock::new();
+    type Cache = Mutex<HashMap<PathBuf, (u64, Arc<Set>)>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
     let Some(lib) = crate::library::global() else { return Vec::new() };
     let cache = CACHE.get_or_init(Default::default);
     let mut out = Vec::new();

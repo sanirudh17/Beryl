@@ -2726,8 +2726,8 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, page) = ctx.target(a)?;
             let mut id = a.get("id").and_then(Value::as_str).map(str::to_owned);
             // A style from the library is copied into the project the first time it is used.
-            if let Some(key) = id.clone() {
-                if ws.with(&project, |p| Ok(p.taste(&key)))?.is_none() {
+            if let Some(key) = id.clone()
+                && ws.with(&project, |p| Ok(p.taste(&key)))?.is_none() {
                     let lib = crate::library::Library::of(&ctx.app);
                     if let Some(item) = lib.find(&key).filter(|i| i.kind == crate::library::Kind::Style) {
                         let mut t = crate::library::install::style_taste(&lib, &item).ok_or("that library style's file is missing; reinstall it")?;
@@ -2744,7 +2744,6 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                         id = Some(put.id);
                     }
                 }
-            }
             match a.get("scope") {
                 Some(Value::Array(ids)) => {
                     let frames: Vec<String> = ids.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();

@@ -226,7 +226,7 @@ pub fn pick_library<'a>(task: &str, lib: &'a [LibSkill]) -> Vec<(i32, &'a LibSki
             (score >= 3).then(|| (score, k, format!("from your library: {} — matched {}", k.when, hits.join(", "))))
         })
         .collect();
-    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.sort_by_key(|x| std::cmp::Reverse(x.0));
     out
 }
 
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn a_vague_task_still_gets_two_skills() {
         let picks = pick("make it nicer", 3);
-        assert!(picks.len() >= 1 && picks.iter().any(|(s, _)| s.topic == "impeccable"));
+        assert!(!picks.is_empty() && picks.iter().any(|(s, _)| s.topic == "impeccable"));
     }
 
     #[test]

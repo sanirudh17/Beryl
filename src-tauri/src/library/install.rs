@@ -128,11 +128,10 @@ fn license_for(tree: Option<&Tree>, dir: &str, given: Option<&str>) -> (String, 
         for (p, b) in &tree.files {
             let rest = p.strip_prefix(&prefix).unwrap_or("/");
             let lf = rest.to_ascii_lowercase();
-            if !rest.contains('/') && (lf.starts_with("license") || lf.starts_with("licence") || lf.starts_with("ofl")) {
-                if let Some(l) = inspect::detect_license(&String::from_utf8_lossy(b)) {
+            if !rest.contains('/') && (lf.starts_with("license") || lf.starts_with("licence") || lf.starts_with("ofl"))
+                && let Some(l) = inspect::detect_license(&String::from_utf8_lossy(b)) {
                     return (l, Some((rest.to_owned(), b.clone())));
                 }
-            }
         }
         if d.is_empty() {
             return ("unknown".into(), None);
@@ -282,8 +281,11 @@ fn install_fonts(lib: &Library, tree: &Tree, req: &Req) -> Result<Vec<Item>, Str
 
 // ---------- icons ----------
 
+/// An SVG split into its viewBox, its root attributes and its inner body.
+type SvgParts = (String, Vec<(String, String)>, String);
+
 /// The cleaned SVG's viewBox, root attributes and inner body.
-fn split_svg(svg: &str) -> Option<(String, Vec<(String, String)>, String)> {
+fn split_svg(svg: &str) -> Option<SvgParts> {
     let open_end = svg.find('>')?;
     let open = &svg[..open_end];
     let close = svg.rfind("</svg>")?;
@@ -469,11 +471,10 @@ pub fn token_pairs(path: &str, text: &str) -> Vec<(String, String)> {
                     }
                     walk(c, &if name.is_empty() { k.clone() } else { format!("{name}-{k}") }, out);
                 }
-            } else if let Some(s) = v.as_str() {
-                if !name.is_empty() {
+            } else if let Some(s) = v.as_str()
+                && !name.is_empty() {
                     out.push((name.to_owned(), s.to_owned()));
                 }
-            }
         }
         if let Ok(v) = serde_json::from_str::<Value>(text) {
             walk(&v, "", &mut out);
@@ -481,8 +482,8 @@ pub fn token_pairs(path: &str, text: &str) -> Vec<(String, String)> {
     } else {
         // The first :root or @theme block (a dark block after it is left for a second style).
         for opener in [":root", "@theme"] {
-            if let Some(i) = text.find(opener) {
-                if let Some(open) = text[i..].find('{') {
+            if let Some(i) = text.find(opener)
+                && let Some(open) = text[i..].find('{') {
                     let body_start = i + open + 1;
                     let end = text[body_start..].find('}').map_or(text.len(), |e| body_start + e);
                     for decl in text[body_start..end].split(';') {
@@ -494,7 +495,6 @@ pub fn token_pairs(path: &str, text: &str) -> Vec<(String, String)> {
                         }
                     }
                 }
-            }
         }
     }
     out.retain(|(k, v)| !k.is_empty() && !v.is_empty() && !v.contains(['{', '}', ';', '<']));
@@ -555,11 +555,10 @@ pub fn style_from_tokens(name: &str, source: &str, path: &str, text: &str) -> Re
     }
     let mut values: Vec<TasteValue> = Vec::new();
     for (k, v) in &pairs {
-        if let Some(role) = role_of(k, v) {
-            if !values.iter().any(|x| x.role == role) && !v.contains("var(") {
+        if let Some(role) = role_of(k, v)
+            && !values.iter().any(|x| x.role == role) && !v.contains("var(") {
                 values.push(TasteValue { role: role.into(), value: v.clone() });
             }
-        }
     }
     // Other colours keep their own names, so the palette is whole (up to 12 values in all).
     for (k, v) in &pairs {
@@ -684,7 +683,7 @@ pub fn install(lib: &Library, tree: Option<&Tree>, req: Req) -> Result<Vec<Item>
         .into_iter()
         .map(|mut it| {
             let paths: Vec<String> = match it.kind {
-                Kind::Skill if !(one && !req.paths.is_empty()) => vec![it.name.clone()],
+                Kind::Skill if !one || req.paths.is_empty() => vec![it.name.clone()],
                 _ => req.paths.clone(),
             };
             let name = match it.kind {

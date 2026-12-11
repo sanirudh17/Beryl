@@ -93,11 +93,10 @@ fn named_in(text: &str, family: &str) -> bool {
         if before_ok && after_ok {
             let start = at.saturating_sub(80);
             let start = (start..=at).find(|k| text.is_char_boundary(*k)).unwrap_or(at);
-            if let Some(f) = text[start..at].rfind("font") {
-                if !text[start + f..at].contains([';', '{', '}', '<', '>']) {
+            if let Some(f) = text[start..at].rfind("font")
+                && !text[start + f..at].contains([';', '{', '}', '<', '>']) {
                     return true;
                 }
-            }
         }
         from = at + family.len();
     }

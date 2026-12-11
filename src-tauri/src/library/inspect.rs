@@ -118,19 +118,16 @@ fn license_near(tree: &Tree, dir: &str) -> Option<(String, String)> {
     loop {
         let prefix = if d.is_empty() { String::new() } else { format!("{d}/") };
         for (p, b) in &tree.files {
-            if let Some(rest) = p.strip_prefix(&prefix) {
-                if !rest.contains('/') && is_license_file(rest) {
-                    if let Some(l) = detect_license(&String::from_utf8_lossy(b)) {
+            if let Some(rest) = p.strip_prefix(&prefix)
+                && !rest.contains('/') && is_license_file(rest)
+                    && let Some(l) = detect_license(&String::from_utf8_lossy(b)) {
                         return Some((l, p.clone()));
                     }
-                }
-            }
         }
-        if let Some(pkg) = tree.text(&format!("{prefix}package.json")) {
-            if let Some(l) = serde_json::from_str::<serde_json::Value>(&pkg).ok().and_then(|v| v["license"].as_str().map(str::to_owned)).filter(|l| !l.is_empty() && l != "UNLICENSED") {
+        if let Some(pkg) = tree.text(&format!("{prefix}package.json"))
+            && let Some(l) = serde_json::from_str::<serde_json::Value>(&pkg).ok().and_then(|v| v["license"].as_str().map(str::to_owned)).filter(|l| !l.is_empty() && l != "UNLICENSED") {
                 return Some((l, format!("{prefix}package.json")));
             }
-        }
         if d.is_empty() {
             return None;
         }
@@ -311,13 +308,12 @@ pub fn inspect(tree: &Tree) -> Findings {
     }
     let mut seen = std::collections::BTreeSet::new();
     for p in tree.files.keys() {
-        if let Some(n) = component_name(p) {
-            if seen.insert(n.to_ascii_lowercase()) {
+        if let Some(n) = component_name(p)
+            && seen.insert(n.to_ascii_lowercase()) {
                 let key = n.to_ascii_lowercase().replace('_', "-");
                 let demo = demos.iter().find(|d| d.trim_end_matches('/').rsplit('/').next().is_some_and(|last| last == key)).cloned();
                 f.components.push(ComponentFound { name: n, demo, source_path: Some(p.clone()) });
             }
-        }
     }
     for d in &demos {
         let last = d.trim_end_matches('/').rsplit('/').next().unwrap_or(d).to_owned();
