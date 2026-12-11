@@ -96,6 +96,21 @@
   background: rgb(127 127 127 / 0.1);
 }
 
+/* Full-screen canvas (D-198): no sheet; the panels float over the canvas, frosted like the
+   other islands, with their ring kept so their edge reads over a busy design. */
+:root[data-material="glass"] .workspace[data-canvas-mode="full"] .canvas-sheet {
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-material="glass"] .workspace[data-canvas-mode="full"] .island[data-docked] {
+  background: var(--island-glass);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 0 0 1px var(--panel-glass-ring),
+    var(--elev-island);
+}
+
 /* Floating over the canvas: frosted. */
 :root[data-material="glass"] .island:not([data-docked]) {
   background: var(--island-glass);

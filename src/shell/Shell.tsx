@@ -191,6 +191,10 @@ export function Shell() {
   const cluster = useRef<HTMLDivElement>(null)
   const pill = useRef<HTMLDivElement>(null)
   const place = useToolPill(row, cluster, pill, !toolsLeft && !home)
+  // Full screen (D-198): the canvas runs edge to edge under the title bar and the panels float
+  // over it. Framed glass keeps the canvas as its own sheet between the panels.
+  const full = panels.canvas === 'full'
+  const sheet = glass && !full
   const left = GAP + (panels.leftOpen ? panels.leftWidth + GAP : 0) + (toolsLeft ? RAIL + GAP : 0)
   const right = GAP + (panels.rightOpen ? panels.rightWidth + GAP : 0) + (dockedRight ? dock.width + GAP : 0)
 
@@ -207,19 +211,23 @@ export function Shell() {
         <main
           ref={main}
           data-dock-moving={dockMoving || undefined}
-          className="workspace relative mx-1.5 mt-1.5 mb-1.5 min-h-0 flex-1 overflow-clip rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]"
+          data-canvas-mode={full && !home ? 'full' : undefined}
+          className={cx(
+            'workspace relative min-h-0 flex-1 overflow-clip',
+            full && !home ? 'mt-0' : 'mx-1.5 mt-1.5 mb-1.5 rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]',
+          )}
         >
           {home ? (
             <Home />
           ) : (
             <>
-              <Canvas inset={glass ? { left, right, y: GAP } : undefined} free={{ left, right }} />
+              <Canvas inset={sheet ? { left, right, y: GAP } : undefined} free={{ left, right }} />
 
               {/* Glass: the row sits inside the canvas sheet, a gap in from its edges. */}
               <ActionRow
-                left={glass ? left + GAP : left}
-                right={glass ? right + GAP : right}
-                top={glass ? GAP * 2 : GAP}
+                left={sheet ? left + GAP : left}
+                right={sheet ? right + GAP : right}
+                top={sheet ? GAP * 2 : GAP}
               />
 
               {/* Above the canvas's own tool layers (the pen's is z-20), so with a drawing tool on the
@@ -239,19 +247,19 @@ export function Shell() {
                 <div className="relative flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
                   {/* Too narrow for the pill beside the zoom cluster: the rail stands on the canvas's left edge instead. */}
                   {!toolsLeft && !place.fits && (
-                    <div className={cx('pointer-events-auto absolute top-[52px] flex', glass ? 'left-2' : 'left-0')}>
+                    <div className={cx('pointer-events-auto absolute top-[52px] flex', sheet ? 'left-2' : 'left-0')}>
                       <ToolRail />
                     </div>
                   )}
                   <div className="min-h-0 flex-1" />
                   {/* Sits as far in from the canvas edge as the action row does at the top. The tool pill
                       shares this row with the zoom cluster and never reaches it (D-194). */}
-                  <div ref={row} className={cx('relative flex justify-end', glass ? 'pb-2' : 'pb-1')}>
+                  <div ref={row} className={cx('relative flex justify-end', sheet ? 'pb-2' : 'pb-1')}>
                     {!toolsLeft && place.fits && (
                       <div
                         ref={pill}
                         className="pointer-events-auto absolute"
-                        style={{ left: place.left, bottom: glass ? 8 : 4 }}
+                        style={{ left: place.left, bottom: sheet ? 8 : 4 }}
                       >
                         <ToolRail orientation="horizontal" />
                       </div>

@@ -301,6 +301,13 @@ function useActions(): Action[] {
       run: () => setPanels({ tools: panels.tools === 'left' ? 'bottom' : 'left' }),
     },
     {
+      id: 'canvas-mode',
+      group: 'View',
+      label: panels.canvas === 'full' ? 'Framed canvas' : 'Full-screen canvas',
+      icon: I.expand,
+      run: () => setPanels({ canvas: panels.canvas === 'full' ? 'framed' : 'full' }),
+    },
+    {
       id: 'minimap',
       group: 'View',
       label: panels.minimap ? 'Hide minimap' : 'Show minimap',

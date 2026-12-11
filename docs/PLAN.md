@@ -154,6 +154,15 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [x] Tauri updater (signed, user-triggered, GitHub Releases feed), NSIS/MSI configuration, README in the family style, final `NOTICE`, the `beryl.mcpb` script that fills `server.json`'s hash, and `docs/RELEASE.md` (D-186)
 - [ ] Release: build the signed installers and `beryl.mcpb`, publish the GitHub release with `latest.json`, publish to the MCP Registry (owner's GitHub login). Waits for the user's hands-on testing, at their request.
 
+## After step 15 — The Cape study (D-193 to D-199) ✅
+
+- [x] Tabs move by dragging; a monochrome mark shows an agent at work (D-193); tabs open and close by their slot (D-199)
+- [x] Tools at the bottom, with a setting; the minimap shows while the canvas moves; the floating dock minimizes (D-194)
+- [x] Project folders on the home screen (D-195)
+- [x] Design skills agents choose for themselves, the Bklit charts kit, anti-slop lint (D-196)
+- [x] Shaders: nine presets, custom GLSL checked before it is written, stills in agent screenshots, exported pages that play them (D-197)
+- [x] Full-screen canvas: a setting and a command; the panels float over a canvas that runs edge to edge (D-198)
+
 ## After step 15 — The design library (D-200) ✅
 
 - [x] App-wide library store, GitHub zips and links pulled out of posts; `inspect_source` (skills, fonts, icons, tokens, components with demos, licences)

@@ -847,6 +847,33 @@ asked for, and an exported page should play what the canvas plays.
 - Tests: e2e/shaders.spec.ts (every preset compiles and draws, error lines, the player) and
   the GLSL editor case in e2e/materials.spec.ts.
 
+## D-198 — A full-screen canvas (2026-12-11)
+
+**Context.** Framed glass keeps the canvas as its own sheet between the panels, which suits
+reading the layout but gives a design less room. Cape and Figma let the canvas run edge to
+edge, with the panels floating over it.
+
+**Decision.**
+- Settings › Appearance has "Canvas: Framed / Full screen", stored as `panels.canvas`. The
+  command palette has "Full-screen canvas" and "Framed canvas".
+- In full screen the workspace loses its margin, its corner and its hairline. The canvas fills
+  it, and the action row, the tool pill and the zoom cluster sit where solid places them.
+- In glass, the docked panels turn into frosted islands, like the other floating islands, with
+  their ring kept so their edge reads over a busy design. In solid they already float.
+- Zoom to fit still keeps the design between the panels (`free` is unchanged), so nothing lands
+  under them.
+- The minimap already shows while the canvas moves and fades after (D-194). Full screen keeps
+  that behaviour rather than adding a second timer.
+- The home screen keeps its frame.
+
+**Checked.** e2e/canvas-mode.spec.ts:
+- in full screen the canvas box equals the workspace's and spans the window;
+- the panels are frosted in glass;
+- zoom to fit keeps every frame between the panels;
+- the command switches both ways.
+
+Screens: docs/screens/16-cape/canvas-{framed,full}-{theme}-{material}.png.
+
 ## D-199 — Tabs open and close by their slot, after monocode (2026-12-11)
 
 The user found opening and closing a tab rough and pointed at hardbeat920/monocode (MIT) as the model.

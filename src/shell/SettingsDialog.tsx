@@ -449,6 +449,18 @@ function Appearance() {
             ]}
           />
         </Row>
+        <Row label="Canvas" hint="Full screen runs the canvas to the window's edges, with the panels floating over it.">
+          <Segmented
+            label="Canvas"
+            size="sm"
+            value={settings.panels.canvas}
+            onChange={(canvas) => update((s) => ({ ...s, panels: { ...s.panels, canvas } }))}
+            options={[
+              { value: 'framed', label: 'Framed' },
+              { value: 'full', label: 'Full screen' },
+            ]}
+          />
+        </Row>
       </Section>
     </>
   )
