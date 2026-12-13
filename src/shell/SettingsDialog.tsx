@@ -534,6 +534,8 @@ const SHORTCUTS: { title: string; rows: [string, string][] }[] = [
       ['Zoom in', 'Ctrl ='],
       ['Zoom out', 'Ctrl -'],
       ['Zoom to 100%', 'Ctrl 0'],
+      ['Zoom to fit', 'F'],
+      ['Zoom to selection', 'Shift F'],
       ['Settings', 'Ctrl ,'],
     ],
   },

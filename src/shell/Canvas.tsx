@@ -115,8 +115,12 @@ function useCanvasKeys() {
       } else if (k === '=' || k === '+') run(zoomIn)
       else if (k === '-' || k === '_') run(zoomOut)
       else if (e.shiftKey && (k === ')' || e.code === 'Digit0')) run(zoomTo100)
-      else if (e.shiftKey && k === '!') run(zoomToFit)
-      else if (e.shiftKey && k === '@') run(zoomToSelection)
+      // F fits the page, Shift F the selection (D-207). Shift 1 / Shift 2 still work, matched by
+      // the physical key, so keyboards whose Shift 1 is not "!" reach them too.
+      else if (e.code === 'KeyF' && !e.shiftKey) run(zoomToFit)
+      else if (e.code === 'KeyF' && e.shiftKey) run(zoomToSelection)
+      else if (e.shiftKey && (e.code === 'Digit1' || k === '!')) run(zoomToFit)
+      else if (e.shiftKey && (e.code === 'Digit2' || k === '@')) run(zoomToSelection)
       else if (e.shiftKey && (k === 'R' || k === 'r')) run(ui.toggleRulers)
     }
     const onUp = (e: KeyboardEvent) => {

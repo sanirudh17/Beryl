@@ -2,35 +2,55 @@
 /** Floating extras: zoom control, minimap, task board and activity feed (BUILD §9, §12). */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
-import { useEffect, useMemo, useReducer, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { VIEWPORT_EVENT, viewport, zoomAt, zoomIn, zoomOut, zoomToFit, zoomToSelection } from '../canvas/commands'
-import { intersects, type Rect, union } from '../canvas/geometry'
+import { type Rect, union } from '../canvas/geometry'
+import {
+  closeRects,
+  easeRect,
+  fitMinimap,
+  isLight,
+  minimapSize,
+  minimapTarget,
+  onMap,
+  thumbSize,
+  toWorld,
+} from '../canvas/minimap'
 import { useSel } from '../canvas/selection'
 import { frameBox, useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { IconButton, Kbd } from '../ui/kit'
+import { chromeVars, resolveTheme } from '../ui/theme'
 import { ActivityPanel, TaskBoardPanel } from './BoardPanels'
+import { useMinimapThumbs } from './minimapThumbs'
 
-const MAP_W = 160
-const MAP_H = 96
-const MAP_PAD = 6
-
+/**
+ * The page in miniature (D-207, after OpenPencil's minimap): small pictures of its frames on the
+ * page's own colour, and the part on screen as a rectangle. The map takes the frames' shape; it
+ * only grows while the view moves and fits again once the view is still. Press to go there, drag
+ * to move, wheel to zoom at that point, double-click to fit, right-click to hide.
+ */
 /** `b` lies wholly inside `a`. */
-const inside = (a: Rect, b: Rect) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h
+const within = (a: Rect, b: Rect) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h
 
-/** The page in miniature: its frames, and the part on screen as a rectangle you can drag. */
-function Minimap() {
+function Minimap({ onHide }: { onHide: () => void }) {
   const { panX, panY, zoom } = useUi(useShallow((s) => ({ panX: s.panX, panY: s.panY, zoom: s.zoom })))
   const showGrid = useUi((s) => s.showGrid)
   const ids = useDoc((d) => d.children.get(''))
   const nodes = useDoc((d) => d.nodes)
-  const frames = useMemo(() => (ids ?? []).map((id) => ({ id, ...frameBox(nodes.get(id)) })), [ids, nodes])
-  // While dragging, the map holds still (otherwise it would rescale under the pointer).
-  const held = useRef<Rect | null>(null)
-  const drag = useRef<{ x: number; y: number } | null>(null)
+  const revs = useDoc((d) => d.revs)
+  const pageColor = useSettings(
+    (s) => chromeVars(s.settings, resolveTheme(s.settings, s.env))['--canvas-page'] ?? '#f0f1f3',
+  )
+  const frames = useMemo(
+    () => (ids ?? []).map((id) => ({ id, ...frameBox(nodes.get(id)) })).filter((f) => f.w > 0 && f.h > 0),
+    [ids, nodes],
+  )
+  const content = useMemo(() => union(frames), [frames])
+
   // The screen's size lives outside React: draw again when the canvas is resized.
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
@@ -45,101 +65,190 @@ function Minimap() {
     w: Math.max(1, viewport.width - viewport.left - viewport.right) / zoom,
     h: Math.max(1, viewport.height - viewport.top - viewport.bottom) / zoom,
   }
-  // While dragging the map holds still, so it does not rescale under the pointer; once the
-  // rectangle is dragged past its edge it grows to take it in, so the map follows (D-204).
-  if (held.current && !inside(held.current, view)) held.current = union([held.current, view])
-  // The map is about the frames: it fits them, and takes in the screen only once the screen has
-  // left them entirely, so you can still see where you are (D-204).
-  const content = union(frames.filter((f) => f.w > 0 && f.h > 0))
-  const pad = content ? Math.max(content.w, content.h) * 0.06 : 0
-  const around = content && { x: content.x - pad, y: content.y - pad, w: content.w + pad * 2, h: content.h + pad * 2 }
-  const bounds =
-    held.current ?? (around && intersects(around, view) ? around : (union(around ? [around, view] : [view]) ?? view))
-  const s = Math.min((MAP_W - MAP_PAD * 2) / bounds.w, (MAP_H - MAP_PAD * 2) / bounds.h)
-  const ox = (MAP_W - bounds.w * s) / 2 - bounds.x * s
-  const oy = (MAP_H - bounds.h * s) / 2 - bounds.y * s
-  const rect = { left: ox + view.x * s, top: oy + view.y * s, width: view.w * s, height: view.h * s }
+
+  // The map eases toward what it should show (the frames, and the view within a reach around
+  // them) instead of jumping to it, so it changes gradually as the view moves (D-207).
+  const drag = useRef<{ dx: number; dy: number } | null>(null)
+  const held = useRef<{ size: { w: number; h: number }; world: Rect } | null>(null)
+  const target = minimapTarget(content, view)
+  const world = useRef<Rect | null>(null)
+  if (!world.current) world.current = target
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  const frame = useRef(0)
+  const last = useRef(0)
+  const goal = useRef(target)
+  goal.current = target
+  useEffect(() => {
+    const cur = world.current
+    if (!cur || held.current || frame.current) return
+    const k = fitMinimap(cur, minimapSize(content)).scale
+    if (closeRects(cur, goal.current, k)) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      world.current = goal.current
+      tick()
+      return
+    }
+    last.current = performance.now()
+    const step = (now: number) => {
+      const from = world.current ?? goal.current
+      const next = easeRect(from, goal.current, Math.min(64, now - last.current))
+      last.current = now
+      const done = closeRects(next, goal.current, k)
+      world.current = done ? goal.current : next
+      tick()
+      frame.current = done || held.current ? 0 : requestAnimationFrame(step)
+    }
+    frame.current = requestAnimationFrame(step)
+  })
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+  // A drag holds the map still under the pointer, except that once the rectangle is dragged past
+  // its edge the map grows to take it in, so it keeps following (D-204).
+  if (held.current && !within(held.current.world, view)) held.current.world = union([held.current.world, view]) ?? view
+  const size = held.current?.size ?? minimapSize(content)
+  const shown = held.current?.world ?? world.current ?? target
+  const t = fitMinimap(shown, size)
+  const rect = onMap(t, view)
   // Drawn inside the map: zoomed out past the frames, the rectangle is the map's edge.
-  const inset = 3
-  const dx0 = Math.max(inset, rect.left)
-  const dy0 = Math.max(inset, rect.top)
+  const inset = 2
+  const x0 = Math.max(inset, rect.x)
+  const y0 = Math.max(inset, rect.y)
   const drawn = {
-    left: dx0,
-    top: dy0,
-    width: Math.max(4, Math.min(MAP_W - inset, rect.left + rect.width) - dx0),
-    height: Math.max(4, Math.min(MAP_H - inset, rect.top + rect.height) - dy0),
+    left: x0,
+    top: y0,
+    width: Math.max(4, Math.min(size.w - inset, rect.x + rect.w) - x0),
+    height: Math.max(4, Math.min(size.h - inset, rect.y + rect.h) - y0),
   }
 
-  /** Puts the middle of the screen on this map point. */
-  const centreOn = (mx: number, my: number) => {
-    const wx = (mx - ox) / s
-    const wy = (my - oy) / s
+  // Pictures sized for the frames fitted alone, the largest the map shows them, so moving the
+  // view, which only widens the map, never draws them again.
+  const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
+  const requests = useMemo(() => {
+    if (!content) return []
+    const { scale } = fitMinimap(content, minimapSize(content))
+    return frames.flatMap((f) => {
+      const s = thumbSize(Math.max(f.w, f.h), scale, ratio)
+      return s ? [{ id: f.id, rev: revs.get(f.id) ?? 0, size: s, w: f.w, h: f.h }] : []
+    })
+  }, [content, frames, revs, ratio])
+  const thumbs = useMinimapThumbs(requests)
+
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    const c = canvas.current
+    if (!c) return
+    const w = Math.round(size.w * ratio)
+    const h = Math.round(size.h * ratio)
+    if (c.width !== w) c.width = w
+    if (c.height !== h) c.height = h
+    const g = c.getContext('2d')
+    if (!g) return
+    g.setTransform(ratio, 0, 0, ratio, 0, 0)
+    g.clearRect(0, 0, size.w, size.h)
+    g.imageSmoothingQuality = 'high'
+    const box = getComputedStyle(c).getPropertyValue('--minimap-box').trim() || 'rgb(128 128 128 / 0.35)'
+    for (const f of frames) {
+      const r = onMap(t, f)
+      const bitmap = thumbs.get(f.id)
+      if (bitmap) g.drawImage(bitmap, r.x, r.y, Math.max(1, r.w), Math.max(1, r.h))
+      else {
+        g.fillStyle = box
+        g.fillRect(r.x, r.y, Math.max(1, r.w), Math.max(1, r.h))
+      }
+    }
+  })
+
+  const local = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return { x: e.clientX - r.left, y: e.clientY - r.top }
+  }
+  /** Puts the middle of the screen on this world point. */
+  const centreOn = (wx: number, wy: number) => {
     const ui = useUi.getState()
     ui.setView({
       panX: viewport.left + (viewport.width - viewport.left - viewport.right) / 2 - wx * ui.zoom,
       panY: viewport.top + (viewport.height - viewport.top - viewport.bottom) / 2 - wy * ui.zoom,
     })
   }
-  const local = (e: React.PointerEvent) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    return { x: e.clientX - r.left, y: e.clientY - r.top }
+  const end = () => {
+    if (held.current) world.current = held.current.world
+    drag.current = null
+    held.current = null
+    tick()
   }
 
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const light = isLight(pageColor)
+
   return (
-    <div
-      aria-label="Minimap: drag the rectangle to move around the page"
-      role="img"
-      className="island relative h-[96px] w-[160px] cursor-pointer touch-none overflow-hidden select-none"
-      onPointerDown={(e) => {
-        if (e.button !== 0) return
-        e.currentTarget.setPointerCapture(e.pointerId)
-        held.current = bounds
-        const p = local(e)
-        const inside =
-          p.x >= rect.left && p.x <= rect.left + rect.width && p.y >= rect.top && p.y <= rect.top + rect.height
-        // Grabbing the rectangle keeps the grab point; anywhere else jumps there first.
-        if (!inside) centreOn(p.x, p.y)
-        drag.current = p
-      }}
-      onPointerMove={(e) => {
-        if (!drag.current) return
-        const p = local(e)
-        const ui = useUi.getState()
-        ui.setView({
-          panX: ui.panX - ((p.x - drag.current.x) / s) * ui.zoom,
-          panY: ui.panY - ((p.y - drag.current.y) / s) * ui.zoom,
-        })
-        drag.current = p
-      }}
-      onPointerUp={() => {
-        drag.current = null
-        held.current = null
-      }}
-      onPointerCancel={() => {
-        drag.current = null
-        held.current = null
-      }}
-    >
-      {/* Dots only when the page shows them (Grid: Dots), as on the canvas (D-204). */}
-      {showGrid && <div className="minimap-grid absolute inset-0" aria-hidden />}
-      {frames.map((f) => (
-        <div
-          key={f.id}
-          aria-hidden
-          className="absolute rounded-[1.5px] bg-[color-mix(in_oklab,var(--text)_22%,transparent)]"
-          style={{ left: ox + f.x * s, top: oy + f.y * s, width: Math.max(1, f.w * s), height: Math.max(1, f.h * s) }}
-        />
-      ))}
+    <Menu.Root open={!!menu} onOpenChange={(o) => !o && setMenu(null)}>
       <div
-        aria-hidden
-        className="absolute cursor-grab rounded-[3px] active:cursor-grabbing"
-        style={{
-          ...drawn,
-          boxShadow: '0 0 0 1.5px var(--selection)',
-          background: 'color-mix(in oklab, var(--selection) 10%, transparent)',
+        aria-label="Minimap: press to go there, drag to move, wheel to zoom, double-click to fit"
+        role="img"
+        data-light={light || undefined}
+        className="minimap relative cursor-pointer touch-none overflow-hidden rounded-[10px] select-none"
+        style={{ width: size.w, height: size.h, background: pageColor }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          held.current = { size, world: shown }
+          const l = local(e)
+          const p = toWorld(t, l.x, l.y)
+          const cx = view.x + view.w / 2
+          const cy = view.y + view.h / 2
+          const onRect = p.x >= view.x && p.x <= view.x + view.w && p.y >= view.y && p.y <= view.y + view.h
+          // Grabbing the rectangle keeps the grab point; anywhere else jumps there first.
+          drag.current = onRect ? { dx: p.x - cx, dy: p.y - cy } : { dx: 0, dy: 0 }
+          if (!onRect) centreOn(p.x, p.y)
         }}
-      />
-    </div>
+        onPointerMove={(e) => {
+          if (!drag.current || !held.current) return
+          const ht = fitMinimap(held.current.world, held.current.size)
+          const l = local(e)
+          const p = toWorld(ht, l.x, l.y)
+          centreOn(p.x - drag.current.dx, p.y - drag.current.dy)
+        }}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onLostPointerCapture={end}
+        onWheel={(e) => {
+          const l = local(e)
+          const p = toWorld(t, l.x, l.y)
+          const ui = useUi.getState()
+          const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1
+          const step = Math.max(-120, Math.min(120, e.deltaY * unit))
+          // Zooms at the point under the pointer on the map: it stays put on the canvas.
+          zoomAt(ui.zoom * Math.exp(-step * 0.002), p.x * ui.zoom + ui.panX, p.y * ui.zoom + ui.panY)
+        }}
+        onDoubleClick={() => zoomToFit()}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenu(local(e))
+        }}
+      >
+        {/* Dots only when the page shows them (Grid: Dots), as on the canvas (D-204). */}
+        {showGrid && <div className="minimap-grid absolute inset-0" aria-hidden />}
+        <canvas ref={canvas} aria-hidden className="absolute inset-0 size-full" />
+        <div aria-hidden className="minimap-view pointer-events-none absolute rounded-[3px]" style={drawn} />
+        <Menu.Trigger asChild>
+          <span
+            aria-hidden
+            className="pointer-events-none absolute size-0"
+            style={{ left: menu?.x ?? 0, top: menu?.y ?? 0 }}
+          />
+        </Menu.Trigger>
+      </div>
+      <Menu.Portal>
+        <Menu.Content side="top" align="end" sideOffset={4} className="pop glass-pop z-50 w-52 p-1.5">
+          <Menu.Item onSelect={() => zoomToFit()} className="menu-row">
+            <span className="flex-1">Zoom to fit</span>
+            <Kbd>F</Kbd>
+          </Menu.Item>
+          <Menu.Item onSelect={onHide} className="menu-row">
+            Hide minimap
+          </Menu.Item>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }
 
@@ -155,7 +264,7 @@ export function CanvasExtras() {
     <div className="pointer-events-none flex flex-col items-end gap-2">
       {minimap && (
         <div className="minimap-reveal pointer-events-auto">
-          <Minimap />
+          <Minimap onHide={() => update((s) => ({ ...s, panels: { ...s.panels, minimap: false } }))} />
         </div>
       )}
       <div className="pointer-events-auto flex items-center gap-2">
@@ -187,11 +296,11 @@ export function CanvasExtras() {
                 {/* The fits first, as Doop and Straye put them: the quickest way back to the work. */}
                 <Menu.Item onSelect={zoomToFit} className="menu-row">
                   <span className="flex-1">Zoom to fit</span>
-                  <Kbd>Shift 1</Kbd>
+                  <Kbd>F</Kbd>
                 </Menu.Item>
                 <Menu.Item disabled={!hasSelection} onSelect={zoomToSelection} className="menu-row">
                   <span className="flex-1">Zoom to selection</span>
-                  <Kbd>Shift 2</Kbd>
+                  <Kbd>Shift F</Kbd>
                 </Menu.Item>
                 <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
                 {ZOOMS.map((z) => (

@@ -104,7 +104,7 @@ test('dragging the minimap past the frames keeps its rectangle on the map', asyn
   if (!box) throw new Error('no minimap')
   const rect = () =>
     map.evaluate((m) => {
-      const r = (m.lastElementChild as HTMLElement).style
+      const r = (m.querySelector('.minimap-view') as HTMLElement).style
       return { left: Number.parseFloat(r.left), width: Number.parseFloat(r.width) }
     })
   const r0 = await rect()

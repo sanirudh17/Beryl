@@ -994,3 +994,18 @@ Screens: `docs/screens/20-polish-2` regenerated (home shows the new header), fou
 - **What the references do.** Checked Doop, Straye and Synara (`_refs/`, RESEARCH.md): none has a canvas minimap (Synara's only "minimap" is its code editor's, switched off). Doop and Straye navigate with the fits instead: Doop's zoom level opens a menu whose first items are Zoom to fit (Shift 1) and Zoom to selection (Shift 2); Straye has the same two commands.
 - **What Beryl takes.** Beryl had both shortcuts but its zoom menu listed only percentages. The menu now leads with Zoom to fit and Zoom to selection (greyed out with nothing selected), each with its shortcut, then the percentages; 224 px wide. The minimap stays as D-205 left it, since the references offer no better design for one.
 - **Licence headers.** 23 files lacked an SPDX line and failed `check:spdx` (and CI): the Bklit chart patterns now carry `MIT` (as in NOTICE), our own files `AGPL-3.0-only`.
+
+## D-207 — A minimap after OpenPencil's, landscape and eased; F fits (2026-12-13)
+
+Of the references (gui, Subframe, OpenPencil, sheet, plus Doop, Straye, Synara), only OpenPencil has a canvas minimap (MIT; credited in NOTICE). Ported, in `src/canvas/minimap.ts`, `src/shell/minimapThumbs.ts` and the Minimap in `CanvasExtras.tsx`:
+
+1. **Pictures of the frames**, not grey boxes: each top-level frame is rendered off screen at a power-of-two size (so zooming and panning reuse it), again only when its revision changes, a moment after edits settle, one at a time, at most 40 frames. In a browser the boxes stay.
+2. **Gradual, not sudden.** OpenPencil grows the map while the view moves and refits in one jump once it is still; people found the jump and the rectangle suddenly filling the map jarring. Beryl's map aims for the frames and the view together, taken in progressively as the view leaves the frames or zooms out, but only within a reach of 0.6 × the frames' longest side around them (past that the rectangle meets the edge instead of the frames shrinking to dots), and it eases there (90 ms time constant) instead of jumping. While the rectangle is dragged the map holds still under the pointer, growing only when the rectangle passes its edge (D-204).
+3. **Always landscape**: 160 wide, 56–100 tall from the frames' shape; a tall page sits centred (OpenPencil's turns tall; people wanted it wide).
+4. **Wheel** on the map zooms at that point; **double-click** fits.
+5. **Right-click**: Zoom to fit, Hide minimap (the bottom bar brings it back).
+6. **On the page's colour**, with an edge that follows it: a soft light ring and dark shadow on a dark page, a faint dark ring and light shadow on a light page.
+
+**Shortcuts.** Zoom to fit is now **F** and Zoom to selection **Shift F** (free letters, layout-independent by `KeyboardEvent.code`); Shift 1 / Shift 2 still work, now by physical key, so keyboards whose Shift 1 is not "!" reach them. The zoom menu, minimap menu and Settings › Shortcuts show the new keys.
+
+Screens: `docs/screens/21-minimap` (map and its menu), four appearances.

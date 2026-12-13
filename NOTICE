@@ -99,6 +99,9 @@ OpenPencil — https://github.com/open-pencil/open-pencil — MIT
   readers ported to Rust in src-tauri/src/figma/ and src-tauri/src/import.rs.
   Embedded: Figma's Kiwi schema as OpenPencil compiles it (packages/kiwi/src/fig/schema/fig.kiwi),
   in src-tauri/src/figma/figma-schema.kiwi.deflate, used to write Copy for Figma payloads.
+  Ported (D-207): the minimap's geometry and behaviour (src/app/editor/canvas/minimap/geometry.ts,
+  src/components/canvas/minimap/CanvasMinimap.vue) into src/canvas/minimap.ts,
+  src/shell/minimapThumbs.ts and the Minimap in src/shell/CanvasExtras.tsx.
 
 ibelick/skills — https://github.com/ibelick/skills — MIT
   Copyright (c) 2026 Julien Thibeaut. MIT; full text in LICENSES/MIT-ibelick-skills.txt.

@@ -777,6 +777,24 @@
   background-size: 8px 8px;
   opacity: 0.8;
 }
+/* The minimap lies on the page, so its edge follows the page's colour, not the interface's: a dark
+   shadow spreads into a grey halo on a light page (D-207, after OpenPencil). */
+.minimap {
+  --minimap-box: rgb(255 255 255 / 0.22);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.1),
+    0 4px 14px rgb(0 0 0 / 0.45);
+}
+.minimap[data-light] {
+  --minimap-box: rgb(0 0 0 / 0.16);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.1),
+    0 3px 10px rgb(0 0 0 / 0.1);
+}
+.minimap-view {
+  box-shadow: 0 0 0 1.5px var(--selection);
+  background: color-mix(in oklab, var(--selection) 10%, transparent);
+}
 
 .composer textarea:placeholder-shown {
   white-space: nowrap;
