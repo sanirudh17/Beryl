@@ -36,6 +36,8 @@ interface DocState {
   switchPage: (id: string) => Promise<void>
   addPage: () => Promise<void>
   renamePage: (id: string, name: string) => Promise<void>
+  /** Deletes a page and its frames; the view moves to the first page left. */
+  deletePage: (id: string) => Promise<void>
   /** Re-reads the page list (an agent added, renamed or removed a page); leaves a removed page. */
   refreshPages: () => Promise<void>
   applyPatch: (p: DocPatch) => void
@@ -204,6 +206,12 @@ export const useDoc = create<DocState>((set, get) => {
       if (!project || !name.trim()) return
       await backend.renamePage(project.id, id, name.trim())
       set((s) => ({ pages: s.pages.map((p) => (p.id === id ? { ...p, name: name.trim() } : p)) }))
+    },
+    async deletePage(id) {
+      const { project, pages } = get()
+      if (!project || pages.length <= 1) return
+      await backend.deletePage(project.id, id)
+      await get().refreshPages()
     },
     async refreshPages() {
       const { project, pageId } = get()

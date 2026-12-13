@@ -12,6 +12,7 @@ mod asset_hub;
 mod design_data;
 pub mod assets;
 pub mod frame;
+mod fonts;
 pub(crate) mod guide;
 pub(crate) mod icons;
 pub mod kits;
@@ -124,6 +125,8 @@ pub struct Mcp {
     targets: Mutex<HashMap<String, Target>>,
     asks: Mutex<HashMap<u32, tokio::sync::oneshot::Sender<bool>>>,
     next_ask: Mutex<u32>,
+    /// Clients whose last question to the user went unanswered (the error says so, not "no").
+    unanswered: Mutex<std::collections::HashSet<String>>,
     pub(crate) streams: Mutex<HashMap<String, stream::Stream>>,
     /// Clients that took a screenshot and have not yet sent a `verdict` on their next write.
     pub(crate) verdict_owed: Mutex<std::collections::HashSet<String>>,
@@ -183,6 +186,7 @@ impl Mcp {
             targets: Mutex::default(),
             asks: Mutex::default(),
             next_ask: Mutex::new(1),
+            unanswered: Mutex::default(),
             streams: Mutex::default(),
             verdict_owed: Mutex::default(),
             mirror: Arc::new(mirror::MirrorHub::default()),
@@ -304,7 +308,9 @@ impl Mcp {
         lock(&self.targets).insert(client.to_owned(), t);
     }
 
-    /// Asks the user (in the main window) and waits for the answer; no answer in two minutes is no.
+    /// Asks the user (in the main window, brought forward so the question is seen) and waits for
+    /// the answer. No answer in 50 seconds is no, inside the time most agents wait for a tool; the
+    /// tool's error then says nobody answered, and how to do without asking.
     pub async fn ask(&self, app: &AppHandle, client: &str, title: String, detail: String) -> bool {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let id = {
@@ -323,11 +329,27 @@ impl Mcp {
             lock(&self.asks).remove(&id);
             return false;
         }
-        let answer = tokio::time::timeout(std::time::Duration::from_secs(120), rx).await;
+        crate::bring_forward(app);
+        let answer = tokio::time::timeout(ASK_WAIT, rx).await;
         lock(&self.asks).remove(&id);
+        if answer.is_err() {
+            lock(&self.unanswered).insert(client.to_owned());
+            let _ = app.emit_to("main", "mcp-ask-expired", id);
+        }
         matches!(answer, Ok(Ok(true)))
     }
+
+    /// Whether the client's last question went unanswered (and forgets it).
+    pub fn take_unanswered(&self, client: &str) -> bool {
+        lock(&self.unanswered).remove(client)
+    }
 }
+
+/// How long a question to the user waits for an answer.
+const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(50);
+
+/// The error an agent gets when the user did not answer in time.
+const UNANSWERED: &str = "Nobody answered Beryl's request within 50 seconds (it was shown in Beryl's window, which was brought forward). Tell the user what you need approved and try again, or avoid the request: export without `path` returns the PNG in the result; pictures go into HTML as data:image URLs or inline <svg> instead of import_asset with a file path.";
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
@@ -390,6 +412,7 @@ impl ServerHandler for Server {
         let ctx = tools::Ctx::new(self.app.clone(), client);
         Ok(match tools::call(&ctx, &request.name, args).await {
             Ok(out) => out.into_result(),
+            Err(e) if mcp.take_unanswered(&ctx.client) => CallToolResult::error(vec![ContentBlock::text(format!("{UNANSWERED} ({e})"))]),
             Err(e) => CallToolResult::error(vec![ContentBlock::text(e)]),
         }
         .into())

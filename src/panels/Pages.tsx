@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** The pages panel: the project's pages; click to open, double-click to rename, + to add. */
+/** The pages panel: the project's pages; click to open, double-click to rename, + to add, the
+ * bin on a row to delete (after a confirm in the row; the last page stays). */
 
 import { useState } from 'react'
 import { useSel } from '../canvas/selection'
@@ -10,8 +11,9 @@ import { IconButton } from '../ui/kit'
 export function Pages() {
   const pages = useDoc((s) => s.pages)
   const pageId = useDoc((s) => s.pageId)
-  const { switchPage, addPage, renamePage } = useDoc.getState()
+  const { switchPage, addPage, renamePage, deletePage } = useDoc.getState()
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
 
   return (
     <div className="px-1.5 pb-1.5">
@@ -23,6 +25,38 @@ export function Pages() {
       </div>
       {pages.map((p) => {
         const current = p.id === pageId
+        if (deleting === p.id) {
+          return (
+            <div
+              key={p.id}
+              role="alertdialog"
+              aria-label={`Delete ${p.name}?`}
+              className="flex h-8 w-full items-center gap-1.5 rounded-row bg-surface-2 pr-1 pl-2 text-[13px]"
+            >
+              <span className="min-w-0 flex-1 truncate text-ink-2">Delete “{p.name}”?</span>
+              <button
+                type="button"
+                // biome-ignore lint/a11y/noAutofocus: the confirm takes focus so Enter deletes and Escape keeps
+                autoFocus
+                className="h-6 rounded-control bg-danger px-2 font-medium text-[12px] text-white"
+                onClick={() => {
+                  setDeleting(null)
+                  void deletePage(p.id)
+                }}
+                onKeyDown={(e) => e.key === 'Escape' && setDeleting(null)}
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                className="h-6 rounded-control px-2 text-[12px] text-ink-2 hover:bg-surface-3"
+                onClick={() => setDeleting(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          )
+        }
         return renaming === p.id ? (
           <input
             key={p.id}
@@ -41,22 +75,31 @@ export function Pages() {
             }}
           />
         ) : (
-          <button
-            key={p.id}
-            type="button"
-            aria-current={current ? 'page' : undefined}
-            className={`flex h-8 w-full items-center gap-2.5 rounded-row px-2 text-left text-[13px] ${
-              current ? 'bg-accent-subtle font-medium text-ink' : 'text-ink-2 hover:bg-surface-2 hover:text-ink'
-            }`}
-            onClick={() => {
-              useSel.getState().set([])
-              void switchPage(p.id)
-            }}
-            onDoubleClick={() => setRenaming(p.id)}
-          >
-            <I.page size={15} className={current ? 'text-accent' : 'text-ink-3'} />
-            <span className="flex-1 truncate">{p.name}</span>
-          </button>
+          <div key={p.id} className="group relative">
+            <button
+              type="button"
+              aria-current={current ? 'page' : undefined}
+              className={`flex h-8 w-full items-center gap-2.5 rounded-row px-2 text-left text-[13px] ${
+                current ? 'bg-accent-subtle font-medium text-ink' : 'text-ink-2 hover:bg-surface-2 hover:text-ink'
+              }`}
+              onClick={() => {
+                useSel.getState().set([])
+                void switchPage(p.id)
+              }}
+              onDoubleClick={() => setRenaming(p.id)}
+            >
+              <I.page size={15} className={current ? 'text-accent' : 'text-ink-3'} />
+              <span className="flex-1 truncate pr-6">{p.name}</span>
+            </button>
+            {pages.length > 1 && (
+              <IconButton
+                icon={I.trash}
+                label={`Delete ${p.name}`}
+                className="absolute top-1 right-1 size-6 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                onClick={() => setDeleting(p.id)}
+              />
+            )}
+          </div>
         )
       })}
     </div>

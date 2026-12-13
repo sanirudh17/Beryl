@@ -147,6 +147,36 @@ fn ui_ready(window: WebviewWindow) -> Result<(), String> {
     window.set_focus().map_err(|e| e.to_string())
 }
 
+/// The window waits for the UI to paint (`ui_ready`), but never forever: a page that fails to
+/// load or signal would leave Beryl running with no window, so after a few seconds it shows
+/// whatever it has.
+fn show_if_never_ready(window: WebviewWindow) {
+    if std::env::var_os("BERYL_BACKGROUND").is_some() {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        if !window.is_visible().unwrap_or(true) {
+            tracing::warn!("the UI did not report ready within 8 s; showing the window anyway");
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    });
+}
+
+/// Brings the main window to the front: restored if minimised, shown if hidden, focused.
+pub(crate) fn bring_forward(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        // Windows only lets a background app take focus in some cases; a moment on top makes
+        // sure the window is seen even when it may not take the keyboard.
+        let _ = w.set_always_on_top(true);
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_focus();
+    }
+}
+
 /// Project-scoped open-licence fonts stored under `<project>/assets/fonts/`.
 #[tauri::command]
 #[specta::specta]
@@ -333,6 +363,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::project_pages,
             documents::page_create,
             documents::page_rename,
+            documents::page_delete,
             documents::frame_create,
             documents::frame_update,
             documents::frames_delete,
@@ -531,8 +562,17 @@ pub fn run() {
     #[cfg(debug_assertions)]
     export_bindings("../src/bindings.ts");
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    #[allow(unused_mut)] // only release builds add the single-instance plugin
+    let mut app = tauri::Builder::default();
+    // One Beryl at a time: a second launch (Start menu, taskbar, an agent's terminal) brings the
+    // open window forward instead of starting a copy that fights the first over projects and the
+    // MCP port. Not for test copies with their own data folder, nor `tauri dev` beside the
+    // installed app.
+    #[cfg(not(debug_assertions))]
+    if std::env::var_os("BERYL_DATA_DIR").is_none() {
+        app = app.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bring_forward(app)));
+    }
+    app.plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
@@ -554,6 +594,7 @@ pub fn run() {
             app.manage(state.clone());
             if let Some(main) = app.get_webview_window("main") {
                 backdrop::keep_backdrop_active(&main);
+                show_if_never_ready(main);
             }
             let projects_dir = match &custom_dir {
                 Some(d) => d.join("Projects"),

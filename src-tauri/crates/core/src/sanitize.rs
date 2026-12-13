@@ -111,6 +111,9 @@ pub struct FragEl {
     pub bid: Option<String>,
     pub name: Option<String>,
     pub role: Option<String>,
+    /// Material settings from `data-b-material` ("kind: shader; shader: warp; speed: 12"),
+    /// checked like apply_ops' set_material.
+    pub mat: Vec<(String, String)>,
     /// Sanitized SVG markup when this is an `<svg>`.
     pub svg: Option<String>,
     pub children: Vec<Frag>,
@@ -140,6 +143,7 @@ pub struct Notes {
     variants: BTreeSet<String>,
     rules: BTreeSet<String>,
     svg: BTreeSet<String>,
+    material: BTreeSet<String>,
 }
 
 fn list(items: &BTreeSet<String>) -> String {
@@ -189,6 +193,7 @@ impl Notes {
         add(&self.variants, "Dropped class variants (hover:, md:, dark:… have no inline form)");
         add(&self.rules, "Dropped stylesheet rules Beryl cannot inline");
         add(&self.svg, "Dropped SVG parts");
+        add(&self.material, "Dropped data-b-material settings");
         out
     }
 }
@@ -198,6 +203,33 @@ impl Notes {
 pub struct Parsed {
     pub roots: Vec<Frag>,
     pub dropped: Vec<String>,
+}
+
+/// `data-b-material="kind: shader; shader: warp; colors: #0b0913, #2a1e47; speed: 12"`: the
+/// settings set_material takes, as CSS-like declarations. A shader or preset alone implies its
+/// kind. Returns the checked settings and a note for each refused one.
+pub fn material_attr(v: &str) -> (Vec<(String, String)>, Vec<String>) {
+    let (mut out, mut bad) = (Vec::new(), Vec::new());
+    for decl in v.split(';').map(str::trim).filter(|d| !d.is_empty()) {
+        let Some((k, val)) = decl.split_once(':') else {
+            bad.push(format!("{decl:?} (write name: value)"));
+            continue;
+        };
+        let k = k.trim().to_ascii_lowercase();
+        if !crate::material::known(&k) {
+            bad.push(format!("{k:?} is not a material setting"));
+            continue;
+        }
+        match crate::material::check(&k, val) {
+            Ok(val) => out.push((k, val)),
+            Err(e) => bad.push(e),
+        }
+    }
+    if out.iter().any(|(k, _)| k == "shader") && !out.iter().any(|(k, _)| k == "kind") {
+        out.push(("kind".into(), "shader".into()));
+    }
+    out.sort();
+    (out, bad)
 }
 
 fn qual_local(name: &QualName) -> String {
@@ -239,6 +271,11 @@ fn img_src_ok(v: &str) -> bool {
             && !id.contains("..")
             && id.as_bytes()[0].is_ascii_alphanumeric()
             && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.');
+    }
+    // An SVG picture: safe in <img>, where its scripts never run and it loads nothing else.
+    if let Some(rest) = v.strip_prefix("data:image/svg+xml") {
+        let data = rest.strip_prefix(";base64,").or_else(|| rest.strip_prefix(";utf8,")).or_else(|| rest.strip_prefix(";charset=utf-8,")).or_else(|| rest.strip_prefix(','));
+        return data.is_some_and(|d| !d.is_empty() && d.len() <= 2 * 1024 * 1024);
     }
     if let Some(rest) = v.strip_prefix("data:image/") {
         let Some((kind, data)) = rest.split_once(";base64,") else { return false };
@@ -323,7 +360,7 @@ impl Walker {
         for (n, v) in &attrs {
             let n = n.to_ascii_lowercase();
             match n.as_str() {
-                "data-b-id" | "data-b-name" | "data-b-role" => {}
+                "data-b-id" | "data-b-name" | "data-b-role" | "data-b-material" => {}
                 "style" => {
                     let (decls, refused) = css::parse_style(v);
                     for (k, v) in decls {
@@ -357,6 +394,11 @@ impl Walker {
                 "data-b-id" if crate::id::is_id(v.trim()) => el.bid = Some(v.trim().to_owned()),
                 "data-b-name" if !v.trim().is_empty() => el.name = Some(v.trim().to_owned()),
                 "data-b-role" if !v.trim().is_empty() => el.role = Some(v.trim().to_owned()),
+                "data-b-material" => {
+                    let (mat, bad) = material_attr(v);
+                    el.mat = mat;
+                    self.notes.material.extend(bad);
+                }
                 _ => {}
             }
         }
@@ -743,6 +785,30 @@ mod tests {
             Frag::El(e) => e,
             Frag::Text(t) => panic!("text {t:?}"),
         }
+    }
+
+    #[test]
+    fn keeps_svg_data_images() {
+        let p = parse(r#"<img src="data:image/svg+xml;base64,PHN2Zy8+" alt=""><img src="data:image/svg+xml,%3Csvg%2F%3E" alt=""><img src="data:image/svg+xml;base64," alt="">"#);
+        let srcs: Vec<bool> = p.roots.iter().map(|r| el(r).attrs.iter().any(|(k, _)| k == "src")).collect();
+        assert_eq!(srcs, vec![true, true, false]);
+    }
+
+    #[test]
+    fn reads_a_material_from_html() {
+        let p = parse(r#"<div data-b-material="shader: warp; colors: #0b0913, #2a1e47; speed: 12; wobble: 3"></div>"#);
+        let e = el(&p.roots[0]);
+        assert_eq!(
+            e.mat,
+            vec![
+                ("colors".to_owned(), "#0b0913, #2a1e47".to_owned()),
+                ("kind".to_owned(), "shader".to_owned()),
+                ("shader".to_owned(), "warp".to_owned()),
+                ("speed".to_owned(), "12".to_owned()),
+            ]
+        );
+        assert!(p.dropped.iter().any(|d| d.contains("wobble")), "{:?}", p.dropped);
+        assert!(!e.attrs.iter().any(|(k, _)| k == "data-b-material"));
     }
 
     #[test]

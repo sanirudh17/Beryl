@@ -27,6 +27,11 @@ export const commands = {
 	projectPages: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<PageInfo[]>("project_pages", { project }, options),
 	pageCreate: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<PageInfo>("page_create", { project, name }, options),
 	pageRename: (project: string, page: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_rename", { project, page, name }, options),
+	/**
+	 *  Deletes a page and its frames (the person confirmed in the Pages panel). A project keeps at
+	 *  least one page.
+	 */
+	pageDelete: (project: string, page: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("page_delete", { project, page }, options),
 	frameCreate: (project: string, page: string, name: string | null, frame: FrameBox, options?: InvokeOptions) => __TAURI_INVOKE<string>("frame_create", { project, page, name, frame }, options),
 	frameUpdate: (project: string, page: string, id: string, frame: FrameBox, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("frame_update", { project, page, id, frame, name }, options),
 	framesDelete: (project: string, page: string, ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("frames_delete", { project, page, ids }, options),

@@ -2,12 +2,16 @@
 //! `beryl mcp --client <name>`: a stdio ↔ HTTP bridge for MCP clients that only speak stdio.
 //!
 //! It reads newline-delimited JSON-RPC from stdin, posts each message to the running app's server
-//! with the client's token, and writes every reply as one line to stdout. The app must be running;
-//! the shim finds it through `<config>/mcp.json`, written at start.
+//! with the client's token, and writes every reply as one line to stdout. The app is found through
+//! `<config>/mcp.json`, written at start. When Beryl is not open the bridge opens it (detached, so
+//! the agent's terminal closing does not close it) and waits for its server; when Beryl restarts
+//! (a new port, sessions gone) the bridge reconnects and replays the client's handshake, so the
+//! agent never sees the gap. A request it cannot deliver gets a JSON-RPC error, never a dead pipe.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// Where the app writes its server URL, so the shim can find it.
 pub fn discovery_file(config_dir: &Path) -> PathBuf {
@@ -39,35 +43,129 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
+/// How long the bridge waits for a Beryl it opened to start its server.
+const START_WAIT: Duration = Duration::from_secs(30);
+
+/// The server's address from the discovery file, when the file is there and names this computer.
+fn read_url(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(discovery_file(dir)).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let url = v["url"].as_str()?.to_owned();
+    (url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:")).then_some(url)
+}
+
+/// Whether something answers on the URL's port.
+fn listening(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else { return false };
+    let host = rest.split('/').next().unwrap_or_default().replace("localhost", "127.0.0.1");
+    host.parse::<std::net::SocketAddr>()
+        .is_ok_and(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_millis(400)).is_ok())
+}
+
+/// Opens Beryl as its own process, outside the agent's console and job, so it stays open when
+/// the agent's command or terminal ends.
+fn open_beryl() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED: u32 = 0x0000_0008 | 0x0000_0200; // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        const BREAKAWAY: u32 = 0x0100_0000; // CREATE_BREAKAWAY_FROM_JOB
+        cmd.creation_flags(DETACHED | BREAKAWAY);
+        if cmd.spawn().is_ok() {
+            return Ok(());
+        }
+        // A job that forbids breaking away: start it inside the job rather than not at all.
+        cmd.creation_flags(DETACHED);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| format!("could not open Beryl ({e})"))
+}
+
+/// The live server's URL: the discovery file's when it answers, else Beryl opened and waited for.
+fn server(dir: &Path, fixed: Option<&str>) -> Result<String, String> {
+    if let Some(u) = fixed {
+        return Ok(u.to_owned());
+    }
+    if let Some(u) = read_url(dir).filter(|u| listening(u)) {
+        return Ok(u);
+    }
+    open_beryl()?;
+    let t0 = Instant::now();
+    while t0.elapsed() < START_WAIT {
+        std::thread::sleep(Duration::from_millis(250));
+        if let Some(u) = read_url(dir).filter(|u| listening(u)) {
+            return Ok(u);
+        }
+    }
+    Err("Beryl did not start within 30 seconds. Open Beryl from the Start menu, then try again".into())
+}
+
+struct Reply {
+    status: u16,
+    session: Option<String>,
+    sse: bool,
+    body: String,
+}
+
+fn post(agent: &ureq::Agent, url: &str, token: &str, session: Option<&str>, line: &str) -> Result<Reply, String> {
+    let mut req = agent
+        .post(url)
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("authorization", &format!("Bearer {token}"));
+    if let Some(s) = session {
+        req = req.header("mcp-session-id", s);
+    }
+    let mut res = req.send(line).map_err(|e| e.to_string())?;
+    let session = res.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let status = res.status().as_u16();
+    let sse = res.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("event-stream"));
+    let body = res.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    Ok(Reply { status, session, sse, body })
+}
+
+/// A JSON-RPC error for a request the bridge could not deliver (notifications get none).
+fn rpc_error(line: &str, message: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    let id = v.get("id")?.clone();
+    Some(serde_json::json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": message}}).to_string())
+}
+
+fn is_initialize(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| v["method"] == "initialize")
+}
+
 fn bridge(args: &[String]) -> Result<(), String> {
     // `--config-dir` names the folder of a Beryl started with its own data folder (BERYL_DATA_DIR).
     let dir = match arg(args, "--config-dir") {
         Some(d) => PathBuf::from(d),
         None => config_dir().ok_or("cannot find the config folder")?,
     };
-    let url = match arg(args, "--url") {
-        Some(u) => u,
-        None => {
-            let text = std::fs::read_to_string(discovery_file(&dir)).map_err(|_| "Beryl is not running: open it first")?;
-            let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-            v["url"].as_str().ok_or("Beryl's server address is missing: restart Beryl")?.to_owned()
-        }
-    };
-    if !url.starts_with("http://127.0.0.1:") && !url.starts_with("http://localhost:") {
+    let fixed = arg(args, "--url");
+    if let Some(u) = &fixed
+        && !u.starts_with("http://127.0.0.1:")
+        && !u.starts_with("http://localhost:")
+    {
         return Err("the server must be on this computer".into());
     }
-    let token = match arg(args, "--token") {
-        Some(t) => t,
-        None => {
-            let client = arg(args, "--client").ok_or("pass --client <name> (as set up in Connect AI) or --token")?;
-            let text = std::fs::read_to_string(dir.join("mcp-clients.json")).unwrap_or_default();
-            let saved: HashMap<String, String> = serde_json::from_str(&text).unwrap_or_default();
-            saved.get(&client).cloned().ok_or_else(|| format!("no token for {client}: connect it in Beryl first"))?
+    let client = arg(args, "--client");
+    let token_for = |dir: &Path| -> Result<String, String> {
+        if let Some(t) = arg(args, "--token") {
+            return Ok(t);
         }
+        let client = client.clone().ok_or("pass --client <name> (as set up in Connect AI) or --token")?;
+        let text = std::fs::read_to_string(dir.join("mcp-clients.json")).unwrap_or_default();
+        let saved: HashMap<String, String> = serde_json::from_str(&text).unwrap_or_default();
+        saved.get(&client).cloned().ok_or_else(|| format!("no token for {client}: connect it in Beryl's Settings › Connect AI first"))
     };
 
     let agent = ureq::Agent::config_builder().http_status_as_error(false).build().new_agent();
+    let mut url: Option<String> = None;
     let mut session: Option<String> = None;
+    // The client's handshake, replayed when Beryl restarts and its sessions are gone.
+    let mut handshake: Vec<String> = Vec::new();
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
     for line in stdin.lock().lines() {
@@ -75,28 +173,77 @@ fn bridge(args: &[String]) -> Result<(), String> {
         if line.trim().is_empty() {
             continue;
         }
-        let mut req = agent
-            .post(&url)
-            .header("content-type", "application/json")
-            .header("accept", "application/json, text/event-stream")
-            .header("authorization", &format!("Bearer {token}"));
-        if let Some(s) = &session {
-            req = req.header("mcp-session-id", s);
+        if is_initialize(&line) {
+            handshake.clear();
+            session = None;
         }
-        let mut res = req.send(line.as_str()).map_err(|e| format!("Beryl did not answer ({e}); is it still open?"))?;
-        if let Some(s) = res.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()) {
-            session = Some(s.to_owned());
+        let mut reply = None;
+        let mut problem = String::new();
+        // One retry: the first failure may be a Beryl that closed or restarted since the last call.
+        for attempt in 0..2 {
+            let u = match url.clone().map_or_else(|| server(&dir, fixed.as_deref()), Ok) {
+                Ok(u) => u,
+                Err(e) => {
+                    problem = e;
+                    break;
+                }
+            };
+            let token = match token_for(&dir) {
+                Ok(t) => t,
+                Err(e) => {
+                    problem = e;
+                    break;
+                }
+            };
+            // A fresh connection: replay the handshake first, so the server knows this client.
+            if attempt > 0 || (url.is_none() && !handshake.is_empty()) {
+                session = None;
+                for h in &handshake {
+                    if let Ok(r) = post(&agent, &u, &token, session.as_deref(), h) {
+                        session = r.session.or(session);
+                    }
+                }
+            }
+            url = Some(u.clone());
+            match post(&agent, &u, &token, session.as_deref(), &line) {
+                Ok(r) if r.status == 401 => {
+                    problem = "Beryl refused the token: reconnect this client in Beryl's Settings › Connect AI".into();
+                    break;
+                }
+                // 404/400: a session from before Beryl restarted. Reconnect and replay once.
+                Ok(r) if (r.status == 404 || r.status == 400) && attempt == 0 && !is_initialize(&line) => {
+                    url = None;
+                    problem = format!("Beryl answered {}", r.status);
+                }
+                Ok(r) => {
+                    reply = Some(r);
+                    break;
+                }
+                Err(e) => {
+                    url = None;
+                    problem = format!("Beryl did not answer ({e})");
+                }
+            }
         }
-        let status = res.status().as_u16();
-        let sse = res.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("event-stream"));
-        let body = res.body_mut().read_to_string().map_err(|e| e.to_string())?;
-        if status == 401 {
-            return Err("Beryl refused the token: reconnect this client in Connect AI".into());
+        let Some(r) = reply else {
+            if let Some(err) = rpc_error(&line, &problem) {
+                writeln!(out, "{err}").map_err(|e| e.to_string())?;
+                out.flush().map_err(|e| e.to_string())?;
+            }
+            continue;
+        };
+        if let Some(s) = r.session {
+            session = Some(s);
         }
-        if status == 202 || body.trim().is_empty() {
+        let v: Option<serde_json::Value> = serde_json::from_str(&line).ok();
+        let method = v.as_ref().and_then(|v| v["method"].as_str()).unwrap_or_default();
+        if method == "initialize" || method == "notifications/initialized" {
+            handshake.push(line.clone());
+        }
+        if r.status == 202 || r.body.trim().is_empty() {
             continue;
         }
-        for msg in messages(&body, sse) {
+        for msg in messages(&r.body, r.sse) {
             writeln!(out, "{msg}").map_err(|e| e.to_string())?;
         }
         out.flush().map_err(|e| e.to_string())?;
@@ -119,6 +266,24 @@ fn messages(body: &str, sse: bool) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn undeliverable_requests_get_an_error_and_notifications_none() {
+        let e = super::rpc_error(r#"{"jsonrpc":"2.0","id":7,"method":"tools/call"}"#, "gone").unwrap();
+        assert!(e.contains(r#""id":7"#) && e.contains("gone"), "{e}");
+        assert!(super::rpc_error(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, "gone").is_none());
+    }
+
+    #[test]
+    fn reads_the_discovery_file_only_for_this_computer() {
+        let d = std::env::temp_dir().join(format!("beryl-shim-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(super::discovery_file(&d), r#"{"url":"http://127.0.0.1:4000/mcp"}"#).unwrap();
+        assert_eq!(super::read_url(&d).as_deref(), Some("http://127.0.0.1:4000/mcp"));
+        std::fs::write(super::discovery_file(&d), r#"{"url":"http://example.com/mcp"}"#).unwrap();
+        assert_eq!(super::read_url(&d), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn reads_sse_and_json() {
         let sse = "id: 1\nevent: message\ndata: {\"a\":1}\n\ndata:\ndata: {\"b\":2}\n";

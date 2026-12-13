@@ -258,6 +258,41 @@ for (const el of [frame, ...els]) {
     if (w > 2 && h > 2) problems.push({ kind: 'overlap', id: idOf(kids[i]), detail: `overlaps ${idOf(kids[j])} by ${Math.round(w)}×${Math.round(h)}` });
   }
 }
+// Pictures that did not load: a refused or broken src shows an empty box.
+const layerOf = (el) => (el.closest('[data-b-id]') || frame);
+for (const img of frame.querySelectorAll('img')) {
+  if (img.complete && img.naturalWidth === 0) {
+    const src = img.getAttribute('src') || '';
+    problems.push({ kind: 'broken-image', id: idOf(layerOf(img)), detail: src ? `the picture did not load (${src.slice(0, 40)}…)` : 'no picture: its src was refused (only beryl-asset:ID or a data:image URL load; see the write\'s dropped list) — inline the <svg> or insert_asset' });
+  }
+}
+// A heading whose last word sits alone on its line.
+for (const el of els) {
+  const cs = win.getComputedStyle(el);
+  if (parseFloat(cs.fontSize) < 24 || !ownText(el)) continue;
+  const walker = d.createTreeWalker(el, 4);
+  let last = null;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent.trim()) last = n;
+  if (!last) continue;
+  const t = last.textContent.replace(/\s+$/, '');
+  const cut = t.lastIndexOf(' ');
+  if (cut < 1) continue;
+  const word = d.createRange(); word.setStart(last, cut + 1); word.setEnd(last, t.length);
+  const before = d.createRange(); before.setStart(last, Math.max(0, cut - 1)); before.setEnd(last, cut);
+  const a = word.getBoundingClientRect(), b = before.getBoundingClientRect();
+  if (a.height && b.height && a.top > b.top + b.height / 2) problems.push({ kind: 'orphan-word', id: idOf(el), detail: `"${t.slice(cut + 1)}" sits alone on the last line: tighten the copy or widen the box (text-wrap: balance)` });
+}
+// A column that spreads a few children apart, leaving an empty band.
+for (const el of [frame, ...els]) {
+  const cs = win.getComputedStyle(el);
+  if (!cs.display.includes('flex') || !cs.flexDirection.startsWith('column') || !['space-between', 'space-around', 'space-evenly'].includes(cs.justifyContent)) continue;
+  const kids = [...el.children].filter((k) => win.getComputedStyle(k).position !== 'absolute');
+  const r = el.getBoundingClientRect();
+  for (let i = 1; i < kids.length; i++) {
+    const gap = kids[i].getBoundingClientRect().top - kids[i - 1].getBoundingClientRect().bottom;
+    if (gap > 120 && gap > r.height * 0.25) { problems.push({ kind: 'empty-band', id: idOf(el) || idOf(frame), detail: `${Math.round(gap)} px of empty space between children (justify-content: ${cs.justifyContent}); group the content or give it a fixed gap` }); break; }
+  }
+}
 const top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ×${v}`);
 return { size: `${Math.round(fr.width)}×${Math.round(fr.height)}`, layers: els.length, problems: problems.slice(0, 60), design: { fonts: top(fonts, 6), textStyles: top(sizes, 10), textColors: top(colors, 8), fills: top(fills, 8), radii: top(radii, 6) } };
 "#;

@@ -87,6 +87,10 @@ export function useMcpBridge() {
     ]
     const stops = [
       listen<Ask>('mcp-ask', (e) => useAgents.setState((s) => ({ asks: [...s.asks, e.payload] }))),
+      // A question nobody answered in time: the agent has been told; take it off the screen.
+      listen<number>('mcp-ask-expired', (e) =>
+        useAgents.setState((s) => ({ asks: s.asks.filter((a) => a.id !== e.payload) })),
+      ),
       listen<AppCommand>('app-command', (e) => void runAppCommand(e.payload)),
       listen<{ client: string; line: string }>('agent-status', (e) =>
         useAgents.setState((s) => ({ status: { ...s.status, [e.payload.client]: e.payload.line } })),
@@ -111,6 +115,7 @@ type AppCommand =
   | { kind: 'show_page'; project: string; page: string; path: string | null }
   | { kind: 'select' | 'zoom'; project: string; page: string; ids: string[] }
   | { kind: 'projects' }
+  | { kind: 'renamed'; project: string; name: string }
 
 /** Resolves once `ok()` holds, checking each frame, or after `ms` regardless. */
 function until(ok: () => boolean, ms = 2000): Promise<boolean> {
@@ -134,6 +139,15 @@ export async function runAppCommand(c: AppCommand) {
   const doc = useDoc.getState()
   // An agent filed or created a project: the home screen's folders and cards follow (D-195).
   if (c.kind === 'projects') {
+    await useWorkspace.getState().refreshRecent()
+    return
+  }
+  // An agent renamed a project: its tabs and title follow.
+  if (c.kind === 'renamed') {
+    useWorkspace.setState((s) => ({
+      tabs: s.tabs.map((t) => (t.project.id === c.project ? { ...t, project: { ...t.project, name: c.name } } : t)),
+    }))
+    if (doc.project?.id === c.project) useDoc.setState({ project: { ...doc.project, name: c.name } })
     await useWorkspace.getState().refreshRecent()
     return
   }

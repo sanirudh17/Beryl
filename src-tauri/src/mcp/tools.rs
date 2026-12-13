@@ -187,12 +187,12 @@ fn defs() -> Vec<Def> {
           "A PNG of a frame or a single layer, at most 1280 px on the long edge by default. After every screenshot write one line: \"Verdict: …\".",
           schema(json!({"id": s("Frame or layer id"), "scale": n("Device pixels per CSS pixel")}), &["id"], true)),
         d("inspect_frame", "quality", true, true,
-          "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast) with ids, plus the design in use: fonts, text styles, colours, fills, radii.",
+          "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast, broken images, a heading's last word alone on its line, empty bands in space-between columns, and generated-UI tells such as purple gradients) with ids, plus the design in use: fonts, text styles, colours, fills, radii.",
           schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
         d("search_assets", "assets", true, true,
           "Search everything the Assets panel holds: design-kit patterns (Keyline & Frost, Apple HIG, shadcn, OpenUI, AI Canvas…), the project's components, icons, brand logos, backgrounds and materials. Returns ids for insert_asset.",
           schema(json!({"query": s("What you need, e.g. \"frost navbar\", \"pricing\", \"warm ground\""), "kinds": json!({"type": "array", "items": {"type": "string"}, "description": "Only these: pattern, component, icon, logo, background, material"}), "limit": n("Max results (default 12)")}), &[], true)),
-        d("search_design_data", "assets", true, true,
+        d("search_design_data", "assets", false, true,
           "Search UI UX Pro Max's design database: styles, colour palettes, font pairings, product types, landing patterns, charts, UX rules, icons, motion. domain \"design-system\" returns one coherent set for a product.",
           schema(json!({"domain": s("product, style, color, typography, landing, chart, ux, icons, motion, app, reasoning, or design-system"), "query": s("A few words: product, industry, mood, e.g. \"fintech dashboard trust\""), "limit": n("Results (default 3, max 10)")}), &["domain", "query"], true)),
         d("insert_asset", "assets", true, false,
@@ -207,6 +207,9 @@ fn defs() -> Vec<Def> {
         d("import_asset", "assets", false, false,
           "Import a local image/SVG or an http(s) URL (asks first) into <project>/assets/ and return a beryl-asset: URL for frames.",
           schema(json!({"path": s("Local image or SVG path"), "url": s("HTTP/S image URL (asks user first)"), "name": s("Optional filename base"), "license": s("Licence string, e.g. CC-BY-4.0 or user-provided"), "attribution": s("Credit line if required")}), &[], true)),
+        d("list_fonts", "assets", true, true,
+          "Every font a frame can use by name: Beryl's 18 bundled families (sans, display, serif, mono), the user's library fonts and this project's own, with pairings that work. Name a family in CSS and it renders offline; never @import Google Fonts (frames are sandboxed).",
+          schema(json!({}), &[], true)),
         d("upload_font", "assets", false, false,
           "Install an open-licence font (OFL-1.1, Apache-2.0, MIT, UFL, CC0, BSD, ISC) into <project>/assets/fonts/. Refuses proprietary or unlicensed fonts with bundled OFL swaps.",
           schema(json!({"path": s("Local .woff2/.woff/.ttf/.otf path"), "url": s("HTTP/S font URL (asks user first)"), "family": s("Font family name"), "license": s("SPDX or licence name, e.g. OFL-1.1"), "weight": s("CSS weight, e.g. 400 or 100 900"), "style": s("normal or italic")}), &["family", "license"], true)),
@@ -273,7 +276,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
         d("lint", "quality", true, true,
           "Design lint of a frame (or a layer's subtree): contrast, touch targets, text size, spacing and radius scale, tokens, naming, structure, and generated-UI tells (slop-*: purple gradients, emoji in headings, glow text, placeholder names, feature trios, eyebrows). Presets: recommended (default), strict, accessibility, slop. Findings carry ids and, where safe, a fix.",
-          schema(json!({"id": s("Frame id, or a layer inside it"), "preset": s("recommended, strict, accessibility or slop"), "rules": json!({"type": "array", "items": {"type": "string"}, "description": "Only these rule ids"})}), &["id"], true)),
+          schema(json!({"id": s("Frame id, or a layer inside it"), "preset": s("recommended, strict, accessibility or slop"), "rules": json!({"type": "array", "items": {"type": "string"}, "description": "Only these rule ids"}), "verbose": json!({"type": "boolean", "description": "List every info finding instead of a count per rule"})}), &["id"], true)),
         d("fix_lint", "quality", false, false,
           "Apply the safe fixes lint offers (text size, touch targets, spacing and radius to the scale, whole pixels). Pass ids to limit it to those layers.",
           schema(json!({"id": s("Frame id"), "preset": s("Preset"), "ids": json!({"type": "array", "items": {"type": "string"}})}), &["id"], true)),
@@ -286,7 +289,7 @@ fn defs() -> Vec<Def> {
         d("set_guidelines", "memory", false, false,
           "Replace the project's main style guide (only when the user asks).",
           schema(json!({"text": s("Guidelines, markdown")}), &["text"], true)),
-        d("get_brief", "memory", true, true,
+        d("get_brief", "memory", false, true,
           "The project brief: goals, audience, assumptions, decisions and open questions (markdown).",
           schema(json!({}), &[], true)),
         d("update_brief", "memory", false, false,
@@ -461,9 +464,12 @@ fn defs() -> Vec<Def> {
         d("set_status", "presence", true, false,
           "One short line the user sees beside your work, e.g. \"Building the pricing cards\". Empty clears it.",
           schema(json!({"line": s("Status line")}), &["line"], false)),
-        d("new_project", "app", false, false,
-          "Create a new project (a fresh canvas) and open it in a new tab, as the user's New project does; later calls write to its first page. `folder` files it in a home-screen folder (made if missing).",
+        d("new_project", "app", true, false,
+          "Create a new project (a fresh canvas) and open it in a new tab, as the user's New project does; later calls write to its first page. Start every new, separate piece of work here (a poster, a site, an icon set) unless the user named a project: the project in front is the user's own work, not a scratch pad. `folder` files it in a home-screen folder (made if missing).",
           schema(json!({"name": s("Project name (default: Untitled project)"), "folder": s("Home-screen folder name")}), &[], false)),
+        d("rename_project", "app", false, false,
+          "Rename a project (its name on the home screen and in its tab; the folder on disk keeps its name).",
+          schema(json!({"project": s("Project id, name or folder path (default: the current one)"), "name": s("The new name")}), &["name"], false)),
         d("file_project", "app", false, false,
           "File a project in a home-screen folder by name (the folder is made if missing), or take it out with folder: null. Folders only group projects on the home screen; nothing on disk moves.",
           schema(json!({"project": s("Project id or folder path, from list_projects"), "folder": json!({"type": ["string", "null"], "description": "Folder name; null takes it out"})}), &["project", "folder"], false)),
@@ -477,7 +483,7 @@ fn defs() -> Vec<Def> {
           "Restore a backup from list_backups and open it. A deleted project returns to where it was; a backup of a project that still exists opens as a copy named \"<name> (restored)\", so nothing is overwritten.",
           schema(json!({"file": s("The backup's file, from list_backups")}), &["file"], false)),
         d("create_page", "app", false, false,
-          "Add a page to the project; later calls without `page` write to it. show: true also switches the user's view to it.",
+          "Add a page to the project and show it to the user; later calls without `page` write to it. show: false leaves the user's view where it is. Drafts of one piece share a page: a new page is for a different screen or topic.",
           schema(json!({"name": s("Page name"), "show": json!({"type": "boolean"})}), &["name"], true)),
         d("rename_page", "app", false, false,
           "Rename a page.",
@@ -1075,6 +1081,13 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(Out::Json(json!({"project": info.id, "name": info.name, "path": info.path, "page": page, "folder": folder})))
         }
 
+        "rename_project" => {
+            let (project, _) = ctx.target(a)?;
+            let info = ws.rename_project(&project, &req(a, "name")?)?;
+            app_cmd(ctx, json!({"kind": "renamed", "project": info.id, "name": info.name}));
+            Ok(Out::Json(json!({"project": info.id, "name": info.name, "path": info.path})))
+        }
+
         "file_project" => {
             let project = opt(a, "project").filter(|p| !p.trim().is_empty()).ok_or("project is required: an id or path from list_projects")?;
             // An open project's id, or a recent project's folder path.
@@ -1376,12 +1389,8 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                         let pg = p.page(&page)?;
                         Ok(pg.frames().iter().filter_map(|f| pg.node(f).and_then(|n| n.frame)).collect())
                     })?;
-                    let right = boxes.iter().map(|b| b.x + b.w).fold(f64::NEG_INFINITY, f64::max);
-                    let top = boxes.iter().map(|b| b.y).fold(f64::INFINITY, f64::min);
-                    (
-                        px.unwrap_or(if right.is_finite() { right + 120.0 } else { 0.0 }),
-                        py.unwrap_or(if top.is_finite() { top } else { 0.0 }),
-                    )
+                    let (nx, ny) = next_spot(&boxes);
+                    (px.unwrap_or(nx), py.unwrap_or(ny))
                 }
             };
             let name = opt(a, "name");
@@ -1591,6 +1600,20 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let f = ctx.frame_of(&project, &page, &id)?;
             let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
             let mut v = frame::eval(&loaded, frame::INSPECT, &Value::Null).await?;
+            // The generated-UI tells (purple gradients, emoji, glow text…) on the same layout, so
+            // one call catches them without knowing about lint's slop preset.
+            let arg = json!({"rules": lint::preset("slop"), "target": lint::target_size("slop"), "scope": Value::Null});
+            if let Ok(l) = frame::eval(&loaded, lint::LINT, &arg).await {
+                let slop: Vec<Value> = l["findings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|x| json!({"kind": x["rule"].as_str().unwrap_or("slop"), "id": x["id"], "detail": x["message"]}))
+                    .collect();
+                if let Some(p) = v["problems"].as_array_mut() {
+                    p.extend(slop);
+                }
+            }
             v["frame"] = json!(f);
             Ok(Out::Json(v))
         }
@@ -1650,6 +1673,18 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             .await
             .map_err(|e| e.to_string())??;
             Ok(Out::Json(out))
+        }
+
+        "list_fonts" => {
+            let lib = crate::library::Library::of(&ctx.app);
+            let library = crate::library::fonts::fonts(&lib).into_iter().map(|f| (f.family, f.license, f.faces.len())).collect();
+            let project = ctx
+                .target(a)
+                .ok()
+                .and_then(|(p, _)| ctx.project_dir(&p).ok())
+                .map(|d| assets::project_font_faces(&d))
+                .unwrap_or_default();
+            Ok(Out::Json(super::fonts::catalogue(library, project)))
         }
 
         "upload_font" => {
@@ -1907,11 +1942,31 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let findings = v["findings"].as_array().cloned().unwrap_or_default();
             if name == "lint" {
                 let n = |sev: &str| findings.iter().filter(|x| x["severity"] == sev).count();
-                return Ok(Out::Json(json!({
+                // Errors and warnings in full; info findings summed per rule (a fresh frame with
+                // no tokens yet has hundreds, which would bury the real problems), unless asked.
+                let all = a.get("verbose").and_then(Value::as_bool).unwrap_or(false);
+                let shown: Vec<&Value> = findings.iter().filter(|x| all || x["severity"] != "info").take(120).collect();
+                let mut info: std::collections::BTreeMap<String, (usize, Vec<Value>)> = Default::default();
+                if !all {
+                    for x in findings.iter().filter(|x| x["severity"] == "info") {
+                        let e = info.entry(x["rule"].as_str().unwrap_or("other").to_owned()).or_default();
+                        e.0 += 1;
+                        if e.1.len() < 3 {
+                            e.1.push(x["id"].clone());
+                        }
+                    }
+                }
+                let info: Vec<Value> = info.into_iter().map(|(rule, (count, ids))| json!({"rule": rule, "count": count, "ids": ids})).collect();
+                let mut out = json!({
                     "frame": f, "preset": name_of_preset, "checked": v["checked"],
                     "counts": {"error": n("error"), "warning": n("warning"), "info": n("info")},
-                    "findings": findings.iter().take(120).collect::<Vec<_>>(),
-                })));
+                    "findings": shown,
+                });
+                if !info.is_empty() {
+                    out["info"] = json!(info);
+                    out["infoNote"] = json!("Info findings are summed per rule; pass verbose: true for each one.");
+                }
+                return Ok(Out::Json(out));
             }
             let ids = list(a, "ids");
             let ops: Vec<Op> = findings
@@ -2873,7 +2928,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let info = ws.with(&project, |p| p.create_page(&name))?;
             mcp.set_target(&ctx.client, Target { project: project.clone(), page: Some(info.id.clone()) });
             app_cmd(ctx, json!({"kind": "pages", "project": project}));
-            if a.get("show").and_then(Value::as_bool).unwrap_or(false) {
+            // Shown by default, so the user sees where an agent's work is going (an agent's pages
+            // were easy to miss on a project's later pages).
+            if a.get("show").and_then(Value::as_bool).unwrap_or(true) {
                 show(ctx, &project, &info.id);
             }
             Ok(Out::Json(json!({"id": info.id, "name": info.name})))
@@ -3078,6 +3135,29 @@ fn merge(into: &mut Value, from: Value) {
     }
 }
 
+/// Frames an agent makes in a row: in one row this many at most, then a new row below.
+const ROW: usize = 4;
+/// The space between frames: wide enough for each frame's name above it, close enough that every
+/// iteration can be seen side by side.
+const GAP: f64 = 80.0;
+
+/// Where the next frame goes: beside the last row's frames, or starting a new row below once
+/// that row holds four. Iterations stay together on a grid instead of one very long line.
+fn next_spot(boxes: &[FrameBox]) -> (f64, f64) {
+    if boxes.is_empty() {
+        return (0.0, 0.0);
+    }
+    let last_top = boxes.iter().map(|b| b.y).fold(f64::NEG_INFINITY, f64::max);
+    let row: Vec<&FrameBox> = boxes.iter().filter(|b| (b.y - last_top).abs() < 1.0).collect();
+    if row.len() < ROW {
+        let right = row.iter().map(|b| b.x + b.w).fold(f64::NEG_INFINITY, f64::max);
+        return (right + GAP, last_top);
+    }
+    let left = boxes.iter().map(|b| b.x).fold(f64::INFINITY, f64::min);
+    let bottom = boxes.iter().map(|b| b.y + b.h).fold(f64::NEG_INFINITY, f64::max);
+    (left, bottom + GAP * 2.0)
+}
+
 /// A pulled page or section as a new frame right of the page's frames (or at `x`, `y`), with
 /// colours equal to colour tokens written as `var(--token)`.
 #[allow(clippy::too_many_arguments)]
@@ -3173,6 +3253,25 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
         png,
         note: format!("Layer {id}, {}×{} at {:.2}×. Now write one line: \"Verdict: …\"", w.round(), h.round(), scale),
     })
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::{FrameBox, next_spot};
+    const fn b(x: f64, y: f64) -> FrameBox {
+        FrameBox { x, y, w: 1440.0, h: 1000.0 }
+    }
+
+    #[test]
+    fn frames_fill_a_row_of_four_close_together_then_start_a_new_row() {
+        assert_eq!(next_spot(&[]), (0.0, 0.0));
+        assert_eq!(next_spot(&[b(0.0, 0.0)]), (1520.0, 0.0));
+        let row = [b(0.0, 0.0), b(1520.0, 0.0), b(3040.0, 0.0), b(4560.0, 0.0)];
+        assert_eq!(next_spot(&row), (0.0, 1160.0));
+        let mut two_rows = row.to_vec();
+        two_rows.push(b(0.0, 1160.0));
+        assert_eq!(next_spot(&two_rows), (1520.0, 1160.0));
+    }
 }
 
 #[cfg(test)]

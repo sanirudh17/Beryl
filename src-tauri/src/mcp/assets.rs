@@ -408,6 +408,16 @@ pub(crate) fn project_font_families(project_dir: &Path) -> std::collections::Has
     load_manifest(project_dir).items.into_iter().filter(|i| i.kind == "font").filter_map(|i| i.family.map(|f| f.to_lowercase())).collect()
 }
 
+/// The project's own font faces as (family, weight), from its manifest (no font bytes read).
+pub(crate) fn project_font_faces(project_dir: &Path) -> Vec<(String, String)> {
+    load_manifest(project_dir)
+        .items
+        .into_iter()
+        .filter(|i| i.kind == "font")
+        .filter_map(|i| Some((i.family?, i.weight.unwrap_or_else(|| "400".into()))))
+        .collect()
+}
+
 /// Read all project fonts stored in `<project>/assets/manifest.json` as data URLs for frames and UI.
 pub fn list_project_fonts(project_dir: &Path) -> Vec<ProjectFont> {
     let manifest = load_manifest(project_dir);

@@ -443,6 +443,19 @@ impl Project {
         }
     }
 
+    /// Renames the project (its project.json; the folder keeps its name).
+    pub fn rename(&mut self, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 120 {
+            return Err(ProjectError::Invalid("a project name is 1 to 120 characters".into()));
+        }
+        let mut file = self.file.clone();
+        file.name = name.to_owned();
+        std::fs::write(self.dir.join("project.json"), serde_json::to_string_pretty(&file)? + "\n")?;
+        self.file = file;
+        Ok(())
+    }
+
     pub fn project_doc(&self) -> &ProjectDoc {
         &self.pdoc
     }

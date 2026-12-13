@@ -1027,3 +1027,21 @@ Screens: `docs/screens/22-tokens` and `docs/screens/21-minimap`, four appearance
 - **Publisher.** Windows' Installed apps showed the publisher as "beryl" (derived from the identifier). `bundle.publisher` and `copyright` are now "Beryl", as in Ember; it shows from the next installer build.
 
 Screens: `docs/screens/23-launch-update` (the update card in four appearances).
+
+## D-210 — Agents find Beryl, stay connected and work where the user can see; one Beryl at a time (2026-12-13)
+
+A field report from an agent (Gemini in Antigravity) making a release poster through MCP, and the user's own launch trouble, named the gaps. Fixes:
+
+- **One Beryl at a time.** There was no single-instance guard: every launch started a full copy, two copies opened the same projects and each wrote its own MCP port to `mcp.json`. A release build now hands a second launch to the open window (restored, shown, brought forward). Not in debug builds (so `tauri dev` runs beside the installed app) nor with `BERYL_DATA_DIR` (test copies).
+- **The window always shows.** D-209 shows the window only when the UI reports it has painted; a page that never reported would leave Beryl running with no window. Rust now shows it anyway after 8 s.
+- **The MCP bridge opens Beryl and survives restarts.** `beryl mcp` used to exit at once when Beryl was closed ("os error 10061") and for good on the first failed call. It now opens Beryl itself (detached from the agent's console and job, so it stays open when the agent's command ends), waits for its server, reconnects after a restart (a new port: it re-reads `mcp.json`) and replays the client's handshake. A request it cannot deliver gets a JSON-RPC error instead of a dead pipe.
+- **A `beryl` command on PATH.** The installer writes `beryl.cmd` to `%LOCALAPPDATA%\Microsoft\WindowsApps` (on every user's PATH) and removes it on uninstall.
+- **Work lands in its own project, on a page the user sees, with drafts side by side.** The agent wrote its 11 drafts into the project in front (a test project), on three new pages the user never saw. `new_project` is now a core tool and the connect-time instructions say new, separate work starts there; `create_page` shows the page by default; `create_frame` places frames 80 px apart, four to a row, then a new row (was: 120 px to the right of everything, one line); the guide keeps every draft of one piece on one page.
+- **Fonts are a tool.** `list_fonts` (core) returns the 18 bundled families with categories and weights, the library's and the project's fonts, and pairings; it says never to `@import` web fonts. A test keeps it in step with `src/canvas/fonts.ts`.
+- **Materials in HTML.** `data-b-material="shader: warp; colors: …; speed: 12"` (or `preset: frosted`) on any element sets its material in the same write, checked like `set_material`; refused settings are listed in `dropped`. Layer HTML writes the material back the same way, so frames copied through HTML keep their shaders.
+- **SVG pictures load.** `data:image/svg+xml` was refused as an `<img>` source, leaving an empty box; it is allowed (an SVG in `<img>` runs no scripts and loads nothing).
+- **`inspect_frame` sees more**: broken images, a heading's last word alone on its line, empty bands in `space-between` columns, and the slop rules (purple gradients, emoji, glow text…) on the same layout.
+- **`lint` is readable**: errors and warnings in full, info findings summed per rule with three ids each (`verbose: true` for all). A fresh frame with no tokens had 329 info findings that buried the one warning.
+- **Questions to the user never look like a hang.** Beryl brings its window forward when it asks, waits 50 s (inside most agents' tool timeout; was 120 s), removes the unanswered question from the screen, and the agent's error says nobody answered and how to avoid asking (export without `path`, pictures as data URLs).
+- **Projects can be renamed** (`rename_project`; tabs follow).
+- **Pages can be deleted in the app.** The Pages panel shows a bin on each row's hover; it asks in the row ("Delete “Page 2”? Delete / Cancel"), and the last page has none. Before this only an agent could delete a page, through a prompt.

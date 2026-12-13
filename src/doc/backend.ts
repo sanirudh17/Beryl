@@ -95,6 +95,7 @@ export interface DocBackend {
   pages(project: string): Promise<PageInfo[]>
   createPage(project: string, name: string): Promise<PageInfo>
   renamePage(project: string, page: string, name: string): Promise<unknown>
+  deletePage(project: string, page: string): Promise<unknown>
   subscribe(project: string, page: string, onPatch: (p: DocPatch) => void): Promise<{ id: number; nodes: NodeData[] }>
   unsubscribe(project: string, id: number): Promise<unknown>
   applyOps(project: string, page: string, frame: string, ops: Op[]): Promise<OpsResult>
@@ -177,6 +178,7 @@ const tauriBackend: DocBackend = {
   pages: (project) => commands.projectPages(project),
   createPage: (project, name) => commands.pageCreate(project, name),
   renamePage: (project, page, name) => commands.pageRename(project, page, name),
+  deletePage: (project, page) => commands.pageDelete(project, page),
   async subscribe(project, page, onPatch) {
     const ch = new Channel<DocPatch>()
     ch.onmessage = onPatch

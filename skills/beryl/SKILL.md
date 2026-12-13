@@ -20,8 +20,9 @@ app. That adds a stdio server named `beryl` to its settings:
 ```
 
 The bridge carries your app's own key, kept by Beryl; there is nothing to paste. The status dot in
-Connect AI turns green while you are working. If a tool call says Beryl is not running, ask the
-user to open it.
+Connect AI turns green while you are working. The bridge opens Beryl when it is closed and
+reconnects if it restarts. The installer puts `beryl` on PATH, so `beryl mcp --client <id>`
+works from any terminal.
 
 ## Work on the canvas
 
@@ -35,7 +36,12 @@ user to open it.
    Bundled design skills: `impeccable` (with playbooks such as `impeccable/polish` and
    `impeccable/bolder`), `taste`, `frontend-design`, `ui-ux-pro-max` (search its database with
    `search_design_data`) and `solid-glass` (a kit in the Assets panel too).
-2. Find your way: `list_projects`, `open_canvas`, `list_pages`, `get_tree_summary`,
+2. Where to work: new, separate work (a poster, a site, an icon set) starts with
+   `new_project(name)` unless the user named a project; the project in front is the user's own.
+   Keep every draft of one piece on one page: new frames land side by side, four to a row.
+   Fonts: `list_fonts` (18 bundled families and pairings; never `@import` web fonts). Shaders and
+   glass in the same write: `data-b-material="shader: warp; colors: #0b0913, #2a1e47; speed: 12"`.
+   Find your way: `list_projects`, `open_canvas`, `list_pages`, `get_tree_summary`,
    `find_nodes`, `query_nodes` (CSS selectors), `get_html`, `get_node_info`. Tools act on the
    project and page in front unless you pass `project` and `page`.
 3. Write: `create_frame`, `write_html` / `stream_html` (one visual group per write), `apply_ops`

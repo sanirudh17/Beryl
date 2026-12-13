@@ -119,8 +119,9 @@ own key.
 | Cursor | Adds `beryl` to `%USERPROFILE%\.cursor\mcp.json`; restart Cursor afterwards |
 | Pi, Grok Build | Press **Allow**, then add the command shown to the app (they have no settings file Beryl writes) |
 
-Beryl must be running for a connected app to reach the canvas. If an app gets *Beryl is not
-running*, open Beryl and try again.
+A connected app does not need Beryl to be open first: when an agent calls Beryl and it is
+closed, Beryl opens and the call goes through once it is ready. If Beryl is closed or restarted
+in the middle of a session, the agent reconnects on its next call.
 
 Agents new to Beryl can read [`llms.txt`](../llms.txt) and the
 [agent skill](../skills/beryl/SKILL.md). From a connected app, ask the agent to call
@@ -163,6 +164,9 @@ args = ["mcp", "--client", "codex"]
 
 **Any other MCP client** that runs stdio servers: the command is `beryl.exe` with the arguments
 `mcp --client <id>`, where `<id>` is the name Beryl issued the key under (shown in Connect AI).
+
+The installer also puts a `beryl` command on your PATH, so in any terminal `beryl mcp --client
+<id>` (and the commands in the next section) work without the install folder.
 
 ## 7. The command line
 
@@ -212,8 +216,15 @@ Uninstalling from **Windows Settings › Apps** removes the app and keeps your p
 **The dock says an agent is not signed in.** Press **Sign in**, finish in the terminal that
 opens, then send your message again.
 
-**A connected app cannot see the canvas.** Beryl must be open. In **Settings › Connect AI**,
-press **Disconnect** and then **Connect** again, and restart the app.
+**A connected app cannot see the canvas.** In **Settings › Connect AI**, press **Disconnect**
+and then **Connect** again, and restart the app.
+
+**An agent's call waits and then says nobody answered.** Some requests (writing an export to a
+path, importing a file from your computer) ask you first in Beryl's window, which comes to the
+front. With no answer in 50 seconds the agent is told and can try again.
+
+**Clicking Beryl brings nothing up.** Only one Beryl runs at a time: opening it again brings the
+open window to the front. If an agent started Beryl, that is the window you get.
 
 **Glass looks solid.** Glass uses Windows transparency effects: turn on **Windows Settings ›
 Personalization › Colors › Transparency effects**. Battery saver can turn them off.

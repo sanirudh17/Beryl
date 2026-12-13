@@ -176,6 +176,7 @@ impl Builder<'_> {
         d.style = e.style.clone();
         d.name = e.name.clone();
         d.role = e.role.clone();
+        d.mat = e.mat.clone();
         if let Some(svg) = &e.svg {
             d.kind = Kind::Svg;
             d.svg = Some(svg.clone());
@@ -286,6 +287,12 @@ fn open_tag(n: &NodeData, tag: &str, opts: SerializeOpts, extra: &str, out: &mut
         }
         if n.hidden {
             out.push_str(" data-b-hidden=\"\"");
+        }
+        // The layer's material, in the form create_frame and write_html read back (custom GLSL,
+        // which may hold semicolons, is not carried).
+        let mat: Vec<String> = n.mat.iter().filter(|(k, _)| k != "glsl").map(|(k, v)| format!("{k}: {v}")).collect();
+        if !mat.is_empty() {
+            out.push_str(&format!(" data-b-material=\"{}\"", escape_attr(&mat.join("; "))));
         }
         // Design-system links agents can read (D-156); incoming `data-b-*` is dropped, so these
         // never round-trip into attributes.

@@ -66,6 +66,18 @@ impl Workspace {
         }
     }
 
+    /// Renames an open project and its entry in the recent list.
+    pub(crate) fn rename_project(&self, project: &str, name: &str) -> Result<ProjectInfo, String> {
+        let info = self.with(project, |p| {
+            p.rename(name)?;
+            Ok(p.info())
+        })?;
+        if let Err(err) = self.recent.lock().unwrap_or_else(|e| e.into_inner()).touch(&info.path, &info.name) {
+            tracing::warn!(?err, "could not rename the recent project");
+        }
+        Ok(info)
+    }
+
     fn remember(&self, p: &Project) {
         let info = p.info();
         if let Err(err) = self
@@ -502,6 +514,15 @@ pub fn page_create(ws: Ws<'_>, cm: Cm<'_>, project: String, name: String) -> Res
 pub fn page_rename(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String, name: String) -> Result<(), String> {
     cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.rename_page(&page, &name))
+}
+
+/// Deletes a page and its frames (the person confirmed in the Pages panel). A project keeps at
+/// least one page.
+#[tauri::command]
+#[specta::specta]
+pub fn page_delete(ws: Ws<'_>, cm: Cm<'_>, project: String, page: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.delete_page(&page))
 }
 
 #[tauri::command]

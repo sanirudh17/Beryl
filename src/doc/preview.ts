@@ -637,6 +637,9 @@ export const previewBackend: DocBackend = {
     const p = pages.get(id)
     if (p) p.name = name
   },
+  async deletePage(project, id) {
+    if ([...pages.values()].filter((p) => p.project === project).length > 1) pages.delete(id)
+  },
   async subscribe(_project, pageId, onPatch) {
     ensureFirstPage()
     const id = ++seq

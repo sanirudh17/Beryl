@@ -10,9 +10,13 @@
 
 pub const INSTRUCTIONS: &str = "Beryl is a design canvas: pages hold frames, frames hold real HTML and CSS. \
 Call canvas_guide once per thread before other canvas tools, then canvas_guide(\"direction\") before designing anything new. \
+New, separate work (a poster, a site, an icon set) goes in its own project: new_project first, unless the user named a project; the project in front is the user's own work. \
+Keep every iteration of one piece on one page: new frames land side by side on a close grid; never a page per draft. \
+Fonts: list_fonts (18 bundled families and pairings; name one in CSS, never @import web fonts). \
+Shaders and glass in one write: data-b-material=\"shader: warp; colors: #0b0913, #2a1e47; speed: 12\" (or \"preset: frosted\") on any element; canvas_guide(\"shaders\"). \
 Before designing, pick_skills(\"<your task>\") and read what it returns. \
 Decide the art direction before the first write. Edit by layer ID. Build one visual group per write. \
-Screenshot, write a one-line \"Verdict: …\", fix. Finish with canvas_guide(\"polish\"). \
+Screenshot, write a one-line \"Verdict: …\", fix; inspect_frame lists broken images, orphan words, empty bands and generated-UI tells. Finish with canvas_guide(\"polish\"). \
 Any logo, wordmark, monogram, brand mark, app icon or favicon: canvas_guide(\"logo\") first, every time. \
 Assets (design kits and patterns, icons, logos, photos, backgrounds, materials): search_assets, then insert_asset. \
 A tool a guide names that is not in your list: find_tools(\"<name or task>\"), then call_tool. \
@@ -320,6 +324,7 @@ Tell the user what you changed in code, file by file, in your reply."#;
 
 const WORKFLOW: &str = r#"# Working on the Beryl canvas
 
+0. Where to work. New, separate work (a poster, a launch image, a site, an icon set) gets its own project: `new_project(name)` first, unless the user named a project. The project in front is the user's own work, not a scratch pad. Every draft and iteration of one piece stays on one page: `create_frame` places each new frame beside the last, four to a row, so the user sees them all side by side; never start a page per draft.
 1. Orient cheaply. `get_selection` says what the user is looking at. `get_tree_summary` (no id: the page's frames; with an id: one line per layer, `tag name #id W×H "text"`) before any write. Never read a whole frame's HTML to find one layer: use `find_nodes` (or, for a CSS selector, `query_nodes` through `call_tool`).
 2. Load the skills the task needs before the first write, every time; they are part of the job, not optional reading. `pick_skills("<the task in a sentence>")` names them; the index at the end of this guide lists them all:
    - Anything new: `direction`, then `craft` while you build and `polish` before you say done.
@@ -336,9 +341,13 @@ const WORKFLOW: &str = r#"# Working on the Beryl canvas
    - `write_html(parent, html, position?)` adds HTML (inline styles or Tailwind classes) under a layer. Name layers as you write them: `<div data-b-name="Pricing card">`. Inline tags inside text (span, strong, a, em) are styled runs of that text layer, not layers: they take styles but no name or id.
    - `apply_ops(frame, ops)` changes existing layers in one atomic batch: set_styles, set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, apply_token.
    - `stream_html` streams one large new section; elements land as each one completes.
+   - Fonts: `list_fonts` gives the 18 bundled families (Instrument Serif, Fraunces, Geist, Geist Mono…), the user's library fonts and pairings. Write `font-family: 'Instrument Serif', serif` and it renders offline; never `@import` Google Fonts or link a font CDN (frames are sandboxed).
+   - Materials in the same write: `data-b-material="shader: warp; colors: #0b0913, #2a1e47, #b794f4; speed: 12"` on any element gives it Beryl's live WebGL shader (mesh, aurora, noise, warp, waves, metal, grain, halftone, dither); `data-b-material="preset: frosted"` or `"kind: glass"` gives glass. `canvas_guide("shaders")` and `canvas_guide("materials")` have the settings.
+   - Pictures: `insert_asset`, or a data:image URL (png, jpeg, webp, avif, gif or svg+xml) in `<img src>`; icons and marks as inline `<svg>`. Any other src is dropped (the write's `dropped` list says so).
+   - Let the user tune a design live: `add_dials` puts sliders on its colours, spacing and type (Ctrl+Shift+; in the app).
 6. Nothing is dropped silently: read `dropped` and `warnings` in every write result and fix what they name. Scripts, iframes and event handlers are always removed: designs are static.
 7. Concurrency: pass the `rev` you read. A stale structural write returns a conflict and the frame's fresh outline; re-read and retry. `claim_nodes` before a long edit of a subtree; `release_nodes` after. The user's edits always win.
-8. See your own work: `get_screenshot(id)` after each group. Then write one line, "Verdict: …", naming what is wrong or that it is right, and fix before moving on. `inspect_frame` lists overflow, clipped text, overlaps, tiny text and low contrast with ids.
+8. See your own work: `get_screenshot(id)` after each group. Then write one line, "Verdict: …", naming what is wrong or that it is right, and fix before moving on. `inspect_frame` lists overflow, clipped text, overlaps, tiny text, low contrast, broken images, a heading's last word alone on its line, empty bands in space-between columns and generated-UI tells (purple gradients, emoji, glow text), with ids. `lint` goes further; its info findings come summed per rule.
 9. Say what you are doing with `set_status("Building the pricing cards")`; the user sees it beside your cursor.
 10. Read the project's design memory (`get_guidelines`: style guides, approved rules, decisions, pinned reference frames) and follow it; screenshot pinned frames and design more like them. `get_brief` holds goals and audience; when the user settles one, rewrite it with `update_brief`. Record decisions with `save_decision(what, why)`. When the user gives the same correction twice, `propose_rule` it (the user approves rules; never treat a proposal as approved). When `get_guidelines` returns a `taste`, design in it: its values as `var(--<slug>-<role>)`, every rule and Avoid line held. To build "in the style of" a site, picture or frame, `extract_taste` it first, look at the board, sharpen the rules with `set_taste`, then `apply_taste`.
    - The design system comes first: `get_design_system` lists the tokens (colours, spacing, radii, text styles, with light and dark values) and the screens. Use tokens instead of raw values (`var(--name)` in HTML, `apply_token` in apply_ops; a text style is `font: var(--type-x); letter-spacing: var(--type-x-tracking)`). Make frames for a screen: `create_frame(screen: "Phone")`; a dark frame is `create_frame(theme: "dark")` and switches every token to its dark value. Add tokens only when the user wants a system (`set_tokens`).

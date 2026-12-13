@@ -51,6 +51,9 @@
     "targets": ["nsis", "msi"],
     "createUpdaterArtifacts": true,
     "windows": {
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
+      },
       "wix": { "upgradeCode": "8df50030-15c0-5d31-8413-72dc6747b771" }
     },
     "license": "AGPL-3.0-only",
