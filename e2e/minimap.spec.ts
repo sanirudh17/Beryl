@@ -89,6 +89,16 @@ test('the map eases to a new view instead of jumping, and F fits the frames agai
   await expect.poll(() => zoomLabel(page)).not.toBe(z)
 })
 
+test('zoomed far out, the map shows no selection frame; zoomed in, the view is a window', async ({ page }) => {
+  await open(page)
+  const view = page.locator('.minimap-view')
+  await page.keyboard.press('Control+0')
+  await expect(view).not.toHaveAttribute('data-covers')
+  for (let i = 0; i < 8; i++) await page.keyboard.press('Control+-')
+  await expect(view).toHaveAttribute('data-covers')
+  await expect.poll(() => view.evaluate((v) => getComputedStyle(v).boxShadow)).toBe('none')
+})
+
 test('Shift 1 still fits, matched by its physical key whatever the keyboard layout', async ({ page }) => {
   await open(page)
   await page.keyboard.press('Control+0')

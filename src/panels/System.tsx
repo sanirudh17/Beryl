@@ -293,37 +293,192 @@ function AddButton({ label, ...rest }: { label: string } & React.ButtonHTMLAttri
   return <IconButton icon={I.plus} label={label} iconSize={14} className="-my-1 size-6!" {...rest} />
 }
 
+/** A token's value as people read it: a font stack by its first family, unquoted. */
+function tokenValue(t: Token): string {
+  if (t.kind !== 'font') return t.light
+  return (t.light.split(',')[0] ?? t.light).replace(/["']/g, '').trim()
+}
+
+/** A group's name for people: `taste-eval-taste-1` reads "Eval taste 1". */
+function groupLabel(g: string): string {
+  const s = g
+    .replace(/^taste-/, '')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Tokens'
+}
+
+/** What the tokens of one group share at the start of their names (up to a dash), to leave out. */
+function sharedPrefix(names: string[]): string {
+  if (names.length < 2) return ''
+  let p = names[0] ?? ''
+  for (const n of names) while (p && !n.startsWith(p)) p = p.slice(0, -1)
+  const cut = p.lastIndexOf('-')
+  return cut > 0 ? p.slice(0, cut + 1) : ''
+}
+
+/**
+ * The project's tokens, calm when there are many (D-208): one group per section that folds, its
+ * colours as a palette of swatches (name and value read out under them on hover or focus), its
+ * other tokens as short rows. Names inside a group drop the prefix they all share. With several
+ * groups only the first starts open; a folded group shows its colours as a strip.
+ */
 function TokenRows({ project, tokens }: { project: string; tokens: Token[] }) {
   const groups = new Map<string, Token[]>()
   for (const t of tokens) {
     const g = t.group ?? ''
     groups.set(g, [...(groups.get(g) ?? []), t])
   }
+  const list = [...groups]
+  const [open, setOpen] = useState<Set<string>>(() => new Set(list.slice(0, 1).map(([g]) => g)))
+  const many = list.length > 1
   return (
-    <div className="-mx-2 flex flex-col">
-      {[...groups].map(([g, list]) => (
-        <div key={g || '_'} className="flex flex-col">
-          {g && <div className="t-label px-2 pt-2 pb-1 text-[11px] text-ink-3">{g}</div>}
-          {list.map((t) => (
-            <Editable key={t.name} project={project} token={t}>
-              {(open) => (
-                <button
-                  type="button"
-                  data-token={t.name}
-                  className={cx(
-                    'flex h-7 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left outline-none hover:bg-[var(--hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--selection)]',
-                    open && 'bg-[var(--press)]',
+    <div className="-mx-2 flex flex-col gap-1">
+      {list.map(([g, items]) => {
+        const shown = !many || open.has(g)
+        const prefix = sharedPrefix(items.map((t) => t.name))
+        const toggle = () =>
+          setOpen((s) => {
+            const n = new Set(s)
+            if (n.has(g)) n.delete(g)
+            else n.add(g)
+            return n
+          })
+        return (
+          <TokenGroup
+            key={g || '_'}
+            project={project}
+            title={g ? groupLabel(g) : many ? 'Ungrouped' : null}
+            items={items}
+            prefix={prefix}
+            shown={shown}
+            onToggle={many ? toggle : undefined}
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+function TokenGroup({
+  project,
+  title,
+  items,
+  prefix,
+  shown,
+  onToggle,
+}: {
+  project: string
+  title: string | null
+  items: Token[]
+  prefix: string
+  shown: boolean
+  onToggle?: () => void
+}) {
+  const colours = items.filter((t) => t.kind === 'color')
+  const rest = items.filter((t) => t.kind !== 'color')
+  const [read, setRead] = useState<Token | null>(null)
+  const short = (n: string) => (prefix && n.startsWith(prefix) && n.length > prefix.length ? n.slice(prefix.length) : n)
+  return (
+    <div className="flex flex-col">
+      {title && (
+        <button
+          type="button"
+          aria-expanded={onToggle ? shown : undefined}
+          disabled={!onToggle}
+          onClick={onToggle}
+          className="group/tg flex h-7 w-full min-w-0 items-center gap-1.5 rounded-control px-2 text-left outline-none enabled:hover:bg-[var(--hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--selection)]"
+        >
+          {onToggle && (
+            <I.chevronRight
+              size={12}
+              className={cx('shrink-0 text-ink-3 transition-transform motion', shown && 'rotate-90')}
+            />
+          )}
+          <span className="min-w-0 truncate text-[12px] font-medium text-ink-2">{title}</span>
+          <span className="t-num shrink-0 text-[11px] text-ink-3">{items.length}</span>
+          {!shown && colours.length > 0 && (
+            <span className="token-strip ml-auto flex shrink-0 overflow-hidden rounded-[4px]" aria-hidden>
+              {colours.slice(0, 8).map((t) => (
+                <span key={t.name} className="h-3 w-2.5" style={{ background: t.light }} />
+              ))}
+            </span>
+          )}
+        </button>
+      )}
+      {shown && (
+        <div className={cx('flex flex-col gap-1.5 px-2 pb-2', title && 'pt-1')}>
+          {colours.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(26px,1fr))] gap-1.5">
+                {colours.map((t) => (
+                  <Editable key={t.name} project={project} token={t}>
+                    {(open) => (
+                      <button
+                        type="button"
+                        data-token={t.name}
+                        aria-label={`${t.name}, ${t.light}${t.dark ? `, dark ${t.dark}` : ''}`}
+                        onPointerEnter={() => setRead(t)}
+                        onPointerLeave={() => setRead((r) => (r === t ? null : r))}
+                        onFocus={() => setRead(t)}
+                        onBlur={() => setRead((r) => (r === t ? null : r))}
+                        className={cx(
+                          'token-chip checker aspect-square w-full rounded-[6px] outline-none',
+                          open && 'token-chip-open',
+                        )}
+                        style={{
+                          background: t.dark ? `linear-gradient(135deg, ${t.light} 50%, ${t.dark} 50%)` : t.light,
+                        }}
+                      />
+                    )}
+                  </Editable>
+                ))}
+              </div>
+              {/* The read-out: the swatch under the pointer or focus, by name and value. */}
+              <div className="flex h-4 min-w-0 items-center gap-2 text-[11px] leading-4" aria-live="polite">
+                {read ? (
+                  <>
+                    <span className="min-w-0 truncate text-ink">{short(read.name)}</span>
+                    <span className="t-num ml-auto shrink-0 text-ink-3">
+                      {read.light}
+                      {read.dark ? ` · ${read.dark}` : ''}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-ink-3">
+                    {colours.length} colour{colours.length === 1 ? '' : 's'}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          {rest.length > 0 && (
+            <div className="-mx-2 flex flex-col">
+              {rest.map((t) => (
+                <Editable key={t.name} project={project} token={t}>
+                  {(open) => (
+                    <button
+                      type="button"
+                      data-token={t.name}
+                      title={t.name}
+                      className={cx(
+                        'flex h-7 w-full min-w-0 items-center gap-2 rounded-control px-2 text-left outline-none hover:bg-[var(--hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--selection)]',
+                        open && 'bg-[var(--press)]',
+                      )}
+                    >
+                      <TokenPreview t={t} />
+                      <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{short(t.name)}</span>
+                      <span className="t-num max-w-[50%] shrink-0 truncate text-[11px] text-ink-3">
+                        {tokenValue(t)}
+                      </span>
+                    </button>
                   )}
-                >
-                  <TokenPreview t={t} />
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{t.name}</span>
-                  <span className="t-num max-w-[45%] shrink-0 truncate text-[11px] text-ink-3">{t.light}</span>
-                </button>
-              )}
-            </Editable>
-          ))}
+                </Editable>
+              ))}
+            </div>
+          )}
         </div>
-      ))}
+      )}
     </div>
   )
 }

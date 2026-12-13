@@ -108,16 +108,19 @@ function Minimap({ onHide }: { onHide: () => void }) {
   const shown = held.current?.world ?? world.current ?? target
   const t = fitMinimap(shown, size)
   const rect = onMap(t, view)
-  // Drawn inside the map: zoomed out past the frames, the rectangle is the map's edge.
-  const inset = 2
-  const x0 = Math.max(inset, rect.x)
-  const y0 = Math.max(inset, rect.y)
+  // The view as a window (D-208): its true rectangle, clipped by the map, with the page outside
+  // it dimmed. Zoomed out past everything there is nothing to dim and no edge to draw, so the map
+  // stays clean instead of wearing a selection frame. Never smaller than 6 px, kept centred.
+  const minSide = 6
   const drawn = {
-    left: x0,
-    top: y0,
-    width: Math.max(4, Math.min(size.w - inset, rect.x + rect.w) - x0),
-    height: Math.max(4, Math.min(size.h - inset, rect.y + rect.h) - y0),
+    left: rect.w < minSide ? rect.x + rect.w / 2 - minSide / 2 : rect.x,
+    top: rect.h < minSide ? rect.y + rect.h / 2 - minSide / 2 : rect.y,
+    width: Math.max(minSide, rect.w),
+    height: Math.max(minSide, rect.h),
+    // Corners in proportion, so a small window stays a rectangle rather than a pill.
+    borderRadius: Math.min(4, Math.max(1.5, Math.min(rect.w, rect.h) / 4)),
   }
+  const covers = rect.x <= 0 && rect.y <= 0 && rect.x + rect.w >= size.w && rect.y + rect.h >= size.h
 
   // Pictures sized for the frames fitted alone, the largest the map shows them, so moving the
   // view, which only widens the map, never draws them again.
@@ -228,7 +231,12 @@ function Minimap({ onHide }: { onHide: () => void }) {
         {/* Dots only when the page shows them (Grid: Dots), as on the canvas (D-204). */}
         {showGrid && <div className="minimap-grid absolute inset-0" aria-hidden />}
         <canvas ref={canvas} aria-hidden className="absolute inset-0 size-full" />
-        <div aria-hidden className="minimap-view pointer-events-none absolute rounded-[3px]" style={drawn} />
+        <div
+          aria-hidden
+          data-covers={covers || undefined}
+          className="minimap-view pointer-events-none absolute"
+          style={drawn}
+        />
         <Menu.Trigger asChild>
           <span
             aria-hidden

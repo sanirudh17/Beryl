@@ -1009,3 +1009,11 @@ Of the references (gui, Subframe, OpenPencil, sheet, plus Doop, Straye, Synara),
 **Shortcuts.** Zoom to fit is now **F** and Zoom to selection **Shift F** (free letters, layout-independent by `KeyboardEvent.code`); Shift 1 / Shift 2 still work, now by physical key, so keyboards whose Shift 1 is not "!" reach them. The zoom menu, minimap menu and Settings › Shortcuts show the new keys.
 
 Screens: `docs/screens/21-minimap` (map and its menu), four appearances.
+
+## D-208 — The minimap's view as a window; many tokens, calmly (2026-12-13)
+
+- **Minimap view.** Zoomed out past the frames, the view's rectangle was clamped to the map's edge and read as a selection frame around the whole map. Now the view is drawn as a window: its true rectangle (clipped by the map, never under 6 px, corners in proportion so a small one stays a rectangle), a soft selection-coloured edge, the page outside it dimmed (stronger on a dark page, with a faint lift inside the window). When the view covers the whole map there is nothing to dim and no edge: the map is clean.
+- **Tokens** (Impeccable polish within Beryl's world; the taste skill's equal-edges rule). A project with many tokens rendered one flat list of swatch, name and value rows. Now each group is a foldable section with a readable name (`taste-eval-taste-1` reads "Eval taste 1"), a count, and, when folded, its colours as a strip with a hairline edge; with several groups only the first starts open. A group's colours are a palette of swatches (hover lifts 1 px, an open editor rings it); the swatch under the pointer or focus is read out under the palette by name and value, and every swatch keeps a full accessible name. Other kinds stay rows: names drop the prefix the group shares (`eval-taste-1-radius` reads "radius"), a font stack shows its first family. Clicking any token still opens its editor.
+- **Cleanup.** The 25 tokens the agent evals left in the test project were removed (`set_tokens` remove).
+
+Screens: `docs/screens/22-tokens` and `docs/screens/21-minimap`, four appearances.
