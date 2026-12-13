@@ -2,6 +2,44 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.2.0 (2026-12-13)
+
+A smoother start, and Beryl now tells you when a new version is out.
+
+### Launch
+
+- Beryl no longer flashes a white window when it opens. The window starts in the colour of your
+  theme (dark or light) instead of the WebView's default white; in Glass it stays clear for the
+  backdrop.
+- The window appears once, when the app is complete: your settings are applied, your open tabs
+  are restored and the frames on screen have drawn. Before, it opened empty and then filled in
+  over almost a second: a white window, an empty shell, an empty project, then the frames.
+- Panels and lists no longer slide or fade in while Beryl opens. Animations start once the
+  window has settled.
+- If a project is slow to load, the window still opens after a few seconds rather than waiting.
+
+### Updates
+
+- When a new release is out, a card appears in the bottom-right corner a few seconds after Beryl
+  opens. It names the new version and the version you are on, and offers Update now and Later.
+- Update now downloads the signed installer, closes Beryl, installs the update and opens Beryl
+  again.
+- Dismissing the card hides it for that version. It comes back only when a newer release is
+  published.
+- The card uses your appearance: Solid or Glass, light or dark, and your accent colour.
+- If the check fails, for example when you are offline, nothing is shown. Settings > About >
+  Check for updates still works at any time.
+
+### Installer
+
+- Windows now lists Beryl's publisher as "Beryl" under Installed apps, instead of "beryl".
+
+### Documentation
+
+- The README no longer has a "What is new" section; the changelog is linked from the download
+  section, and the main parts are separated more clearly.
+- The setup guide describes the update card.
+
 ## 0.1.0 (2026-12-13)
 
 The first release of Beryl: a local-first design canvas for Windows where you and your coding
