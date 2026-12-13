@@ -6,6 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test'
+import pkg from '../package.json' with { type: 'json' }
 
 const STEP = '23-launch-update'
 
@@ -19,7 +20,8 @@ test('the update card offers the new version and dismisses', async ({ page }) =>
   await page.goto('/?update=0.2.0')
   const card = page.locator('[data-update-popup]')
   await expect(card).toBeVisible()
-  await expect(card).toContainText("Beryl 0.2.0 is ready to install. You're on 0.1.0.")
+  // "You're on" is the app's real version, never a fixed one.
+  await expect(card).toContainText(`Beryl 0.2.0 is ready to install. You're on ${pkg.version}.`)
   await expect(card.getByRole('button', { name: 'Update now' })).toBeVisible()
   await card.getByRole('button', { name: 'Dismiss' }).click()
   await expect(card).toHaveCount(0)

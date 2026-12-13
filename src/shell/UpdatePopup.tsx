@@ -4,6 +4,9 @@
  * GitHub Releases quietly; the card appears only for a newer version the user has not dismissed.
  * Dismissing remembers that version, so it stays away until the next release; Settings › About
  * still checks on request. A failed check says nothing. The card wears the window's material.
+ *
+ * Both versions are real: "You're on" is the running app's own version (package.json, through
+ * Tauri's package info) and the new one is the version in the signed release feed.
  */
 
 import { useEffect, useState } from 'react'
@@ -26,7 +29,8 @@ export function UpdatePopup() {
     // The browser preview can show the card for review: ?update=0.2.0
     const preview = new URLSearchParams(location.search).get('update')
     if (!inTauri) {
-      if (preview) setState({ kind: 'available', current: '0.1.0', latest: preview })
+      if (preview)
+        setState({ kind: 'available', current: String(import.meta.env.VITE_APP_VERSION ?? ''), latest: preview })
       return
     }
     let live = true
