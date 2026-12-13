@@ -45,6 +45,8 @@
     }
   },
   "bundle": {
+    "publisher": "Beryl",
+    "copyright": "Beryl",
     "active": true,
     "targets": ["nsis", "msi"],
     "createUpdaterArtifacts": true,

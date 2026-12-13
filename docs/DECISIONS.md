@@ -1018,3 +1018,12 @@ Screens: `docs/screens/21-minimap` (map and its menu), four appearances.
 
 Screens: `docs/screens/22-tokens` and `docs/screens/21-minimap`, four appearances.
 - **Canvas dots on dark grounds** (follow-up, user request): the dot colour on a dark canvas rises from 0.14 to 0.3 alpha (the default dark token from 0.12 to 0.28), so the grid reads on dark canvases without competing with frames. Light canvases are unchanged.
+
+## D-209 — A launch that arrives whole, after Ember; the update card, after Glint; "Beryl" as publisher (2026-12-13)
+
+- **The white flash.** A recording of a cold start showed a near-white window growing open, then an empty grey shell, an empty project, and frames filling in over about 0.8 s. The window was shown before WebView2 had a frame to present (Beryl's window had no ground colour, so the first frame was the WebView's white), and before the open tabs and frames had loaded. As Ember does it: the window and its WebView now start in the theme's ground (Solid: `#0a0a0a` dark, `#f5f6f7` light; Glass stays clear for the backdrop), set in `apply_material` before the window is shown.
+- **The launch gate** (`src/shell/launch.ts`). The window shows once, when settings are applied, the tabs restored (`workspace.restored`) and every frame on screen has painted; a 1.5 s cap covers a frame that never paints, and a 4 s cap a launch that never completes. Until it has shown and settled, entrance motion completes at once and nothing transitions (`html[data-launching]`), so the app does not assemble itself on screen. Re-recorded: the window fades in at full size, dark, with the canvas, panels and frames; one frame filled in 60 ms later. (A dev-only bug was found on the way: React StrictMode's test unmount released the gate early.)
+- **Update card** (after Glint, `UpdatePopup.tsx`). Three seconds after launch Beryl asks GitHub Releases once (the existing signed updater; this supersedes D-186's "never in the background"). A card in the bottom-right corner, in the window's material, offers Update now and Later; dismissing records the version (`beryl.dismissedUpdate`), so it stays away until a newer release. A failed check says nothing. Settings › About still checks on request. Version rule unit-tested (`updateNotify.test.ts`).
+- **Publisher.** Windows' Installed apps showed the publisher as "beryl" (derived from the identifier). `bundle.publisher` and `copyright` are now "Beryl", as in Ember; it shows from the next installer build.
+
+Screens: `docs/screens/23-launch-update` (the update card in four appearances).

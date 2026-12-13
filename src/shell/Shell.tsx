@@ -37,6 +37,7 @@ import { SettingsDialog } from './SettingsDialog'
 import { TitleBar } from './TitleBar'
 import { ToolRail } from './ToolRail'
 import { useThumbnails } from './thumbnails'
+import { UpdatePopup } from './UpdatePopup'
 import { useAutoVersions } from './Versions'
 import { WebImportDialog } from './WebImportDialog'
 
@@ -226,6 +227,7 @@ export function Shell() {
         {FIXED.ImportReportDialog}
         {FIXED.WebImportDialog}
         {FIXED.Notice}
+        {FIXED.UpdatePopup}
         {FIXED.ChangeReview}
         {FIXED.TitleBar}
         <main
@@ -335,6 +337,7 @@ const FIXED = {
   ImportReportDialog: <ImportReportDialog />,
   WebImportDialog: <WebImportDialog />,
   Notice: <Notice />,
+  UpdatePopup: <UpdatePopup />,
   ChangeReview: <ChangeReview />,
   TitleBar: <TitleBar />,
   Home: <Home />,

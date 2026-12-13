@@ -1129,7 +1129,7 @@ function About() {
   )
 }
 
-/** Checks GitHub Releases for a newer Beryl when asked, never in the background. */
+/** Checks GitHub Releases for a newer Beryl on request (the update card checks once at launch). */
 function Updates() {
   type State =
     | { kind: 'idle' }

@@ -285,6 +285,17 @@ fn apply_material(app: &AppHandle, state: &AppState) {
             if prev.is_none() {
                 let _ = window_vibrancy::clear_mica(window);
             }
+            // The window's own ground, after Ember: in Solid the window and its WebView start in
+            // the theme's colour, so the first frame Windows shows is never the WebView's white.
+            // Glass keeps them clear for the backdrop.
+            if prev.is_none() || theme_changed || glass != was_glass {
+                let ground = match (glass, dark) {
+                    (true, _) => tauri::window::Color(0, 0, 0, 0),
+                    (false, true) => tauri::window::Color(10, 10, 10, 255),
+                    (false, false) => tauri::window::Color(245, 246, 247, 255),
+                };
+                let _ = window.set_background_color(Some(ground));
+            }
             if !glass && !was_glass {
                 continue;
             }

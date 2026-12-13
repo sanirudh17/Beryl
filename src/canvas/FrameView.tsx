@@ -12,6 +12,7 @@ import { renderShaderBitmap } from '../design/shaders'
 import { tokenFamilies, useDesign } from '../design/system'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
+import { frameAtLaunch } from '../shell/launch'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily, useProjectFonts } from './fonts'
@@ -105,6 +106,12 @@ export const FrameView = memo(function FrameView({
   const [mirrorH, setMirrorH] = useState(0)
   const ref = useRef<HTMLIFrameElement>(null)
   const [painted, setPainted] = useState(false)
+  // The window waits for the frames on screen at launch to paint (shell/launch.ts); one that
+  // never paints is covered by the gate's cap.
+  const [atLaunch] = useState(() => (mirror ? null : frameAtLaunch(wkey)))
+  useEffect(() => {
+    if (painted) atLaunch?.()
+  }, [painted, atLaunch])
   const node = useDoc((s) => s.nodes.get(id))
   const live = useLive((s) => s.boxes.get(id))
   const editingHere = useSel((s) => (s.editing ? useDoc.getState().nodes.get(s.editing)?.root === id : false))

@@ -194,6 +194,8 @@ test('the project switcher lists projects and makes new ones', async ({ page }) 
 
 test('Connect AI opens the agent with a slide, and closes it when pressed again', async ({ page }) => {
   await open(page, '?theme=dark')
+  // Motion is off until the launch settles (D-209).
+  await expect(page.locator('html')).not.toHaveAttribute('data-launching', { timeout: 6000 })
   const button = page.getByRole('button', { name: 'Connect AI' })
   await button.click()
   await expect(button).toHaveAttribute('aria-pressed', 'true')

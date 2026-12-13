@@ -115,6 +115,8 @@ test('a permission card offers Allow once, Always for this chat (unless Supervis
 test('the title bar highlight slides between home and a tab', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('tab').first()).toBeVisible()
+  // Motion is off until the launch settles (D-209).
+  await expect(page.locator('html')).not.toHaveAttribute('data-launching', { timeout: 6000 })
   const pillX = () => page.evaluate(() => document.querySelector('.tab-pill')?.getBoundingClientRect().x ?? Number.NaN)
   await page.getByRole('button', { name: 'All projects' }).first().click()
   await page.waitForTimeout(400)

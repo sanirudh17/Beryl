@@ -154,8 +154,9 @@ agents design together, on real HTML and CSS. Setup is in the [setup guide](docs
 
 ### Updates
 
-- Signed updates from GitHub Releases. Updates are checked only when you ask, under Settings >
-  About > Check for updates, and Install downloads, installs and restarts Beryl.
+- Signed updates from GitHub Releases. A card in the corner announces a new release once; Update
+  now downloads, installs and restarts Beryl, and dismissing it waits for the next release. Settings
+  > About > Check for updates works any time.
 
 ### Privacy
 

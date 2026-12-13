@@ -133,8 +133,9 @@ setup, [manual settings](docs/SETUP.md#6-manual-mcp-setup), and the
 
 ## Updating
 
-**Settings › About › Check for updates** installs a newer release when there is one. Beryl never
-checks in the background, and projects and settings are kept.
+When a new release is out, Beryl says so once in a small card: **Update now** installs it, and
+dismissing it waits for the next release. **Settings › About › Check for updates** works any time.
+Projects and settings are kept.
 
 ---
 

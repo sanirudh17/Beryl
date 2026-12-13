@@ -181,9 +181,15 @@ every export format. `beryl --help` lists all options.
 
 ## 8. Updating
 
-Open **Settings › About** and choose **Check for updates**. If a newer release exists,
-**Install** downloads the signed installer, closes Beryl, installs it and opens it again. Beryl
-never checks in the background. Projects, settings and connected apps are kept.
+A few seconds after Beryl opens, it asks GitHub Releases once whether a newer version is out.
+If there is one, a small card appears in the corner:
+
+- **Update now** downloads the signed installer, closes Beryl, installs it and opens it again.
+- **Later** or the close button hides the card for that version. It comes back only when a newer
+  release is published.
+
+You can also check any time under **Settings › About › Check for updates**. If the check fails
+(offline, for example), Beryl says nothing. Projects, settings and connected apps are kept.
 
 ## 9. Where Beryl keeps things
 

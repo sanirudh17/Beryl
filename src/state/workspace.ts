@@ -28,6 +28,8 @@ interface WorkspaceState {
   /** The home screen's folders (D-195). */
   folders: FolderItem[]
   ready: boolean
+  /** The open tabs are restored and the active page loaded: the launch is complete. */
+  restored: boolean
 
   init: () => Promise<void>
   refreshRecent: () => Promise<void>
@@ -164,6 +166,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     recent: [],
     folders: [],
     ready: false,
+    restored: false,
 
     async init() {
       await backend.reset()
@@ -191,7 +194,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       }
       const active = tabs[Math.max(0, Math.min(tabs.length - 1, saved?.active ?? 0))] ?? null
       set({ ready: true })
-      await activate(tabs, active?.id ?? null)
+      try {
+        await activate(tabs, active?.id ?? null)
+      } finally {
+        set({ restored: true })
+      }
     },
 
     async refreshRecent() {

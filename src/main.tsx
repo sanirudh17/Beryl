@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { StrictMode, useEffect } from 'react'
+import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { applyActivity, board, refreshBoard, usePresence } from './agents/presence'
 import { designLines, useAgentSession } from './agents/session'
@@ -16,6 +16,7 @@ import { useDoc } from './doc/store'
 import { useReview } from './review/store'
 import { keepAlive } from './shell/background'
 import { useImportReport } from './shell/importReportStore'
+import { framesPainted, launched } from './shell/launch'
 import { Shell } from './shell/Shell'
 import { inTauri, lastSave, useSettings } from './state/settings'
 import { useUi } from './state/ui'
@@ -24,6 +25,8 @@ import { applyAppearance, effectiveMaterial } from './ui/theme'
 import './ui/base.css'
 
 if (inTauri) keepAlive()
+// Until the window has shown and settled, nothing animates in (base.css).
+document.documentElement.setAttribute('data-launching', '')
 
 function App() {
   const settings = useSettings((s) => s.settings)
@@ -62,11 +65,36 @@ function App() {
     return () => mq.removeEventListener('change', on)
   }, [settings])
 
-  // Show the window only after the first themed paint, so launch never flashes.
+  // Show the window once, when the app is whole (shell/launch.ts, after Ember): settings
+  // applied, tabs restored, the frames on screen painted. Never a white window or a half-built one.
+  const restored = useWorkspace((s) => s.restored)
+  // A launch that never completes (a broken project folder) still shows the window.
+  const [late, setLate] = useState(false)
   useEffect(() => {
-    if (!loaded || !inTauri) return
-    requestAnimationFrame(() => requestAnimationFrame(() => void commands.uiReady()))
+    if (!loaded) return
+    const t = setTimeout(() => setLate(true), 4000)
+    return () => clearTimeout(t)
   }, [loaded])
+  const shown = useRef(false)
+  useEffect(() => {
+    if (!loaded || !(restored || late) || shown.current) return
+    let live = true
+    void framesPainted(1500).then(() =>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (!live || shown.current) return
+          shown.current = true
+          launched()
+          if (inTauri) void commands.uiReady()
+          // Entrance motion stays off until the window has settled on screen.
+          setTimeout(() => document.documentElement.removeAttribute('data-launching'), 800)
+        }),
+      ),
+    )
+    return () => {
+      live = false
+    }
+  }, [loaded, restored, late])
 
   return loaded ? <Shell /> : null
 }
