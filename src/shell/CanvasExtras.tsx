@@ -5,7 +5,7 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import { useEffect, useMemo, useReducer, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { VIEWPORT_EVENT, viewport, zoomAt, zoomIn, zoomOut } from '../canvas/commands'
-import { type Rect, union } from '../canvas/geometry'
+import { intersects, type Rect, union } from '../canvas/geometry'
 import { frameBox, useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
@@ -23,6 +23,7 @@ const inside = (a: Rect, b: Rect) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.
 /** The page in miniature: its frames, and the part on screen as a rectangle you can drag. */
 function Minimap() {
   const { panX, panY, zoom } = useUi(useShallow((s) => ({ panX: s.panX, panY: s.panY, zoom: s.zoom })))
+  const showGrid = useUi((s) => s.showGrid)
   const ids = useDoc((d) => d.children.get(''))
   const nodes = useDoc((d) => d.nodes)
   const frames = useMemo(() => (ids ?? []).map((id) => ({ id, ...frameBox(nodes.get(id)) })), [ids, nodes])
@@ -46,11 +47,27 @@ function Minimap() {
   // While dragging the map holds still, so it does not rescale under the pointer; once the
   // rectangle is dragged past its edge it grows to take it in, so the map follows (D-204).
   if (held.current && !inside(held.current, view)) held.current = union([held.current, view])
-  const bounds = held.current ?? union([...frames.filter((f) => f.w > 0 && f.h > 0), view]) ?? view
+  // The map is about the frames: it fits them, and takes in the screen only once the screen has
+  // left them entirely, so you can still see where you are (D-204).
+  const content = union(frames.filter((f) => f.w > 0 && f.h > 0))
+  const pad = content ? Math.max(content.w, content.h) * 0.06 : 0
+  const around = content && { x: content.x - pad, y: content.y - pad, w: content.w + pad * 2, h: content.h + pad * 2 }
+  const bounds =
+    held.current ?? (around && intersects(around, view) ? around : (union(around ? [around, view] : [view]) ?? view))
   const s = Math.min((MAP_W - MAP_PAD * 2) / bounds.w, (MAP_H - MAP_PAD * 2) / bounds.h)
   const ox = (MAP_W - bounds.w * s) / 2 - bounds.x * s
   const oy = (MAP_H - bounds.h * s) / 2 - bounds.y * s
   const rect = { left: ox + view.x * s, top: oy + view.y * s, width: view.w * s, height: view.h * s }
+  // Drawn inside the map: zoomed out past the frames, the rectangle is the map's edge.
+  const inset = 3
+  const dx0 = Math.max(inset, rect.left)
+  const dy0 = Math.max(inset, rect.top)
+  const drawn = {
+    left: dx0,
+    top: dy0,
+    width: Math.max(4, Math.min(MAP_W - inset, rect.left + rect.width) - dx0),
+    height: Math.max(4, Math.min(MAP_H - inset, rect.top + rect.height) - dy0),
+  }
 
   /** Puts the middle of the screen on this map point. */
   const centreOn = (mx: number, my: number) => {
@@ -102,7 +119,8 @@ function Minimap() {
         held.current = null
       }}
     >
-      <div className="minimap-grid absolute inset-0" aria-hidden />
+      {/* Dots only when the page shows them (Grid: Dots), as on the canvas (D-204). */}
+      {showGrid && <div className="minimap-grid absolute inset-0" aria-hidden />}
       {frames.map((f) => (
         <div
           key={f.id}
@@ -115,7 +133,7 @@ function Minimap() {
         aria-hidden
         className="absolute cursor-grab rounded-[3px] active:cursor-grabbing"
         style={{
-          ...rect,
+          ...drawn,
           boxShadow: '0 0 0 1.5px var(--selection)',
           background: 'color-mix(in oklab, var(--selection) 10%, transparent)',
         }}

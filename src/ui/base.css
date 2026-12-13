@@ -343,7 +343,7 @@
   text-box: trim-both cap alphabetic;
 }
 /* Mostly-lowercase labels centred by their capitals read low: lift them to the optical centre,
-   between cap height and x-height. Only the panel tabs and the Grid switch use it. */
+   between cap height and x-height. Only the title bar's project name uses it now (D-204). */
 .optical {
   position: relative;
   top: -0.06em;

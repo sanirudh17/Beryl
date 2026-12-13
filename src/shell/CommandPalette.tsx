@@ -6,7 +6,7 @@
 
 import * as Dialog from '@radix-ui/react-dialog'
 import { Command } from 'cmdk'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { zoomIn, zoomOut, zoomTo100 } from '../canvas/commands'
 import { copySelectionForFigma, importDesignPicked, importPicked } from '../canvas/importing'
@@ -25,6 +25,7 @@ import { useBackups } from './Backups'
 import { isOnTop, toggleOnTop } from './background'
 import { useDiagramDialog } from './DiagramDialog'
 import { useExportDialog } from './ExportDialog'
+import { matchScore, SEP } from './paletteMatch'
 import { openVersions } from './Versions'
 import { useWebImport } from './WebImportDialog'
 
@@ -550,11 +551,35 @@ export function CommandPalette() {
 function PaletteBody({ close }: { close: () => void }) {
   const actions = useActions()
   const groups = [...new Set(actions.map((a) => a.group))]
+  // While searching, one list ranked by match; grouped headings only for browsing (D-204).
+  const [query, setQuery] = useState('')
+  const searching = query.trim() !== ''
+  const row = (a: Action) => (
+    <Command.Item
+      key={a.id}
+      value={`${a.label}${SEP}${a.group}`}
+      keywords={a.keywords}
+      onSelect={() => {
+        close()
+        // Let the dialog close before an action opens another one.
+        requestAnimationFrame(a.run)
+      }}
+      className="palette-row"
+    >
+      <span className="palette-icon">
+        <a.icon size={15} />
+      </span>
+      <span className="flex-1 truncate">{a.label}</span>
+      {a.keys && <Kbd className="palette-keys">{a.keys}</Kbd>}
+    </Command.Item>
+  )
   return (
-    <Command label="Command palette" loop>
+    <Command label="Command palette" loop shouldFilter={!searching}>
       <div className="flex h-14 items-center gap-3 border-b border-hairline px-5">
         <I.search size={18} className="text-ink-3" />
         <Command.Input
+          value={query}
+          onValueChange={setQuery}
           placeholder="Search or run a command"
           className="h-full flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3"
         />
@@ -562,31 +587,17 @@ function PaletteBody({ close }: { close: () => void }) {
       <Command.List className="max-h-[min(440px,60vh)] overflow-auto px-2 pt-1 pb-2">
         <PaletteHighlight />
         <Command.Empty className="t-secondary px-3 py-8 text-center text-ink-3">No command matches that.</Command.Empty>
-        {groups.map((g) => (
-          <Command.Group key={g} heading={g} className="palette-group">
-            {actions
-              .filter((a) => a.group === g)
-              .map((a) => (
-                <Command.Item
-                  key={a.id}
-                  value={`${a.label} ${a.group}`}
-                  keywords={a.keywords}
-                  onSelect={() => {
-                    close()
-                    // Let the dialog close before an action opens another one.
-                    requestAnimationFrame(a.run)
-                  }}
-                  className="palette-row"
-                >
-                  <span className="palette-icon">
-                    <a.icon size={15} />
-                  </span>
-                  <span className="flex-1 truncate">{a.label}</span>
-                  {a.keys && <Kbd className="palette-keys">{a.keys}</Kbd>}
-                </Command.Item>
-              ))}
-          </Command.Group>
-        ))}
+        {searching
+          ? actions
+              .map((a, i) => ({ a, i, s: matchScore(`${a.label}${SEP}${a.group}`, query, a.keywords) }))
+              .filter((m) => m.s > 0)
+              .sort((x, y) => y.s - x.s || x.i - y.i)
+              .map((m) => row(m.a))
+          : groups.map((g) => (
+              <Command.Group key={g} heading={g} className="palette-group">
+                {actions.filter((a) => a.group === g).map(row)}
+              </Command.Group>
+            ))}
       </Command.List>
       <div className="flex h-11 items-center justify-end gap-3 border-t border-hairline px-3 text-[12px] text-ink-2">
         <span className="flex items-center gap-2">

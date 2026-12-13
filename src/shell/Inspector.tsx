@@ -111,7 +111,6 @@ export function Inspector() {
                     label="Dot grid"
                     size="sm"
                     stretch
-                    optical
                     value={showGrid ? 'on' : 'off'}
                     onChange={(v) => v === (showGrid ? 'off' : 'on') && toggleGrid()}
                     options={[

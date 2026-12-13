@@ -251,6 +251,7 @@ export function Segmented<T extends string>({
   columns,
   oneRow,
   optical,
+  even,
 }: {
   value: T
   /** An icon-only option (empty label) is named by `title`, read out and shown on hover. */
@@ -265,6 +266,10 @@ export function Segmented<T extends string>({
   oneRow?: boolean
   /** Lift mostly-lowercase labels to their optical centre in the thumb (`.optical`). */
   optical?: boolean
+  /** Small, 28.8 px tall: its 22.4 px options leave an even number of device pixels around a
+   * 16 px label at 100 and 125% scale, so the label centres exactly. The agent's Connection
+   * switch (D-204). */
+  even?: boolean
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [cramped, setCramped] = useState(false)
@@ -364,9 +369,7 @@ export function Segmented<T extends string>({
       className={cx(
         'seg relative gap-0.5 p-[var(--seg-inset)]',
         stretch ? 'flex w-full' : 'inline-flex',
-        // 28.8 rather than 28: the 22.4 px option leaves an even number of device pixels around
-        // its 16 px label at 125% and 100% scale, so the label centres exactly (D-204).
-        size === 'md' ? 'h-8' : 'h-[28.8px]',
+        size === 'md' ? 'h-8' : even ? 'h-[28.8px]' : 'h-7',
       )}
     >
       {thumb && (

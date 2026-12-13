@@ -48,7 +48,8 @@ export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; l
             value={t.id}
             className="relative z-[1] flex flex-1 items-center justify-center rounded-[6px] text-[12px] font-medium text-ink-2 transition-colors motion hover:text-ink data-[state=active]:text-ink"
           >
-            <span className="cap optical">{t.label}</span>
+            {/* Measured in the app (D-204): 0.4–0.8 px up centres the capitals in the thumb exactly. */}
+            <span className="cap relative top-[-0.6px]">{t.label}</span>
           </Tabs.Trigger>
         ))}
       </Tabs.List>

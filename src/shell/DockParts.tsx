@@ -442,6 +442,7 @@ export function ConnectionSwitch({ agentId }: { agentId: string }) {
         <span className="flex-1 text-[12px] text-ink-2">Connection</span>
         <Segmented
           size="sm"
+          even
           label="Connection"
           value={value}
           onChange={(v) => setProtocol(agentId, v)}
