@@ -611,69 +611,79 @@ export function Home() {
     <Ctx.Provider value={ctx}>
       <div className="home absolute inset-0 overflow-auto" data-dragging={drag ? '' : undefined}>
         <div className="mx-auto flex max-w-[1080px] flex-col gap-12 px-12 pt-16 pb-20">
-          <header className="flex flex-wrap items-center gap-2">
-            {folder ? (
-              <nav aria-label="Breadcrumb" className="mr-auto flex min-w-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  data-drop="root"
-                  data-over={rootOver || undefined}
-                  onClick={() => setInside(null)}
-                  className="home-crumb rounded-control px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink-3 transition-colors motion hover:text-ink"
-                >
-                  Projects
-                </button>
-                <I.chevronRight size={22} className="shrink-0 text-ink-3" />
-                {renaming === folder.id ? (
-                  <RenameField
-                    initial={folder.name}
-                    className="h-10 min-w-0 px-1.5 font-display text-[34px] leading-[40px]"
-                    onDone={(n) => {
-                      setRenaming(null)
-                      if (n?.trim() && n.trim() !== folder.name) void renameFolder(folder.id, n)
-                    }}
-                  />
-                ) : (
-                  <h1
-                    aria-current="page"
-                    title="Double-click to rename"
-                    onDoubleClick={() => setRenaming(folder.id)}
-                    className="min-w-0 truncate px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink"
+          {/* Two rows (D-204): the title faces the one main action; search and the quieter actions sit
+              on their own row, on the grid's edges, so the header reads in order instead of crowding. */}
+          <header className="flex flex-col gap-7">
+            <div className="flex min-w-0 items-center justify-between gap-6">
+              {folder ? (
+                <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-drop="root"
+                    data-over={rootOver || undefined}
+                    onClick={() => setInside(null)}
+                    className="home-crumb rounded-control px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink-3 transition-colors motion hover:text-ink"
                   >
-                    {folder.name}
-                  </h1>
+                    Projects
+                  </button>
+                  <I.chevronRight size={22} className="shrink-0 text-ink-3" />
+                  {renaming === folder.id ? (
+                    <RenameField
+                      initial={folder.name}
+                      className="h-10 min-w-0 px-1.5 font-display text-[34px] leading-[40px]"
+                      onDone={(n) => {
+                        setRenaming(null)
+                        if (n?.trim() && n.trim() !== folder.name) void renameFolder(folder.id, n)
+                      }}
+                    />
+                  ) : (
+                    <h1
+                      aria-current="page"
+                      title="Double-click to rename"
+                      onDoubleClick={() => setRenaming(folder.id)}
+                      className="min-w-0 truncate px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink"
+                    >
+                      {folder.name}
+                    </h1>
+                  )}
+                </nav>
+              ) : (
+                <h1 className="font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink">
+                  Projects
+                </h1>
+              )}
+              <Button variant="ink" icon={I.plus} onClick={() => void newProject(folder?.id ?? null)}>
+                New project
+              </Button>
+            </div>
+            {(recent.length > 0 || (inTauri && !folder)) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {recent.length > 0 && (
+                  <label className="field-search flex h-8 w-full max-w-[340px] min-w-[200px] flex-1 items-center gap-2 rounded-control px-2.5 text-ink-3">
+                    <I.search size={15} />
+                    <input
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                      placeholder="Search projects"
+                      aria-label="Search projects"
+                      className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
+                    />
+                  </label>
                 )}
-              </nav>
-            ) : (
-              <h1 className="mr-auto font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink">
-                Projects
-              </h1>
+                <div className="ml-auto flex items-center gap-1">
+                  {inTauri && !folder && (
+                    <Button variant="ghost" icon={I.folderOpen} onClick={() => void pickFolder()}>
+                      Open…
+                    </Button>
+                  )}
+                  {!folder && recent.length > 0 && (
+                    <Button variant="ghost" icon={I.folderAdd} onClick={() => void newFolder()}>
+                      New folder
+                    </Button>
+                  )}
+                </div>
+              </div>
             )}
-            {recent.length > 0 && (
-              <label className="field-search mr-1 flex h-8 w-[220px] items-center gap-2 rounded-control px-2.5 text-ink-3">
-                <I.search size={15} />
-                <input
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  placeholder="Search"
-                  aria-label="Search projects"
-                  className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
-                />
-              </label>
-            )}
-            {inTauri && !folder && (
-              <Button variant="ghost" onClick={() => void pickFolder()}>
-                Open…
-              </Button>
-            )}
-            {!folder && recent.length > 0 && (
-              <Button variant="ghost" icon={I.folderAdd} onClick={() => void newFolder()}>
-                New folder
-              </Button>
-            )}
-            <Button variant="ink" icon={I.plus} onClick={() => void newProject(folder?.id ?? null)}>
-              New project
-            </Button>
           </header>
 
           {recent.length === 0 && folders.length === 0 ? (

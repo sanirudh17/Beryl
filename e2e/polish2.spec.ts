@@ -36,6 +36,51 @@ test('automatic backups are off by default, and Backups is not on the home scree
   await expect(settings).toHaveCount(0)
 })
 
+test('the minimap stays on screen while it is switched on, not only while the canvas moves', async ({ page }) => {
+  await open(page)
+  const map = page.getByLabel(/^Minimap/)
+  await expect(map).toBeVisible()
+  // Well past the old fade-out (0.7 s) with nothing moving.
+  await page.waitForTimeout(1500)
+  const opacity = await map.evaluate((el) => {
+    let n: Element | null = el
+    let o = 1
+    while (n) {
+      o *= Number(getComputedStyle(n).opacity)
+      n = n.parentElement
+    }
+    return o
+  })
+  expect(opacity).toBe(1)
+})
+
+test('the projects header: the title faces New project; search and the quieter actions share the grid edges', async ({
+  page,
+}) => {
+  await open(page)
+  await page.getByRole('button', { name: 'All projects' }).click()
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(page.getByRole('tablist', { name: 'Open files' })).toBeVisible()
+  await page.getByRole('button', { name: 'All projects' }).click()
+  // Measured once Home has finished arriving (it rises in), so boxes are final.
+  const offsets = async () => {
+    const title = await page.getByRole('heading', { name: 'Projects', level: 1 }).boundingBox()
+    const create = await page.getByRole('button', { name: 'New project' }).boundingBox()
+    const search = await page.getByRole('textbox', { name: 'Search projects' }).boundingBox()
+    const grid = await page.getByRole('region', { name: /Recent/ }).boundingBox()
+    if (!title || !create || !search || !grid) return null
+    return {
+      // One row for the title and the main action…
+      rowCentres: Math.abs(title.y + title.height / 2 - (create.y + create.height / 2)) < 2,
+      // …the search below it…
+      searchBelow: search.y > title.y + title.height,
+      // …and the main action ending on the grid's right edge.
+      rightEdge: Math.abs(create.x + create.width - (grid.x + grid.width)) < 2,
+    }
+  }
+  await expect.poll(offsets).toEqual({ rowCentres: true, searchBelow: true, rightEdge: true })
+})
+
 test('the palette lists every Settings section and sets automatic backups', async ({ page }) => {
   await open(page)
   await search(page, 'settings')

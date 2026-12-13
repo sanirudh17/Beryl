@@ -979,3 +979,12 @@ The user pastes skills, GitHub repos (fonts, icons, component libraries) or a po
 - **Project card menu** (Impeccable polish, in Beryl's existing menu language): 300 px minimum width, 34 px rows, two-line rows with 8 px padding and a 2 px gap between label and note, 8 px around separators, and Delete project in the danger colour with a danger-tinted highlight. The folder menu shares it.
 
 Screens: `docs/screens/20-polish-2` (palette Settings, home, card menu, Delete project, Settings › Projects) and `docs/screens/18-backups`, in the four appearances.
+
+## D-205 — The minimap stays put, a calmer Projects header, project folders safe on every Windows (2026-12-13)
+
+- **Minimap.** It faded in only while the canvas moved and stepped back 0.7 s later, so at rest it was never there and people could not find it. Switched on, it now stays on screen; it rises in once when shown (no animation with reduced motion). Its toggle in the bottom bar is unchanged.
+- **Projects header** (Impeccable layout, within Beryl's world). The title, search, Open…, New folder and New project shared one row, so the main action competed with four others. Now two rows: the title faces New project (the one ink button) on the grid's right edge; below, a wider search field ("Search projects", up to 340 px) starts on the grid's left edge and the quieter ghost actions (Open… with its folder icon, New folder) sit on its right edge. 28 px between the rows, 48 px down to Recent projects. In a folder, the breadcrumb takes the title's place.
+- **Windows-safe project folders.** A project named after a Windows device (CON, PRN, AUX, NUL, COM1–9, LPT1–9, whatever follows a dot) made a folder Windows cannot open; it now gets a trailing dash (`CON-.beryl`), the name itself unchanged. Backups already sit under the projects folder, use only the sanitised name, unpack only paths inside the archive, and open with `explorer`, so they work wherever Documents is (OneDrive or not).
+- **Test race fixed.** `kits_reference_valid_patterns_and_query_works` walked every kit, including one another test installs into a temporary global library that could be deleted mid-read; it now checks Beryl's own kits, which is what it is for.
+
+Screens: `docs/screens/20-polish-2` regenerated (home shows the new header), four appearances.

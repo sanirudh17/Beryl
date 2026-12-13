@@ -136,10 +136,39 @@ pub fn folder_name(name: &str) -> String {
     let cleaned = cleaned.trim_matches(['.', ' ']).to_owned();
     let base = if cleaned.is_empty() {
         "Untitled".to_owned()
+    } else if reserved_on_windows(&cleaned) {
+        // "CON.beryl" is still the console device on Windows: keep the name, make the folder legal.
+        format!("{cleaned}-")
     } else {
         cleaned
     };
     format!("{base}.beryl")
+}
+
+/// Windows device names (CON, PRN, AUX, NUL, COM1–9, LPT1–9), which no file or folder can use,
+/// whatever follows a dot.
+fn reserved_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0')
+}
+
+#[cfg(test)]
+mod folder_name_tests {
+    use super::folder_name;
+
+    #[test]
+    fn windows_device_names_get_a_legal_folder() {
+        assert_eq!(folder_name("CON"), "CON-.beryl");
+        assert_eq!(folder_name("nul"), "nul-.beryl");
+        assert_eq!(folder_name("com1"), "com1-.beryl");
+        assert_eq!(folder_name("Console"), "Console.beryl");
+        assert_eq!(folder_name("COM0"), "COM0.beryl");
+        assert_eq!(folder_name("a/b:c?"), "a-b-c-.beryl");
+    }
 }
 
 /// The project-wide CRDT doc: pages, claims, and the shared maps later steps fill in.

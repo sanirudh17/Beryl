@@ -526,20 +526,21 @@
     inset 0 1px 0 rgb(255 255 255 / 0.06),
     0 1px 2px rgb(0 0 0 / 0.5);
 }
-/* The minimap shows while the canvas moves (and on hover), then steps back. */
+/* The minimap stays on screen while it is switched on (D-204): it used to show only while the
+   canvas moved, so people could not find it. It rises in once when switched on. */
 .minimap-reveal {
-  opacity: 0;
-  transform: translateY(4px);
-  transition:
-    opacity var(--dur-slide) var(--ease) 700ms,
-    transform var(--dur-slide) var(--ease) 700ms;
+  animation: minimap-in var(--dur-slide) var(--ease) both;
 }
-:root[data-canvas-moving] .minimap-reveal,
-:root .minimap-reveal:hover,
-:root .minimap-reveal:focus-within {
-  opacity: 1;
-  transform: none;
-  transition-delay: 0ms;
+@keyframes minimap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .minimap-reveal {
+    animation: none;
+  }
 }
 /* Tabs slide aside while another is dragged past them (D-193); the dragged one follows the pointer. */
 .tab {

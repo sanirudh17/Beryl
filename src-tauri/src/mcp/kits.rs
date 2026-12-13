@@ -634,7 +634,9 @@ mod tests {
 
     #[test]
     fn kits_reference_valid_patterns_and_query_works() {
-        for kit in all_kits() {
+        // Beryl's own kits only: another test installs a kit into a temporary global library,
+        // whose files can be gone by the time this one reads them.
+        for kit in bundled_kits() {
             assert!(!kit.pattern_ids.is_empty());
             for pid in &kit.pattern_ids {
                 assert!(get_pattern(pid, Some("light")).is_ok(), "missing pattern {pid}");
