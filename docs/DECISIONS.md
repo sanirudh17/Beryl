@@ -988,3 +988,9 @@ Screens: `docs/screens/20-polish-2` (palette Settings, home, card menu, Delete p
 - **Test race fixed.** `kits_reference_valid_patterns_and_query_works` walked every kit, including one another test installs into a temporary global library that could be deleted mid-read; it now checks Beryl's own kits, which is what it is for.
 
 Screens: `docs/screens/20-polish-2` regenerated (home shows the new header), four appearances.
+
+## D-206 — Navigation as the references do it: the fits lead the zoom menu (2026-12-13)
+
+- **What the references do.** Checked Doop, Straye and Synara (`_refs/`, RESEARCH.md): none has a canvas minimap (Synara's only "minimap" is its code editor's, switched off). Doop and Straye navigate with the fits instead: Doop's zoom level opens a menu whose first items are Zoom to fit (Shift 1) and Zoom to selection (Shift 2); Straye has the same two commands.
+- **What Beryl takes.** Beryl had both shortcuts but its zoom menu listed only percentages. The menu now leads with Zoom to fit and Zoom to selection (greyed out with nothing selected), each with its shortcut, then the percentages; 224 px wide. The minimap stays as D-205 left it, since the references offer no better design for one.
+- **Licence headers.** 23 files lacked an SPDX line and failed `check:spdx` (and CI): the Bklit chart patterns now carry `MIT` (as in NOTICE), our own files `AGPL-3.0-only`.

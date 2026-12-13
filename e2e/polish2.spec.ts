@@ -54,6 +54,16 @@ test('the minimap stays on screen while it is switched on, not only while the ca
   expect(opacity).toBe(1)
 })
 
+test('the zoom menu leads with Zoom to fit and Zoom to selection, as Doop and Straye do', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: /^Zoom \d+%$/ }).click()
+  const items = page.getByRole('menuitem')
+  await expect(items.nth(0)).toContainText('Zoom to fit')
+  await expect(items.nth(1)).toContainText('Zoom to selection')
+  await items.nth(0).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+})
+
 test('the projects header: the title faces New project; search and the quieter actions share the grid edges', async ({
   page,
 }) => {

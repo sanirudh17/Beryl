@@ -4,8 +4,9 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { useEffect, useMemo, useReducer, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { VIEWPORT_EVENT, viewport, zoomAt, zoomIn, zoomOut } from '../canvas/commands'
+import { VIEWPORT_EVENT, viewport, zoomAt, zoomIn, zoomOut, zoomToFit, zoomToSelection } from '../canvas/commands'
 import { intersects, type Rect, union } from '../canvas/geometry'
+import { useSel } from '../canvas/selection'
 import { frameBox, useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
@@ -149,6 +150,7 @@ export function CanvasExtras() {
   const minimap = useSettings((s) => s.settings.panels.minimap)
   const update = useSettings((s) => s.update)
   const zoomTo = (z: number) => zoomAt(z)
+  const hasSelection = useSel((s) => s.ids.length > 0)
   return (
     <div className="pointer-events-none flex flex-col items-end gap-2">
       {minimap && (
@@ -181,7 +183,17 @@ export function CanvasExtras() {
               </button>
             </Menu.Trigger>
             <Menu.Portal>
-              <Menu.Content side="top" align="end" sideOffset={10} className="pop glass-pop z-50 w-48 p-1.5">
+              <Menu.Content side="top" align="end" sideOffset={10} className="pop glass-pop z-50 w-56 p-1.5">
+                {/* The fits first, as Doop and Straye put them: the quickest way back to the work. */}
+                <Menu.Item onSelect={zoomToFit} className="menu-row">
+                  <span className="flex-1">Zoom to fit</span>
+                  <Kbd>Shift 1</Kbd>
+                </Menu.Item>
+                <Menu.Item disabled={!hasSelection} onSelect={zoomToSelection} className="menu-row">
+                  <span className="flex-1">Zoom to selection</span>
+                  <Kbd>Shift 2</Kbd>
+                </Menu.Item>
+                <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
                 {ZOOMS.map((z) => (
                   <Menu.Item key={z} onSelect={() => zoomTo(z)} className="menu-row">
                     <span className="t-num flex-1">{z * 100}%</span>
