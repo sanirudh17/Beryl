@@ -14,10 +14,15 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/sanirudh17/Beryl/releases/download/v0.1.0/beryl.mcpb",
       "version": "0.1.0",
-      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "transport": { "type": "stdio" },
+      "fileSha256": "d0f6c10e30090876a96a3c35f3c12a24f47368cc764e0922772e9a67306a63fd",
+      "transport": {
+        "type": "stdio"
+      },
       "packageArguments": [
-        { "type": "positional", "value": "mcp" },
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
         {
           "type": "named",
           "name": "--client",

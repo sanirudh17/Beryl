@@ -152,7 +152,8 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 
 - [x] Full design pass with all skills in all four appearance combinations; performance tuning; checks at 100/125/150/200% scaling (D-184, D-185)
 - [x] Tauri updater (signed, user-triggered, GitHub Releases feed), NSIS/MSI configuration, README in the family style, final `NOTICE`, the `beryl.mcpb` script that fills `server.json`'s hash, and `docs/RELEASE.md` (D-186)
-- [ ] Release: build the signed installers and `beryl.mcpb`, publish the GitHub release with `latest.json`, publish to the MCP Registry (owner's GitHub login). Waits for the user's hands-on testing, at their request.
+- [x] Release 0.1.0 (2026-12-13): signed installers, `beryl.mcpb`, `latest.json` and `SHA256SUMS.txt` on the GitHub release; the repo is private for now. `README.md` in the family style, `docs/SETUP.md` for install and MCP setup, `CHANGELOG.md`.
+- [ ] Publish to the MCP Registry (owner's GitHub login), when the repo goes public and the user asks.
 
 ## After step 15 — The Cape study (D-193 to D-199) ✅
 

@@ -1,0 +1,163 @@
+# Changelog
+
+All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
+
+## 0.1.0 (2026-12-13)
+
+The first release of Beryl: a local-first design canvas for Windows where you and your coding
+agents design together, on real HTML and CSS. Setup is in the [setup guide](docs/SETUP.md).
+
+### Canvas and editing
+
+- Frames are sandboxed HTML documents. What you draw is real HTML and CSS, so it ships as it is.
+- Pan and zoom from 2% to 6400%, smooth with 5,000 layers, and with trackpad pinch and scroll.
+- Select, move, resize, marquee and nested selection (Enter and Shift+Enter), with snapping,
+  smart guides, rulers and Alt to measure.
+- Inline rich text editing, the pen tool with SVG path editing, and boolean operations.
+- Flex and grid controls, with gap and padding handles on the canvas, and constraints.
+- Gradients, filters and blend modes.
+- Breakpoints, and "show at every screen" across Phone, Tablet and Desktop widths.
+- Prototyping links, simple animation, built-in and project motions, and frame approval.
+- States of a screen, and dials: sliders, colours and toggles bound to a frame's values, saved
+  as one undoable step.
+- Mermaid diagrams become editable layers.
+- Copy, cut and paste of layers and frames, including HTML pasted from other apps.
+- A per-page canvas colour with a dot grid that reads on light and dark canvases.
+- A landscape minimap that eases as you move. Press it to go there, drag to move, use the wheel
+  to zoom, or double-click to fit. The view is drawn as a window over the dimmed page.
+- Zoom to fit (F) and zoom to selection (Shift F). Both are also in the zoom menu, and Shift 1
+  and Shift 2 work on any keyboard layout.
+- A full-screen canvas mode, and tools at the bottom or on the side.
+
+### Projects
+
+- Projects are folders on your disk (`<name>.beryl`), saved automatically, with version history
+  and restore.
+- A home screen with recent projects, project folders, search, Open and New project.
+- Tabs across projects that open, close and reorder by dragging, with Ctrl+1 to Ctrl+9.
+- A project switcher (Ctrl+P) and a command palette (Ctrl+K) that also finds settings.
+- Project backups: automatic (Never, Daily or Weekly) or from a project's menu. Deleting a
+  project always backs it up first, and Saved backups brings it back.
+- Project folder names are safe on every Windows setup, including reserved names such as CON or
+  NUL.
+
+### Agents in Beryl
+
+- The agent dock (Ctrl+J) runs Claude Code, Codex, OpenCode, Pi, Grok Build and Antigravity
+  under your own sign-in, over ACP or their command lines.
+- Each chat gets its own private connection to the canvas, which ends with the chat. No setup is
+  needed.
+- Several agents can work at once, up to 8. Each has a colour, a cursor and outlines on the
+  layers it has claimed, and agents in background tabs keep working.
+- Threads, `@layer` mentions, images, files and URLs, `/` commands (`/critique`, `/variants 3`),
+  queued follow-ups, and pickers for agent, model, effort and access.
+- Four access modes (Supervised, Auto-accept edits, Auto, Full access), with permission cards:
+  Allow once, Always for this chat, or Deny.
+- Streamed replies, collapsible thoughts, tool calls that select the layers they touched, and
+  plans.
+- Turn cards with Undo turn and Restore to here. Ctrl+Z also undoes agent work, newest first.
+- Roles (Designer, Critic, Systems, Copy, Layout), variants in several directions, an activity
+  feed and a task board.
+- A detected-agents list with sign-in state, and Sign in opens a terminal for the agent.
+- Agents that stay running between messages, so replies start faster.
+- Bundled design skills that agents choose for themselves: Impeccable, taste-skill, UI UX Pro
+  Max, frontend-design and Logo Design.
+
+### Design system
+
+- Tokens with light and dark values, an OKLCH colour picker with Add as token, and theme copy
+  between projects.
+- The token list groups tokens into foldable sections. Colours show as a palette of swatches,
+  with a read-out of name and value, and names drop the prefix their group shares.
+- Text styles, with family, size, weight, line height and tracking.
+- Components with variants, properties, slots and states, working controls (Try it live), and
+  cross-project libraries with update diffs.
+- A project brief, decisions, style guides, pinned references and a rule distiller that agents
+  read.
+- Taste boards measure palette, type and rhythm from pictures, websites, frames and video
+  stills. They turn into token sets and rules, and agents can apply them and check against them.
+- A design library: agents install kits and assets you paste in.
+
+### Materials and shaders
+
+- Frosted glass, liquid glass (with displacement, dispersion, rim and frost), tints and grain as
+  layer materials, with presets kept as tokens.
+- Nine shader presets and custom GLSL layers. They play on the canvas and on shared pages, with
+  still fallbacks for export.
+- An automatic contrast layer, so text stays readable on materials.
+
+### Review
+
+- Comments and annotations pinned to layers, points or regions, which stay attached as layers
+  change. Draw with pen, arrow, box, marker or callout.
+- `@agent` in a comment, or Ctrl+Enter, starts a turn scoped to that comment, with a checkpoint
+  for each comment.
+- A before-and-after slider for every change.
+- Lint for contrast, touch targets, type scale and generic "AI-made" patterns, with fixes.
+
+### Linked repo
+
+- Link a repo to read its components (React, Vue, Svelte) and tokens (CSS, `@theme`, token JSON,
+  Tailwind config), and bring those tokens in.
+- Copy as code: HTML, JSX, or JSX with Tailwind v4.
+- Start the repo's dev server with your consent, and preview the running app at device widths,
+  with console errors and sideways overflow reported.
+- Pull a section of the running app onto the canvas as editable layers.
+- Push changes to code with your consent. Each write can be undone, and files changed since are
+  kept. `.git` is never read or written.
+
+### Import and export
+
+- Import Figma `.fig` files and Figma clipboard pastes, with an honest per-layer report (exact,
+  approximated, rasterized or failed) and swaps for missing fonts. Also `.pen` and `.sketch`.
+- Import web pages (it asks first), HTML pastes, images and SVG. Images can be vectorized.
+- Export PNG, JPG, WebP and AVIF at 1x to 3x or a custom size, SVG, PDF (vector, or one
+  combined file), `.fig` that opens in Figma, PPTX, Storybook stories, semantic HTML, JSX and
+  Tailwind.
+- Copy for Figma.
+- Share a page or a whole project as one HTML file that opens offline, with states and prototype
+  links.
+
+### Working together
+
+- LAN rooms found over mDNS, and WebRTC rooms through a self-hostable relay.
+- End-to-end encryption (XChaCha20-Poly1305), with invite links that keep the key in the link
+  fragment.
+- Presence, follow mode, a shared task board and comments.
+
+### Connecting other apps (MCP)
+
+- A built-in MCP server on `127.0.0.1`, with 80+ tools. The core 25 are offered by default, and
+  the rest are found on request.
+- Settings > Connect AI sets up Claude Code, Codex, OpenCode, Antigravity and Cursor in one
+  click, with a backup of each file it changes, and gives the command for Pi and Grok Build.
+- Each app gets its own key. Disconnect revokes the key, and a live dot shows which app is
+  working.
+- A stdio bridge (`beryl mcp --client <name>`) for apps that only run stdio servers.
+- Offline icons and logos (9,500+ icons from Lucide, Tabler and Phosphor, and 3,400+ logos from Simple Icons). Online Iconify,
+  svgl, Openverse and Wikimedia search can be turned off and needs no keys.
+- `llms.txt`, an agent skill, and an MCP Registry manifest.
+
+### Command line
+
+- `beryl tree | find | query | lint | export` on project folders, without the app.
+- `--app` runs a command in the open app instead, and `--json` prints JSON.
+
+### Appearance
+
+- Solid or Glass (Mica and Acrylic), light, dark or system, five accent presets or a custom
+  OKLCH accent kept at readable contrast, and Neutral, Cool or Warm chrome.
+- A custom title bar with real tabs, panels you can resize and collapse (Ctrl+\), and
+  Hugeicons throughout.
+- Checked at 100%, 125%, 150% and 200% display scaling.
+- A three-step welcome on first run: look, agents and connected apps.
+
+### Updates
+
+- Signed updates from GitHub Releases. Updates are checked only when you ask, under Settings >
+  About > Check for updates, and Install downloads, installs and restarts Beryl.
+
+### Privacy
+
+- No account, no API keys and no telemetry. Agents use your own sign-in, and Beryl never sees
+  their credentials.

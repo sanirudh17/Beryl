@@ -10,3 +10,9 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 src-tauri/gen/
+
+# Signing keys and secrets: never committed
+*.key
+*.key.pub
+*.pem
+.tauri/

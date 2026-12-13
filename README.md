@@ -26,83 +26,122 @@
 
 Beryl is a design tool for Windows built around coding agents. Pages hold frames, and frames hold
 real HTML and CSS, so what you draw is what ships. Claude Code, Codex, OpenCode, Pi, Grok Build
-and Antigravity work on the canvas beside you from the agent dock, using your own sign-in. Apps
-you run yourself, like Claude Code in a terminal, Cursor or Zed, can connect too.
+and Antigravity work on the canvas beside you from the agent dock, using your own sign-in. Agents
+you run yourself, such as Claude Code in a terminal or Cursor, can connect to the open canvas too.
 
 There is no Beryl account, no API key and no telemetry. Projects are folders on your disk.
 
 ## Contents
 
+- [What is new in 0.1.0](#what-is-new-in-010)
 - [Features](#features)
 - [Download and install](#download-and-install)
-- [Working with agents](#working-with-agents)
-- [Command line](#command-line)
+- [Use Beryl with coding agents](#use-beryl-with-coding-agents)
 - [Updating](#updating)
 - [Building from source](#building-from-source)
+- [Tech stack](#tech-stack)
 - [Project structure](#project-structure)
-- [Configuration and data](#configuration-and-data)
 - [Privacy](#privacy)
 - [License](#license)
+- [Acknowledgements](#acknowledgements)
+
+## What is new in 0.1.0
+
+The first release. Everything below is new; the full list is in the
+[changelog](CHANGELOG.md).
 
 ## Features
 
-- **A canvas of real web pages.** Frames are sandboxed HTML documents with flex and grid, rich text, pen paths, gradients, filters, breakpoints, prototyping and motion.
-- **Agents as collaborators.** Several agents can work at once. Each one claims the layers it is editing, shows its cursor, and leaves turn cards you can undo or restore.
-- **A design system that agents follow.** Tokens with light and dark values, components with variants, slots and states, a project brief, decisions and style rules, and taste boards measured from references.
-- **Review built in.** Comments and annotations pinned to layers, `@agent` requests, before-and-after for every change, and lint for contrast, touch targets and scale.
-- **Your code, linked.** Link a repo to read its tokens and components, preview the running app, pull a section from it, and push changes back with your consent.
-- **Import and export.**
-  - Import Figma (`.fig` and paste), `.pen` and `.sketch` files, with an honest per-layer report. Import web pages, HTML, images and SVG.
-  - Export PNG, JPG, WebP, AVIF, SVG, PDF, `.fig`, PPTX, Storybook, HTML, JSX and Tailwind. Share a whole project as one HTML file that opens offline.
-- **Glass or solid, light or dark.** Native Windows 11 materials, accent colours and a chrome tone.
-- **Work together.** LAN or WebRTC rooms with presence, follow mode, a shared task board and comments.
+### A canvas of real web pages
+
+Frames are sandboxed HTML documents with flex and grid, rich text, pen paths and booleans,
+gradients, filters and blend modes, breakpoints, prototyping and motion. Pan and zoom from 2% to
+6400% stay smooth with thousands of layers, and a landscape minimap shows where you are.
+
+### Agents as collaborators
+
+Several agents can work at once. Each one claims the layers it is editing, shows its cursor and
+leaves a turn card you can undo or restore. Point at layers with `@`, run `/critique` or
+`/variants 3`, attach images, and choose how much each agent may do without asking.
+
+### A design system agents follow
+
+Tokens with light and dark values, grouped and foldable, text styles, components with variants,
+slots and states, a project brief, decisions and style rules. Taste boards measure palettes, type
+and rhythm from pictures, websites and video stills, and agents check their work against them.
+
+### Review built in
+
+Comments and drawn annotations pinned to layers, `@agent` requests that start a scoped turn,
+before-and-after for every change, and lint for contrast, touch targets, type scale and generic
+"AI-made" patterns.
+
+### Your code, linked
+
+Link a repo to read its tokens and components, preview the running app at device widths, pull a
+section of it onto the canvas as editable layers, and push changes back with your consent and a
+safe undo.
+
+### Import and export
+
+- Import Figma (`.fig` and paste), `.pen` and `.sketch` files with an honest per-layer report, and
+  web pages, HTML, images and SVG.
+- Export PNG, JPG, WebP, AVIF, SVG, PDF, `.fig`, PPTX, Storybook, HTML, JSX and Tailwind. Share a
+  whole project as one HTML file that opens offline.
+
+### Materials and shaders
+
+Frosted and liquid glass, tints and grain as layer materials, and nine shader presets or your own
+GLSL, with still fallbacks for export.
+
+### Work together
+
+LAN or WebRTC rooms with end-to-end encryption, presence, follow mode, a shared task board and
+comments.
+
+### Glass or solid, light or dark
+
+Native Windows 11 materials, accent colours, a chrome tone, and a full-screen canvas mode.
 
 ## Download and install
 
-**Requirements**
-- Windows 10 or 11, 64-bit
-- At least one coding agent for the dock: [Claude Code](https://docs.anthropic.com/claude-code), Codex, OpenCode, Pi, Grok Build or Antigravity CLI, signed in with your own account
+Download the latest installer from the [Releases](https://github.com/sanirudh17/Beryl/releases/latest)
+page:
 
-1. Open the [latest release](https://github.com/sanirudh17/Beryl/releases/latest).
-2. Under **Assets**, download `Beryl_<version>_x64-setup.exe` (the `.msi` is an alternative for managed computers).
-3. Run it. Windows SmartScreen may warn that the installer is not code-signed; choose **More info**, then **Run anyway**.
-4. Open **Beryl**. The welcome lets you pick a look, shows which agents it found and whether they are signed in, and connects your AI apps.
+| Installer | Notes |
+| --- | --- |
+| `Beryl_x.y.z_x64-setup.exe` | Recommended. Installs for your user. |
+| `Beryl_x.y.z_x64_en-US.msi` | For managed or enterprise computers. |
 
-## Working with agents
+**Requirements:** Windows 10 or 11, 64-bit, and at least one coding agent signed in with your own
+account.
 
-**In Beryl.** Press `Ctrl+J` for the agent dock, choose an agent, and ask. Type `@` to point at a layer and `/` for commands like `/critique` or `/variants 3`. Each turn ends in a card with **Undo turn** and **Restore to here**.
+**[Setup guide](docs/SETUP.md)** covers installing, the first run, signing in agents, the command
+line, where Beryl keeps your files, and troubleshooting.
 
-**From your own apps.** Open **Settings › Connect AI** (or `Ctrl+K`, then *Connect AI apps*) and press **Connect** next to Claude Code, Codex, OpenCode, Antigravity, Cursor, VS Code or Zed. Beryl adds itself to that app's MCP settings. A dot turns green while the app is working on the canvas. Each app gets its own key, which Beryl keeps; **Disconnect** revokes it.
+## Use Beryl with coding agents
 
-Agents new to Beryl can read [`llms.txt`](llms.txt) and the [agent skill](skills/beryl/SKILL.md).
+**In Beryl:** press `Ctrl+J` for the agent dock. The dock connects each agent to the canvas by
+itself; nothing needs setting up.
 
-## Command line
+**From your own apps:** Beryl includes an MCP server for Claude Code, Codex, OpenCode,
+Antigravity, Cursor and any other MCP client. **Settings › Connect AI** sets each one up in one
+click.
 
-The same `beryl.exe` reads projects without the app. Every command takes `--json`:
-
-```
-beryl tree   "Documents\Beryl\Home.beryl"
-beryl find   "Documents\Beryl\Home.beryl" --text "Get started"
-beryl query  "Documents\Beryl\Home.beryl" "section > h1"
-beryl lint   "Documents\Beryl\Home.beryl"            # exit code 2 when it finds errors
-beryl export "Documents\Beryl\Home.beryl" --frame Home --format jsx --out Home.jsx
-```
-
-Add `--app` to run them in the open app instead, with full CSS selectors, rendered lint and every
-export format. `beryl --help` lists the options.
+**[MCP setup for every app](docs/SETUP.md#5-connect-your-own-ai-apps-mcp)** covers the one-click
+setup, [manual settings](docs/SETUP.md#6-manual-mcp-setup), and the
+[command line](docs/SETUP.md#7-the-command-line). Agents new to Beryl can read
+[`llms.txt`](llms.txt) and the [agent skill](skills/beryl/SKILL.md).
 
 ## Updating
 
-Open **Settings › About** and choose **Check for updates**. If a newer release exists, **Install**
-downloads the signed installer, closes Beryl, installs it and opens it again. Beryl never checks
-in the background. Projects and settings are kept.
+**Settings › About › Check for updates** installs a newer release when there is one. Beryl never
+checks in the background, and projects and settings are kept.
 
 ## Building from source
 
-**Prerequisites**
-- [Node.js](https://nodejs.org) (current LTS) and [pnpm](https://pnpm.io)
-- [Rust](https://rustup.rs) (stable, MSVC toolchain)
-- Microsoft C++ Build Tools and WebView2 (included with Windows 11)
+**Prerequisites:** [Node.js](https://nodejs.org) (current LTS) and [pnpm](https://pnpm.io),
+[Rust](https://rustup.rs) (stable, MSVC toolchain), Microsoft C++ Build Tools and WebView2.
 
 ```
 pnpm install
@@ -119,6 +158,20 @@ cargo test --workspace                       # includes the Figma fidelity corpu
 pnpm e2e                                     # Playwright, all four appearance combinations
 ```
 
+Publishing a release is written up in [docs/RELEASE.md](docs/RELEASE.md).
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Application shell | [Tauri v2](https://v2.tauri.app/): Rust core and the system WebView (WebView2) |
+| Front end | React 19, TypeScript, Vite, Tailwind CSS v4, [Zustand](https://github.com/pmndrs/zustand), Radix UI |
+| Document engine | [yrs](https://github.com/y-crdt/y-crdt) (CRDT), html5ever, Lightning CSS |
+| Storage | SQLite (`rusqlite`), one database per project |
+| Agents | ACP and direct CLI adapters; MCP server with [rmcp](https://github.com/modelcontextprotocol/rust-sdk) |
+| Collaboration | mDNS LAN rooms, WebRTC (`str0m`), XChaCha20-Poly1305 |
+| Figma interop | The [OpenPencil](https://github.com/open-pencil/open-pencil) `.fig` decoder, a Rust Kiwi encoder |
+
 ## Project structure
 
 ```
@@ -128,24 +181,26 @@ src-tauri/crates/    core (document engine, ops, components), fig (decoder), syn
 e2e/                 Playwright tests
 evals/               agent task evals and the Figma fidelity corpus
 skills/beryl/        the agent skill
-docs/                the build spec, plan, decisions and screenshots
+docs/                setup guide, build spec, plan, decisions and screenshots
 ```
-
-## Configuration and data
-
-- Projects: `Documents\Beryl\<name>.beryl` (a folder with `project.json` and a SQLite database)
-- Settings: `%APPDATA%\app.beryl.desktop\app.db`
-- Connected apps' keys: `%APPDATA%\app.beryl.desktop\mcp-clients.json`
 
 ## Privacy
 
 Beryl runs on your computer. Agents run under your own accounts, and Beryl never sees their
-credentials. The MCP server listens on `127.0.0.1` only, and every app needs its own key.
-Online asset search (Iconify, svgl, Openverse) and website import are optional and keyless. There
-is no telemetry.
+credentials. The MCP server listens on `127.0.0.1` only, and every app needs its own key. Online
+asset search (Iconify, svgl, Openverse) and website import are optional and keyless. There is no
+telemetry.
 
 ## License
 
-[AGPL-3.0](LICENSE), (c) 2026 Sanirudh (sanirudh17). Third-party code and assets are listed in [NOTICE](NOTICE).
+[AGPL-3.0](LICENSE), (c) 2026 Sanirudh ([sanirudh17](https://github.com/sanirudh17)). Third-party
+code and assets are listed in [NOTICE](NOTICE).
 
-Built on [Tauri](https://tauri.app), with ideas and code from [Doop](https://github.com/doop-design/doop) (AGPL-3.0) and [OpenPencil](https://github.com/open-pencil/open-pencil) (MIT), whose Figma decoder and schema Beryl's import and export build on.
+## Acknowledgements
+
+Built on [Tauri](https://tauri.app), with ideas and code from
+[Doop](https://github.com/doop-design/doop) (AGPL-3.0) and
+[OpenPencil](https://github.com/open-pencil/open-pencil) (MIT), whose Figma decoder and schema
+Beryl's import and export build on, and whose minimap Beryl's follows. Icons from
+[Hugeicons](https://hugeicons.com), Lucide, Tabler, Phosphor and Simple Icons. Product names and
+logos are trademarks of their owners; their use does not imply endorsement.
