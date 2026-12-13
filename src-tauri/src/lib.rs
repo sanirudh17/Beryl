@@ -148,16 +148,16 @@ fn ui_ready(window: WebviewWindow) -> Result<(), String> {
 }
 
 /// The window waits for the UI to paint (`ui_ready`), but never forever: a page that fails to
-/// load or signal would leave Beryl running with no window, so after a few seconds it shows
+/// load or signal would leave Beryl running with no window, so after 3 s it shows
 /// whatever it has.
 fn show_if_never_ready(window: WebviewWindow) {
     if std::env::var_os("BERYL_BACKGROUND").is_some() {
         return;
     }
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(8));
+        std::thread::sleep(std::time::Duration::from_secs(3));
         if !window.is_visible().unwrap_or(true) {
-            tracing::warn!("the UI did not report ready within 8 s; showing the window anyway");
+            tracing::warn!("the UI did not report ready within 3 s; showing the window anyway");
             let _ = window.show();
             let _ = window.set_focus();
         }

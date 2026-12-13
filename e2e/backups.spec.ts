@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Backups (D-202): Back up now from a card's menu, Delete project asks first and keeps a backup,
- * the deleted project comes back from Backups, and a backup of a project that still exists
+ * Backups (D-202): Back up now from a card's menu, Delete project asks first and makes no backup
+ * (D-211), and a backup of a project that still exists
  * restores as a copy. Screens in the four appearances with SCREENS=1.
  */
 
@@ -34,10 +34,10 @@ async function menu(page: Page, name: string) {
   await page.getByRole('button', { name: `More for ${name}`, exact: true }).click()
 }
 
-test('a deleted project is backed up first and comes back from Backups', async ({ page }) => {
+test('Delete project asks first and makes no backup', async ({ page }) => {
   await twoProjects(page)
   await menu(page, 'Untitled project 2')
-  await expect(page.getByRole('menuitem', { name: /Delete project/ })).toContainText('Backed up first')
+  await expect(page.getByRole('menuitem', { name: /Delete project/ })).toContainText('Recycle Bin')
   await page.getByRole('menuitem', { name: /Delete project/ }).click()
 
   const ask = page.getByRole('alertdialog')
@@ -49,18 +49,7 @@ test('a deleted project is backed up first and comes back from Backups', async (
   await page.getByRole('menuitem', { name: /Delete project/ }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete project' }).click()
   await expect(card(page, 'Untitled project 2')).toHaveCount(0)
-  await expect(page.getByText(/Restore it from Settings › Projects › Backups/)).toBeVisible()
-
-  await openBackups(page)
-  const d = page.getByRole('dialog', { name: 'Backups' })
-  const gone = d.getByRole('region', { name: 'Deleted projects' })
-  await expect(gone).toContainText('Untitled project 2')
-  await gone.getByRole('button', { name: /^Restore Untitled project 2/ }).click()
-  await expect(d).toHaveCount(0)
-  // It opens in a tab, and is back on the home screen.
-  await expect(page.getByRole('tablist', { name: 'Open files' })).toBeVisible()
-  await home(page).click()
-  await expect(card(page, 'Untitled project 2')).toBeVisible()
+  await expect(page.getByText(/It is in the Recycle Bin/)).toBeVisible()
   await openBackups(page)
   await expect(page.getByRole('dialog', { name: 'Backups' }).getByText('No backups yet')).toBeVisible()
 })

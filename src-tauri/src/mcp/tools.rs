@@ -160,8 +160,8 @@ fn defs() -> Vec<Def> {
           "Find layers with a CSS selector, run on the rendered frame (e.g. \"h1, h2\", \"button:not([disabled])\", \"[style*=absolute]\").",
           schema(json!({"selector": s("CSS selector"), "frame": s("Frame id (default: every frame on the page, up to 10)"), "limit": n("Max results (default 50)")}), &["selector"], true)),
         d("create_frame", "writing", true, false,
-          "Create a frame (a screen or artboard), optionally with starting HTML. Placed right of the page's frames unless x/y are given.",
-          schema(json!({"name": s("Frame name"), "screen": s("A screen of the design system (id or name, e.g. Phone): sets the width and records it"), "theme": s("light or dark: which token values the frame uses"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default: the screen's, else 1440)"), "h": n("Height (default: the screen's, else 1024)"), "html": s("HTML to put inside"), "verdict": s("One-line review verdict after your last screenshot")}), &[], true)),
+          "Create a frame (a screen or artboard), optionally with starting HTML. Placed on the page's grid beside the other frames. With html, the reply carries the frame's screenshot and inspect_frame's problems (look: false to skip): no separate get_screenshot or inspect_frame.",
+          schema(json!({"look": json!({"type": "boolean", "description": "With html: return the screenshot and layout problems in this reply (default true)"}), "name": s("Frame name"), "screen": s("A screen of the design system (id or name, e.g. Phone): sets the width and records it"), "theme": s("light or dark: which token values the frame uses"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default: the screen's, else 1440)"), "h": n("Height (default: the screen's, else 1024)"), "html": s("HTML to put inside"), "verdict": s("One-line review verdict after your last screenshot")}), &[], true)),
         d("update_frame", "writing", true, false,
           "Move, resize or rename a frame.",
           schema(json!({"id": s("Frame id"), "x": n("x"), "y": n("y"), "w": n("Width"), "h": n("Height"), "name": s("New name")}), &["id"], true)),
@@ -169,14 +169,14 @@ fn defs() -> Vec<Def> {
           "Delete frames and everything in them.",
           schema(json!({"ids": ids("Frame ids")}), &["ids"], true)),
         d("write_html", "writing", true, false,
-          "Add HTML (inline CSS or Tailwind classes) under a layer. One visual group per call (~12 elements). Returns createdIds, idMap, dropped and warnings: fix anything dropped.",
-          schema(json!({"parent": s("Parent layer or frame id"), "html": s("HTML"), "position": pos.clone(), "rev": n("Frame revision you read"), "verdict": s("One-line review verdict after your last screenshot")}), &["parent", "html"], true)),
+          "Add HTML (inline CSS or Tailwind classes) under a layer. One visual group per call (~12 elements). Returns createdIds, idMap, dropped and warnings: fix anything dropped. look: true on the last write returns the frame's screenshot and layout problems too.",
+          schema(json!({"look": json!({"type": "boolean", "description": "Also return the frame's screenshot and layout problems"}), "parent": s("Parent layer or frame id"), "html": s("HTML"), "position": pos.clone(), "rev": n("Frame revision you read"), "verdict": s("One-line review verdict after your last screenshot")}), &["parent", "html"], true)),
         d("stream_html", "writing", true, false,
           "Stream one large new section in chunks; each element lands as soon as it is complete. Pass start: true with the parent on the first chunk and done: true on the last.",
           schema(json!({"parent": s("Parent id (first chunk)"), "chunk": s("Next piece of HTML"), "start": json!({"type": "boolean"}), "done": json!({"type": "boolean"}), "verdict": s("One-line review verdict after your last screenshot")}), &["chunk"], true)),
         d("apply_ops", "writing", true, false,
-          "Atomic batch of edits by id: set_styles, set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material. Returns only deltas and conflicts.",
-          schema(json!({"ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key"), "verdict": s("One-line review verdict after your last screenshot")}), &["ops"], true)),
+          "Atomic batch of edits by id: set_styles, set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material. Returns only deltas and conflicts. look: true also returns the frame's screenshot and layout problems.",
+          schema(json!({"look": json!({"type": "boolean", "description": "Also return the frame's screenshot and layout problems"}), "ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key"), "verdict": s("One-line review verdict after your last screenshot")}), &["ops"], true)),
         d("claim_nodes", "writing", true, false,
           "Hold layers while you edit them; others see your outline. Claims expire (default 5 minutes).",
           schema(json!({"ids": ids("Layer ids"), "ttlMs": n("Milliseconds")}), &["ids"], true)),
@@ -1382,20 +1382,21 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             }
             let w = num(a, "w").or(screen.as_ref().map(|s| s.width)).unwrap_or(1440.0).clamp(1.0, 20_000.0);
             let h = num(a, "h").or(screen.as_ref().map(|s| s.height)).unwrap_or(1024.0).clamp(1.0, 50_000.0);
-            let (x, y) = match (num(a, "x"), num(a, "y")) {
-                (Some(x), Some(y)) => (x, y),
+            let boxes = frame_boxes(ctx, &project, &page)?;
+            let want = match (num(a, "x"), num(a, "y")) {
+                (None, None) => None,
                 (px, py) => {
-                    let boxes: Vec<FrameBox> = ws.with(&project, |p| {
-                        let pg = p.page(&page)?;
-                        Ok(pg.frames().iter().filter_map(|f| pg.node(f).and_then(|n| n.frame)).collect())
-                    })?;
                     let (nx, ny) = next_spot(&boxes);
-                    (px.unwrap_or(nx), py.unwrap_or(ny))
+                    Some((px.unwrap_or(nx), py.unwrap_or(ny)))
                 }
             };
+            let (x, y, moved) = place(&boxes, w, h, want, None);
             let name = opt(a, "name");
             let id = ws.with(&project, |p| p.create_frame(&page, &origin, name.as_deref(), FrameBox { x, y, w, h }))?;
             let mut out = json!({"id": id, "x": x, "y": y, "w": w, "h": h});
+            if moved {
+                out["placed"] = json!(PLACED_NOTE);
+            }
             let mut link: Vec<(String, Option<String>)> = Vec::new();
             if let Some(s) = &screen {
                 link.push(("screen".into(), Some(s.id.clone())));
@@ -1411,6 +1412,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if let Some(html) = opt(a, "html") {
                 let r = apply(ctx, &project, &page, &id, None, vec![Op::InsertHtml { parent: id.clone(), html, position: Position::Last }], None)?;
                 merge(&mut out, ops_out(&r));
+                if a.get("look").and_then(Value::as_bool).unwrap_or(true) {
+                    return look(ctx, &project, &page, &id, out).await;
+                }
             }
             Ok(Out::Json(out))
         }
@@ -1454,6 +1458,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let f = ctx.frame_of(&project, &page, &parent)?;
             let rev = num(a, "rev").map(|r| r as u64);
             let r = apply(ctx, &project, &page, &f, rev, vec![Op::InsertHtml { parent, html, position }], None)?;
+            if a.get("look").and_then(Value::as_bool).unwrap_or(false) {
+                return look(ctx, &project, &page, &f, ops_out(&r)).await;
+            }
             Ok(Out::Json(ops_out(&r)))
         }
 
@@ -1519,6 +1526,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             };
             let rev = num(a, "rev").map(|r| r as u64);
             let r = apply(ctx, &project, &page, &f, rev, ops, opt(a, "mutationId"))?;
+            if a.get("look").and_then(Value::as_bool).unwrap_or(false) {
+                return look(ctx, &project, &page, &f, ops_out(&r)).await;
+            }
             Ok(Out::Json(ops_out(&r)))
         }
 
@@ -1598,24 +1608,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, page) = ctx.target(a)?;
             let id = req(a, "id")?;
             let f = ctx.frame_of(&project, &page, &id)?;
-            let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
-            let mut v = frame::eval(&loaded, frame::INSPECT, &Value::Null).await?;
-            // The generated-UI tells (purple gradients, emoji, glow text…) on the same layout, so
-            // one call catches them without knowing about lint's slop preset.
-            let arg = json!({"rules": lint::preset("slop"), "target": lint::target_size("slop"), "scope": Value::Null});
-            if let Ok(l) = frame::eval(&loaded, lint::LINT, &arg).await {
-                let slop: Vec<Value> = l["findings"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|x| json!({"kind": x["rule"].as_str().unwrap_or("slop"), "id": x["id"], "detail": x["message"]}))
-                    .collect();
-                if let Some(p) = v["problems"].as_array_mut() {
-                    p.extend(slop);
-                }
-            }
-            v["frame"] = json!(f);
-            Ok(Out::Json(v))
+            Ok(Out::Json(inspect(ctx, &project, &page, &f).await?))
         }
 
         "search_icons" => {
@@ -3023,6 +3016,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, page) = ctx.target(a)?;
             let ids = list(a, "ids");
             let mut made = Vec::new();
+            let mut boxes = frame_boxes(ctx, &project, &page)?;
             for id in &ids {
                 let (n, html) = ws.with(&project, |p| {
                     let pg = p.page(&page)?;
@@ -3035,7 +3029,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                     Ok((n, html))
                 })?;
                 let b = n.frame.unwrap_or(FrameBox { x: 0.0, y: 0.0, w: 1440.0, h: 1024.0 });
-                let nb = FrameBox { x: b.x + b.w + 80.0, ..b };
+                let (x, y, _) = place(&boxes, b.w, b.h, None, Some(b));
+                let nb = FrameBox { x, y, ..b };
+                boxes.push(nb);
                 let name = format!("{} copy", n.name.as_deref().unwrap_or("Frame"));
                 let new = ws.with(&project, |p| p.create_frame(&page, &origin, Some(&name), nb))?;
                 let mut ops = Vec::new();
@@ -3141,6 +3137,65 @@ const ROW: usize = 4;
 /// iteration can be seen side by side.
 const GAP: f64 = 80.0;
 
+/// Said when a frame asked for a far-off or overlapping spot was put beside the others instead.
+const PLACED_NOTE: &str = "placed beside the page's other frames: the spot asked for was far from them or overlapped one";
+
+/// The frames on a page, as boxes.
+fn frame_boxes(ctx: &Ctx, project: &str, page: &str) -> Result<Vec<FrameBox>, String> {
+    ctx.ws().with(project, |p| {
+        let pg = p.page(page)?;
+        Ok(pg.frames().iter().filter_map(|f| pg.node(f).and_then(|n| n.frame)).collect())
+    })
+}
+
+/// Whether two frames overlap or stand closer than half a gap (no room for the name above).
+fn crowds(a: &FrameBox, b: &FrameBox) -> bool {
+    let m = GAP / 2.0;
+    a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m
+}
+
+/// The empty space between two frames (0 when they touch or overlap).
+fn distance(a: &FrameBox, b: &FrameBox) -> f64 {
+    let dx = (b.x - (a.x + a.w)).max(a.x - (b.x + b.w)).max(0.0);
+    let dy = (b.y - (a.y + a.h)).max(a.y - (b.y + b.h)).max(0.0);
+    dx.hypot(dy)
+}
+
+/// How far from the others a frame may be put on purpose.
+const NEAR: f64 = 400.0;
+
+/// Where a new frame of `w` x `h` goes, and whether a spot asked for was refused. A spot asked
+/// for (`want`) is kept when it is free and near the other frames; a copy (`beside`) goes right of
+/// its original when there is room; otherwise the next spot on the grid. Never on another frame.
+fn place(boxes: &[FrameBox], w: f64, h: f64, want: Option<(f64, f64)>, beside: Option<FrameBox>) -> (f64, f64, bool) {
+    let free = |x: f64, y: f64| {
+        let c = FrameBox { x, y, w, h };
+        !boxes.iter().any(|b| crowds(&c, b))
+    };
+    if let Some((x, y)) = want {
+        let c = FrameBox { x, y, w, h };
+        if free(x, y) && (boxes.is_empty() || boxes.iter().any(|b| distance(&c, b) <= NEAR)) {
+            return (x, y, false);
+        }
+    }
+    if let Some(b) = beside {
+        let x = b.x + b.w + GAP;
+        if free(x, b.y) {
+            return (x, b.y, false);
+        }
+    }
+    let (mut x, y) = next_spot(boxes);
+    // An uneven page (frames of mixed sizes, moved by hand) can still have a frame there: step right.
+    for _ in 0..200 {
+        if free(x, y) {
+            break;
+        }
+        let c = FrameBox { x, y, w, h };
+        x = boxes.iter().filter(|b| crowds(&c, b)).map(|b| b.x + b.w + GAP).fold(x, f64::max);
+    }
+    (x, y, want.is_some())
+}
+
 /// Where the next frame goes: beside the last row's frames, or starting a new row below once
 /// that row holds four. Iterations stay together on a grid instead of one very long line.
 fn next_spot(boxes: &[FrameBox]) -> (f64, f64) {
@@ -3163,18 +3218,16 @@ fn next_spot(boxes: &[FrameBox]) -> (f64, f64) {
 #[allow(clippy::too_many_arguments)]
 fn place_pulled(ctx: &Ctx, a: &Value, project: &str, page: &str, p: crate::devserver::Pulled, name: &str, url: &str, selector: &str) -> Result<Out, String> {
     let ws = ctx.ws();
-    let (x, y) = match (num(a, "x"), num(a, "y")) {
-        (Some(x), Some(y)) => (x, y),
+    let boxes = frame_boxes(ctx, project, page)?;
+    let (w, h) = (p.width.max(1.0), p.height.max(1.0));
+    let want = match (num(a, "x"), num(a, "y")) {
+        (None, None) => None,
         (px, py) => {
-            let boxes: Vec<FrameBox> = ws.with(project, |pr| {
-                let pg = pr.page(page)?;
-                Ok(pg.frames().iter().filter_map(|f| pg.node(f).and_then(|n| n.frame)).collect())
-            })?;
-            let right = boxes.iter().map(|b| b.x + b.w).fold(f64::NEG_INFINITY, f64::max);
-            let top = boxes.iter().map(|b| b.y).fold(f64::INFINITY, f64::min);
-            (px.unwrap_or(if right.is_finite() { right + 120.0 } else { 0.0 }), py.unwrap_or(if top.is_finite() { top } else { 0.0 }))
+            let (nx, ny) = next_spot(&boxes);
+            Some((px.unwrap_or(nx), py.unwrap_or(ny)))
         }
     };
+    let (x, y, _) = place(&boxes, w, h, want, None);
     let id = ws.with(project, |pr| pr.create_frame(page, &ctx.origin(), Some(name), FrameBox { x, y, w: p.width.max(1.0), h: p.height.max(1.0) }))?;
     let tokens: Vec<(String, String)> = ws.with(project, |pr| Ok(pr.tokens()))?.into_iter().filter(|t| t.kind == beryl_core::design::TokenKind::Color).map(|t| (t.name, t.light)).collect();
     let (html, tokenized) = crate::devserver::tokenize_colors(&p.html, &tokens);
@@ -3207,6 +3260,45 @@ fn apply(
 
 /// The long edge of a default screenshot, in pixels (BUILD §7 rule 7).
 const SHOT_EDGE: f64 = 1280.0;
+
+/// inspect_frame's checks on a frame: the layout problems and the slop rules, in one list.
+async fn inspect(ctx: &Ctx, project: &str, page: &str, f: &str) -> Result<Value, String> {
+    let (loaded, _) = frame::load(&ctx.app, project, page, f, 0.5).await?;
+    let mut v = frame::eval(&loaded, frame::INSPECT, &Value::Null).await?;
+    // The generated-UI tells (purple gradients, emoji, glow text…) on the same layout, so
+    // one call catches them without knowing about lint's slop preset.
+    let arg = json!({"rules": lint::preset("slop"), "target": lint::target_size("slop"), "scope": Value::Null});
+    if let Ok(l) = frame::eval(&loaded, lint::LINT, &arg).await {
+        let slop: Vec<Value> = l["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|x| json!({"kind": x["rule"].as_str().unwrap_or("slop"), "id": x["id"], "detail": x["message"]}))
+            .collect();
+        if let Some(p) = v["problems"].as_array_mut() {
+            p.extend(slop);
+        }
+    }
+    v["frame"] = json!(f);
+    Ok(v)
+}
+
+/// A write's reply with the frame's screenshot and inspect_frame's problems, so one call writes and
+/// checks (`look`). A check that fails leaves the write's reply as it was, with a note.
+async fn look(ctx: &Ctx, project: &str, page: &str, f: &str, mut out: Value) -> Result<Out, String> {
+    match inspect(ctx, project, page, f).await {
+        Ok(v) => out["problems"] = v["problems"].clone(),
+        Err(e) => out["lookError"] = json!(e),
+    }
+    match screenshot(ctx, project, page, f, f, None, false).await {
+        Ok(Out::Image { png, note }) => Ok(Out::Image { png, note: format!("{out}\n{note}") }),
+        Ok(_) => Ok(Out::Json(out)),
+        Err(e) => {
+            out["lookError"] = json!(e);
+            Ok(Out::Json(out))
+        }
+    }
+}
 
 async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, scale: Option<f64>, export: bool) -> Result<Out, String> {
     let doc = frame::document(&ctx.app, project, page, f)?;
@@ -3257,7 +3349,7 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
 
 #[cfg(test)]
 mod placement_tests {
-    use super::{FrameBox, next_spot};
+    use super::{FrameBox, next_spot, place};
     const fn b(x: f64, y: f64) -> FrameBox {
         FrameBox { x, y, w: 1440.0, h: 1000.0 }
     }
@@ -3271,6 +3363,28 @@ mod placement_tests {
         let mut two_rows = row.to_vec();
         two_rows.push(b(0.0, 1160.0));
         assert_eq!(next_spot(&two_rows), (1520.0, 1160.0));
+    }
+
+    #[test]
+    fn a_far_or_overlapping_spot_comes_back_beside_the_others() {
+        let one = [b(0.0, 0.0)];
+        assert_eq!(place(&one, 1440.0, 1000.0, Some((1600.0, 0.0)), None), (1600.0, 0.0, false));
+        assert_eq!(place(&one, 1440.0, 1000.0, Some((9000.0, 6000.0)), None), (1520.0, 0.0, true));
+        assert_eq!(place(&one, 1440.0, 1000.0, Some((200.0, 100.0)), None), (1520.0, 0.0, true));
+        assert_eq!(place(&[], 1440.0, 1000.0, Some((5000.0, 5000.0)), None), (5000.0, 5000.0, false));
+    }
+
+    #[test]
+    fn copies_sit_beside_their_original_or_on_the_grid_never_on_a_frame() {
+        let two = [b(0.0, 0.0), b(1520.0, 0.0)];
+        assert_eq!(place(&two, 1440.0, 1000.0, None, Some(two[1])), (3040.0, 0.0, false));
+        // The copy of the first frame: its right side is taken, so the next grid spot.
+        assert_eq!(place(&two, 1440.0, 1000.0, None, Some(two[0])), (3040.0, 0.0, false));
+        // A hand-placed tall frame where the grid's next spot would be: stepped right of it.
+        let uneven = [b(0.0, 0.0), FrameBox { x: 1520.0, y: 0.0, w: 400.0, h: 3000.0 }, FrameBox { x: 0.0, y: 1100.0, w: 3000.0, h: 400.0 }];
+        let (x, y, _) = place(&uneven, 1440.0, 1000.0, None, None);
+        let c = FrameBox { x, y, w: 1440.0, h: 1000.0 };
+        assert!(uneven.iter().all(|o| !super::crowds(&c, o)), "{x},{y}");
     }
 }
 

@@ -1045,3 +1045,10 @@ A field report from an agent (Gemini in Antigravity) making a release poster thr
 - **Questions to the user never look like a hang.** Beryl brings its window forward when it asks, waits 50 s (inside most agents' tool timeout; was 120 s), removes the unanswered question from the screen, and the agent's error says nobody answered and how to avoid asking (export without `path`, pictures as data URLs).
 - **Projects can be renamed** (`rename_project`; tabs follow).
 - **Pages can be deleted in the app.** The Pages panel shows a bin on each row's hover; it asks in the row ("Delete “Page 2”? Delete / Cancel"), and the last page has none. Before this only an agent could delete a page, through a prompt.
+
+## D-211 — One call writes and looks; frames never stray; deleting a project makes no backup (2026-12-14)
+
+- **One call per iteration.** `create_frame` with `html` returns the frame's screenshot and `inspect_frame`'s problems in its reply (`look: false` skips it); `write_html` and `apply_ops` do with `look: true`. An agent's loop was write → `get_screenshot` → `inspect_frame`: three model turns, now one (about 0.2 s in Beryl). The guide asks for 2–3 clearly different directions as separate frames when options are wanted, then refining the chosen one.
+- **Frames stay together.** Every new frame (`create_frame`, `duplicate_frames`, pulled pages) goes through one placement: a spot asked for is kept only when it is free and within 400 px of the other frames, else the frame goes on the grid (rows of four, 80 px apart) with a `placed` note; a copy sits right of its original when there is room; nothing lands on another frame.
+- **Deleting a project moves its folder to the Recycle Bin** and writes no backup (a copy nobody asked for only filled the disk); its automatic daily copies go too, ones saved with Back up now stay. To keep a copy, Back up now first.
+- **The window's safety net is 3 s** (was 8 s). A normal launch shows the window in about 0.5 s cold, under 0.1 s warm; the net only matters when the UI never reports ready.

@@ -296,7 +296,7 @@ function ProjectMenuItems({ p }: { p: RecentItem }) {
         <MenuRow
           icon={I.trash}
           danger
-          note="Backed up first, so it can come back"
+          note="Moves it to the Recycle Bin"
           onSelect={() => useBackups.getState().askDelete(p)}
         >
           Delete project…

@@ -337,9 +337,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
     async deleteProject(path) {
       for (const t of get().tabs.filter((x) => x.project.path === path)) await get().closeTab(t.id)
       try {
-        const b = await backend.deleteProject(path)
+        const name = await backend.deleteProject(path)
         await get().refreshRecent()
-        useDoc.getState().say(`Deleted ${b.name}. Restore it from Settings › Projects › Backups.`)
+        useDoc.getState().say(`Deleted ${name}. It is in the Recycle Bin if you need it back.`)
         return true
       } catch (e) {
         say(`Could not delete the project: ${(e as Error).message ?? e}`)

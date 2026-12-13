@@ -516,9 +516,7 @@ export const previewBackend: DocBackend = {
     const p = [...projects.values()].find((x) => x.path === path)
     if (!p) throw new Error('No such project')
     projects.delete(p.id)
-    const item = backupOf(p, 'deleted')
-    backups.unshift({ item, project: { ...p } })
-    return item
+    return p.name
   },
   async backups() {
     const live = new Set([...projects.values()].map((p) => p.path))

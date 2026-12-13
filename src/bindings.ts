@@ -79,7 +79,7 @@ export const commands = {
 	/**  Removes a project from the recent list. The folder on disk is left alone. */
 	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
 	/**  Deletes a project, keeping a backup of it. */
-	projectDelete: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo>("project_delete", { path }, options),
+	projectDelete: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("project_delete", { path }, options),
 	/**  Every backup, newest first. */
 	backupList: (options?: InvokeOptions) => __TAURI_INVOKE<BackupInfo[]>("backup_list", undefined, options),
 	/**  "Back up now". */

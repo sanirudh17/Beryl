@@ -75,7 +75,8 @@ export interface DocBackend {
   /** Its projects go back to the top level; none is deleted. */
   deleteFolder(id: string): Promise<unknown>
   /** Deletes a closed project's folder after keeping a backup of it. */
-  deleteProject(path: string): Promise<BackupItem>
+  /** Moves the project to the Recycle Bin; its name. */
+  deleteProject(path: string): Promise<string>
   backups(): Promise<BackupItem[]>
   backupNow(path: string): Promise<BackupItem>
   /** Restores and opens: a deleted project where it was, otherwise a copy beside the original. */
@@ -150,7 +151,7 @@ const tauriBackend: DocBackend = {
   },
   renameFolder: (id, name) => commands.folderRename(id, name),
   deleteFolder: (id) => commands.folderDelete(id),
-  deleteProject: async (path) => backupItem(await commands.projectDelete(path)),
+  deleteProject: (path) => commands.projectDelete(path),
   backups: async () => (await commands.backupList()).map(backupItem),
   backupNow: async (path) => backupItem(await commands.backupCreate(path)),
   restoreBackup: (file) => commands.backupRestore(file),

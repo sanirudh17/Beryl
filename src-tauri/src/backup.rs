@@ -328,24 +328,21 @@ pub fn restore(file: &Path, projects_dir: &Path) -> Result<PathBuf, String> {
 
 /// Deletes a project folder after taking a `deleted` backup of it, and checking the backup
 /// reads back. The project must not be open.
-pub fn delete(folder: &Path, dir: &Path) -> Result<BackupInfo, String> {
-    if !folder.join("project.json").is_file() {
-        return Err(format!("{} is not a Beryl project (it has no project.json)", folder.display()));
-    }
-    let made = create(folder, dir, BackupKind::Deleted)?;
-    // The backup must read back with the project inside before anything is removed.
-    let f = std::fs::File::open(&made.file).map_err(|e| e.to_string())?;
-    let mut z = zip::ZipArchive::new(f).map_err(|e| format!("the backup did not read back, so nothing was deleted: {e}"))?;
-    if z.by_name(&format!("{ROOT}project.json")).is_err() {
-        return Err("the backup did not read back, so nothing was deleted".into());
-    }
-    std::fs::remove_dir_all(folder).map_err(|e| format!("the backup is saved, but the folder could not be removed: {e}"))?;
-    // The deleted copy is newer and complete: the project's automatic copies would only repeat it.
-    // Ones saved with Back up now stay.
-    for old in list(dir).into_iter().filter(|b| b.meta.project_id == made.meta.project_id && b.meta.kind == BackupKind::Auto) {
+/// Deletes a project: its folder goes to the Recycle Bin (`remove`), with no backup written first
+/// (D-211: a copy nobody asked for only fills the disk; Back up now is there for that). Its
+/// automatic daily copies go too; ones saved with Back up now stay. Returns the project's name.
+pub fn delete(folder: &Path, dir: &Path, remove: impl FnOnce(&Path) -> Result<(), String>) -> Result<String, String> {
+    let (id, name) = identity(folder)?;
+    remove(folder)?;
+    for old in list(dir).into_iter().filter(|b| b.meta.project_id == id && b.meta.kind == BackupKind::Auto) {
         let _ = std::fs::remove_file(&old.file);
     }
-    Ok(BackupInfo { original_exists: false, ..made })
+    Ok(name)
+}
+
+/// Moves a folder to the Recycle Bin, so a deleted project can still come back from there.
+fn to_recycle_bin(folder: &Path) -> Result<(), String> {
+    trash::delete(folder).map_err(|e| format!("the folder could not be moved to the Recycle Bin: {e}"))
 }
 
 /// A path handed in by the webview or an agent must be a backup inside the backups folder.
@@ -373,14 +370,14 @@ impl Workspace {
 
     /// Deletes a project, keeping a backup to restore it from. The person confirmed it, so a
     /// project still open in the engine (an agent's, with no tab) is closed first.
-    pub(crate) fn delete_project(&self, path: &str) -> Result<BackupInfo, String> {
+    pub(crate) fn delete_project(&self, path: &str) -> Result<String, String> {
         let key = beryl_core::appdb::recent_key(path);
         for open in self.open_projects().into_iter().filter(|i| beryl_core::appdb::recent_key(&i.path) == key) {
             self.close_project(&open.id);
         }
-        let made = delete(Path::new(path), &self.backups_dir())?;
+        let name = delete(Path::new(path), &self.backups_dir(), to_recycle_bin)?;
         self.forget_recent(path);
-        Ok(made)
+        Ok(name)
     }
 
     /// Restores a backup (from the backups folder, or a file the user picked) and opens it. A
@@ -462,7 +459,7 @@ pub async fn backup_clear_auto(ws: Ws<'_>) -> Result<u32, String> {
 /// Deletes a project, keeping a backup of it.
 #[tauri::command]
 #[specta::specta]
-pub async fn project_delete(ws: Ws<'_>, path: String) -> Result<BackupInfo, String> {
+pub async fn project_delete(ws: Ws<'_>, path: String) -> Result<String, String> {
     let ws = ws.inner().clone();
     tauri::async_runtime::spawn_blocking(move || ws.delete_project(&path)).await.map_err(|e| e.to_string())?
 }
@@ -509,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn a_deleted_project_comes_back_where_it_was() {
+    fn deleting_makes_no_copy_and_a_saved_backup_still_brings_it_back() {
         let tmp = tempfile::tempdir().unwrap();
         let folder = project(tmp.path(), "Brand site");
         std::fs::create_dir_all(folder.join("assets")).unwrap();
@@ -521,20 +518,17 @@ mod tests {
 
         auto(&folder, &backups, 1).unwrap();
         create(&folder, &backups, BackupKind::Manual).unwrap();
-        let made = delete(&folder, &backups).unwrap();
+        let name = delete(&folder, &backups, |f| std::fs::remove_dir_all(f).map_err(|e| e.to_string())).unwrap();
         assert!(!folder.exists());
-        let kinds: Vec<BackupKind> = list(&backups).iter().map(|b| b.meta.kind).collect();
-        assert_eq!(kinds.len(), 2, "the daily copy goes, the saved one stays: {kinds:?}");
-        assert!(!kinds.contains(&BackupKind::Auto));
-        assert_eq!(made.meta.kind, BackupKind::Deleted);
-        assert!(!made.original_exists);
-        assert!(made.file.ends_with(".berylbackup") && made.file.contains("(deleted "));
+        assert!(!name.is_empty());
+        let left = list(&backups);
+        let kinds: Vec<BackupKind> = left.iter().map(|b| b.meta.kind).collect();
+        assert_eq!(kinds, vec![BackupKind::Manual], "no copy is made on delete; the daily copy goes, the saved one stays");
 
-        let back = restore(Path::new(&made.file), tmp.path()).unwrap();
+        let back = restore(Path::new(&left[0].file), tmp.path()).unwrap();
         assert_eq!(back, folder);
-        assert_eq!(identity(&back).unwrap().0, id, "a deleted project keeps its id");
+        assert_eq!(identity(&back).unwrap().0, id, "the project keeps its id");
         assert_eq!(std::fs::read_to_string(back.join("assets/logo.svg")).unwrap(), "<svg/>");
-        assert!(back.join("exports/hero.png").is_file(), "the last copy keeps exports");
         let p = beryl_core::project::Project::open(&back).unwrap();
         assert!(!p.pages().is_empty(), "the database came back whole");
     }
@@ -616,7 +610,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let other = tmp.path().join("Photos");
         std::fs::create_dir_all(&other).unwrap();
-        assert!(delete(&other, &dir_for(tmp.path())).is_err());
+        assert!(delete(&other, &dir_for(tmp.path()), |f| std::fs::remove_dir_all(f).map_err(|e| e.to_string())).is_err());
         assert!(other.exists());
     }
 }

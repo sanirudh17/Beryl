@@ -266,7 +266,7 @@ export function BackupsDialog() {
   )
 }
 
-/** "Delete Brand site?" The folder goes; a backup stays in Backups. */
+/** "Delete Brand site?" The folder goes to the Recycle Bin; no backup is made (D-211). */
 export function DeleteProjectDialog() {
   const { deleting, askDelete } = useBackups()
   const [busy, setBusy] = useState(false)
@@ -289,8 +289,7 @@ export function DeleteProjectDialog() {
           <div className="px-5 pt-4">
             <Dialog.Title className="t-dialog-title">Delete {deleting?.name}?</Dialog.Title>
             <Dialog.Description className="t-secondary mt-1.5 text-ink-2">
-              Its folder is removed from this computer. Beryl keeps a backup first, so you can bring it back from
-              Settings › Projects › Backups.
+              Its folder moves to the Recycle Bin. Beryl makes no backup; to keep a copy, use Back up now first.
             </Dialog.Description>
           </div>
           <div className="mt-5 flex items-center justify-end gap-2 border-t border-[var(--hairline)] px-5 py-3">
@@ -306,7 +305,7 @@ export function DeleteProjectDialog() {
               disabled={busy}
               onClick={() => void run()}
             >
-              {busy ? 'Backing up…' : 'Delete project'}
+              {busy ? 'Deleting…' : 'Delete project'}
             </Button>
           </div>
         </Dialog.Content>

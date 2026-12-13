@@ -11,12 +11,14 @@
 pub const INSTRUCTIONS: &str = "Beryl is a design canvas: pages hold frames, frames hold real HTML and CSS. \
 Call canvas_guide once per thread before other canvas tools, then canvas_guide(\"direction\") before designing anything new. \
 New, separate work (a poster, a site, an icon set) goes in its own project: new_project first, unless the user named a project; the project in front is the user's own work. \
-Keep every iteration of one piece on one page: new frames land side by side on a close grid; never a page per draft. \
+Keep every iteration of one piece on one page: new frames land side by side on a close grid (leave out x/y); never a page per draft. \
+Work fast: write a whole frame in one create_frame(html); its reply carries the screenshot and inspect problems, so no separate get_screenshot or inspect_frame. Fix with apply_ops(look: true). \
+Better iterations: when asked for options, make 2-3 clearly different directions (layout, type, colour) as separate frames, not small tweaks of one; then refine the one the user picks with duplicate_frames. \
 Fonts: list_fonts (18 bundled families and pairings; name one in CSS, never @import web fonts). \
 Shaders and glass in one write: data-b-material=\"shader: warp; colors: #0b0913, #2a1e47; speed: 12\" (or \"preset: frosted\") on any element; canvas_guide(\"shaders\"). \
 Before designing, pick_skills(\"<your task>\") and read what it returns. \
 Decide the art direction before the first write. Edit by layer ID. Build one visual group per write. \
-Screenshot, write a one-line \"Verdict: …\", fix; inspect_frame lists broken images, orphan words, empty bands and generated-UI tells. Finish with canvas_guide(\"polish\"). \
+Look at each reply's screenshot, write a one-line \"Verdict: …\", fix; the problems (as inspect_frame) list broken images, orphan words, empty bands and generated-UI tells. Finish with canvas_guide(\"polish\"). \
 Any logo, wordmark, monogram, brand mark, app icon or favicon: canvas_guide(\"logo\") first, every time. \
 Assets (design kits and patterns, icons, logos, photos, backgrounds, materials): search_assets, then insert_asset. \
 A tool a guide names that is not in your list: find_tools(\"<name or task>\"), then call_tool. \
@@ -347,7 +349,7 @@ const WORKFLOW: &str = r#"# Working on the Beryl canvas
    - Let the user tune a design live: `add_dials` puts sliders on its colours, spacing and type (Ctrl+Shift+; in the app).
 6. Nothing is dropped silently: read `dropped` and `warnings` in every write result and fix what they name. Scripts, iframes and event handlers are always removed: designs are static.
 7. Concurrency: pass the `rev` you read. A stale structural write returns a conflict and the frame's fresh outline; re-read and retry. `claim_nodes` before a long edit of a subtree; `release_nodes` after. The user's edits always win.
-8. See your own work: `get_screenshot(id)` after each group. Then write one line, "Verdict: …", naming what is wrong or that it is right, and fix before moving on. `inspect_frame` lists overflow, clipped text, overlaps, tiny text, low contrast, broken images, a heading's last word alone on its line, empty bands in space-between columns and generated-UI tells (purple gradients, emoji, glow text), with ids. `lint` goes further; its info findings come summed per rule.
+8. See your own work: `create_frame(html)` returns the frame's screenshot and problems; `write_html` and `apply_ops` do with `look: true` (on the last write of a group). `get_screenshot(id)` only for a closer look (scale 2) or a single layer. Then write one line, "Verdict: …", naming what is wrong or that it is right, and fix before moving on. `inspect_frame` lists overflow, clipped text, overlaps, tiny text, low contrast, broken images, a heading's last word alone on its line, empty bands in space-between columns and generated-UI tells (purple gradients, emoji, glow text), with ids. `lint` goes further; its info findings come summed per rule.
 9. Say what you are doing with `set_status("Building the pricing cards")`; the user sees it beside your cursor.
 10. Read the project's design memory (`get_guidelines`: style guides, approved rules, decisions, pinned reference frames) and follow it; screenshot pinned frames and design more like them. `get_brief` holds goals and audience; when the user settles one, rewrite it with `update_brief`. Record decisions with `save_decision(what, why)`. When the user gives the same correction twice, `propose_rule` it (the user approves rules; never treat a proposal as approved). When `get_guidelines` returns a `taste`, design in it: its values as `var(--<slug>-<role>)`, every rule and Avoid line held. To build "in the style of" a site, picture or frame, `extract_taste` it first, look at the board, sharpen the rules with `set_taste`, then `apply_taste`.
    - The design system comes first: `get_design_system` lists the tokens (colours, spacing, radii, text styles, with light and dark values) and the screens. Use tokens instead of raw values (`var(--name)` in HTML, `apply_token` in apply_ops; a text style is `font: var(--type-x); letter-spacing: var(--type-x-tracking)`). Make frames for a screen: `create_frame(screen: "Phone")`; a dark frame is `create_frame(theme: "dark")` and switches every token to its dark value. Add tokens only when the user wants a system (`set_tokens`).
@@ -454,7 +456,7 @@ Paste this as the first child of a 390×844 mobile frame (with no top padding on
 
 const REVIEW: &str = r#"# Review
 
-- After every visual group: `get_screenshot`, then pass `verdict: "Verdict: <what passes>; fixing <what fails>"` on your next write (or write it in your reply). Look for alignment, rhythm, hierarchy, contrast, crowding, lane alignment, and last lines ending on one or two lonely words (fix orphans with width or copy, not `text-wrap` alone).
+- After every visual group: look at the screenshot (`look: true` on the write, or `get_screenshot`), then pass `verdict: "Verdict: <what passes>; fixing <what fails>"` on your next write (or write it in your reply). Look for alignment, rhythm, hierarchy, contrast, crowding, lane alignment, and last lines ending on one or two lonely words (fix orphans with width or copy, not `text-wrap` alone).
 - Squint test: blur your reading of the screenshot. One thing should lead; if three things shout, quiet two.
 - `inspect_frame` before you say a frame is done; fix every overflow, clipped text, overlap and contrast problem it lists.
 - Change only what was asked. When resolving comments, touch only the layers they point at.
