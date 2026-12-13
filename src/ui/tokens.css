@@ -166,5 +166,5 @@
   --elev-island: 0 0 0 1px var(--border);
   --elev-pop: 0 0 0 1px var(--border), 0 12px 32px rgb(0 0 0 / 0.4);
 
-  --dot: rgb(237 237 237 / 0.12);
+  --dot: rgb(237 237 237 / 0.36);
 }
