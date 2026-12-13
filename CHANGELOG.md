@@ -2,6 +2,45 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.2.1 (2026-12-14)
+
+Beryl opens every time, agents find it and stay connected, and their work lands where you can
+see it.
+
+### Launch
+
+- Only one Beryl runs at a time. Opening it again, from the Start menu or anywhere else, brings
+  the open window forward instead of starting a second copy that fought the first over the
+  connection agents use.
+- The window always appears. If the interface does not report ready within 3 seconds, Beryl
+  shows the window anyway instead of running with none. A normal launch takes about half a
+  second.
+
+### Agents (MCP)
+
+- When Beryl is closed, an agent's connection opens it and carries on. Beryl no longer closes
+  when the agent's command ends, and the connection survives Beryl restarting.
+- The installer adds a `beryl` command, so agents in any terminal can find Beryl.
+- One call now writes a frame and returns its screenshot and its layout problems, instead of
+  three calls. Edits can do the same (`look: true`).
+- Iterations stay together on the canvas: new frames go in rows of four, 80 px apart; copies go
+  beside their original; a frame asked for far away or on top of another is put beside the rest.
+- Separate work goes in its own project, and a new page opens on screen, so agent work is never
+  hidden in a project you were not looking at. Projects can be renamed.
+- New `list_fonts` tool: the 18 bundled families, your library and project fonts, and pairings.
+- Materials and shaders can be set in the HTML itself (`data-b-material`), and survive copying a
+  frame through HTML. SVG images (`data:image/svg+xml`) now load.
+- The frame check also finds broken images, a heading's last word alone on its line, empty bands
+  and generated-UI tells; lint sums its minor findings per rule.
+- When an agent asks you something, Beryl comes to the front. An unanswered question goes away
+  after 50 seconds and the agent is told why.
+
+### Projects and pages
+
+- Pages can be deleted from the Pages panel, after a confirm. A project keeps at least one page.
+- Deleting a project moves its folder to the Recycle Bin and no longer writes a backup first.
+  Its automatic daily copies go with it; backups you saved with Back up now stay.
+
 ## 0.2.0 (2026-12-13)
 
 A smoother start, and Beryl now tells you when a new version is out.
