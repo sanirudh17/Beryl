@@ -33,7 +33,6 @@ There is no Beryl account, no API key and no telemetry. Projects are folders on 
 
 ## Contents
 
-- [What is new in 0.1.0](#what-is-new-in-010)
 - [Features](#features)
 - [Download and install](#download-and-install)
 - [Use Beryl with coding agents](#use-beryl-with-coding-agents)
@@ -44,11 +43,6 @@ There is no Beryl account, no API key and no telemetry. Projects are folders on 
 - [Privacy](#privacy)
 - [License](#license)
 - [Acknowledgements](#acknowledgements)
-
-## What is new in 0.1.0
-
-The first release. Everything below is new; the full list is in the
-[changelog](CHANGELOG.md).
 
 ## Features
 
@@ -103,10 +97,12 @@ comments.
 
 Native Windows 11 materials, accent colours, a chrome tone, and a full-screen canvas mode.
 
+---
+
 ## Download and install
 
 Download the latest installer from the [Releases](https://github.com/sanirudh17/Beryl/releases/latest)
-page:
+page ([changelog](CHANGELOG.md)):
 
 | Installer | Notes |
 | --- | --- |
@@ -118,6 +114,8 @@ account.
 
 **[Setup guide](docs/SETUP.md)** covers installing, the first run, signing in agents, the command
 line, where Beryl keeps your files, and troubleshooting.
+
+---
 
 ## Use Beryl with coding agents
 
@@ -137,6 +135,8 @@ setup, [manual settings](docs/SETUP.md#6-manual-mcp-setup), and the
 
 **Settings › About › Check for updates** installs a newer release when there is one. Beryl never
 checks in the background, and projects and settings are kept.
+
+---
 
 ## Building from source
 
@@ -159,6 +159,8 @@ pnpm e2e                                     # Playwright, all four appearance c
 ```
 
 Publishing a release is written up in [docs/RELEASE.md](docs/RELEASE.md).
+
+---
 
 ## Tech stack
 
