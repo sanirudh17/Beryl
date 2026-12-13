@@ -30,6 +30,7 @@ export function UpdatePopup() {
       return
     }
     let live = true
+    // It sits in the bottom-right corner above the zoom, as wide as its one-line message.
     // After the launch has settled, so the check never competes with opening the app.
     const t = setTimeout(() => {
       commands
@@ -74,7 +75,7 @@ export function UpdatePopup() {
       aria-label="Update available"
       data-state="open"
       data-update-popup
-      className="update-popup pop glass-pop fixed right-4 bottom-4 z-[60] w-[320px] max-w-[calc(100vw-32px)] rounded-dialog p-4 text-ink"
+      className="update-popup pop glass-pop fixed right-[14px] bottom-[72px] z-[60] w-max max-w-[calc(100vw-28px)] rounded-dialog p-4 text-ink"
     >
       <div className="flex items-center gap-2.5">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-[color-mix(in_oklab,var(--accent)_16%,transparent)] text-accent">
@@ -87,7 +88,7 @@ export function UpdatePopup() {
       </div>
       {state.kind === 'available' && (
         <>
-          <p className="mt-2 text-[12.5px] leading-[19px] text-ink-2">
+          <p className="mt-2 whitespace-nowrap text-[12.5px] leading-[19px] text-ink-2">
             Beryl <span className="font-medium text-ink">{state.latest}</span> is ready to install. You're on{' '}
             {state.current}.
           </p>

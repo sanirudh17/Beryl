@@ -19,7 +19,7 @@ test('the update card offers the new version and dismisses', async ({ page }) =>
   await page.goto('/?update=0.2.0')
   const card = page.locator('[data-update-popup]')
   await expect(card).toBeVisible()
-  await expect(card).toContainText('Beryl 0.2.0 is ready to install')
+  await expect(card).toContainText("Beryl 0.2.0 is ready to install. You're on 0.1.0.")
   await expect(card.getByRole('button', { name: 'Update now' })).toBeVisible()
   await card.getByRole('button', { name: 'Dismiss' }).click()
   await expect(card).toHaveCount(0)
@@ -40,7 +40,7 @@ for (const [theme, material] of [
     await expect(page.locator('html')).not.toHaveAttribute('data-launching', { timeout: 6000 })
     await page.screenshot({
       path: `docs/screens/${STEP}/update-${theme}-${material}.png`,
-      clip: { x: 1040, y: 680, width: 400, height: 220 },
+      clip: { x: 1040, y: 620, width: 400, height: 280 },
     })
   })
 }
