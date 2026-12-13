@@ -1017,4 +1017,4 @@ Screens: `docs/screens/21-minimap` (map and its menu), four appearances.
 - **Cleanup.** The 25 tokens the agent evals left in the test project were removed (`set_tokens` remove).
 
 Screens: `docs/screens/22-tokens` and `docs/screens/21-minimap`, four appearances.
-- **Canvas dots on dark grounds** (follow-up, user request): the dot colour on a dark canvas rises from 0.14 to 0.38 alpha (the default dark token from 0.12 to 0.36), so the grid reads on dark canvases without competing with frames. Light canvases are unchanged.
+- **Canvas dots on dark grounds** (follow-up, user request): the dot colour on a dark canvas rises from 0.14 to 0.3 alpha (the default dark token from 0.12 to 0.28), so the grid reads on dark canvases without competing with frames. Light canvases are unchanged.

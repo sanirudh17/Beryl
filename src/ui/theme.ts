@@ -148,7 +148,7 @@ export function canvasBackground(settings: Settings, _theme: Theme, themeCanvas:
 export function dotColour(canvasHex: string): string {
   return contrast(canvasHex, '#000000') > contrast(canvasHex, '#ffffff')
     ? 'rgb(17 19 21 / 0.16)'
-    : 'rgb(237 237 237 / 0.38)'
+    : 'rgb(237 237 237 / 0.3)'
 }
 
 /**
