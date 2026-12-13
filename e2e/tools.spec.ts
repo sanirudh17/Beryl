@@ -96,3 +96,26 @@ test('with the pen on, the tools, the zoom cluster and the panels still take cli
   await page.keyboard.press('Escape')
   await page.getByRole('treeitem', { name: /Home — Desktop/ }).click()
 })
+
+test('dragging the minimap past the frames keeps its rectangle on the map', async ({ page }) => {
+  await open(page)
+  const map = page.getByLabel(/^Minimap/)
+  const box = await map.boundingBox()
+  if (!box) throw new Error('no minimap')
+  const rect = () =>
+    map.evaluate((m) => {
+      const r = (m.lastElementChild as HTMLElement).style
+      return { left: Number.parseFloat(r.left), width: Number.parseFloat(r.width) }
+    })
+  const r0 = await rect()
+  const sx = box.x + r0.left + r0.width / 2
+  const sy = box.y + box.height / 2
+  await page.mouse.move(sx, sy)
+  await page.mouse.down()
+  // Well past the map's right edge: the map grows to take the rectangle in (D-204).
+  for (let i = 1; i <= 12; i++) await page.mouse.move(sx + i * 25, sy)
+  const r1 = await rect()
+  await page.mouse.up()
+  expect(r1.left).toBeGreaterThan(r0.left)
+  expect(r1.left + r1.width).toBeLessThanOrEqual(box.width + 1)
+})

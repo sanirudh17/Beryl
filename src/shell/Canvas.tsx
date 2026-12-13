@@ -16,6 +16,7 @@ import {
   selectAll,
   selectChildren,
   selectParents,
+  VIEWPORT_EVENT,
   viewport,
   zoomAt,
   zoomIn,
@@ -54,7 +55,7 @@ import { ReviewLayer } from '../review/ReviewLayer'
 import { ReviewPanel } from '../review/ReviewPanel'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
-import { firstVisit } from '../state/workspace'
+import { firstVisit, onHome } from '../state/workspace'
 import { canDropTaste, TasteDropCard, tasteSource, useTasteDrop } from './TasteDrop'
 
 const NONE: string[] = []
@@ -79,7 +80,7 @@ function useCanvasKeys() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Alt') useLive.getState().set({ alt: true })
       const ui = useUi.getState()
-      if (isTyping(e) || ui.settingsOpen || ui.paletteOpen) return
+      if (isTyping(e) || ui.settingsOpen || ui.paletteOpen || onHome()) return
       const doc = useDoc.getState()
       const sel = useSel.getState()
       const ctrl = e.ctrlKey || e.metaKey
@@ -194,6 +195,10 @@ export function Canvas({
   viewport.top = 52 - (inset?.y ?? 0)
   viewport.width = size.w
   viewport.height = size.h
+  // The minimap reads the viewport: tell it when the canvas's size changes (D-204).
+  useEffect(() => {
+    if (size.w) window.dispatchEvent(new Event(VIEWPORT_EVENT))
+  }, [size])
 
   useEffect(() => {
     const el = ref.current
@@ -202,6 +207,9 @@ export function Canvas({
     // rather than re-rendering the canvas each frame (D-203).
     let later = 0
     const take = () =>
+      // Hidden under the projects screen (D-204) it measures 0 × 0: keep the size it shows at.
+      el.clientWidth &&
+      el.clientHeight &&
       setSize((s) =>
         s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight },
       )
@@ -314,7 +322,7 @@ export function Canvas({
     el.addEventListener('pointerup', tUp)
     el.addEventListener('pointercancel', tUp)
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !isTyping(e)) space.current = true
+      if (e.code === 'Space' && !isTyping(e) && !onHome()) space.current = true
     }
     const keyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') space.current = false

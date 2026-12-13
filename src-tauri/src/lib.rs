@@ -101,6 +101,7 @@ async fn update_settings(
     state.store.save(&settings).map_err(|e| e.to_string())?;
     *state.settings.lock().unwrap_or_else(|e| e.into_inner()) = settings.clone();
     app.state::<Arc<harness::AgentManager>>().set_limit(settings.agent_limit);
+    app.state::<Arc<documents::Workspace>>().set_auto_backup(settings.auto_backup.days());
     let glass_on = !was_glass && settings.material == Material::Glass;
     let shared = state.inner().clone();
     let handle = app.clone();
@@ -350,6 +351,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             backup::backup_create,
             backup::backup_restore,
             backup::backup_remove,
+            backup::backup_clear_auto,
             backup::backup_reveal,
             backup::backup_pick_file,
             documents::project_folders,
@@ -551,6 +553,7 @@ pub fn run() {
                     .unwrap_or_else(|_| dir.join("Projects")),
             };
             let workspace = documents::Workspace::new(&dir.join("app.db"), projects_dir)?;
+            workspace.set_auto_backup(state.settings.lock().unwrap_or_else(|e| e.into_inner()).auto_backup.days());
             app.manage(Arc::new(workspace));
             app.manage(Arc::new(collab::CollabManager::new(dir.join("rooms"))));
             let config_dir = match &custom_dir {

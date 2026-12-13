@@ -20,8 +20,9 @@ import { useWorkspace } from '../state/workspace'
 import { contrast, customAccent } from '../ui/color'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
-import { ACCENT_LABELS, ACCENT_PRESETS, applyAppearance, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
+import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
 import { AgentMark, useAgents } from './agents'
+import { useBackups } from './Backups'
 import { ConnectPanel } from './ConnectPanel'
 import { LibrarySettings } from './LibrarySettings'
 
@@ -234,6 +235,54 @@ export function Tiles<T extends string>({
   )
 }
 
+/**
+ * Glass transparency (D-203). While dragging, nothing in React re-renders: the slider keeps its own
+ * value, the percentage is written directly, and only `--glass-t` changes, once a frame (every
+ * other theme variable stays put; changing them all restyled the whole app at each step).
+ * Letting go, or a key press, applies the full appearance and saves once.
+ */
+function GlassSlider({ saved, onCommit }: { saved: number; onCommit: (t: number) => void }) {
+  const label = useRef<HTMLSpanElement>(null)
+  const frame = useRef(0)
+  const preview = (t: number) => {
+    if (label.current) label.current.textContent = `${t}%`
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() =>
+      document.documentElement.style.setProperty('--glass-t', String(Math.min(100, Math.max(0, t)) / 100)),
+    )
+  }
+  return (
+    <div className="flex w-[210px] items-center gap-3">
+      <Slider.Root
+        // A new saved value (from here or elsewhere) resets the slider to it.
+        key={saved}
+        className="relative flex h-5 flex-1 touch-none items-center"
+        min={0}
+        max={100}
+        step={1}
+        defaultValue={[saved]}
+        onValueChange={([t]) => preview(t ?? saved)}
+        onValueCommit={([t]) => {
+          cancelAnimationFrame(frame.current)
+          onCommit(t ?? saved)
+        }}
+        aria-label="Glass transparency"
+      >
+        <Slider.Track className="slider-track relative h-1 flex-1 rounded-full">
+          <Slider.Range className="slider-range absolute h-full rounded-full" />
+        </Slider.Track>
+        <Slider.Thumb
+          aria-label="Glass transparency"
+          className="block size-3.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.16),0_1px_3px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
+        />
+      </Slider.Root>
+      <span ref={label} className="t-num w-8 text-right text-[11.5px] text-ink-3">
+        {saved}%
+      </span>
+    </div>
+  )
+}
+
 function Appearance() {
   const { settings, env, update } = useSettings()
   const theme = resolveTheme(settings, env)
@@ -241,18 +290,6 @@ function Appearance() {
   const custom = customAccent(settings.accent.customHue ?? 255)
   const presets = Object.keys(ACCENT_PRESETS) as (keyof typeof ACCENT_PRESETS)[]
   const setAccent = (preset: AccentPreset) => update((s) => ({ ...s, accent: { ...s.accent, preset } }))
-  // Dragging the transparency previews on the page only, once a frame; letting go saves it once
-  // (D-203). Saving every step rewrote the settings file and re-rendered the app at each pixel.
-  const [glassDraft, setGlassDraft] = useState<number | null>(null)
-  const frame = useRef(0)
-  const previewGlass = (t: number) => {
-    setGlassDraft(t)
-    cancelAnimationFrame(frame.current)
-    frame.current = requestAnimationFrame(() =>
-      applyAppearance(document.documentElement, { ...useSettings.getState().settings, glassTransparency: t }, env),
-    )
-  }
-  const glassT = glassDraft ?? settings.glassTransparency ?? 50
 
   return (
     <>
@@ -282,31 +319,10 @@ function Appearance() {
         </Row>
         {settings.material === 'glass' && !blocker && (
           <Row label="Transparency">
-            <div className="flex w-[210px] items-center gap-3">
-              <Slider.Root
-                className="relative flex h-5 flex-1 touch-none items-center"
-                min={0}
-                max={100}
-                step={1}
-                value={[glassT]}
-                onValueChange={([t]) => previewGlass(t ?? 50)}
-                onValueCommit={([t]) => {
-                  cancelAnimationFrame(frame.current)
-                  setGlassDraft(null)
-                  update((s) => ({ ...s, glassTransparency: t ?? 50 }))
-                }}
-                aria-label="Glass transparency"
-              >
-                <Slider.Track className="slider-track relative h-1 flex-1 rounded-full">
-                  <Slider.Range className="slider-range absolute h-full rounded-full" />
-                </Slider.Track>
-                <Slider.Thumb
-                  aria-label="Glass transparency"
-                  className="block size-3.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.16),0_1px_3px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
-                />
-              </Slider.Root>
-              <span className="t-num w-8 text-right text-[11.5px] text-ink-3">{glassT}%</span>
-            </div>
+            <GlassSlider
+              saved={settings.glassTransparency ?? 50}
+              onCommit={(t) => update((s) => ({ ...s, glassTransparency: t }))}
+            />
           </Row>
         )}
       </Section>
@@ -867,6 +883,81 @@ function ago(ts: number) {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
+/**
+ * Backups (D-204): automatic copies only if chosen (never by default), the list of backups to
+ * restore from, and a way to clear the automatic copies earlier builds made every day.
+ */
+function BackupSettings() {
+  const auto = useSettings((s) => s.settings.autoBackup ?? 'never')
+  const update = useSettings((s) => s.update)
+  const [autos, setAutos] = useState(0)
+  const [confirm, setConfirm] = useState(false)
+  const count = () => {
+    if (inTauri)
+      void commands
+        .backupList()
+        .then((r) => setAutos(r.filter((b) => b.kind === 'auto').length))
+        .catch(() => {})
+  }
+  useEffect(count, [])
+  return (
+    <Section title="Backups">
+      <Row
+        label="Automatic backups"
+        hint="Copies a project when you open it. On Never, back up from a project's menu; deleting a project always backs it up first."
+      >
+        <Segmented
+          size="sm"
+          label="Automatic backups"
+          value={auto}
+          onChange={(v) => update((s) => ({ ...s, autoBackup: v }))}
+          options={[
+            { value: 'never', label: 'Never' },
+            { value: 'daily', label: 'Daily' },
+            { value: 'weekly', label: 'Weekly' },
+          ]}
+        />
+      </Row>
+      <Row label="Saved backups" hint="Bring back a deleted project, or a project as it was.">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            useUi.getState().setSettingsOpen(false)
+            useBackups.getState().show()
+          }}
+        >
+          Open backups…
+        </Button>
+      </Row>
+      {autos > 0 && (
+        <Row
+          label="Automatic copies"
+          hint={`${autos} made automatically. Your saved copies and deleted projects stay.`}
+        >
+          <Button
+            variant="ghost"
+            className={confirm ? 'text-danger hover:text-danger' : undefined}
+            size="sm"
+            onClick={async () => {
+              if (!confirm) {
+                setConfirm(true)
+                return
+              }
+              setConfirm(false)
+              await commands.backupClearAuto().catch(() => null)
+              count()
+            }}
+            onBlur={() => setConfirm(false)}
+          >
+            {confirm ? `Delete ${autos}` : 'Delete…'}
+          </Button>
+        </Row>
+      )}
+    </Section>
+  )
+}
+
 function Projects() {
   const { settings, update } = useSettings()
   const setSettingsOpen = useUi((s) => s.setSettingsOpen)
@@ -920,6 +1011,8 @@ function Projects() {
           )}
         </div>
       </Section>
+
+      <BackupSettings />
 
       <Section
         title="Recent projects"

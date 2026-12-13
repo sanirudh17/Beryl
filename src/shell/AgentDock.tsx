@@ -236,6 +236,9 @@ function StepSlider({
   )
 }
 
+/** When the model picker last refreshed the installed agents and their models. */
+let lastPickerRefresh = 0
+
 /**
  * The model picker: agents as icon tabs, a search field, the agent's models, and the chosen
  * model's effort. Models and their effort levels come from each agent's own discovery.
@@ -272,8 +275,14 @@ function AgentPicker() {
         if (o) {
           setTab(currentAgent?.id ?? null)
           setQuery('')
-          void load()
-          void loadModels(false)
+          // Refresh what is installed once the picker is open, not while it opens (D-203): the
+          // results re-render it, which made it drop in late. Not again within half a minute.
+          if (Date.now() - lastPickerRefresh > 30_000)
+            setTimeout(() => {
+              lastPickerRefresh = Date.now()
+              void load()
+              void loadModels(false)
+            }, 260)
         }
       }}
     >
@@ -352,7 +361,7 @@ function AgentPicker() {
                   }}
                   placeholder={`Search ${viewed?.name ?? ''} models…`}
                   aria-label="Search models"
-                  className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
+                  className="min-w-0 flex-1 bg-transparent pt-px text-[12.5px] text-ink outline-none placeholder:text-ink-3"
                 />
               </label>
               <div role="listbox" aria-label="Models" className="mt-1 max-h-[248px] overflow-y-auto px-1.5 pb-1.5">

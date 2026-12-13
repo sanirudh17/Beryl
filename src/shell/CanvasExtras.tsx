@@ -2,9 +2,9 @@
 /** Floating extras: zoom control, minimap, task board and activity feed (BUILD §9, §12). */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useReducer, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { viewport, zoomAt, zoomIn, zoomOut } from '../canvas/commands'
+import { VIEWPORT_EVENT, viewport, zoomAt, zoomIn, zoomOut } from '../canvas/commands'
 import { type Rect, union } from '../canvas/geometry'
 import { frameBox, useDoc } from '../doc/store'
 import { useSettings } from '../state/settings'
@@ -17,6 +17,9 @@ const MAP_W = 160
 const MAP_H = 96
 const MAP_PAD = 6
 
+/** `b` lies wholly inside `a`. */
+const inside = (a: Rect, b: Rect) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h
+
 /** The page in miniature: its frames, and the part on screen as a rectangle you can drag. */
 function Minimap() {
   const { panX, panY, zoom } = useUi(useShallow((s) => ({ panX: s.panX, panY: s.panY, zoom: s.zoom })))
@@ -26,6 +29,12 @@ function Minimap() {
   // While dragging, the map holds still (otherwise it would rescale under the pointer).
   const held = useRef<Rect | null>(null)
   const drag = useRef<{ x: number; y: number } | null>(null)
+  // The screen's size lives outside React: draw again when the canvas is resized.
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    window.addEventListener(VIEWPORT_EVENT, redraw)
+    return () => window.removeEventListener(VIEWPORT_EVENT, redraw)
+  }, [])
 
   // What is on screen, in canvas units.
   const view: Rect = {
@@ -34,6 +43,9 @@ function Minimap() {
     w: Math.max(1, viewport.width - viewport.left - viewport.right) / zoom,
     h: Math.max(1, viewport.height - viewport.top - viewport.bottom) / zoom,
   }
+  // While dragging the map holds still, so it does not rescale under the pointer; once the
+  // rectangle is dragged past its edge it grows to take it in, so the map follows (D-204).
+  if (held.current && !inside(held.current, view)) held.current = union([held.current, view])
   const bounds = held.current ?? union([...frames.filter((f) => f.w > 0 && f.h > 0), view]) ?? view
   const s = Math.min((MAP_W - MAP_PAD * 2) / bounds.w, (MAP_H - MAP_PAD * 2) / bounds.h)
   const ox = (MAP_W - bounds.w * s) / 2 - bounds.x * s

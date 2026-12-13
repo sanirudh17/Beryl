@@ -425,6 +425,25 @@
 .menu-row[data-disabled] {
   color: var(--text-3);
 }
+/* The project and folder cards' menu (D-204): wider rows, more air around two-line rows. */
+.card-menu .menu-row {
+  height: 34px;
+  padding: 0 10px 0 8px;
+}
+.card-menu .menu-row-tall {
+  height: auto;
+  padding-block: 8px;
+}
+.card-menu .menu-row + .menu-row {
+  margin-top: 2px;
+}
+.menu-row[data-danger],
+.menu-row[data-danger] .menu-row-icon {
+  color: var(--danger);
+}
+.menu-row[data-danger][data-highlighted] {
+  background: color-mix(in oklab, var(--danger) 12%, transparent);
+}
 .menu-label {
   padding: 8px 8px 4px;
   font-size: 11px;

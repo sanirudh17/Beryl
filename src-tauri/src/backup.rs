@@ -5,7 +5,8 @@
 //!
 //! They live in `<projects folder>/Backups`, next to the projects, so they sync and copy with
 //! them. Three kinds:
-//! - `auto`: taken when a project opens, at most once a day; the newest three per project kept.
+//! - `auto`: taken when a project opens, only if Settings › Projects asks for them (never by
+//!   default, D-204), at most once a day or a week; the newest three per project kept.
 //! - `manual`: "Back up now".
 //! - `deleted`: Delete project makes one (exports included) before the folder goes, so a deleted
 //!   project is always one Restore away. Restoring it puts it back where it was.
@@ -27,7 +28,9 @@ pub const EXT: &str = "berylbackup";
 /// Automatic backups kept per project.
 pub const KEEP_AUTO: usize = 3;
 /// An automatic backup is taken when the newest one is older than this.
-const AUTO_EVERY_MS: f64 = 20.0 * 3600.0 * 1000.0;
+/// Slack under a whole day, so opening a project at the same hour each day still makes one.
+const DAY_SLACK_MS: f64 = 4.0 * 3600.0 * 1000.0;
+const DAY_MS: f64 = 24.0 * 3600.0 * 1000.0;
 const META: &str = "backup.json";
 const ROOT: &str = "project/";
 
@@ -239,10 +242,11 @@ pub fn list(dir: &Path) -> Vec<BackupInfo> {
 
 /// Takes an automatic backup when the project has none from the last day, then keeps only the
 /// newest [`KEEP_AUTO`].
-pub fn auto(folder: &Path, dir: &Path) -> Result<Option<BackupInfo>, String> {
+pub fn auto(folder: &Path, dir: &Path, days: u8) -> Result<Option<BackupInfo>, String> {
     let (id, _) = identity(folder)?;
+    let every = f64::from(days.max(1)) * DAY_MS - DAY_SLACK_MS;
     let autos: Vec<BackupInfo> = list(dir).into_iter().filter(|b| b.meta.project_id == id && b.meta.kind == BackupKind::Auto).collect();
-    if autos.first().is_some_and(|b| now_ms() - b.meta.created_at < AUTO_EVERY_MS) {
+    if autos.first().is_some_and(|b| now_ms() - b.meta.created_at < every) {
         return Ok(None);
     }
     let made = create(folder, dir, BackupKind::Auto)?;
@@ -336,7 +340,7 @@ pub fn delete(folder: &Path, dir: &Path) -> Result<BackupInfo, String> {
         return Err("the backup did not read back, so nothing was deleted".into());
     }
     std::fs::remove_dir_all(folder).map_err(|e| format!("the backup is saved, but the folder could not be removed: {e}"))?;
-    // The deleted copy is newer and complete: the project's daily copies would only repeat it.
+    // The deleted copy is newer and complete: the project's automatic copies would only repeat it.
     // Ones saved with Back up now stay.
     for old in list(dir).into_iter().filter(|b| b.meta.project_id == made.meta.project_id && b.meta.kind == BackupKind::Auto) {
         let _ = std::fs::remove_file(&old.file);
@@ -391,11 +395,11 @@ impl Workspace {
         Ok(info)
     }
 
-    /// Starts an automatic backup in the background (at most once a day per project).
-    pub(crate) fn auto_backup(&self, path: &str) {
+    /// Starts an automatic backup in the background (at most once per `days` per project).
+    pub(crate) fn auto_backup(&self, path: &str, days: u8) {
         let (folder, dir) = (PathBuf::from(path), self.backups_dir());
         std::thread::spawn(move || {
-            if let Err(err) = auto(&folder, &dir) {
+            if let Err(err) = auto(&folder, &dir, days) {
                 tracing::warn!(%err, "automatic backup failed");
             }
         });
@@ -434,6 +438,25 @@ pub async fn backup_restore(ws: Ws<'_>, file: String) -> Result<ProjectInfo, Str
 pub fn backup_remove(ws: Ws<'_>, file: String) -> Result<(), String> {
     let p = own_backup(&ws.backups_dir(), &file)?;
     std::fs::remove_file(p).map_err(|e| e.to_string())
+}
+
+/// Deletes every automatic backup (Settings › Projects, after a confirmation); returns how many.
+/// Saved copies and deleted projects' last copies stay (D-204).
+#[tauri::command]
+#[specta::specta]
+pub async fn backup_clear_auto(ws: Ws<'_>) -> Result<u32, String> {
+    let dir = ws.backups_dir();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut n = 0;
+        for b in list(&dir).into_iter().filter(|b| b.meta.kind == BackupKind::Auto) {
+            if std::fs::remove_file(&b.file).is_ok() {
+                n += 1;
+            }
+        }
+        n
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Deletes a project, keeping a backup of it.
@@ -496,7 +519,7 @@ mod tests {
         let (id, _) = identity(&folder).unwrap();
         let backups = dir_for(tmp.path());
 
-        auto(&folder, &backups).unwrap();
+        auto(&folder, &backups, 1).unwrap();
         create(&folder, &backups, BackupKind::Manual).unwrap();
         let made = delete(&folder, &backups).unwrap();
         assert!(!folder.exists());
@@ -539,16 +562,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let folder = project(tmp.path(), "Daily");
         let backups = dir_for(tmp.path());
-        assert!(auto(&folder, &backups).unwrap().is_some());
-        assert!(auto(&folder, &backups).unwrap().is_none(), "one a day");
+        assert!(auto(&folder, &backups, 1).unwrap().is_some());
+        assert!(auto(&folder, &backups, 1).unwrap().is_none(), "one a day");
         // Age the backups so each run makes another, and check only three stay.
         for _ in 0..4 {
             for b in list(&backups) {
                 let mut meta = b.meta.clone();
-                meta.created_at -= AUTO_EVERY_MS + 1.0;
+                meta.created_at -= DAY_MS + 1.0;
                 rewrite_meta(Path::new(&b.file), &meta);
             }
-            auto(&folder, &backups).unwrap();
+            auto(&folder, &backups, 1).unwrap();
         }
         assert_eq!(list(&backups).len(), KEEP_AUTO);
     }

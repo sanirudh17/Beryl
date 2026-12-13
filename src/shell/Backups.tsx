@@ -290,7 +290,7 @@ export function DeleteProjectDialog() {
             <Dialog.Title className="t-dialog-title">Delete {deleting?.name}?</Dialog.Title>
             <Dialog.Description className="t-secondary mt-1.5 text-ink-2">
               Its folder is removed from this computer. Beryl keeps a backup first, so you can bring it back from
-              Backups on the Projects screen.
+              Settings › Projects › Backups.
             </Dialog.Description>
           </div>
           <div className="mt-5 flex items-center justify-end gap-2 border-t border-[var(--hairline)] px-5 py-3">

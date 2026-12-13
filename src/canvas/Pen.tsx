@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useDoc } from '../doc/store'
 import { styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
+import { onHome } from '../state/workspace'
 import { useMeasure } from './measure'
 import { hitPath, rootOf, useSel, worldRect } from './selection'
 import {
@@ -85,7 +86,7 @@ export function PenLayer() {
   useEffect(() => {
     if (tool !== 'pen') return
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === 'Escape') {
+      if ((e.key === 'Enter' || e.key === 'Escape') && !onHome()) {
         e.preventDefault()
         void finish(false)
       }

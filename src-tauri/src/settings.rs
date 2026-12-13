@@ -41,6 +41,28 @@ pub enum AccentPreset {
     Custom,
 }
 
+/// How often a project is backed up on its own when it is opened (D-204). Never by default:
+/// backups are made when asked for (Back up now, and before Delete project).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoBackup {
+    #[default]
+    Never,
+    Daily,
+    Weekly,
+}
+
+impl AutoBackup {
+    /// Days between automatic backups; 0 for never.
+    pub fn days(self) -> u8 {
+        match self {
+            AutoBackup::Never => 0,
+            AutoBackup::Daily => 1,
+            AutoBackup::Weekly => 7,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Tone {
@@ -217,6 +239,8 @@ pub struct Settings {
     /// Agents install skills, fonts, icon sets, kits and styles to the library (D-200) without
     /// asking each time. Off by default: every install asks once.
     pub library_without_asking: bool,
+    /// Automatic backups when a project opens; never unless chosen (D-204).
+    pub auto_backup: AutoBackup,
 }
 
 impl Default for Settings {
@@ -236,6 +260,7 @@ impl Default for Settings {
             onboarded: false,
             scroll_zooms: true,
             library_without_asking: false,
+            auto_backup: AutoBackup::Never,
         }
     }
 }

@@ -11,6 +11,7 @@ import { zoomToRect } from '../canvas/commands'
 import { useDoc } from '../doc/store'
 import { layerName } from '../doc/types'
 import { inTauri } from '../state/settings'
+import { onHome } from '../state/workspace'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Segmented } from '../ui/kit'
 import { isRemoved, pinWorld } from './ReviewLayer'
@@ -93,7 +94,7 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
-      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.ctrlKey || e.metaKey || e.altKey || onHome()) return
       const n = visible(useReview.getState().comments, useReview.getState().filter).length
       if (e.key === 'j' || e.key === 'J') setCursor((c) => Math.min(n - 1, c + 1))
       else if (e.key === 'k' || e.key === 'K') setCursor((c) => Math.max(0, c - 1))

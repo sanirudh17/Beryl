@@ -11,6 +11,8 @@ import { rootOf, useSel, worldRect } from './selection'
 
 /** The canvas area not covered by islands, in canvas px; set by the canvas. */
 export const viewport = { left: 0, right: 0, top: 52, bottom: 64, width: 0, height: 0 }
+/** Sent on `window` when the canvas's size changes, for views that read `viewport` (the minimap). */
+export const VIEWPORT_EVENT = 'beryl:viewport'
 
 export const ZOOM_MIN = 0.02
 export const ZOOM_MAX = 64

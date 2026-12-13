@@ -116,8 +116,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 ) {
   const iconOnly = Icon && !children
   const own = useRef<HTMLButtonElement | null>(null)
-  // A text label is centred to the device pixel only on the pixel grid (D-146).
-  useLayoutEffect(() => (own.current && !Icon ? snapToPixels(own.current) : undefined), [Icon])
+  // A text label is centred to the device pixel only on the pixel grid (D-146), with a leading
+  // icon too: "Delete project" in a centred dialog sat a pixel high (D-204).
+  useLayoutEffect(() => (own.current && !iconOnly ? snapToPixels(own.current) : undefined), [iconOnly])
   return (
     <button
       ref={(el) => {
@@ -363,7 +364,9 @@ export function Segmented<T extends string>({
       className={cx(
         'seg relative gap-0.5 p-[var(--seg-inset)]',
         stretch ? 'flex w-full' : 'inline-flex',
-        size === 'md' ? 'h-8' : 'h-7',
+        // 28.8 rather than 28: the 22.4 px option leaves an even number of device pixels around
+        // its 16 px label at 125% and 100% scale, so the label centres exactly (D-204).
+        size === 'md' ? 'h-8' : 'h-[28.8px]',
       )}
     >
       {thumb && (

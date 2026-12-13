@@ -20,6 +20,7 @@ import { cx } from '../ui/kit'
 import { effectiveMaterial } from '../ui/theme'
 import { ActionRow } from './ActionRow'
 import { DockedDock, FloatingDock, toggled, useDock } from './AgentDock'
+import { BackupsDialog } from './Backups'
 import { Canvas } from './Canvas'
 import { CanvasExtras } from './CanvasExtras'
 import { CommandPalette } from './CommandPalette'
@@ -127,13 +128,16 @@ export function Shell() {
     void ensureDesign()
   }, [])
   const home = useWorkspace((s) => s.ready && s.activeId === null)
+  // The editor is built the first time a tab shows, then kept (see below).
+  const [seen, setSeen] = useState(!home)
+  if (!home && !seen) setSeen(true)
   const activeId = useWorkspace((s) => s.activeId)
   const pageId = useDoc((s) => s.pageId)
   const main = useRef<HTMLElement>(null)
   // Switching tabs or pages fades the canvas in instead of cutting; the panels and toolbars stay
   // perfectly still (moving the whole workspace read as the app trembling, D-150). Between home and
-  // a tab the whole view is mounted anew, which holds the main thread for a moment; that rise
-  // starts once the first frame is painted, so it is seen rather than spent during the mount.
+  // a tab the view rises in; the rise starts once the first frame is painted, so it is seen
+  // rather than spent while the page builds.
   const wasHome = useRef(home)
   // biome-ignore lint/correctness/useExhaustiveDependencies: plays when the visible tab or page changes
   useLayoutEffect(() => {
@@ -149,16 +153,19 @@ export function Shell() {
       })
       return
     }
+    // Glass has no ground under the workspace: a fade let the window's backdrop show through the
+    // whole view while the page built, a white flash over a light desktop (D-204). It only moves.
+    const fade = document.documentElement.dataset.material !== 'glass'
     const play = () =>
       el.animate(
         [
-          { opacity: 0.6, transform: 'translateY(6px) scale(0.995)' },
+          { opacity: fade ? 0.6 : 1, transform: 'translateY(6px) scale(0.995)' },
           { opacity: 1, transform: 'none' },
         ],
         { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)' },
       )
     // Hold the start pose from the first paint, then move.
-    el.style.opacity = '0.6'
+    if (fade) el.style.opacity = '0.6'
     el.style.transform = 'translateY(6px) scale(0.995)'
     const release = () => {
       el.style.opacity = ''
@@ -215,6 +222,7 @@ export function Shell() {
         {FIXED.Player}
         {FIXED.DiagramDialog}
         {FIXED.ExportDialog}
+        {FIXED.BackupsDialog}
         {FIXED.ImportReportDialog}
         {FIXED.WebImportDialog}
         {FIXED.Notice}
@@ -229,10 +237,12 @@ export function Shell() {
             full && !home ? 'mt-0' : 'mx-1.5 mt-1.5 mb-1.5 rounded-[12px] shadow-[0_0_0_1px_var(--hairline)]',
           )}
         >
-          {home ? (
-            FIXED.Home
-          ) : (
-            <>
+          {home && FIXED.Home}
+          {/* The editor stays mounted under the home screen, hidden and inert (D-204): coming back
+              to a tab then updates it instead of building every panel, toolbar and the dock again,
+              which held the switch for most of its time. Going home still lets go of the page. */}
+          {seen && (
+            <div style={{ display: home ? 'none' : 'contents' }} inert={home || undefined}>
               {canvas}
 
               {/* Glass: the row sits inside the canvas sheet, a gap in from its edges. */}
@@ -299,7 +309,7 @@ export function Shell() {
                   {FIXED.FloatingDock}
                 </div>
               )}
-            </>
+            </div>
           )}
         </main>
         {FIXED.SettingsDialog}
@@ -320,6 +330,8 @@ const FIXED = {
   Player: <Player />,
   DiagramDialog: <DiagramDialog />,
   ExportDialog: <ExportDialog />,
+  // Opened from Settings › Projects or the palette, from any tab (D-204).
+  BackupsDialog: <BackupsDialog />,
   ImportReportDialog: <ImportReportDialog />,
   WebImportDialog: <WebImportDialog />,
   Notice: <Notice />,

@@ -15,6 +15,7 @@ import { frameBox, useDoc } from '../doc/store'
 import { layerName } from '../doc/types'
 import { useAgents } from '../shell/agents'
 import { useUi } from '../state/ui'
+import { onHome } from '../state/workspace'
 import { I } from '../ui/icons'
 import { Button, IconButton } from '../ui/kit'
 import { acceptComment, anchorBox, contextOf, cropOf, followUp, revertComment, sendComments } from './send'
@@ -165,6 +166,7 @@ export function ReviewLayer() {
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+      if (onHome()) return
       if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
         e.preventDefault()
         useReview.getState().set({ layer: !useReview.getState().layer })

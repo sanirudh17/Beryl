@@ -140,11 +140,42 @@ export const useDoc = create<DocState>((set, get) => {
 
     async show(project, pageId) {
       if (get().project?.id === project.id && pageId && get().pageId === pageId) return
+      // Everything for the new page is fetched first and swapped in at once (D-203): emptying the
+      // canvas before loading tore every frame down and drew the canvas twice per tab switch.
+      const seqNow = ++loadSeq
       await leave()
       const pages = await backend.pages(project.id)
-      set({ project, pages, pageId: null, nodes: new Map(), children: new Map() })
       const target = pages.find((p) => p.id === pageId) ?? pages[0]
-      if (target) await load(target.id)
+      if (!target) {
+        if (seqNow === loadSeq)
+          set((st) => ({
+            project,
+            pages,
+            pageId: null,
+            nodes: new Map(),
+            children: new Map(),
+            version: st.version + 1,
+          }))
+        return
+      }
+      const s = await backend.subscribe(project.id, target.id, (p) => {
+        if (get().project?.id === project.id && p.page === get().pageId) get().applyPatch(p)
+      })
+      if (seqNow !== loadSeq) {
+        await backend.unsubscribe(project.id, s.id).catch(() => {})
+        return
+      }
+      const nodes = new Map(s.nodes.map((n) => [n.id, n]))
+      set((st) => ({
+        project,
+        pages,
+        pageId: target.id,
+        sub: s.id,
+        nodes,
+        children: index(nodes),
+        revs: new Map(),
+        version: st.version + 1,
+      }))
     },
     async hide() {
       ++loadSeq

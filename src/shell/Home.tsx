@@ -18,7 +18,7 @@ import { inTauri } from '../state/settings'
 import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, Tip } from '../ui/kit'
-import { BackupsDialog, bytes, DeleteProjectDialog, useBackups } from './Backups'
+import { bytes, DeleteProjectDialog, useBackups } from './Backups'
 import { type DropTarget, type ProjectDrag, useProjectDrag } from './homeDrag'
 
 const MIN = 60_000
@@ -167,18 +167,25 @@ function MenuRow({
   children,
   hint,
   note,
+  danger,
   onSelect,
 }: {
   icon: IconType
   children: ReactNode
   hint?: string
   note?: string
+  /** Deletes something: drawn in the danger colour. */
+  danger?: boolean
   onSelect: () => void
 }) {
   return (
-    <Menu.Item onSelect={onSelect} className={cx('menu-row', note && 'menu-row-tall items-start')}>
-      <Icon size={16} className={cx('shrink-0 text-ink-2', note && 'mt-0.5')} />
-      <span className="flex min-w-0 flex-1 flex-col">
+    <Menu.Item
+      onSelect={onSelect}
+      data-danger={danger || undefined}
+      className={cx('menu-row', note && 'menu-row-tall items-start')}
+    >
+      <Icon size={16} className={cx('menu-row-icon shrink-0 text-ink-2', note && 'mt-px')} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="whitespace-nowrap">{children}</span>
         {note && <span className="t-secondary text-ink-3">{note}</span>}
       </span>
@@ -213,7 +220,11 @@ function CardMenu({
         </Menu.Trigger>
       </Tip>
       <Menu.Portal>
-        <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-50 w-max min-w-56 max-w-[320px] p-1.5">
+        <Menu.Content
+          align="end"
+          sideOffset={6}
+          className="card-menu pop glass-pop z-50 w-max min-w-[300px] max-w-[360px] p-2"
+        >
           {children}
         </Menu.Content>
       </Menu.Portal>
@@ -245,7 +256,7 @@ function ProjectMenuItems({ p }: { p: RecentItem }) {
       )}
       {p.exists && (
         <>
-          <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
+          <Menu.Separator className="mx-1 my-2 h-px bg-hairline" />
           <Menu.Label className="menu-label">Move to</Menu.Label>
           {others.map((f) => (
             <MenuRow key={f.id} icon={I.folder} onSelect={() => void fileProjects([p.path], f.id)}>
@@ -271,20 +282,21 @@ function ProjectMenuItems({ p }: { p: RecentItem }) {
       )}
       {p.exists && (
         <>
-          <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
-          <MenuRow icon={I.backup} note="A copy you can restore from Backups" onSelect={() => void backUp(p)}>
+          <Menu.Separator className="mx-1 my-2 h-px bg-hairline" />
+          <MenuRow icon={I.backup} note="Restore it from Settings › Projects" onSelect={() => void backUp(p)}>
             Back up now
           </MenuRow>
         </>
       )}
-      <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
+      <Menu.Separator className="mx-1 my-2 h-px bg-hairline" />
       <MenuRow icon={I.close} note="The folder stays on disk" onSelect={() => void forget(p.path)}>
         Remove from this list
       </MenuRow>
       {p.exists && (
         <MenuRow
           icon={I.trash}
-          note="Backed up first; restore it from Backups"
+          danger
+          note="Backed up first, so it can come back"
           onSelect={() => useBackups.getState().askDelete(p)}
         >
           Delete project…
@@ -305,7 +317,7 @@ function FolderMenuItems({ f }: { f: FolderItem }) {
       <MenuRow icon={I.rename} hint="F2" onSelect={() => setRenaming(f.id)}>
         Rename
       </MenuRow>
-      <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
+      <Menu.Separator className="mx-1 my-2 h-px bg-hairline" />
       <MenuRow icon={I.trash} note="Its projects are kept" onSelect={() => void deleteFolder(f.id)}>
         Delete folder
       </MenuRow>
@@ -659,11 +671,6 @@ export function Home() {
                 New folder
               </Button>
             )}
-            {!folder && (
-              <Button variant="ghost" icon={I.backups} onClick={() => useBackups.getState().show()}>
-                Backups
-              </Button>
-            )}
             <Button variant="ink" icon={I.plus} onClick={() => void newProject(folder?.id ?? null)}>
               New project
             </Button>
@@ -742,7 +749,6 @@ export function Home() {
         </div>
       </div>
       {drag && <Ghost d={drag} p={recent.find((r) => r.path === drag.path)} folders={folders} />}
-      <BackupsDialog />
       <DeleteProjectDialog />
     </Ctx.Provider>
   )

@@ -13,6 +13,7 @@ import type { Position } from '../bindings'
 import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
+import { onHome } from '../state/workspace'
 import { byFrame, cloneFrame, copyChildrenHtml, deleteSelection, type FrameCopy, viewport } from './commands'
 import { importFigmaClipboardHtml, importFiles, isFigmaClipboardHtml, pictureFiles } from './importing'
 import { useSel } from './selection'
@@ -178,7 +179,7 @@ async function paste(html: string | null, text: string | null) {
 export function installClipboard(): () => void {
   const skip = (e: ClipboardEvent) => {
     const ui = useUi.getState()
-    return isTyping(e.target) || ui.settingsOpen || ui.paletteOpen || !!useSel.getState().editing
+    return isTyping(e.target) || ui.settingsOpen || ui.paletteOpen || !!useSel.getState().editing || onHome()
   }
   const onCopy = (e: ClipboardEvent) => {
     if (skip(e) || !useSel.getState().ids.length) return

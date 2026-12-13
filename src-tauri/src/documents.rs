@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::ipc::Channel;
 
@@ -25,15 +26,23 @@ pub struct Workspace {
     default_dir: PathBuf,
     /// Open views per webview, so a reloaded webview's dead views can be dropped.
     views: Mutex<HashMap<String, Vec<(String, u64)>>>,
+    /// Days between automatic backups of an opened project; 0 for never (D-204).
+    auto_backup_days: AtomicU8,
 }
 
 impl Workspace {
+    /// How often an opened project is backed up on its own (Settings › Projects); 0 for never.
+    pub fn set_auto_backup(&self, days: u8) {
+        self.auto_backup_days.store(days, Ordering::Relaxed);
+    }
+
     pub fn new(app_db: &Path, default_dir: PathBuf) -> Result<Workspace, String> {
         Ok(Workspace {
             projects: Mutex::new(HashMap::new()),
             recent: Mutex::new(AppDb::open(app_db).map_err(|e| e.to_string())?),
             default_dir,
             views: Mutex::new(HashMap::new()),
+            auto_backup_days: AtomicU8::new(0),
         })
     }
 
@@ -156,8 +165,11 @@ impl Workspace {
         let info = p.info();
         self.remember(&p);
         self.projects().insert(info.id.clone(), p);
-        // A daily safety copy in Backups (D-202), taken in the background.
-        self.auto_backup(&info.path);
+        // An automatic copy in Backups, in the background, only if the person chose them (D-204).
+        let days = self.auto_backup_days.load(Ordering::Relaxed);
+        if days > 0 {
+            self.auto_backup(&info.path, days);
+        }
         Ok(info)
     }
 

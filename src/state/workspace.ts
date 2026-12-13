@@ -98,6 +98,10 @@ export function firstVisit(): boolean {
 /** Hooks a host can set: called with the tab being left, before the page changes. */
 export const leaving = new Set<(tab: Tab) => Promise<void> | void>()
 
+/** The home screen is showing. The editor stays mounted under it (D-204), so its window-wide
+ * shortcuts and clipboard handlers check this and stand aside. */
+export const onHome = () => useWorkspace.getState().activeId === null
+
 export const useWorkspace = create<WorkspaceState>((set, get) => {
   const persist = () => {
     const { tabs, activeId } = get()
@@ -328,7 +332,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
       try {
         const b = await backend.deleteProject(path)
         await get().refreshRecent()
-        useDoc.getState().say(`Deleted ${b.name}. Its backup is in Backups, ready to restore.`)
+        useDoc.getState().say(`Deleted ${b.name}. Restore it from Settings › Projects › Backups.`)
         return true
       } catch (e) {
         say(`Could not delete the project: ${(e as Error).message ?? e}`)

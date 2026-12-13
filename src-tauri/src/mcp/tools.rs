@@ -468,7 +468,7 @@ fn defs() -> Vec<Def> {
           "File a project in a home-screen folder by name (the folder is made if missing), or take it out with folder: null. Folders only group projects on the home screen; nothing on disk moves.",
           schema(json!({"project": s("Project id or folder path, from list_projects"), "folder": json!({"type": ["string", "null"], "description": "Folder name; null takes it out"})}), &["project", "folder"], false)),
         d("list_backups", "app", false, true,
-          "The project backups in Documents\\Beryl\\Backups, newest first: automatic ones (taken when a project opens, once a day, three kept per project), ones made with backup_project, and the last copy of every deleted project. Each has its file, project name, kind, date and whether the original project still exists.",
+          "The project backups in Documents\\Beryl\\Backups, newest first: automatic ones (only if the person turned them on in Settings › Projects: taken when a project opens, daily or weekly, three kept per project), ones made with backup_project, and the last copy of every deleted project. Each has its file, project name, kind, date and whether the original project still exists.",
           schema(json!({"project": s("Only backups of this project (name, id or folder path)")}), &[], false)),
         d("backup_project", "app", false, false,
           "Back up a project now into Documents\\Beryl\\Backups (one .berylbackup file: its pages, history, assets and settings). Do this before a large or risky change the user may want to undo wholesale.",

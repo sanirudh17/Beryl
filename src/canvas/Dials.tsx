@@ -12,6 +12,7 @@ import { commands, type Dial } from '../bindings'
 import { useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
+import { onHome } from '../state/workspace'
 import { I } from '../ui/icons'
 import { Button, IconButton } from '../ui/kit'
 import { rootOf, useSel } from './selection'
@@ -40,6 +41,7 @@ export function DialsPanel() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (onHome()) return
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === 'Semicolon' || e.key === ':' || e.key === ';')) {
         e.preventDefault()
         useDials.getState().toggle()

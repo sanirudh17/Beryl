@@ -103,7 +103,7 @@ function ProjectSwitcher() {
             className="flex h-8 items-center gap-2 rounded-control pr-1.5 pl-1.5 text-ink transition-colors motion hover:bg-[var(--hover)] data-[state=open]:bg-[var(--press)]"
           >
             <ProjectTile />
-            <span className="t-body max-w-[180px] truncate font-semibold tracking-[-0.1px]">
+            <span className="t-body optical max-w-[180px] truncate font-semibold tracking-[-0.1px]">
               {current?.name ?? 'Projects'}
             </span>
             <I.chevronDown size={14} className="text-ink-3" />

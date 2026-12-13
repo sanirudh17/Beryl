@@ -83,6 +83,11 @@ export const commands = {
 	backupRestore: (file: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectInfo>("backup_restore", { file }, options),
 	/**  Deletes a backup for good (the person asked, after a confirmation). */
 	backupRemove: (file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("backup_remove", { file }, options),
+	/**
+	 *  Deletes every automatic backup (Settings › Projects, after a confirmation); returns how many.
+	 *  Saved copies and deleted projects' last copies stay (D-204).
+	 */
+	backupClearAuto: (options?: InvokeOptions) => __TAURI_INVOKE<number>("backup_clear_auto", undefined, options),
 	/**  Opens the backups folder in Explorer. */
 	backupReveal: (options?: InvokeOptions) => __TAURI_INVOKE<null>("backup_reveal", undefined, options),
 	/**  The system file picker for a `.berylbackup` file; None when cancelled. */
@@ -584,6 +589,12 @@ export type AppearanceEnv_Serialize = {
 	/**  The first reason glass cannot be used, or `None` when it can. */
 	glassBlocker: GlassBlocker | null,
 };
+
+/**
+ *  How often a project is backed up on its own when it is opened (D-204). Never by default:
+ *  backups are made when asked for (Back up now, and before Delete project).
+ */
+export type AutoBackup = "never" | "daily" | "weekly";
 
 /**
  *  Live presence state for one peer (ARCHITECTURE §2.8: cursor, selection, viewport, name,
@@ -2444,6 +2455,8 @@ export type Settings_Deserialize = {
 	 *  asking each time. Off by default: every install asks once.
 	 */
 	libraryWithoutAsking?: boolean,
+	/**  Automatic backups when a project opens; never unless chosen (D-204). */
+	autoBackup?: AutoBackup,
 };
 
 export type Settings_Serialize = {
@@ -2481,6 +2494,8 @@ export type Settings_Serialize = {
 	 *  asking each time. Off by default: every install asks once.
 	 */
 	libraryWithoutAsking: boolean,
+	/**  Automatic backups when a project opens; never unless chosen (D-204). */
+	autoBackup: AutoBackup,
 };
 
 export type SourceKind = "image" | "url" | "video" | "frame";

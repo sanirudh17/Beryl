@@ -57,7 +57,8 @@ export function shaderFallback(colors: string[]): string {
   return `linear-gradient(135deg, ${colors.join(', ')})`
 }
 
-/** Renders a shader layer at time `t` (seconds) as a JPEG data URL, or null without WebGL2. */
+/** Renders a shader layer at time `t` (seconds) as a JPEG data URL, or null without WebGL2.
+ * The same layer at the same size and time comes from a small cache. */
 export function renderShader(
   kind: string,
   colors: string[],
@@ -66,6 +67,14 @@ export function renderShader(
   t: number,
   glsl?: string,
 ): string | null {
+  const key = `${kind}|${colors.join()}|${Math.round(w)}x${Math.round(h)}|${t.toFixed(3)}|${glsl ?? ''}`
+  const hit = rendered.get(key)
+  if (hit) {
+    // Most recent last, so the oldest goes first when the cache is full.
+    rendered.delete(key)
+    rendered.set(key, hit)
+    return hit
+  }
   const p = program(kind, glsl)
   if (!gl || !p || !canvas) return null
   // Smooth fields: a small render, scaled up by the browser, looks the same. Sharp ones keep
@@ -75,8 +84,18 @@ export function renderShader(
   canvas.height = Math.max(2, Math.round(h * s))
   gl.viewport(0, 0, canvas.width, canvas.height)
   draw(gl, p, colors, canvas.width, canvas.height, t)
-  return canvas.toDataURL('image/jpeg', 0.86)
+  const url = canvas.toDataURL('image/jpeg', 0.86)
+  rendered.set(key, url)
+  if (rendered.size > RENDERED_MAX) rendered.delete(rendered.keys().next().value as string)
+  return url
 }
+
+/**
+ * The last shader pictures drawn (D-204). A page that opens again (a tab switch, Home and back)
+ * asks for the same pictures; drawing and encoding them again held the switch for 100 ms or more.
+ */
+const rendered = new Map<string, string>()
+const RENDERED_MAX = 32
 
 /**
  * Playing shaders (D-203): drawn on their own GL context to an ImageBitmap that goes to the frame

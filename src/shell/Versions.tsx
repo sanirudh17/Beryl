@@ -65,9 +65,10 @@ export function useAutoVersions() {
         baseline.set(key(d.project.id, d.pageId), d.edits)
       }
     })
-    const onLeave = async () => {
+    // Saved without holding up the switch: the version names its project and page (D-204).
+    const onLeave = () => {
       const { project, pageId, edits } = useDoc.getState()
-      if (project && pageId) await autoVersion(project.id, pageId, edits)
+      if (project && pageId) void autoVersion(project.id, pageId, edits)
     }
     leaving.add(onLeave)
     return () => {

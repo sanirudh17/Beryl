@@ -22,6 +22,13 @@ async function twoProjects(page: Page, query = '') {
   await expect(card(page, 'Untitled project 2')).toBeVisible()
 }
 
+/** Backups live in Settings › Projects and the palette now, not on the home screen (D-204). */
+async function openBackups(page: Page) {
+  await page.keyboard.press('Control+k')
+  await page.getByRole('dialog', { name: 'Command palette' }).getByRole('combobox').fill('Backups')
+  await page.keyboard.press('Enter')
+}
+
 async function menu(page: Page, name: string) {
   await card(page, name).hover()
   await page.getByRole('button', { name: `More for ${name}`, exact: true }).click()
@@ -42,9 +49,9 @@ test('a deleted project is backed up first and comes back from Backups', async (
   await page.getByRole('menuitem', { name: /Delete project/ }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete project' }).click()
   await expect(card(page, 'Untitled project 2')).toHaveCount(0)
-  await expect(page.getByText(/Its backup is in Backups/)).toBeVisible()
+  await expect(page.getByText(/Restore it from Settings › Projects › Backups/)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Backups' }).click()
+  await openBackups(page)
   const d = page.getByRole('dialog', { name: 'Backups' })
   const gone = d.getByRole('region', { name: 'Deleted projects' })
   await expect(gone).toContainText('Untitled project 2')
@@ -54,7 +61,7 @@ test('a deleted project is backed up first and comes back from Backups', async (
   await expect(page.getByRole('tablist', { name: 'Open files' })).toBeVisible()
   await home(page).click()
   await expect(card(page, 'Untitled project 2')).toBeVisible()
-  await page.getByRole('button', { name: 'Backups' }).click()
+  await openBackups(page)
   await expect(page.getByRole('dialog', { name: 'Backups' }).getByText('No backups yet')).toBeVisible()
 })
 
@@ -64,7 +71,7 @@ test('Back up now, then restoring it while the project exists makes a copy', asy
   await page.getByRole('menuitem', { name: /Back up now/ }).click()
   await expect(page.getByText(/Backed up Untitled project ·/)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Backups' }).click()
+  await openBackups(page)
   const d = page.getByRole('dialog', { name: 'Backups' })
   const row = d.getByRole('region', { name: 'Untitled project' })
   await expect(row).toContainText('Saved ·')
@@ -75,7 +82,7 @@ test('Back up now, then restoring it while the project exists makes a copy', asy
   await expect(card(page, 'Untitled project')).toBeVisible()
 
   // A saved backup can be deleted for good, after a second click.
-  await page.getByRole('button', { name: 'Backups' }).click()
+  await openBackups(page)
   await d.getByRole('button', { name: /Delete the backup of Untitled project forever/ }).click()
   await d.getByRole('button', { name: 'Delete forever' }).click()
   await expect(d.getByText('No backups yet')).toBeVisible()
@@ -99,7 +106,7 @@ for (const [theme, material] of [
     await page.waitForTimeout(300)
     await page.screenshot({ path: `docs/screens/${STEP}/backups-delete-${theme}-${material}.png` })
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete project' }).click()
-    await page.getByRole('button', { name: 'Backups' }).click()
+    await openBackups(page)
     await page.waitForTimeout(400)
     await page.screenshot({ path: `docs/screens/${STEP}/backups-list-${theme}-${material}.png` })
   })

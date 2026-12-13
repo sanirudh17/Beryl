@@ -21,6 +21,7 @@ import { Kbd } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS } from '../ui/theme'
 import { toggled } from './AgentDock'
 import { useAgents } from './agents'
+import { useBackups } from './Backups'
 import { isOnTop, toggleOnTop } from './background'
 import { useDiagramDialog } from './DiagramDialog'
 import { useExportDialog } from './ExportDialog'
@@ -421,34 +422,48 @@ function useActions(): Action[] {
       run: () => update((s) => ({ ...s, accent: { ...s.accent, preset: 'graphite' } })),
     },
 
+    // Settings (D-204): every section of the Settings window, and the choices people reach for.
     {
       id: 'settings',
-      group: 'Beryl',
+      group: 'Settings',
       label: 'Settings',
       icon: I.settings,
       keys: 'Ctrl ,',
       run: () => ui.openSettings('appearance'),
     },
+    ...(
+      [
+        ['appearance', 'Appearance', I.paint, ['theme', 'glass', 'solid', 'accent', 'transparency', 'dark', 'light']],
+        ['agents', 'Agents', I.agent, ['acp', 'model', 'claude', 'codex', 'turns']],
+        ['connect', 'Connect AI apps (Claude Code, Codex, Cursor…)', I.plug, ['mcp', 'connect']],
+        ['library', 'Library', I.library, ['skills', 'fonts', 'icons', 'kits']],
+        ['projects', 'Projects and backups', I.folder, ['folder', 'backup', 'recent', 'storage']],
+        ['shortcuts', 'Keyboard shortcuts', I.keyboard, ['keys', 'hotkeys']],
+        ['about', 'About Beryl and licences', I.info, ['version', 'licence', 'license']],
+      ] as const
+    ).map(([section, label, icon, keywords]) => ({
+      id: section === 'connect' || section === 'shortcuts' || section === 'about' ? section : `settings-${section}`,
+      group: 'Settings',
+      label: section === 'connect' || section === 'shortcuts' || section === 'about' ? label : `Settings: ${label}`,
+      icon,
+      keywords: [...keywords, 'settings', 'preferences'],
+      run: () => ui.openSettings(section),
+    })),
+    ...(['never', 'daily', 'weekly'] as const).map((v) => ({
+      id: `auto-backup-${v}`,
+      group: 'Settings',
+      label: `Automatic backups: ${v === 'never' ? 'Never' : v === 'daily' ? 'Daily' : 'Weekly'}`,
+      icon: I.backup,
+      keywords: ['backup', 'automatic', 'settings'],
+      run: () => update((st) => ({ ...st, autoBackup: v })),
+    })),
     {
-      id: 'connect',
-      group: 'Beryl',
-      label: 'Connect AI apps (Claude Code, Codex, Cursor…)',
-      icon: I.plug,
-      run: () => ui.openSettings('connect'),
-    },
-    {
-      id: 'shortcuts',
-      group: 'Beryl',
-      label: 'Keyboard shortcuts',
-      icon: I.keyboard,
-      run: () => ui.openSettings('shortcuts'),
-    },
-    {
-      id: 'about',
-      group: 'Beryl',
-      label: 'About Beryl and licences',
-      icon: I.info,
-      run: () => ui.openSettings('about'),
+      id: 'backups',
+      group: 'Settings',
+      label: 'Backups…',
+      icon: I.backups,
+      keywords: ['backup', 'restore', 'deleted project', 'copy'],
+      run: () => useBackups.getState().show(),
     },
   ]
 }

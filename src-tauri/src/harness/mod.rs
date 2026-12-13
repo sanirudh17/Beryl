@@ -51,8 +51,11 @@ pub fn agent_permission(
 /// Which agents speak ACP here, natively or through an installed registry adapter.
 #[tauri::command]
 #[specta::specta]
-pub fn acp_support(app: AppHandle) -> Vec<acp::AcpSupport> {
-    acp::support(&app)
+pub async fn acp_support(app: AppHandle) -> Vec<acp::AcpSupport> {
+    // Off the UI thread: it reads each adapter's install folder (D-203).
+    tauri::async_runtime::spawn_blocking(move || acp::support(&app))
+        .await
+        .unwrap_or_default()
 }
 
 /// Installs an agent's ACP adapter from the ACP Registry (npm). The UI asks first.
