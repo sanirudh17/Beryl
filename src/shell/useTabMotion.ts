@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Tab open and close motion, after monocode's `useTabCloseMotion` and `TabWidthMotion`
  * (hardbeat920/monocode, MIT; see NOTICE). A tab never animates itself: its *slot* does. A new
