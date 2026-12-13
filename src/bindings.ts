@@ -1188,6 +1188,11 @@ export type DockLayout_Deserialize = {
 	y?: number,
 	/**  The floating dock is shrunk to a small pill where its header was (D-194). */
 	minimized?: boolean,
+	/**
+	 *  The floating dock was opened from the bubble: minimizing it goes back to the bubble, not to
+	 *  the floating pill; closing it closes it (D-203).
+	 */
+	fromBubble?: boolean,
 };
 
 export type DockLayout_Serialize = {
@@ -1201,6 +1206,11 @@ export type DockLayout_Serialize = {
 	y: number,
 	/**  The floating dock is shrunk to a small pill where its header was (D-194). */
 	minimized: boolean,
+	/**
+	 *  The floating dock was opened from the bubble: minimizing it goes back to the bubble, not to
+	 *  the floating pill; closing it closes it (D-203).
+	 */
+	fromBubble: boolean,
 };
 
 export type DockMode = "docked" | "floating" | "bubble";

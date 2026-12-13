@@ -19,6 +19,8 @@ import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
 import { Kbd } from '../ui/kit'
 import { ACCENT_LABELS, ACCENT_PRESETS } from '../ui/theme'
+import { toggled } from './AgentDock'
+import { useAgents } from './agents'
 import { isOnTop, toggleOnTop } from './background'
 import { useDiagramDialog } from './DiagramDialog'
 import { useExportDialog } from './ExportDialog'
@@ -71,6 +73,16 @@ function useActions(): Action[] {
   const setPanels = (patch: Partial<typeof panels>) => update((s) => ({ ...s, panels: { ...s.panels, ...patch } }))
   const setDock = (patch: Partial<typeof panels.dock>) =>
     update((s) => ({ ...s, panels: { ...s.panels, dock: { ...s.panels.dock, ...patch } } }))
+  // Every installed agent can be opened straight from here (D-203): it becomes the dock's agent
+  // and the dock comes into view, wherever it was.
+  const agents = useAgents((s) => s.list)
+  useEffect(() => {
+    if (!agents) void useAgents.getState().load()
+  }, [agents])
+  const showDock = () => {
+    const d = panels.dock
+    if (!(d.open && d.mode !== 'bubble' && !d.minimized)) setDock(toggled(d))
+  }
 
   return [
     {
@@ -246,12 +258,28 @@ function useActions(): Action[] {
     {
       id: 'agent',
       group: 'Agent',
-      label: panels.dock.open ? 'Hide the agent' : 'Open the agent',
+      label:
+        panels.dock.open && panels.dock.mode !== 'bubble' && !panels.dock.minimized
+          ? 'Hide the agent'
+          : 'Open the agent',
       icon: I.agent,
       keys: 'Ctrl J',
       keywords: ['chat', 'ai', 'dock'],
-      run: () => setDock({ open: !panels.dock.open }),
+      run: () => setDock(toggled(panels.dock)),
     },
+    ...(agents ?? [])
+      .filter((a) => a.path)
+      .map<Action>((a) => ({
+        id: `agent-open-${a.id}`,
+        group: 'Agent',
+        label: `Open ${a.name}`,
+        icon: I.agent,
+        keywords: ['agent', 'chat', 'ai', a.id],
+        run: () => {
+          useAgents.getState().choose(a.id)
+          showDock()
+        },
+      })),
     {
       id: 'on-top',
       group: 'Agent',
@@ -265,7 +293,7 @@ function useActions(): Action[] {
       group: 'Agent',
       label: 'Float the agent',
       icon: I.float,
-      run: () => setDock({ open: true, mode: 'floating' }),
+      run: () => setDock({ open: true, mode: 'floating', minimized: false, fromBubble: false }),
     },
     {
       id: 'agent-bottom',
@@ -468,9 +496,6 @@ export function CommandPalette() {
   const { paletteOpen, setPaletteOpen } = useUi(
     useShallow((s) => ({ paletteOpen: s.paletteOpen, setPaletteOpen: s.setPaletteOpen })),
   )
-  const actions = useActions()
-  const groups = [...new Set(actions.map((a) => a.group))]
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -496,61 +521,71 @@ export function CommandPalette() {
           className="pop glass-pop palette fixed top-[14vh] left-1/2 z-50 w-[620px] max-w-[calc(100vw-48px)] -translate-x-1/2 overflow-hidden rounded-dialog outline-none"
         >
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
-          <Command label="Command palette" loop>
-            <div className="flex h-14 items-center gap-3 border-b border-hairline px-5">
-              <I.search size={18} className="text-ink-3" />
-              <Command.Input
-                placeholder="Search or run a command"
-                className="h-full flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3"
-              />
-            </div>
-            <Command.List className="max-h-[min(440px,60vh)] overflow-auto px-2 pt-1 pb-2">
-              <PaletteHighlight />
-              <Command.Empty className="t-secondary px-3 py-8 text-center text-ink-3">
-                No command matches that.
-              </Command.Empty>
-              {groups.map((g) => (
-                <Command.Group key={g} heading={g} className="palette-group">
-                  {actions
-                    .filter((a) => a.group === g)
-                    .map((a) => (
-                      <Command.Item
-                        key={a.id}
-                        value={`${a.label} ${a.group}`}
-                        keywords={a.keywords}
-                        onSelect={() => {
-                          setPaletteOpen(false)
-                          // Let the dialog close before an action opens another one.
-                          requestAnimationFrame(a.run)
-                        }}
-                        className="palette-row"
-                      >
-                        <span className="palette-icon">
-                          <a.icon size={15} />
-                        </span>
-                        <span className="flex-1 truncate">{a.label}</span>
-                        {a.keys && <Kbd className="palette-keys">{a.keys}</Kbd>}
-                      </Command.Item>
-                    ))}
-                </Command.Group>
-              ))}
-            </Command.List>
-            <div className="flex h-11 items-center justify-end gap-3 border-t border-hairline px-3 text-[12px] text-ink-2">
-              <span className="flex items-center gap-2">
-                Run <Kbd>Enter</Kbd>
-              </span>
-              <span className="h-4 w-px bg-hairline" aria-hidden />
-              <span className="flex items-center gap-2">
-                Move <Kbd>Up Down</Kbd>
-              </span>
-              <span className="h-4 w-px bg-hairline" aria-hidden />
-              <span className="flex items-center gap-2">
-                Close <Kbd>Esc</Kbd>
-              </span>
-            </div>
-          </Command>
+          <PaletteBody close={() => setPaletteOpen(false)} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  )
+}
+
+/**
+ * The palette's list. It mounts only while the palette is open, so the actions (which follow the
+ * UI, settings and workspace stores) are not rebuilt on every pan, zoom or setting change (D-203).
+ */
+function PaletteBody({ close }: { close: () => void }) {
+  const actions = useActions()
+  const groups = [...new Set(actions.map((a) => a.group))]
+  return (
+    <Command label="Command palette" loop>
+      <div className="flex h-14 items-center gap-3 border-b border-hairline px-5">
+        <I.search size={18} className="text-ink-3" />
+        <Command.Input
+          placeholder="Search or run a command"
+          className="h-full flex-1 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-3"
+        />
+      </div>
+      <Command.List className="max-h-[min(440px,60vh)] overflow-auto px-2 pt-1 pb-2">
+        <PaletteHighlight />
+        <Command.Empty className="t-secondary px-3 py-8 text-center text-ink-3">No command matches that.</Command.Empty>
+        {groups.map((g) => (
+          <Command.Group key={g} heading={g} className="palette-group">
+            {actions
+              .filter((a) => a.group === g)
+              .map((a) => (
+                <Command.Item
+                  key={a.id}
+                  value={`${a.label} ${a.group}`}
+                  keywords={a.keywords}
+                  onSelect={() => {
+                    close()
+                    // Let the dialog close before an action opens another one.
+                    requestAnimationFrame(a.run)
+                  }}
+                  className="palette-row"
+                >
+                  <span className="palette-icon">
+                    <a.icon size={15} />
+                  </span>
+                  <span className="flex-1 truncate">{a.label}</span>
+                  {a.keys && <Kbd className="palette-keys">{a.keys}</Kbd>}
+                </Command.Item>
+              ))}
+          </Command.Group>
+        ))}
+      </Command.List>
+      <div className="flex h-11 items-center justify-end gap-3 border-t border-hairline px-3 text-[12px] text-ink-2">
+        <span className="flex items-center gap-2">
+          Run <Kbd>Enter</Kbd>
+        </span>
+        <span className="h-4 w-px bg-hairline" aria-hidden />
+        <span className="flex items-center gap-2">
+          Move <Kbd>Up Down</Kbd>
+        </span>
+        <span className="h-4 w-px bg-hairline" aria-hidden />
+        <span className="flex items-center gap-2">
+          Close <Kbd>Esc</Kbd>
+        </span>
+      </div>
+    </Command>
   )
 }

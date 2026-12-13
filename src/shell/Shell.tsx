@@ -5,7 +5,7 @@
  */
 
 import * as RTooltip from '@radix-ui/react-tooltip'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AskDialog, useMcpBridge } from '../agents/bridge'
 import { ensureTaskRunner } from '../agents/taskRunner'
 import { grabSelection } from '../canvas/grab'
@@ -19,7 +19,7 @@ import { useWorkspace } from '../state/workspace'
 import { cx } from '../ui/kit'
 import { effectiveMaterial } from '../ui/theme'
 import { ActionRow } from './ActionRow'
-import { DockedDock, FloatingDock, useDock } from './AgentDock'
+import { DockedDock, FloatingDock, toggled, useDock } from './AgentDock'
 import { Canvas } from './Canvas'
 import { CanvasExtras } from './CanvasExtras'
 import { CommandPalette } from './CommandPalette'
@@ -62,10 +62,9 @@ function useShortcuts() {
           })
         } else if (e.key.toLowerCase() === 'j') {
           e.preventDefault()
-          // A minimized floating dock comes back rather than closing (D-194).
           update((s) => {
             const d = s.panels.dock
-            const next = d.mode === 'floating' && d.minimized ? { open: true, minimized: false } : { open: !d.open }
+            const next = toggled(d)
             return { ...s, panels: { ...s.panels, dock: { ...d, ...next } } }
           })
         } else if (e.key === ',') {
@@ -198,18 +197,29 @@ export function Shell() {
   const sheet = glass && !full
   const left = GAP + (panels.leftOpen ? panels.leftWidth + GAP : 0) + (toolsLeft ? RAIL + GAP : 0)
   const right = GAP + (panels.rightOpen ? panels.rightWidth + GAP : 0) + (dockedRight ? dock.width + GAP : 0)
+  // Made again only when the canvas's edges move, so other shell re-renders skip it.
+  const canvas = useMemo(
+    () => <Canvas inset={sheet ? { left, right, y: GAP } : undefined} free={{ left, right }} />,
+    [sheet, left, right],
+  )
+  const actionRow = useMemo(
+    () => (
+      <ActionRow left={sheet ? left + GAP : left} right={sheet ? right + GAP : right} top={sheet ? GAP * 2 : GAP} />
+    ),
+    [sheet, left, right],
+  )
 
   return (
     <RTooltip.Provider delayDuration={500} skipDelayDuration={200}>
       <div className="flex h-full flex-col bg-window">
-        <Player />
-        <DiagramDialog />
-        <ExportDialog />
-        <ImportReportDialog />
-        <WebImportDialog />
-        <Notice />
-        <ChangeReview />
-        <TitleBar />
+        {FIXED.Player}
+        {FIXED.DiagramDialog}
+        {FIXED.ExportDialog}
+        {FIXED.ImportReportDialog}
+        {FIXED.WebImportDialog}
+        {FIXED.Notice}
+        {FIXED.ChangeReview}
+        {FIXED.TitleBar}
         <main
           ref={main}
           data-dock-moving={dockMoving || undefined}
@@ -220,37 +230,25 @@ export function Shell() {
           )}
         >
           {home ? (
-            <Home />
+            FIXED.Home
           ) : (
             <>
-              <Canvas inset={sheet ? { left, right, y: GAP } : undefined} free={{ left, right }} />
+              {canvas}
 
               {/* Glass: the row sits inside the canvas sheet, a gap in from its edges. */}
-              <ActionRow
-                left={sheet ? left + GAP : left}
-                right={sheet ? right + GAP : right}
-                top={sheet ? GAP * 2 : GAP}
-              />
+              {actionRow}
 
               {/* Above the canvas's own tool layers (the pen's is z-20), so with a drawing tool on the
                   panels, the tools and the zoom cluster still take clicks. */}
               <div className="pointer-events-none absolute inset-0 z-20 flex gap-2 p-2">
-                {panels.leftOpen && (
-                  <div className="pointer-events-auto flex">
-                    <LeftIsland />
-                  </div>
-                )}
-                {toolsLeft && (
-                  <div className="pointer-events-auto flex">
-                    <ToolRail />
-                  </div>
-                )}
+                {panels.leftOpen && <div className="pointer-events-auto flex">{FIXED.LeftIsland}</div>}
+                {toolsLeft && <div className="pointer-events-auto flex">{FIXED.ToolRail}</div>}
 
                 <div className="relative flex min-w-0 flex-1 flex-col gap-2 pt-[52px]">
                   {/* Too narrow for the pill beside the zoom cluster: the rail stands on the canvas's left edge instead. */}
                   {!toolsLeft && !place.fits && (
                     <div className={cx('pointer-events-auto absolute top-[52px] flex', sheet ? 'left-2' : 'left-0')}>
-                      <ToolRail />
+                      {FIXED.ToolRail}
                     </div>
                   )}
                   <div className="min-h-0 flex-1" />
@@ -263,11 +261,11 @@ export function Shell() {
                         className="pointer-events-auto absolute"
                         style={{ left: place.left, bottom: sheet ? 8 : 4 }}
                       >
-                        <ToolRail orientation="horizontal" />
+                        {FIXED.ToolRailRow}
                       </div>
                     )}
                     <div ref={cluster} className="pointer-events-auto">
-                      <CanvasExtras />
+                      {FIXED.CanvasExtras}
                     </div>
                   </div>
                   {bottom$.mounted && (
@@ -278,7 +276,7 @@ export function Shell() {
                       data-shown={bottom$.shown || undefined}
                       style={{ height: bottom$.shown ? dock.height : 0, marginTop: bottom$.shown ? 0 : -8 }}
                     >
-                      <DockedDock />
+                      {FIXED.DockedDock}
                     </div>
                   )}
                 </div>
@@ -290,31 +288,55 @@ export function Shell() {
                     data-shown={right$.shown || undefined}
                     style={{ width: right$.shown ? dock.width : 0, marginLeft: right$.shown ? 0 : -8 }}
                   >
-                    <DockedDock />
+                    {FIXED.DockedDock}
                   </div>
                 )}
-                {panels.rightOpen && (
-                  <div className="pointer-events-auto flex">
-                    <Inspector />
-                  </div>
-                )}
+                {panels.rightOpen && <div className="pointer-events-auto flex">{FIXED.Inspector}</div>}
               </div>
 
               {float$.mounted && (
                 <div className="dock-float-presence" data-shown={float$.shown || undefined}>
-                  <FloatingDock />
+                  {FIXED.FloatingDock}
                 </div>
               )}
             </>
           )}
         </main>
-        <SettingsDialog />
-        <Onboarding />
-        <AskDialog />
-        <CommandPalette />
+        {FIXED.SettingsDialog}
+        {FIXED.Onboarding}
+        {FIXED.AskDialog}
+        {FIXED.CommandPalette}
       </div>
     </RTooltip.Provider>
   )
+}
+
+/**
+ * The shell's parts that take no props, made once: when the shell re-renders (the dock opening,
+ * a panel resizing) React skips them, and they update only from their own stores. Without this,
+ * each dock animation step re-rendered every panel and dialog (D-203).
+ */
+const FIXED = {
+  Player: <Player />,
+  DiagramDialog: <DiagramDialog />,
+  ExportDialog: <ExportDialog />,
+  ImportReportDialog: <ImportReportDialog />,
+  WebImportDialog: <WebImportDialog />,
+  Notice: <Notice />,
+  ChangeReview: <ChangeReview />,
+  TitleBar: <TitleBar />,
+  Home: <Home />,
+  LeftIsland: <LeftIsland />,
+  DockedDock: <DockedDock />,
+  Inspector: <Inspector />,
+  FloatingDock: <FloatingDock />,
+  SettingsDialog: <SettingsDialog />,
+  Onboarding: <Onboarding />,
+  AskDialog: <AskDialog />,
+  CommandPalette: <CommandPalette />,
+  CanvasExtras: <CanvasExtras />,
+  ToolRail: <ToolRail />,
+  ToolRailRow: <ToolRail orientation="horizontal" />,
 }
 
 /** The pill's width before it has been measured: nine 32 px tools, two dividers and padding. */
@@ -333,18 +355,22 @@ function useToolPill(
   pill: React.RefObject<HTMLDivElement | null>,
   on: boolean,
 ) {
-  const [box, setBox] = useState({ r: 0, c: 0, w: PILL_W })
+  // The pill's place is written straight to its style as the row resizes (every frame while the
+  // dock slides); React hears only when it stops or starts fitting (D-203).
+  const [fits, setFits] = useState(true)
+  const left = useRef(PILL_GAP)
   useLayoutEffect(() => {
     if (!on) return
-    const measure = () =>
-      setBox((b) => {
-        const next = {
-          r: row.current?.clientWidth ?? 0,
-          c: cluster.current?.offsetWidth ?? 0,
-          w: pill.current?.offsetWidth || b.w,
-        }
-        return next.r === b.r && next.c === b.c && next.w === b.w ? b : next
-      })
+    let w = PILL_W
+    const measure = () => {
+      const r = row.current?.clientWidth ?? 0
+      const c = cluster.current?.offsetWidth ?? 0
+      w = pill.current?.offsetWidth || w
+      const room = r - c - PILL_GAP - w
+      left.current = Math.max(PILL_GAP, Math.min((r - w) / 2, room))
+      if (pill.current) pill.current.style.left = `${left.current}px`
+      setFits(r === 0 || room >= PILL_GAP)
+    }
     measure()
     const ro = new ResizeObserver(measure)
     for (const el of [row.current, cluster.current, pill.current]) if (el) ro.observe(el)
@@ -359,13 +385,11 @@ function useToolPill(
       mo.disconnect()
     }
   }, [on, row, cluster, pill])
-  const room = box.r - box.c - PILL_GAP - box.w
-  const fits = box.r === 0 || room >= PILL_GAP
-  return { fits, left: Math.max(PILL_GAP, Math.min((box.r - box.w) / 2, room)) }
+  return { fits, left: left.current }
 }
 
 /** How long the dock takes to open or close; matches `--dur-slide`. */
-const DOCK_MS = 280
+const DOCK_MS = 220
 
 /**
  * Keeps something mounted while it animates out, and gives it one frame at its closed size before

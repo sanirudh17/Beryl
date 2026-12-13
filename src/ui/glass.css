@@ -135,6 +135,9 @@
 :root[data-material="glass"] .canvas-ground {
   background-color: var(--canvas);
 }
+:root[data-material="glass"][data-canvas-bg] .canvas-ground {
+  background-color: var(--canvas-page, var(--canvas));
+}
 
 @media (prefers-reduced-transparency: reduce) {
   :root[data-material="glass"] .island,

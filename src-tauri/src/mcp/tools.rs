@@ -3020,7 +3020,20 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         "claim_task" => {
             let (project, _) = ctx.target(a)?;
             let id = req(a, "id")?;
-            let t = ws.with(&project, |p| p.move_task(&id, &origin, |t, now| beryl_core::tasks::claim(t, &origin, now)))?;
+            let t = ws.with(&project, |p| {
+                let mut t = p.move_task(&id, &origin, |t, now| beryl_core::tasks::claim(t, &origin, now))?;
+                // A card claimed straight from the board has no ghost yet: reserve its slot as the
+                // runner would, phone-sized when it asks for a mobile screen (D-203).
+                if t.slot.is_none()
+                    && let Some(page) = t.page.clone()
+                {
+                    let (w, h) = if crate::board::wants_phone(&t.title, &t.brief) { (390.0, 844.0) } else { (1440.0, 1024.0) };
+                    let slot = crate::board::place(p, &page, &t.id, w, h).map_err(beryl_core::project::ProjectError::Invalid)?;
+                    t.slot = Some(slot);
+                    t = p.put_task(t, &origin)?;
+                }
+                Ok(t)
+            })?;
             Ok(Out::Json(json!({"id": t.id, "title": t.title, "brief": t.brief, "page": t.page, "slot": t.slot, "role": t.role})))
         }
 

@@ -71,6 +71,13 @@ function Panel({
           align="end"
           sideOffset={10}
           aria-label={label}
+          // Opening lands in the panel's first text field (the new task), or on the panel itself,
+          // never on a header button, whose tooltip would then show with the pointer elsewhere.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault()
+            const panel = e.currentTarget as HTMLElement
+            ;(panel.querySelector<HTMLElement>('input, textarea') ?? panel).focus({ preventScroll: true })
+          }}
           className={cx('pop glass-pop z-50 flex max-h-[min(560px,calc(100vh-120px))] flex-col outline-none', width)}
         >
           {children}
@@ -158,7 +165,7 @@ function NewTaskForm({ project }: { project: string }) {
   }
   return (
     <form
-      className="flex shrink-0 flex-col gap-1.5 border-b border-hairline p-2.5"
+      className="flex shrink-0 flex-col gap-2.5 border-b border-hairline p-3"
       onSubmit={(e) => {
         e.preventDefault()
         submit()

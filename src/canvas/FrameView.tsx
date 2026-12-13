@@ -7,7 +7,8 @@
 
 import { memo, useEffect, useRef, useState } from 'react'
 import { commands } from '../bindings'
-import { materialsFor } from '../design/materials'
+import { materialsFor, type PlayingShader, playingShaders } from '../design/materials'
+import { renderShaderBitmap } from '../design/shaders'
 import { tokenFamilies, useDesign } from '../design/system'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
@@ -89,8 +90,7 @@ type RunIn = { text: string; br?: boolean; marks?: Record<string, string> }
 const norm = (rs: RunIn[]) => rs.map((r) => ({ text: r.text, br: r.br ?? false, marks: r.marks ?? {} }))
 const sameRuns = (a: RunIn[], b: RunIn[]) => JSON.stringify(norm(a)) === JSON.stringify(norm(b))
 
-/** Each frame window's material sender, for the shader clock. */
-const matKick = new Map<string, (t: number) => void>()
+/** Frame windows whose materials include a moving shader (they play while selected or live). */
 const animatedMat = new Set<string>()
 
 export const FrameView = memo(function FrameView({
@@ -171,7 +171,6 @@ export const FrameView = memo(function FrameView({
       clearTimeout(matTimer)
       matTimer = window.setTimeout(() => sendMaterials(), 40)
     }
-    matKick.set(wkey, (t) => sendMaterials(t))
     const init = () => {
       const w = iframe.contentWindow
       if (!w) return
@@ -260,21 +259,51 @@ export const FrameView = memo(function FrameView({
       offTokens()
       offMeasure()
       clearTimeout(matTimer)
-      matKick.delete(wkey)
       windows.delete(wkey)
       if (!isMirror) useMeasure.getState().drop(id)
     }
   }, [id, wkey, isMirror])
 
-  // Shader layers move while the frame plays (selected or live), about 12 times a second.
+  // Shader layers move while the frame plays (selected or live), at up to 30 fps: each moving layer
+  // is drawn to an ImageBitmap and handed to the frame, which shows it on a canvas behind the
+  // layer (D-203). The still picture in the materials CSS stays underneath for when play stops.
   useEffect(() => {
     if (!(selectedHere || liveHere)) return
     const start = performance.now()
-    const timer = setInterval(() => {
-      if (animatedMat.has(wkey)) matKick.get(wkey)?.((performance.now() - start) / 1000)
-    }, 83)
-    return () => clearInterval(timer)
-  }, [selectedHere, liveHere, wkey])
+    let raf = 0
+    let last = 0
+    let layers: PlayingShader[] = []
+    let layersAt = -1
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick)
+      if (now - last < 32 || !animatedMat.has(wkey) || document.hidden) return
+      last = now
+      // The layer list follows edits, at most twice a second.
+      if (now - layersAt > 500) {
+        layersAt = now
+        const project = useDoc.getState().project?.id
+        const tokens = project ? (useDesign.getState().byProject[project]?.tokens ?? []) : []
+        layers = playingShaders(subtreeNodes(id), useMeasure.getState().frames.get(id) ?? new Map(), tokens)
+      }
+      const t = (now - start) / 1000
+      const frames: { id: string; bitmap: ImageBitmap }[] = []
+      for (const L of layers) {
+        const bitmap = renderShaderBitmap(L.kind, L.colors, L.w, L.h, L.at(t), L.glsl)
+        if (bitmap) frames.push({ id: L.id, bitmap })
+      }
+      if (frames.length)
+        windows.get(wkey)?.postMessage(
+          { t: 'shaderFrame', frames } satisfies ToFrame,
+          '*',
+          frames.map((f) => f.bitmap),
+        )
+    }
+    raf = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(raf)
+      windows.get(wkey)?.postMessage({ t: 'shaderFrame', frames: [], stop: true } satisfies ToFrame, '*')
+    }
+  }, [selectedHere, liveHere, wkey, id])
 
   // Editing text happens inside the frame: give it focus from the user's own gesture.
   useEffect(() => {

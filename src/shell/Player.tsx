@@ -62,6 +62,18 @@ export function Player() {
   const stage = useRef<HTMLDivElement>(null)
   const counter = useRef(0)
   const anim = useRef<{ kind: string; ms: number } | null>(null)
+  // The player stays invisible over the canvas until its first frame has drawn, then fades in:
+  // never a black screen while the frame is built (D-203). A slow frame shows after 1.2 s anyway.
+  const [ready, setReady] = useState(false)
+  const open = !!frame
+  useEffect(() => {
+    if (!open) {
+      setReady(false)
+      return
+    }
+    const t = setTimeout(() => setReady(true), 1200)
+    return () => clearTimeout(t)
+  }, [open])
 
   // Load the frame being played; animate it in over the previous one.
   useEffect(() => {
@@ -126,7 +138,14 @@ export function Player() {
   }
 
   return (
-    <div role="dialog" aria-label="Prototype" data-player className="fixed inset-0 z-[80] flex flex-col bg-[#0b0b0c]">
+    <div
+      role="dialog"
+      aria-label="Prototype"
+      aria-busy={!ready || undefined}
+      data-player
+      data-ready={ready || undefined}
+      className="player fixed inset-0 z-[80] flex flex-col bg-[#0b0b0c]"
+    >
       <div className="flex h-11 shrink-0 items-center gap-2 px-3 text-[12.5px] text-white/70">
         <I.play size={14} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
@@ -165,6 +184,8 @@ export function Player() {
               onLoad={(e) => {
                 const el = e.currentTarget
                 wire(el)
+                // Shown once the frame has painted its first picture.
+                requestAnimationFrame(() => setReady(true))
                 const a = anim.current
                 if (!top || !a || a.kind === 'instant' || !KEYFRAMES[a.kind]) return
                 const t = {

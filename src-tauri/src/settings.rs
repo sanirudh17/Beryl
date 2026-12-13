@@ -139,6 +139,9 @@ pub struct DockLayout {
     pub y: i32,
     /// The floating dock is shrunk to a small pill where its header was (D-194).
     pub minimized: bool,
+    /// The floating dock was opened from the bubble: minimizing it goes back to the bubble, not to
+    /// the floating pill; closing it closes it (D-203).
+    pub from_bubble: bool,
 }
 
 impl Default for DockLayout {
@@ -152,6 +155,7 @@ impl Default for DockLayout {
             x: 120,
             y: 120,
             minimized: false,
+            from_bubble: false,
         }
     }
 }

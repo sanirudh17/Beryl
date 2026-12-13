@@ -111,8 +111,8 @@
   /* Tab open and close (useTabMotion's TAB_MOTION_MS): monocode's timing and curve. */
   --tab-motion: 200ms;
   --tab-ease: cubic-bezier(0.3333, 0.6667, 0.6667, 1);
-  --dur-slide: 280ms;
-  --ease-slide: cubic-bezier(0.45, 0, 0.15, 1);
+  --dur-slide: 220ms;
+  --ease-slide: cubic-bezier(0.25, 0.8, 0.25, 1);
   --dur-fast: 120ms;
   --dur: 160ms;
   --dur-slow: 200ms;

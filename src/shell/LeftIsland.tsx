@@ -48,7 +48,7 @@ export function IslandTabs<T extends string>({ tabs, value }: { tabs: { id: T; l
             value={t.id}
             className="relative z-[1] flex flex-1 items-center justify-center rounded-[6px] text-[12px] font-medium text-ink-2 transition-colors motion hover:text-ink data-[state=active]:text-ink"
           >
-            <span className="cap">{t.label}</span>
+            <span className="cap optical">{t.label}</span>
           </Tabs.Trigger>
         ))}
       </Tabs.List>

@@ -127,12 +127,29 @@ test('the inspector edits styles, and Delete removes the selection', async ({ pa
 
 test('the layers panel hides and locks layers', async ({ page }) => {
   await open(page)
+  const nav = page.locator('iframe[title="Home — Desktop"]').first().contentFrame().locator('header').first()
   const row = layer(page, /^Nav/)
   await row.hover()
   await row.getByRole('button', { name: 'Hide' }).click()
   await expect(row.getByRole('button', { name: 'Show' })).toBeVisible()
+  await expect(nav).toBeHidden()
+  await row.getByRole('button', { name: 'Show' }).click()
+  await expect(nav).toBeVisible()
+  // A locked layer stays put: clicking it on the canvas never selects it; unlocked, it does.
   await row.getByRole('button', { name: 'Lock' }).click()
   await expect(row.getByRole('button', { name: 'Unlock' })).toBeVisible()
+  const box = await nav.boundingBox()
+  if (!box) throw new Error('no nav box')
+  const pick = async () => {
+    await page.locator('.frame-label', { hasText: 'Home — Desktop' }).click()
+    await page.mouse.click(box.x + 12, box.y + box.height / 2)
+  }
+  await pick()
+  await expect(row).toHaveAttribute('aria-selected', 'false')
+  await row.hover()
+  await row.getByRole('button', { name: 'Unlock' }).click()
+  await pick()
+  await expect(row).toHaveAttribute('aria-selected', 'true')
 })
 
 test('text align and font apply to the selected text', async ({ page }) => {

@@ -4,6 +4,7 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { clientLabel, useAgents } from '../agents/bridge'
 import { commands, type MirrorInfo } from '../bindings'
 import { copySelectionForFigma, importDesignPicked, importPicked } from '../canvas/importing'
@@ -75,9 +76,12 @@ function MenuButton({ icon, label, children }: { icon: IconType; label: string; 
 }
 
 function ThemeMenu() {
-  const { settings, env, update } = useSettings()
+  // Only what the menu shows, so other setting changes (the dock moving) skip it.
+  const settings = useSettings(useShallow((s) => ({ theme: s.settings.theme, material: s.settings.material })))
+  const env = useSettings((s) => s.env)
+  const theme = useSettings((s) => resolveTheme(s.settings, s.env))
+  const update = useSettings((s) => s.update)
   const openSettings = useUi((s) => s.openSettings)
-  const theme = resolveTheme(settings, env)
   const Icon = settings.theme === 'system' ? I.system : theme === 'dark' ? I.moon : I.sun
   return (
     <Menu.Root>

@@ -90,15 +90,37 @@ fn get_settings(state: tauri::State<'_, Arc<AppState>>) -> Settings {
 
 #[tauri::command]
 #[specta::specta]
-fn update_settings(
+async fn update_settings(
     app: AppHandle,
     state: tauri::State<'_, Arc<AppState>>,
     settings: Settings,
 ) -> Result<Settings, String> {
+    // Async, so the save and the window material never hold the UI thread while the page paints
+    // the change (D-203): a theme switch used to stall the window for the length of both.
+    let was_glass = state.applied.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|(g, _)| g);
     state.store.save(&settings).map_err(|e| e.to_string())?;
     *state.settings.lock().unwrap_or_else(|e| e.into_inner()) = settings.clone();
     app.state::<Arc<harness::AgentManager>>().set_limit(settings.agent_limit);
-    apply_material(&app, &state);
+    let glass_on = !was_glass && settings.material == Material::Glass;
+    let shared = state.inner().clone();
+    let handle = app.clone();
+    if glass_on {
+        // Turning Glass on: the page keeps its solid ground until this returns, so Acrylic must be
+        // up first or the window shows clear for a moment.
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = app.run_on_main_thread(move || {
+            apply_material(&handle, &shared);
+            let _ = tx.send(());
+        });
+        let _ = rx.await;
+    } else {
+        // Everything else: the page has already drawn the change; the window follows a frame later.
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+            let h = handle.clone();
+            let _ = handle.run_on_main_thread(move || apply_material(&h, &shared));
+        });
+    }
     SettingsChanged(settings.clone())
         .emit(&app)
         .map_err(|e| e.to_string())?;
@@ -232,13 +254,16 @@ fn apply_material(app: &AppHandle, state: &AppState) {
     let env = state.env.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let glass = settings.material == Material::Glass && env.glass_allowed();
     let dark = resolved_dark(&settings, &env);
-    {
+    let prev = {
         let mut applied = state.applied.lock().unwrap_or_else(|e| e.into_inner());
         if *applied == Some((glass, dark)) {
             return;
         }
-        *applied = Some((glass, dark));
-    }
+        applied.replace((glass, dark))
+    };
+    // Only what changed (D-203): each of these is a DWM round trip that repaints the window.
+    let theme_changed = prev.map(|p| p.1) != Some(dark);
+    let was_glass = prev.is_some_and(|p| p.0);
     // Only the editor window wears the material; the hidden render window stays plain.
     for window in app
         .webview_windows()
@@ -249,12 +274,19 @@ fn apply_material(app: &AppHandle, state: &AppState) {
         {
             // Acrylic blurs whatever sits behind the window (D-061), the way Glint does; the
             // theme decides whether Windows draws it light or dark.
-            let _ = window.set_theme(Some(if dark {
-                tauri::Theme::Dark
-            } else {
-                tauri::Theme::Light
-            }));
-            let _ = window_vibrancy::clear_mica(window);
+            if theme_changed {
+                let _ = window.set_theme(Some(if dark {
+                    tauri::Theme::Dark
+                } else {
+                    tauri::Theme::Light
+                }));
+            }
+            if prev.is_none() {
+                let _ = window_vibrancy::clear_mica(window);
+            }
+            if !glass && !was_glass {
+                continue;
+            }
             let result = if glass {
                 let tint = if dark {
                     (12, 12, 12, 140)
@@ -270,7 +302,7 @@ fn apply_material(app: &AppHandle, state: &AppState) {
             }
         }
         #[cfg(not(windows))]
-        let _ = (window, glass, dark);
+        let _ = (window, glass, dark, theme_changed, was_glass);
     }
 }
 

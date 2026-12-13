@@ -7,7 +7,7 @@ import { grabSelection } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
 import { CodePanel } from '../panels/Code'
 import { Design } from '../panels/Design'
-import { Prop, Section } from '../panels/fields'
+import { ColorField, Prop, Section } from '../panels/fields'
 import { PrototypePanel } from '../panels/Prototype'
 import { SystemPanel } from '../panels/System'
 import { useSettings } from '../state/settings'
@@ -27,21 +27,34 @@ export const RIGHT_MIN = 240
 export const RIGHT_MAX = 400
 export const RIGHT_DEFAULT = 264
 
+/** The page's fill: the canvas colour behind the frames (Settings › Appearance › Canvas). Picking
+ *  one sets a custom canvas; clearing it goes back to the theme's. */
 function PageBackground() {
-  const settings = useSettings((s) => s.settings)
-  const env = useSettings((s) => s.env)
-  const canvasPage = chromeVars(settings, resolveTheme(settings, env))['--canvas-page'] ?? '#f0f1f3'
-  return (
-    <div className="flex h-[30px] items-center gap-2 rounded-control bg-surface-2 pr-2 pl-1 shadow-[inset_0_0_0_1px_var(--hairline)]">
-      <span
-        className="size-5 rounded-[5px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--text)_14%,transparent)]"
-        style={{ background: canvasPage }}
-        aria-hidden
-      />
-      <span className="t-num flex-1 text-[12px] text-ink uppercase">{canvasPage.replace('#', '')}</span>
-      <span className="t-num text-[12px] text-ink-3">100%</span>
-    </div>
+  const update = useSettings((s) => s.update)
+  const canvasPage = useSettings(
+    (s) => chromeVars(s.settings, resolveTheme(s.settings, s.env))['--canvas-page'] ?? '#f0f1f3',
   )
+  const hex = (v: string) => {
+    const m =
+      /^#?([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(v.trim()) ?? /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(v.trim())
+    if (!m) return null
+    return `#${m.length === 4 ? `${m[1]}${m[1]}${m[2]}${m[2]}${m[3]}${m[3]}` : m[1]}`.toUpperCase()
+  }
+  const toHex = (v: string): string | null => {
+    const direct = hex(v)
+    if (direct) return direct
+    // oklch() and other CSS colours from the picker: let the browser resolve them.
+    const c = document.createElement('canvas').getContext('2d')
+    if (!c) return null
+    c.fillStyle = '#000'
+    c.fillStyle = v
+    return hex(String(c.fillStyle))
+  }
+  const set = (v: string | null) => {
+    const h = v ? toHex(v) : null
+    update((s) => ({ ...s, canvasBg: h ? { preset: 'custom', custom: h } : { ...s.canvasBg, preset: 'default' } }))
+  }
+  return <ColorField label="Page fill" value={canvasPage.toUpperCase()} onPreview={set} onCommit={set} />
 }
 
 export function Inspector() {
@@ -98,6 +111,7 @@ export function Inspector() {
                     label="Dot grid"
                     size="sm"
                     stretch
+                    optical
                     value={showGrid ? 'on' : 'off'}
                     onChange={(v) => v === (showGrid ? 'off' : 'on') && toggleGrid()}
                     options={[

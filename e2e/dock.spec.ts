@@ -289,8 +289,10 @@ test('a floating dock minimizes to a pill in place and comes back where it was (
   // Ctrl+J restores it, at the place it was dragged to.
   await page.keyboard.press('Control+j')
   await expect(page.getByRole('textbox', { name: 'Message the agent' })).toBeVisible()
-  const back = await page.getByRole('region', { name: 'Agent' }).boundingBox()
-  expect(Math.round(back?.x ?? 0)).toBe(Math.round(box.x + 60))
+  // Measured once the window has finished growing back in (D-203).
+  await expect
+    .poll(async () => Math.round((await page.getByRole('region', { name: 'Agent' }).boundingBox())?.x ?? 0))
+    .toBe(Math.round(box.x + 60))
   // A click on the pill restores it too.
   await page.getByRole('button', { name: 'Minimize' }).click()
   await pill.click()

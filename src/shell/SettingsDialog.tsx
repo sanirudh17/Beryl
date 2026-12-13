@@ -10,7 +10,8 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Slider from '@radix-ui/react-slider'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import mark from '../../assets/brand/beryl-mark.svg'
+// The app icon itself (Lens open, D-191), so About and the welcome match the taskbar.
+import mark from '../../assets/brand/beryl-app-icon.png'
 import { type AccentPreset, type AcpSupport, type CanvasBgPreset, commands } from '../bindings'
 import { backend, type RecentItem } from '../doc/backend'
 import { inTauri, useSettings } from '../state/settings'
@@ -19,7 +20,7 @@ import { useWorkspace } from '../state/workspace'
 import { contrast, customAccent } from '../ui/color'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, IconButton, Kbd, radioKeys, Segmented, useThumb } from '../ui/kit'
-import { ACCENT_LABELS, ACCENT_PRESETS, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
+import { ACCENT_LABELS, ACCENT_PRESETS, applyAppearance, GLASS_BLOCKER_NOTE, resolveTheme } from '../ui/theme'
 import { AgentMark, useAgents } from './agents'
 import { ConnectPanel } from './ConnectPanel'
 import { LibrarySettings } from './LibrarySettings'
@@ -240,6 +241,18 @@ function Appearance() {
   const custom = customAccent(settings.accent.customHue ?? 255)
   const presets = Object.keys(ACCENT_PRESETS) as (keyof typeof ACCENT_PRESETS)[]
   const setAccent = (preset: AccentPreset) => update((s) => ({ ...s, accent: { ...s.accent, preset } }))
+  // Dragging the transparency previews on the page only, once a frame; letting go saves it once
+  // (D-203). Saving every step rewrote the settings file and re-rendered the app at each pixel.
+  const [glassDraft, setGlassDraft] = useState<number | null>(null)
+  const frame = useRef(0)
+  const previewGlass = (t: number) => {
+    setGlassDraft(t)
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() =>
+      applyAppearance(document.documentElement, { ...useSettings.getState().settings, glassTransparency: t }, env),
+    )
+  }
+  const glassT = glassDraft ?? settings.glassTransparency ?? 50
 
   return (
     <>
@@ -275,8 +288,13 @@ function Appearance() {
                 min={0}
                 max={100}
                 step={1}
-                value={[settings.glassTransparency ?? 50]}
-                onValueChange={([t]) => update((s) => ({ ...s, glassTransparency: t ?? 50 }))}
+                value={[glassT]}
+                onValueChange={([t]) => previewGlass(t ?? 50)}
+                onValueCommit={([t]) => {
+                  cancelAnimationFrame(frame.current)
+                  setGlassDraft(null)
+                  update((s) => ({ ...s, glassTransparency: t ?? 50 }))
+                }}
                 aria-label="Glass transparency"
               >
                 <Slider.Track className="slider-track relative h-1 flex-1 rounded-full">
@@ -287,7 +305,7 @@ function Appearance() {
                   className="block size-3.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.16),0_1px_3px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
                 />
               </Slider.Root>
-              <span className="t-num w-8 text-right text-[11.5px] text-ink-3">{settings.glassTransparency ?? 50}%</span>
+              <span className="t-num w-8 text-right text-[11.5px] text-ink-3">{glassT}%</span>
             </div>
           </Row>
         )}
@@ -993,9 +1011,7 @@ function Projects() {
 function About() {
   return (
     <div className="flex flex-col items-center px-4 pt-10 pb-6 text-center">
-      <div className="flex size-16 items-center justify-center rounded-[18px] bg-[var(--surface-2)] shadow-[inset_0_0_0_1px_var(--hairline)]">
-        <img src={mark} alt="" className="size-10" />
-      </div>
+      <img src={mark} alt="" className="size-[72px] drop-shadow-[0_6px_18px_rgb(0_0_0/0.28)]" draggable={false} />
       <div className="mt-4 font-display text-[24px] leading-7 text-ink">Beryl</div>
       <p className="mt-1.5 max-w-[34ch] text-[12.5px] leading-[18px] text-ink-2">
         A local-first desktop design canvas where you and your coding agents design together.

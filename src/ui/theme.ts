@@ -184,6 +184,9 @@ export function applyAppearance(root: HTMLElement, settings: Settings, env: Appe
   const theme = resolveTheme(settings, env)
   root.dataset.theme = theme
   root.dataset.material = effectiveMaterial(settings, env)
+  // A chosen canvas colour (Settings or the page's Fill) wins over the glass canvas tone.
+  if (settings.canvasBg.preset === 'default') delete root.dataset.canvasBg
+  else root.dataset.canvasBg = settings.canvasBg.preset
   root.dataset.tone = settings.tone
   const vars = chromeVars(settings, theme)
   vars['--dot'] = dotColour(vars['--canvas-page'] ?? '#f0f1f3')

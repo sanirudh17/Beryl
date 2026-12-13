@@ -56,6 +56,28 @@ export function useDock() {
   return { dock, set }
 }
 
+/**
+ * Where the floating dock goes when it is put away (D-203). Minimize goes back to the bubble it
+ * was opened from, else to the floating pill. Close closes the agent completely, bubble and all;
+ * Ctrl+J brings the window back, and minimizing it then still returns to the bubble.
+ */
+export function awayFrom(dock: Dock, how: 'minimize' | 'close'): Partial<Dock> {
+  if (how === 'close') return { open: false, minimized: false }
+  if (dock.mode === 'floating' && dock.fromBubble)
+    return { mode: 'bubble', open: false, minimized: false, fromBubble: false }
+  return { minimized: true }
+}
+
+/**
+ * Ctrl+J and the palette's Open/Hide the agent: a minimized floating dock comes back (D-194), the
+ * bubble opens to a window, and an open dock is put away as its close button would (D-203).
+ */
+export function toggled(d: Dock): Partial<Dock> {
+  if (d.mode === 'bubble') return { mode: 'floating', open: true, minimized: false, fromBubble: true }
+  if (d.mode === 'floating' && d.minimized) return { open: true, minimized: false }
+  return d.open ? awayFrom(d, 'close') : { open: true }
+}
+
 const EFFORT_LABEL: Record<string, string> = {
   auto: 'Auto',
   none: 'Off',
@@ -1075,7 +1097,7 @@ function LayoutMenu() {
             <span className="flex-1">Dock at the bottom</span>
             {dock.mode === 'docked' && dock.side === 'bottom' && <I.check size={14} className="text-accent" />}
           </Menu.Item>
-          <Menu.Item className={row} onSelect={() => set({ mode: 'floating' })}>
+          <Menu.Item className={row} onSelect={() => set({ mode: 'floating', fromBubble: false })}>
             <I.float size={16} className="text-ink-2" />
             <span className="flex-1">Float</span>
             {dock.mode === 'floating' && <I.check size={14} className="text-accent" />}
@@ -1090,7 +1112,17 @@ function LayoutMenu() {
   )
 }
 
-function DockHeader({ onDrag }: { onDrag?: (e: React.PointerEvent) => void }) {
+/** The header's chat and role menus follow their own stores; the dock moving skips them. */
+const HEADER_MENUS = { chat: <ChatMenu />, role: <RoleMenu /> }
+
+function DockHeader({
+  onDrag,
+  onAway,
+}: {
+  onDrag?: (e: React.PointerEvent) => void
+  /** Floating: minimize or close with the exit animation. */
+  onAway?: (how: 'minimize' | 'close') => void
+}) {
   const { dock, set } = useDock()
   const hasMessages = useThread((t) => t.messages.length > 0)
   const newChat = useAgentSession((s) => s.newChat)
@@ -1102,10 +1134,8 @@ function DockHeader({ onDrag }: { onDrag?: (e: React.PointerEvent) => void }) {
       className={cx('flex h-11 shrink-0 items-center gap-0.5 pr-1.5 pl-2', onDrag && 'cursor-grab')}
     >
       <h2 className="sr-only">Agent</h2>
-      <div className="flex min-w-0 flex-1">
-        <ChatMenu />
-      </div>
-      <RoleMenu />
+      <div className="flex min-w-0 flex-1">{HEADER_MENUS.chat}</div>
+      {HEADER_MENUS.role}
       <IconButton
         icon={I.design}
         label="Design mode: pick layers for the agent"
@@ -1118,9 +1148,20 @@ function DockHeader({ onDrag }: { onDrag?: (e: React.PointerEvent) => void }) {
       <LayoutMenu />
       {/* Floating, the dock can shrink to a small pill where it stands and come back from it (D-194). */}
       {dock.mode === 'floating' && (
-        <IconButton icon={I.minus} label="Minimize" className="size-7" onClick={() => set({ minimized: true })} />
+        <IconButton
+          icon={I.minus}
+          label={dock.fromBubble ? 'Minimize to the bubble' : 'Minimize'}
+          className="size-7"
+          onClick={() => (onAway ? onAway('minimize') : set(awayFrom(dock, 'minimize')))}
+        />
       )}
-      <IconButton icon={I.close} label="Close" keys="Ctrl J" className="size-7" onClick={() => set({ open: false })} />
+      <IconButton
+        icon={I.close}
+        label="Close"
+        keys="Ctrl J"
+        className="size-7"
+        onClick={() => (onAway ? onAway('close') : set(awayFrom(dock, 'close')))}
+      />
     </div>
   )
 }
@@ -1174,6 +1215,9 @@ function useDrag(shown?: { left: number; top: number }) {
 }
 
 /** The docked dock, laid out as a column (right) or a row (bottom) by the shell. */
+/** The chat, made once: moving, minimizing or resizing the dock re-renders only its frame. */
+const BODY = <DockBody />
+
 export function DockedDock() {
   const { dock } = useDock()
   return (
@@ -1184,7 +1228,7 @@ export function DockedDock() {
       style={dock.side === 'right' ? { width: dock.width } : { height: dock.height }}
     >
       <DockHeader />
-      <DockBody />
+      {BODY}
     </section>
   )
 }
@@ -1225,7 +1269,7 @@ function MinimizedDock() {
           restore()
         }
       }}
-      className="pop glass-pop dock-min absolute z-30 flex h-10 w-60 cursor-pointer items-center gap-2.5 pr-1 pl-3.5 select-none"
+      className="pop glass-pop dock-min dock-arrive absolute z-30 flex h-10 w-60 cursor-pointer items-center gap-2.5 pr-1 pl-3.5 select-none"
       style={place}
     >
       {busy ? <AgentBusy label="Agent working" /> : <I.agent size={15} className="shrink-0 text-ink-2" />}
@@ -1245,37 +1289,58 @@ function MinimizedDock() {
   )
 }
 
-/** The floating dock and the bubble, positioned over the canvas. */
+/**
+ * The floating dock and the bubble, positioned over the canvas. The window stays mounted while it
+ * is put away (minimized, or back in the bubble), hidden and inert, so bringing it back is only a
+ * fade and a scale on the compositor rather than a fresh chat mount each time (D-203).
+ */
 export function FloatingDock() {
   const { dock, set } = useDock()
   const bubble = dock.mode === 'bubble'
-  const place = useHeldIn(dock.x, dock.y, bubble ? 48 : dock.width, bubble ? 48 : FLOAT_H)
+  const bubblePlace = useHeldIn(dock.x, dock.y, 48, 48)
+  const place = useHeldIn(dock.x, dock.y, dock.width, FLOAT_H)
+  const dragBubble = useDrag(bubblePlace)
   const drag = useDrag(place)
-  if (dock.mode === 'floating' && dock.minimized) return <MinimizedDock />
-  if (dock.mode === 'bubble') {
-    return (
-      <button
-        type="button"
-        data-drag
-        aria-label="Open agent"
-        onPointerDown={drag}
-        onDoubleClick={() => set({ mode: 'docked', open: true })}
-        onClick={() => set({ mode: 'floating', open: true })}
-        className="btn-ink absolute z-30 flex size-12 items-center justify-center rounded-full"
-        style={place}
-      >
-        <I.agent size={20} />
-      </button>
-    )
-  }
+  const down = useRef<{ x: number; y: number } | null>(null)
+  const away = bubble || dock.minimized
+  // Shrinks toward where it goes: the bubble's centre, or the pill's middle, at its top-left.
+  const origin = dock.fromBubble || bubble ? '24px 24px' : '120px 20px'
   return (
-    <section
-      aria-label="Agent"
-      className="pop glass-pop absolute z-30 flex flex-col overflow-hidden rounded-island"
-      style={{ ...place, width: dock.width, height: FLOAT_H }}
-    >
-      <DockHeader onDrag={drag} />
-      <DockBody />
-    </section>
+    <>
+      {bubble && (
+        <button
+          type="button"
+          data-drag
+          aria-label="Open agent"
+          onPointerDown={(e) => {
+            down.current = { x: e.clientX, y: e.clientY }
+            dragBubble(e)
+          }}
+          onDoubleClick={() => set({ mode: 'docked', open: true, fromBubble: false })}
+          onClick={(e) => {
+            // A drag moves the bubble; only a click opens it.
+            const d = down.current
+            if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 3) return
+            set({ mode: 'floating', open: true, minimized: false, fromBubble: true })
+          }}
+          className="btn-ink dock-arrive absolute z-30 flex size-12 items-center justify-center rounded-full"
+          style={bubblePlace}
+        >
+          <I.agent size={20} />
+        </button>
+      )}
+      {!bubble && dock.minimized && <MinimizedDock />}
+      <section
+        aria-label="Agent"
+        aria-hidden={away || undefined}
+        inert={away}
+        data-away={away || undefined}
+        className="pop glass-pop dock-window absolute z-30 flex flex-col overflow-hidden rounded-island"
+        style={{ ...place, width: dock.width, height: FLOAT_H, transformOrigin: origin }}
+      >
+        <DockHeader onDrag={drag} onAway={(how) => set(awayFrom(useSettings.getState().settings.panels.dock, how))} />
+        {BODY}
+      </section>
+    </>
   )
 }

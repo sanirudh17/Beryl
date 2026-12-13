@@ -249,6 +249,7 @@ export function Segmented<T extends string>({
   stretch,
   columns,
   oneRow,
+  optical,
 }: {
   value: T
   /** An icon-only option (empty label) is named by `title`, read out and shown on hover. */
@@ -261,6 +262,8 @@ export function Segmented<T extends string>({
   columns?: 2
   /** Never fold into a grid: tabs that must stay one row (the Export dialog's kinds). */
   oneRow?: boolean
+  /** Lift mostly-lowercase labels to their optical centre in the thumb (`.optical`). */
+  optical?: boolean
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [cramped, setCramped] = useState(false)
@@ -396,7 +399,7 @@ export function Segmented<T extends string>({
           >
             {o.icon && <o.icon size={14} />}
             {o.label != null && o.label !== '' && (
-              <span className="seg-label truncate leading-[16px]">
+              <span className={cx('seg-label truncate leading-[16px]', optical && 'optical')}>
                 {o.label}
                 {o.hint && (
                   <>

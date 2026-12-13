@@ -77,3 +77,46 @@ export function renderShader(
   draw(gl, p, colors, canvas.width, canvas.height, t)
   return canvas.toDataURL('image/jpeg', 0.86)
 }
+
+/**
+ * Playing shaders (D-203): drawn on their own GL context to an ImageBitmap that goes to the frame
+ * without a copy, so a selected frame's shaders move at display rate with no JPEG encode on the
+ * main thread and no decode or CSS reparse in the frame.
+ */
+let live: { canvas: OffscreenCanvas; gl: WebGL2RenderingContext; programs: Map<string, WebGLProgram | null> } | null =
+  null
+
+export function renderShaderBitmap(
+  kind: string,
+  colors: string[],
+  w: number,
+  h: number,
+  t: number,
+  glsl?: string,
+): ImageBitmap | null {
+  if (typeof OffscreenCanvas === 'undefined') return null
+  if (!live) {
+    const canvas = new OffscreenCanvas(2, 2)
+    const g = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false })
+    if (!g) return null
+    fullScreenTriangle(g)
+    live = { canvas, gl: g, programs: new Map() }
+  }
+  const key = kind === 'custom' ? `custom:${glsl ?? ''}` : kind
+  let p = live.programs.get(key)
+  if (p === undefined) {
+    const src = kind === 'custom' ? customSource(glsl ?? '').src : FRAG[kind]
+    p = src ? (makeProgram(live.gl, src).program ?? null) : null
+    if (kind === 'custom' && live.programs.size > 48) {
+      for (const k of live.programs.keys()) if (k.startsWith('custom:')) live.programs.delete(k)
+    }
+    live.programs.set(key, p)
+  }
+  if (!p) return null
+  const s = Math.min(1, (SHARP.has(kind) || kind === 'custom' ? 1600 : 360) / Math.max(w, h, 1))
+  live.canvas.width = Math.max(2, Math.round(w * s))
+  live.canvas.height = Math.max(2, Math.round(h * s))
+  live.gl.viewport(0, 0, live.canvas.width, live.canvas.height)
+  draw(live.gl, p, colors, live.canvas.width, live.canvas.height, t)
+  return live.canvas.transferToImageBitmap()
+}

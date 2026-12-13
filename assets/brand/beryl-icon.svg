@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <title>Beryl</title>
-  <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-  <!-- Beryl mark: a light canvas panel set in a dark frame on a near-black tile. Flat, drawn on Beryl's canvas. -->
-  <rect x="40" y="40" width="944" height="944" rx="216" fill="#0B0B0C"/>
-  <rect x="195" y="195" width="635" height="635" rx="145" fill="#3A3A3D"/>
-  <rect x="311" y="311" width="450" height="450" rx="103" fill="#F2F2F2"/>
-</svg>

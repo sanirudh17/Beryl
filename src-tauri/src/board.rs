@@ -43,6 +43,14 @@ pub fn place(p: &mut Project, page: &str, own: &str, w: f64, h: f64) -> Result<F
     Ok(tasks::free_slot(&taken, w, h))
 }
 
+/// Whether a card asks for a mobile screen (its slot is then phone-sized), as the runner decides.
+pub fn wants_phone(title: &str, brief: &str) -> bool {
+    let text = format!("{title} {brief}").to_lowercase();
+    let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.iter().any(|w| matches!(*w, "mobile" | "phone" | "iphone" | "android"))
+        || words.windows(2).any(|p| p == ["ios", "app"])
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn tasks_list(ws: Ws<'_>, project: String) -> Result<Vec<Task>, String> {
@@ -171,4 +179,15 @@ pub fn task_settle(
 #[specta::specta]
 pub fn claims_list(ws: Ws<'_>, project: String) -> Result<Vec<Claim>, String> {
     ws.with(&project, |p| Ok(p.claims()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn phone_cards_are_told_apart() {
+        assert!(super::wants_phone("Pricing page", "for the iPhone"));
+        assert!(super::wants_phone("Onboarding, iOS app", ""));
+        assert!(!super::wants_phone("Telephone directory", "desktop"));
+        assert!(!super::wants_phone("Dashboard", ""));
+    }
 }

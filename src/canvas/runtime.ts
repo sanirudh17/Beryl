@@ -33,6 +33,8 @@ export type ToFrame =
   | { t: 'keep' }
   /** Materials (D-165): CSS, SVG filter defs, and the layers that keep their text readable. */
   | { t: 'materials'; css: string; defs: string; contrast: string[] }
+  /** Playing shaders (D-203): this tick's picture of each moving shader layer; `stop` clears them. */
+  | { t: 'shaderFrame'; frames: { id: string; bitmap: ImageBitmap }[]; stop?: boolean }
 
 /** Messages from a frame to the canvas. */
 export type FromFrame =
@@ -664,6 +666,32 @@ export function frameRuntime(): void {
       if (host.innerHTML !== m.defs) host.innerHTML = m.defs as string
       contrastIds = (m.contrast as string[]) ?? []
       scrims()
+    } else if (m.t === 'shaderFrame') {
+      // Each playing shader layer gets a canvas behind its content; the still stays underneath.
+      if (m.stop) {
+        for (const c of document.querySelectorAll('canvas[data-b-shader]')) c.remove()
+        for (const e of document.querySelectorAll('[data-b-shaderhost]')) e.removeAttribute('data-b-shaderhost')
+      }
+      for (const f of (m.frames as { id: string; bitmap: ImageBitmap }[]) ?? []) {
+        const el = els.get(f.id) as HTMLElement | undefined
+        if (!el) {
+          f.bitmap.close()
+          continue
+        }
+        let cv = el.querySelector(':scope > canvas[data-b-shader]') as HTMLCanvasElement | null
+        if (!cv) {
+          cv = document.createElement('canvas')
+          cv.setAttribute('data-b-shader', '')
+          cv.setAttribute('aria-hidden', 'true')
+          el.setAttribute('data-b-shaderhost', getComputedStyle(el).position === 'static' ? 'static' : '')
+          el.prepend(cv)
+        }
+        if (cv.width !== f.bitmap.width) cv.width = f.bitmap.width
+        if (cv.height !== f.bitmap.height) cv.height = f.bitmap.height
+        const ctx = cv.getContext('bitmaprenderer')
+        if (ctx) ctx.transferFromImageBitmap(f.bitmap)
+        else f.bitmap.close()
+      }
     } else if (m.t === 'tokens') {
       // The project's design tokens as custom properties.
       let tag = document.getElementById('b-tokens')
@@ -723,6 +751,9 @@ export const BASE_CSS = [
   'body{font-family:Inter,system-ui,sans-serif;font-optical-sizing:auto}',
   '[data-b-frame]{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}',
   '[data-b-hidden]{display:none!important}',
+  '[data-b-shaderhost]{isolation:isolate}',
+  '[data-b-shaderhost="static"]{position:relative}',
+  'canvas[data-b-shader]{position:absolute;inset:0;width:100%;height:100%;z-index:-1;border-radius:inherit;pointer-events:none}',
   '[contenteditable]{outline:none;cursor:text}',
   'a{cursor:default}',
 ].join('')

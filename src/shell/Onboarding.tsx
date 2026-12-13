@@ -8,7 +8,8 @@
 
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import mark from '../../assets/brand/beryl-mark.svg'
+// The app icon itself (Lens open, D-191), so About and the welcome match the taskbar.
+import mark from '../../assets/brand/beryl-app-icon.png'
 import { commands } from '../bindings'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
@@ -193,7 +194,7 @@ export function Onboarding() {
           <AutoHeight>
             <div key={step} className={dir === 1 ? 'onboard-step-next' : 'onboard-step-back'}>
               <header className="px-6 pt-6 pb-4">
-                {step === 0 && <img src={mark} alt="" className="mb-4 size-9" />}
+                {step === 0 && <img src={mark} alt="" className="mb-4 size-11" draggable={false} />}
                 <Dialog.Title className="font-display text-[22px] leading-7 tracking-[-0.4px] text-ink">
                   {titles[step]}
                 </Dialog.Title>

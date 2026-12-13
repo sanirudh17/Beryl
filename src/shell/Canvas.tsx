@@ -7,7 +7,7 @@
  * 60 fps (BUILD §12).
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { installClipboard } from '../canvas/clipboard'
 import {
   deleteSelection,
@@ -175,6 +175,18 @@ export function Canvas({
   useEditing()
   useAgentReveal(ref)
 
+  // When the canvas's own corner moves (Glass to Solid, a panel opening in Glass), move the camera
+  // the other way, so the design stays where it was on screen rather than jumping (D-203).
+  const corner = useRef<{ x: number; y: number } | null>(null)
+  useLayoutEffect(() => {
+    const now = { x: inset?.left ?? 0, y: inset?.y ?? 0 }
+    const was = corner.current
+    corner.current = now
+    if (!was || (was.x === now.x && was.y === now.y)) return
+    const s = useUi.getState()
+    s.setView({ panX: s.panX + was.x - now.x, panY: s.panY + was.y - now.y })
+  }, [inset?.left, inset?.y])
+
   // Islands overlap the canvas; the free area between them is what fitting and rulers use.
   const offset = inset?.left ?? 0
   viewport.left = free.left - offset
@@ -186,9 +198,23 @@ export function Canvas({
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
+    // While the dock slides the canvas edge moves every frame: take the size once it settles
+    // rather than re-rendering the canvas each frame (D-203).
+    let later = 0
+    const take = () =>
+      setSize((s) =>
+        s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight },
+      )
+    const ro = new ResizeObserver(() => {
+      clearTimeout(later)
+      if (el.closest('[data-dock-moving]')) later = window.setTimeout(take, 280)
+      else take()
+    })
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      clearTimeout(later)
+      ro.disconnect()
+    }
   }, [])
 
   // Fit a page the first time a tab shows it; afterwards the tab keeps its own camera.
@@ -339,10 +365,11 @@ export function Canvas({
     return { x: (l.x - s.panX) / s.zoom, y: (l.y - s.panY) / s.zoom }
   }
 
-  // Dots fade in with zoom: invisible below 30%, full from 100%; the step doubles when they crowd.
+  // Dots strengthen with zoom (from about half at 30% and below to full at 100%); the step grows
+  // fourfold whenever they crowd, so a far-out canvas still shows a sparse grid when Dots is on.
   let step = GRID * zoom
   while (step < 10) step *= 4
-  const dotOpacity = showGrid ? Math.min(1, Math.max(0, (zoom - 0.3) / 0.7)) : 0
+  const dotOpacity = showGrid ? 0.55 + 0.45 * Math.min(1, Math.max(0, (zoom - 0.3) / 0.7)) : 0
   const drawing = tool === 'frame' || tool === 'rect' || tool === 'ellipse' || tool === 'text'
   const cursor = tool === 'hand' ? 'grab' : tool === 'text' ? 'text' : drawing ? 'crosshair' : 'default'
 
@@ -454,7 +481,8 @@ export function Canvas({
     >
       <div
         aria-hidden
-        className="canvas-ground pointer-events-none absolute inset-0"
+        data-grid={showGrid ? 'dots' : 'none'}
+        className="canvas-dots pointer-events-none absolute inset-0"
         style={
           {
             opacity: dotOpacity,

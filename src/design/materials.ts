@@ -266,3 +266,45 @@ export async function materialsFor(
     animated,
   }
 }
+
+export interface PlayingShader {
+  id: string
+  kind: string
+  colors: string[]
+  w: number
+  h: number
+  /** The shader clock at `t` seconds of play. */
+  at: (t: number) => number
+  glsl?: string
+}
+
+/** The moving shader layers among `nodes` at their measured sizes: what a playing frame redraws. */
+export function playingShaders(
+  nodes: NodeData[],
+  sizes: Map<string, { w: number; h: number }>,
+  tokens: Token[],
+): PlayingShader[] {
+  const out: PlayingShader[] = []
+  for (const n of nodes) {
+    if (!n.mat?.length || n.hidden) continue
+    const m = resolveMaterial(n.mat, tokens)
+    if (m.kind !== 'shader') continue
+    const speed = num(m, 'speed', 30)
+    const size = sizes.get(n.id)
+    if (!(speed > 0) || !size || size.w < 1 || size.h < 1) continue
+    const seed = num(m, 'seed', 0)
+    out.push({
+      id: n.id,
+      kind: m.shader ?? 'mesh',
+      colors: (m.colors ?? '#7c5cff, #00c2ff, #ff7ab6, #ffd166')
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean),
+      w: size.w,
+      h: size.h,
+      at: (t) => (t * speed) / 30 + seed,
+      glsl: m.glsl,
+    })
+  }
+  return out
+}

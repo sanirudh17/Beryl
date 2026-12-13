@@ -166,14 +166,33 @@ export function checkCustom(gl, glsl) {
   return { ok: false, line: r.line ? Math.max(1, r.line - offset) : 0, message: r.error }
 }
 
+/** Parsed colours. Reading a pixel back stalls the GPU, so each colour is parsed once (D-203). */
+const RGB = new Map()
+let probe = null
+
+/** A CSS colour as 0–1 RGB. Hex is read directly; anything else (oklch, names) via a 1×1 canvas. */
 export function rgb(c) {
-  const probe = document.createElement('canvas').getContext('2d')
-  if (!probe) return [0.5, 0.5, 0.5]
-  probe.fillStyle = '#000'
-  probe.fillStyle = c
-  probe.fillRect(0, 0, 1, 1)
-  const d = probe.getImageData(0, 0, 1, 1).data
-  return [d[0] / 255, d[1] / 255, d[2] / 255]
+  const key = String(c).trim()
+  const hit = RGB.get(key)
+  if (hit) return hit
+  let out = [0.5, 0.5, 0.5]
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(key)
+  if (m) {
+    const h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]
+    out = [0, 2, 4].map((i) => Number.parseInt(h.slice(i, i + 2), 16) / 255)
+  } else {
+    probe = probe || document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+    if (probe) {
+      probe.fillStyle = '#000'
+      probe.fillStyle = key
+      probe.fillRect(0, 0, 1, 1)
+      const d = probe.getImageData(0, 0, 1, 1).data
+      out = [d[0] / 255, d[1] / 255, d[2] / 255]
+    }
+  }
+  if (RGB.size > 256) RGB.clear()
+  RGB.set(key, out)
+  return out
 }
 
 /** One draw of a program into the current viewport. */
