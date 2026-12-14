@@ -591,6 +591,15 @@ pub fn run() {
         )
         .init();
 
+    // A copy with its own data folder (tests, previews) also gets its own WebView2 folder: sharing
+    // the installed Beryl's let it restore that Beryl's tabs and run inside its browser process,
+    // with that process's flags (D-212).
+    if let Some(dir) = std::env::var_os("BERYL_DATA_DIR")
+        && std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none()
+    {
+        // SAFETY: at start, before any other thread exists.
+        unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", std::path::Path::new(&dir).join("webview")) };
+    }
     let builder = specta_builder();
     #[cfg(debug_assertions)]
     export_bindings("../src/bindings.ts");
