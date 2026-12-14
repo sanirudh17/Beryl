@@ -123,8 +123,12 @@ line, where Beryl keeps your files, and troubleshooting.
 itself; nothing needs setting up.
 
 **From your own apps:** Beryl includes an MCP server for Claude Code, Codex, OpenCode,
-Antigravity, Cursor and any other MCP client. **Settings › Connect AI** sets each one up in one
-click.
+Antigravity, Cursor and any other MCP client. Add `beryl mcp` as a stdio server, or let
+**Settings › Connect AI** set it up in one click.
+
+Before an agent designs, it reads your core skills and gets a kit for its task: the skills, font
+pairings, palette and type, backgrounds and materials that fit. Choose the core skills in
+**Settings › Library**.
 
 **[MCP setup for every app](docs/SETUP.md#5-connect-your-own-ai-apps-mcp)** covers the one-click
 setup, [manual settings](docs/SETUP.md#6-manual-mcp-setup), and the

@@ -5,16 +5,16 @@
 ## Connect an agent
 
 - Open Beryl, then Settings › Connect AI. Connect adds a stdio MCP server named `beryl` to Claude Code, Codex, OpenCode, Antigravity, Cursor, VS Code or Zed. For Pi and Grok Build, paste the shown command into their MCP settings.
-- The server command is `<path to beryl.exe> mcp --client <id>`. The bridge carries that client's key, kept by Beryl.
+- The server command is `beryl mcp` (`%LOCALAPPDATA%\Beryl\beryl.exe mcp`); no setup in Beryl first. `--client <id>` is optional and names your app.
 - In-app: the agent dock (Ctrl+J) runs Claude Code, Codex, OpenCode, Pi, Grok Build and Antigravity CLI with Beryl's tools attached.
 
 ## Use the canvas (MCP)
 
-- Start every thread with `canvas_guide` (it ends with the design skill index), then `pick_skills("<your task>")` and read what it returns, then `canvas_guide("direction")` before new design work.
+- Before your first design write, read the core skills Beryl's instructions name (by default `impeccable`, `taste`, `ui-ux-pro-max`) and call `pick_skills("<your task>")`: it returns the kit for the task (skills, font pairings, palette and type, backgrounds and materials). Writes wait for both. Then `canvas_guide("direction")` and choose from the kit.
 - Charts and dashboards: `canvas_guide("bklit/design")` (Bklit UI's chart skills); motion: `emil/animate`; polish: `lint(preset: "slop")` for generated-UI tells.
 - Read: `list_projects`, `open_canvas`, `list_pages`, `get_tree_summary`, `find_nodes`, `query_nodes`, `get_html`, `get_node_info`, `get_selection`.
 - Write: `create_frame`, `write_html`, `stream_html`, `apply_ops`, `update_frame`, `claim_nodes`.
-- Check: `get_screenshot`, `inspect_frame`, `lint`, `fix_lint`, `analyze`; end with `canvas_guide("polish")`.
+- Check: `create_frame(html)` returns the screenshot and problems; `apply_ops(look: true)` after a fix; `lint`, `fix_lint`, `analyze`; end with `canvas_guide("polish")`.
 - Design system: `get_design_system`, `list_components`, `create_instance`, `set_tokens`, `get_guidelines`, `get_brief`, `list_tastes`, `apply_taste`.
 - More tools load on demand through `find_tools` and `call_tool`: assets, Figma/.pen/.sketch import, web import, export (PNG, JPG, WebP, AVIF, SVG, PDF, .fig, PPTX, HTML, JSX, Tailwind, Storybook), the linked code repo, comments and review.
 

@@ -2,6 +2,52 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.2.2 (2026-12-14)
+
+Beryl always opens from the Start menu, any agent connects with no setup, and agents read the
+right skills, fonts and colours before they design.
+
+### Launch
+
+- Fixed: after an agent had used Beryl, opening it from the Start menu sometimes did nothing
+  until Beryl was ended in Task Manager. Closing Beryl's window left it running in the
+  background whenever the hidden window agents use for screenshots was open, and every new launch
+  went to that windowless copy. Closing the window now quits Beryl.
+
+### Memory
+
+- After 30 seconds in the background, or when minimised, Beryl hands back most of the memory its
+  window holds; it returns to normal as soon as you switch back. On a test copy this took Beryl
+  from 275 MB to 39 MB. Agents keep working while it is in the background.
+- The hidden screenshot window closes 20 seconds after its last use, instead of 90.
+
+### Agents
+
+- Any app connects with `beryl mcp`. Nothing needs setting up in Beryl first; Beryl names the app
+  from its own connection. `--client <name>` still works, and apps set up in Connect AI keep their
+  own key.
+- Agents get a design brief with their first call: the bar to meet (as good as Linear's website
+  or Apple Notes: simple purpose, architecture, design and implementation, with no taglines or
+  helper text), and how to choose a direction, type, colour and layout.
+- Before its first design, an agent must read the core skills and ask Beryl for a kit for its
+  task. The kit holds the skills for the kind of work (a website, a desktop app, a mobile app, a
+  dashboard), the font pairings that fit, a style, palette and type from the design database, and
+  matching backgrounds, materials and patterns. An agent that tries to design first is told
+  exactly what to read.
+- The frame check finds buttons whose label is off-centre, and buttons stretched far wider than
+  their label.
+
+### Settings
+
+- Settings > Library > Core skills: the skills every agent reads before it designs. Impeccable,
+  Taste and UI UX Pro Max to start with; remove any, or add any bundled skill or one from your
+  library. A skill you uninstall is skipped, never blocking an agent.
+
+### Documentation
+
+- The README, the setup guide, the agent skill and `llms.txt` describe connecting with
+  `beryl mcp` and the core skills.
+
 ## 0.2.1 (2026-12-14)
 
 Beryl opens every time, agents find it and stay connected, and their work lands where you can
