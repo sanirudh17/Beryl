@@ -81,7 +81,7 @@ pub fn run(argv: &[String]) -> i32 {
         return 0;
     }
     if matches!(a.cmd.as_str(), "--version" | "-V") {
-        println!("beryl {}", env!("CARGO_PKG_VERSION"));
+        println!("beryl {}", env!("BERYL_VERSION"));
         return 0;
     }
     let json_out = a.flag("json");
@@ -530,7 +530,7 @@ mod app {
             let token = saved.get(crate::mcp::CLI_CLIENT).cloned().ok_or("this Beryl has no key for the command line yet: update and restart it")?;
             let agent = ureq::Agent::config_builder().http_status_as_error(false).build().new_agent();
             let mut c = Client { url, token, session: None, agent, next: 1 };
-            c.rpc("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "beryl-cli", "version": env!("CARGO_PKG_VERSION") } }))?;
+            c.rpc("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "beryl-cli", "version": env!("BERYL_VERSION") } }))?;
             c.notify("notifications/initialized")?;
             Ok(c)
         }

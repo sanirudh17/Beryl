@@ -1107,7 +1107,7 @@ async fn initialize<E: Fn(AgentTurnEvent)>(rpc: &mut Rpc<'_, '_, E>) -> Result<V
             json!({
                 "protocolVersion": 1,
                 "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
-                "clientInfo": { "name": "beryl", "version": env!("CARGO_PKG_VERSION") }
+                "clientInfo": { "name": "beryl", "version": env!("BERYL_VERSION") }
             }),
             false,
         )

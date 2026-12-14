@@ -303,7 +303,7 @@ async fn probe_acp(agent_id: &str, exe: &str, args: &[&str]) -> AgentModels {
             "method": "initialize",
             "params": {
                 "protocolVersion": 1,
-                "clientInfo": { "name": "beryl", "version": env!("CARGO_PKG_VERSION") },
+                "clientInfo": { "name": "beryl", "version": env!("BERYL_VERSION") },
                 "clientCapabilities": {}
             }
         });
@@ -402,7 +402,7 @@ async fn probe_codex(agent_id: &str, exe: &str) -> AgentModels {
             "id": 1,
             "method": "initialize",
             "params": {
-                "clientInfo": { "name": "beryl", "title": "Beryl", "version": env!("CARGO_PKG_VERSION") },
+                "clientInfo": { "name": "beryl", "title": "Beryl", "version": env!("BERYL_VERSION") },
                 "capabilities": { "experimentalApi": true }
             }
         });

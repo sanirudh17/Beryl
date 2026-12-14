@@ -509,7 +509,7 @@ struct Server {
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("beryl", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("beryl", env!("BERYL_VERSION")))
             .with_instructions(guide::instructions(&skills::core(&self.app)))
     }
 
