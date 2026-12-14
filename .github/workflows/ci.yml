@@ -1,12 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# Every push: only the essentials (D-217). The slow checks run before a release
+# (release-checks.yml).
 name: CI
 on:
   push:
+    paths-ignore: ['docs/**', '**/*.md', 'llms.txt']
   pull_request:
+    paths-ignore: ['docs/**', '**/*.md', 'llms.txt']
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  checks:
-    runs-on: windows-latest
+  web:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -14,10 +22,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@1.96.0
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
       # No API keys anywhere in src/ or src-tauri/ (BUILD §1).
       - run: pnpm check:keys
@@ -25,19 +29,16 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-      - name: Engine speed budgets (BUILD §7)
-        run: cargo test --release -p beryl-core --test budgets
       # The bindings test regenerates src/bindings.ts; it must already be committed.
       - run: git diff --exit-code -- src/bindings.ts
-      # The cargo-deny action runs in a Linux container, which a Windows runner cannot start:
-      # install the tool itself and run it.
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny@0.22.3
-      - run: cargo deny --manifest-path src-tauri/Cargo.toml check
-      - run: pnpm exec playwright install chromium
-      - run: pnpm e2e
-      - name: Verify MCP eval harness and Figma fidelity corpus
-        run: node --check evals/run.mjs && node --check evals/tasks.mjs && node --check evals/figma/run.mjs && node evals/figma/run.mjs --check && node -e "import('./evals/tasks.mjs').then(m => { if (!Array.isArray(m.TASKS) || m.TASKS.length < 30) process.exit(1); console.log('Eval tasks verified:', m.TASKS.length) })"

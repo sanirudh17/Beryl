@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The slow checks (D-217): before a release (a v* tag) or by hand from the Actions tab.
+name: Release checks
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  release-checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      - name: Engine speed budgets (BUILD §7)
+        run: cargo test --release -p beryl-core --test budgets
+      # The cargo-deny action runs in a Linux container, which a Windows runner cannot start:
+      # install the tool itself and run it.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+      - run: cargo deny --manifest-path src-tauri/Cargo.toml check
+      - run: pnpm exec playwright install chromium
+      - run: pnpm e2e
+      - name: Verify MCP eval harness and Figma fidelity corpus
+        run: node --check evals/run.mjs && node --check evals/tasks.mjs && node --check evals/figma/run.mjs && node evals/figma/run.mjs --check && node -e "import('./evals/tasks.mjs').then(m => { if (!Array.isArray(m.TASKS) || m.TASKS.length < 30) process.exit(1); console.log('Eval tasks verified:', m.TASKS.length) })"
