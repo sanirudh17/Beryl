@@ -47,6 +47,13 @@ pub fn run(args: &[String]) -> i32 {
 const START_WAIT: Duration = Duration::from_secs(30);
 
 /// The server's address from the discovery file, when the file is there and names this computer.
+/// The bridge token Beryl wrote beside its URL at start (D-212): any agent can connect with it.
+fn read_bridge_token(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(discovery_file(dir)).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v["bridge"].as_str().filter(|t| !t.is_empty()).map(str::to_owned)
+}
+
 fn read_url(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(discovery_file(dir)).ok()?;
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -109,12 +116,13 @@ struct Reply {
     body: String,
 }
 
-fn post(agent: &ureq::Agent, url: &str, token: &str, session: Option<&str>, line: &str) -> Result<Reply, String> {
+fn post(agent: &ureq::Agent, url: &str, token: &str, name: &str, session: Option<&str>, line: &str) -> Result<Reply, String> {
     let mut req = agent
         .post(url)
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream")
-        .header("authorization", &format!("Bearer {token}"));
+        .header("authorization", &format!("Bearer {token}"))
+        .header(crate::mcp::CLIENT_HEADER, name);
     if let Some(s) = session {
         req = req.header("mcp-session-id", s);
     }
@@ -137,6 +145,12 @@ fn is_initialize(line: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| v["method"] == "initialize")
 }
 
+/// The name an agent gives in its handshake (`clientInfo.name`), e.g. "claude-code".
+fn handshake_name(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    v["params"]["clientInfo"]["name"].as_str().filter(|n| !n.trim().is_empty()).map(str::to_owned)
+}
+
 fn bridge(args: &[String]) -> Result<(), String> {
     // `--config-dir` names the folder of a Beryl started with its own data folder (BERYL_DATA_DIR).
     let dir = match arg(args, "--config-dir") {
@@ -150,15 +164,22 @@ fn bridge(args: &[String]) -> Result<(), String> {
     {
         return Err("the server must be on this computer".into());
     }
+    // No setup needed (D-212): a client set up in Connect AI uses its own token; any other agent
+    // uses the bridge token Beryl publishes at start, named by --client or by its handshake.
     let client = arg(args, "--client");
+    let mut name = client.clone().unwrap_or_default();
     let token_for = |dir: &Path| -> Result<String, String> {
         if let Some(t) = arg(args, "--token") {
             return Ok(t);
         }
-        let client = client.clone().ok_or("pass --client <name> (as set up in Connect AI) or --token")?;
-        let text = std::fs::read_to_string(dir.join("mcp-clients.json")).unwrap_or_default();
-        let saved: HashMap<String, String> = serde_json::from_str(&text).unwrap_or_default();
-        saved.get(&client).cloned().ok_or_else(|| format!("no token for {client}: connect it in Beryl's Settings › Connect AI first"))
+        if let Some(c) = &client {
+            let text = std::fs::read_to_string(dir.join("mcp-clients.json")).unwrap_or_default();
+            let saved: HashMap<String, String> = serde_json::from_str(&text).unwrap_or_default();
+            if let Some(t) = saved.get(c) {
+                return Ok(t.clone());
+            }
+        }
+        read_bridge_token(dir).ok_or_else(|| "Beryl is running but did not publish a connection key: update Beryl".to_owned())
     };
 
     let agent = ureq::Agent::config_builder().http_status_as_error(false).build().new_agent();
@@ -176,6 +197,11 @@ fn bridge(args: &[String]) -> Result<(), String> {
         if is_initialize(&line) {
             handshake.clear();
             session = None;
+            if client.is_none()
+                && let Some(n) = handshake_name(&line)
+            {
+                name = n;
+            }
         }
         let mut reply = None;
         let mut problem = String::new();
@@ -199,15 +225,15 @@ fn bridge(args: &[String]) -> Result<(), String> {
             if attempt > 0 || (url.is_none() && !handshake.is_empty()) {
                 session = None;
                 for h in &handshake {
-                    if let Ok(r) = post(&agent, &u, &token, session.as_deref(), h) {
+                    if let Ok(r) = post(&agent, &u, &token, &name, session.as_deref(), h) {
                         session = r.session.or(session);
                     }
                 }
             }
             url = Some(u.clone());
-            match post(&agent, &u, &token, session.as_deref(), &line) {
+            match post(&agent, &u, &token, &name, session.as_deref(), &line) {
                 Ok(r) if r.status == 401 => {
-                    problem = "Beryl refused the token: reconnect this client in Beryl's Settings › Connect AI".into();
+                    problem = "Beryl refused the connection key; restart Beryl, or reconnect this client in Settings › Connect AI".into();
                     break;
                 }
                 // 404/400: a session from before Beryl restarted. Reconnect and replay once.

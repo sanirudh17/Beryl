@@ -38,6 +38,20 @@ This user's library (installed by them, ready now; pick_skills and search_icons 
 {lib}")
 }
 
+/// Sent with an agent session's first tool call, once (D-212): the design basics and the user's
+/// library arrive whether or not the agent reads its instructions or calls canvas_guide, so the
+/// first frame is already designed, not generic.
+pub fn first_brief() -> String {
+    let lib = super::skills::library_brief();
+    let lib = if lib.is_empty() { String::new() } else { format!("\n\n# This user's library (installed by them; use it)\n{lib}") };
+    format!(
+        "BERYL DESIGN BRIEF: sent once, with your first call. Read it before your first frame.\n\
+Next: pick_skills(\"<what you are designing>\") names the skills for this task (the user's installed ones first); read what it returns with canvas_guide(topic). \
+list_fonts lists every font you can use. Work: one create_frame(html) per screen (its reply has the screenshot and problems), fixes with apply_ops(look: true), iterations side by side on one page.\n\n\
+{DIRECTION}\n\n{TYPE}\n\n{COLOR}\n\n{LAYOUT}{lib}"
+    )
+}
+
 /// The platform design skills (MIT) under `guides/platforms`.
 macro_rules! platforms_licence {
     () => {

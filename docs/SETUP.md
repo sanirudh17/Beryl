@@ -129,9 +129,11 @@ Agents new to Beryl can read [`llms.txt`](../llms.txt) and the
 
 ## 6. Manual MCP setup
 
-Use this when you want to edit the settings yourself. First press **Connect** (or **Allow**) in
-**Settings › Connect AI** once, so Beryl issues the app's key; the row then shows the exact
-command and settings entry with a copy button. The forms below assume the default install
+Use this when you want to edit the settings yourself. Any app can connect with no setup in
+Beryl: the command is `beryl mcp` (the installer puts `beryl` on your PATH), and Beryl names the
+app from its MCP handshake. `--client <id>` is optional: it names the app yourself, and uses the
+app's own key when you connected it in **Settings › Connect AI** (which then shows the exact
+command and settings entry with a copy button). The forms below assume the default install
 folder.
 
 **Claude Code** (PowerShell):
@@ -162,11 +164,15 @@ command = 'C:\Users\<you>\AppData\Local\Beryl\beryl.exe'
 args = ["mcp", "--client", "codex"]
 ```
 
-**Any other MCP client** that runs stdio servers: the command is `beryl.exe` with the arguments
-`mcp --client <id>`, where `<id>` is the name Beryl issued the key under (shown in Connect AI).
+**Any other MCP client** that runs stdio servers (Gemini CLI, Pi, Cursor, Zed…): the command is
+`beryl` with the argument `mcp`. Nothing to set up in Beryl first.
 
-The installer also puts a `beryl` command on your PATH, so in any terminal `beryl mcp --client
-<id>` (and the commands in the next section) work without the install folder.
+```json
+{ "mcpServers": { "beryl": { "command": "beryl", "args": ["mcp"] } } }
+```
+
+On its first call each agent session also gets Beryl's design brief (direction, fonts, colour,
+layout and your installed library), so it designs well without being told where things are.
 
 ## 7. The command line
 

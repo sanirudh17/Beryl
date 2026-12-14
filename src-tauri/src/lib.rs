@@ -164,6 +164,39 @@ fn show_if_never_ready(window: WebviewWindow) {
     });
 }
 
+/// Bumped on every focus change of the main window; a pending "away" check that sees it moved
+/// does nothing.
+static FOCUS_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// While Beryl is away (unfocused for 30 s, or minimised) its WebView holds as little memory as
+/// it can; focus brings it back to normal at once (D-212).
+fn memory_when_away(app: &AppHandle, focused: bool) {
+    use std::sync::atomic::Ordering;
+    let generation = FOCUS_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(w) = app.get_webview_window("main") else { return };
+    #[cfg(windows)]
+    {
+        if focused {
+            render::platform::set_memory_low(&w, false);
+            return;
+        }
+        std::thread::spawn(move || {
+            for _ in 0..30 {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                if FOCUS_GEN.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                if w.is_minimized().unwrap_or(false) {
+                    break;
+                }
+            }
+            if FOCUS_GEN.load(Ordering::SeqCst) == generation {
+                render::platform::set_memory_low(&w, true);
+            }
+        });
+    }
+}
+
 /// Brings the main window to the front: restored if minimised, shown if hidden, focused.
 pub(crate) fn bring_forward(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -626,11 +659,19 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running Beryl")
-        .run(|_, e| {
-            // Dev servers Beryl started end with it (D-169).
-            if let tauri::RunEvent::Exit = e {
-                devserver::stop_all();
+        .run(|app, e| match e {
+            // Closing the main window quits Beryl. Its hidden helper windows (agent screenshots,
+            // page pulls, PDF export) used to keep the process running with no window, and the
+            // Start menu then handed every launch to that invisible copy (D-212).
+            tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "main" => {
+                app.exit(0);
             }
+            tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(focused), .. } if label == "main" => {
+                memory_when_away(app, focused);
+            }
+            // Dev servers Beryl started end with it (D-169).
+            tauri::RunEvent::Exit => devserver::stop_all(),
+            _ => {}
         });
 }
 

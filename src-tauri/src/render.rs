@@ -17,9 +17,10 @@ const MAX_SIDE: f64 = 8192.0;
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Bumped by every render; the idle closer checks it did not move.
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// With no render for this long the window closes: its renderer process and its last surface
-/// (up to 8192 px a side) are freed. The next render opens it again in about a second.
-const IDLE_CLOSE: Duration = Duration::from_secs(90);
+/// With no render for this long the window closes: its renderer process (about 90 MB) and its
+/// last surface (up to 8192 px a side) are freed. An agent's next screenshot opens it again in
+/// about a second (D-212; was 90 s).
+const IDLE_CLOSE: Duration = Duration::from_secs(20);
 
 fn close_when_idle(app: &AppHandle) {
     use std::sync::atomic::Ordering;
@@ -182,6 +183,24 @@ pub(crate) mod platform {
     use windows062::Win32::Foundation::RECT;
     use windows062::Win32::System::Com::{IStream, STATFLAG_NONAME, STREAM_SEEK_SET};
     use windows062::Win32::UI::Shell::SHCreateMemStream;
+
+    /// Asks WebView2 to hold as little memory as it can (`low`), or to work normally: low drops
+    /// caches and GPU tiles while nobody is looking (D-212).
+    pub fn set_memory_low(w: &tauri::WebviewWindow, low: bool) {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        let _ = w.with_webview(move |pw| {
+            let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+            unsafe {
+                if let Ok(core) = pw.controller().CoreWebView2()
+                    && let Ok(c19) = core.cast::<ICoreWebView2_19>()
+                {
+                    let _ = c19.SetMemoryUsageTargetLevel(level);
+                }
+            }
+        });
+    }
 
     /// Sizes the hidden surface: CSS size × scale in device pixels, at a fixed rasterization
     /// scale, so the result never depends on the monitor.

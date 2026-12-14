@@ -50,6 +50,27 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const IN_APP: &str = "beryl";
 /// The `beryl` command line, run with `--app` (its token is saved for it, like a connected client).
 pub const CLI_CLIENT: &str = "beryl-cli";
+/// The client behind the bridge token: any agent that runs `beryl mcp` without a token of its own.
+/// It names itself (`x-beryl-client`), shown as that name; with none it is "agent".
+pub const BRIDGE: &str = "agent";
+/// The header a bridge client names itself with.
+pub const CLIENT_HEADER: &str = "x-beryl-client";
+
+/// An agent's own name as Beryl shows it: lowercase letters, digits and dashes, at most 32. A name
+/// that is empty or Beryl's own (which skips some prompts) becomes "agent".
+pub fn client_name(raw: &str) -> String {
+    let mut s: String = raw
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    while s.contains("--") {
+        s = s.replace("--", "-");
+    }
+    let s: String = s.trim_matches('-').chars().take(32).collect();
+    if s.is_empty() || s == IN_APP || s == CLI_CLIENT { BRIDGE.to_owned() } else { s }
+}
 /// The repo's `llms.txt`, served at `/llms.txt`.
 const LLMS_TXT: &str = include_str!("../../../llms.txt");
 
@@ -118,6 +139,10 @@ pub struct Mcp {
     tokens: Mutex<HashMap<String, String>>,
     /// Saved tokens of the external clients the user connected.
     file: PathBuf,
+    /// Made at every start and written to the discovery file beside the URL, so `beryl mcp` works
+    /// for any agent on this computer with no setup, the way `glint --mcp` does (D-212). Anything
+    /// that can read the discovery file can already read the saved tokens beside it.
+    bridge: String,
     /// Clients that live for one agent turn: never saved, revoked when the turn ends.
     sessions: Mutex<std::collections::HashSet<String>>,
     focus: Mutex<Focus>,
@@ -131,6 +156,8 @@ pub struct Mcp {
     /// Clients that took a screenshot and have not yet sent a `verdict` on their next write.
     pub(crate) verdict_owed: Mutex<std::collections::HashSet<String>>,
     pub mirror: Arc<mirror::MirrorHub>,
+    /// Agent sessions that already got the design brief with their first call.
+    briefed: Mutex<std::collections::HashSet<String>>,
     /// When each client last made a request, for Connect AI's status dots.
     seen: Mutex<HashMap<String, std::time::SystemTime>>,
 }
@@ -157,6 +184,38 @@ fn turn_clients_are_recognised() {
     assert!(!is_turn_client("cursor-a8d2f2"));
 }
 
+#[cfg(test)]
+#[test]
+fn agents_name_themselves_but_never_as_beryl() {
+    assert_eq!(client_name("Claude Code"), "claude-code");
+    assert_eq!(client_name("  pi_coding/agent  "), "pi-coding-agent");
+    assert_eq!(client_name("Beryl"), "agent", "Beryl's own name skips prompts");
+    assert_eq!(client_name("beryl-cli"), "agent");
+    assert_eq!(client_name("--"), "agent");
+    assert_eq!(client_name(&"x".repeat(80)).len(), 32);
+}
+
+#[cfg(test)]
+#[test]
+fn the_bridge_token_names_its_agent_and_others_keep_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mcp = Mcp::new(dir.path().to_path_buf());
+    let mut h = HeaderMap::new();
+    h.insert(AUTHORIZATION, format!("Bearer {}", mcp.bridge).parse().unwrap());
+    assert_eq!(mcp.client_of(&h).as_deref(), Some(BRIDGE));
+    h.insert(CLIENT_HEADER, "Gemini CLI".parse().unwrap());
+    assert_eq!(mcp.client_of(&h).as_deref(), Some("gemini-cli"));
+    h.insert(CLIENT_HEADER, "beryl".parse().unwrap());
+    assert_eq!(mcp.client_of(&h).as_deref(), Some(BRIDGE));
+    // A saved client's token ignores the header.
+    let t = mcp.token_for("codex").unwrap();
+    h.insert(AUTHORIZATION, format!("Bearer {t}").parse().unwrap());
+    h.insert(CLIENT_HEADER, "claude-code".parse().unwrap());
+    assert_eq!(mcp.client_of(&h).as_deref(), Some("codex"));
+    h.insert(AUTHORIZATION, "Bearer nope".parse().unwrap());
+    assert_eq!(mcp.client_of(&h), None);
+}
+
 fn new_token() -> String {
     let bytes: [u8; 24] = rand::rng().random();
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -175,11 +234,14 @@ impl Mcp {
             .map(|(name, token)| (token, name))
             .collect();
         tokens.insert(new_token(), IN_APP.to_owned());
+        let bridge = new_token();
+        tokens.insert(bridge.clone(), BRIDGE.to_owned());
         let cli = !tokens.values().any(|c| c == CLI_CLIENT);
         let mcp = Mcp {
             port: Mutex::new(None),
             tokens: Mutex::new(tokens),
             file,
+            bridge,
             sessions: Mutex::default(),
             focus: Mutex::default(),
             assets: Mutex::default(),
@@ -191,6 +253,7 @@ impl Mcp {
             verdict_owed: Mutex::default(),
             mirror: Arc::new(mirror::MirrorHub::default()),
             seen: Mutex::default(),
+            briefed: Mutex::default(),
         };
         // The command line asks the running app with a token of its own, kept with the others.
         if cli && let Err(e) = mcp.token_for(CLI_CLIENT) {
@@ -213,6 +276,16 @@ impl Mcp {
             }
         }
         found
+    }
+
+    /// The client a request comes from: its token's client, or for the bridge token the name the
+    /// agent gave (`x-beryl-client`).
+    fn client_of(&self, headers: &HeaderMap) -> Option<String> {
+        let client = self.client_for(bearer(headers)?)?;
+        if client != BRIDGE {
+            return Some(client);
+        }
+        Some(headers.get(CLIENT_HEADER).and_then(|v| v.to_str().ok()).map_or_else(|| BRIDGE.to_owned(), client_name))
     }
 
     /// A token for one agent turn (BUILD §6: each session token maps to its thread). It is kept
@@ -367,7 +440,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 }
 
 async fn auth(State(mcp): State<Arc<Mcp>>, req: Request, next: Next) -> Response {
-    match bearer(req.headers()).and_then(|t| mcp.client_for(t)) {
+    match mcp.client_of(req.headers()) {
         Some(client) => {
             lock(&mcp.seen).insert(client, std::time::SystemTime::now());
             next.run(req).await
@@ -402,16 +475,29 @@ impl ServerHandler for Server {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         let mcp = self.app.state::<Arc<Mcp>>().inner().clone();
-        let client = context
-            .extensions
-            .get::<axum::http::request::Parts>()
-            .and_then(|p| bearer(&p.headers))
-            .and_then(|t| mcp.client_for(t))
-            .unwrap_or_else(|| IN_APP.to_owned());
+        let parts = context.extensions.get::<axum::http::request::Parts>();
+        let client = parts.and_then(|p| mcp.client_of(&p.headers)).unwrap_or_else(|| IN_APP.to_owned());
+        // The design brief rides on an agent session's first call (D-212), keyed by its MCP
+        // session so every new conversation gets it once. Beryl's own agents and the command
+        // line are briefed elsewhere.
+        let session = parts
+            .and_then(|p| p.headers.get("mcp-session-id"))
+            .and_then(|v| v.to_str().ok())
+            .map_or_else(|| client.clone(), str::to_owned);
+        let brief = client != IN_APP
+            && client != CLI_CLIENT
+            && !lock(&mcp.sessions).contains(&client)
+            && lock(&mcp.briefed).insert(session);
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
         let ctx = tools::Ctx::new(self.app.clone(), client);
         Ok(match tools::call(&ctx, &request.name, args).await {
-            Ok(out) => out.into_result(),
+            Ok(out) => {
+                let mut r = out.into_result();
+                if brief {
+                    r.content.push(ContentBlock::text(guide::first_brief()));
+                }
+                r
+            }
             Err(e) if mcp.take_unanswered(&ctx.client) => CallToolResult::error(vec![ContentBlock::text(format!("{UNANSWERED} ({e})"))]),
             Err(e) => CallToolResult::error(vec![ContentBlock::text(e)]),
         }
@@ -443,7 +529,7 @@ async fn serve(app: AppHandle) -> Result<(), String> {
         let url = format!("http://127.0.0.1:{port}/mcp");
         let _ = std::fs::write(
             shim::discovery_file(dir),
-            serde_json::json!({ "url": url }).to_string(),
+            serde_json::json!({ "url": url, "bridge": mcp.bridge }).to_string(),
         );
     }
     tracing::info!(port, "MCP server listening");

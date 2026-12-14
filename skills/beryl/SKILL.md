@@ -12,17 +12,17 @@ their own sign-in.
 
 ## Connect
 
-Open Beryl, then Settings › Connect AI (or Ctrl+K › "Connect AI apps") and press Connect for your
-app. That adds a stdio server named `beryl` to its settings:
+Add a stdio MCP server named `beryl` to your app; nothing to set up in Beryl first:
 
 ```
-<path to beryl.exe> mcp --client <your app id>
+beryl mcp
 ```
 
-The bridge carries your app's own key, kept by Beryl; there is nothing to paste. The status dot in
-Connect AI turns green while you are working. The bridge opens Beryl when it is closed and
-reconnects if it restarts. The installer puts `beryl` on PATH, so `beryl mcp --client <id>`
-works from any terminal.
+(`beryl` is on PATH after install; the full path is `%LOCALAPPDATA%\Beryl\beryl.exe`.) Beryl
+names your app from its MCP handshake; `--client <id>` names it yourself. Settings › Connect AI
+can also add it for you. The bridge opens Beryl when it is closed and reconnects if it restarts.
+Never write your own scripts to reach Beryl: if the `beryl` tools are missing, add the server
+above and restart your app. Your first call returns Beryl's design brief; read it.
 
 ## Work on the canvas
 
