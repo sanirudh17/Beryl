@@ -23,6 +23,9 @@ use crate::documents::Workspace;
 pub struct Ctx {
     pub app: AppHandle,
     pub client: String,
+    /// The agent session (its MCP session id, else the client): what it has read is kept per
+    /// session.
+    pub session: String,
     /// Layers this call wrote, for the presence cursor and the activity feed.
     touched: std::sync::Mutex<Touched>,
 }
@@ -597,7 +600,12 @@ pub(super) fn list(a: &Value, k: &str) -> Vec<String> {
 
 impl Ctx {
     pub fn new(app: AppHandle, client: String) -> Ctx {
-        Ctx { app, client, touched: Default::default() }
+        Ctx { app, session: client.clone(), client, touched: Default::default() }
+    }
+
+    pub fn in_session(mut self, session: String) -> Ctx {
+        self.session = session;
+        self
     }
 
     fn touch(&self, r: &OpsResult) {
@@ -721,6 +729,25 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
         "name": args.get("name").or(args.get("title")),
     });
     let has_verdict = opt(args, "verdict").is_some_and(|v| !v.trim().is_empty());
+    // Skills before design (D-213): an agent's first design write in a session waits until it has
+    // read the core skills, so nothing is designed from habit. Beryl's own panel and the command
+    // line are not agents designing.
+    let mcp = ctx.app.state::<Arc<super::Mcp>>().inner().clone();
+    if tool == "canvas_guide"
+        && let Some(t) = opt(args, "topic")
+    {
+        mcp.note_read(&ctx.session, &t);
+    }
+    if DESIGN_WRITES.contains(&tool.as_str()) && ctx.client != super::IN_APP && ctx.client != super::CLI_CLIENT {
+        let missing = mcp.missing_core(&ctx.session);
+        if !missing.is_empty() {
+            let calls: Vec<String> = missing.iter().map(|m| format!("canvas_guide(\"{m}\")")).collect();
+            return Err(format!(
+                "Not yet: read the core design skills first, once per session: {}. Then pick_skills(\"<what you are designing>\") names the skills for its surface (web, desktop, mobile); read those too, choose the direction, fonts and palette, then write.",
+                calls.join(", ")
+            ));
+        }
+    }
     // Enforce local room permission for canvas-mutating agent tools (BUILD §9: agents inherit
     // their owner's access level in a room).
     // Every write except the ones that only move this machine's view (D-155, D-156).
@@ -820,6 +847,9 @@ fn apply_verdict_gate(
 }
 
 /// Tools too general to place a cursor or fill the feed.
+/// The writes that design: the first one in a session waits for the core skills (D-213).
+const DESIGN_WRITES: &[&str] = &["create_frame", "write_html", "stream_html", "apply_ops"];
+
 const QUIET: &[&str] = &["search_assets", "find_tools", "call_tool", "canvas_guide", "pick_skills", "list_projects", "list_pages", "get_selection", "set_status", "get_guidelines", "get_brief", "get_design_system", "list_design_kits", "get_design_pattern", "list_backgrounds", "search_icons", "search_logos", "search_images", "list_versions", "list_tasks"];
 
 /// Tells the views where an agent is working (`agent-activity`), and refreshes claims and the board.
@@ -1029,7 +1059,19 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             // A library copy of a skill Beryl already bundles (adapted to the canvas) is named on
             // the bundled pick instead of listed twice.
             let squash = |s: &str| s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>();
-            for (s, why) in skills::pick(&task, limit) {
+            // The kit first (D-213): the core three and the surface's skills, then what the task's
+            // words match.
+            let mut seen: Vec<&str> = Vec::new();
+            let all: Vec<_> = skills::kit(&task)
+                .into_iter()
+                .chain(skills::pick(&task, limit))
+                .filter(|(s, _)| {
+                    let new = !seen.contains(&s.topic);
+                    seen.push(s.topic);
+                    new
+                })
+                .collect();
+            for (s, why) in all {
                 // "baseline-ui" in the library is the bundled "ibelick/baseline-ui".
                 let leaf = s.topic.rsplit('/').next().unwrap_or(s.topic);
                 let twin = picks.iter().position(|p| p["library"] == true && [squash(s.topic), squash(leaf)].contains(&squash(p["name"].as_str().unwrap_or(""))));
@@ -1039,7 +1081,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 };
                 picks.push(json!({"topic": s.topic, "name": s.name, "why": why}));
             }
-            Ok(Out::Json(json!({"skills": picks, "next": "Read each with canvas_guide(topic) before the first write."})))
+            Ok(Out::Json(json!({"skills": picks, "next": "Read each with canvas_guide(topic) before the first write; the core three (impeccable, taste, ui-ux-pro-max) are required before any design write."})))
         }
 
         "list_projects" => {

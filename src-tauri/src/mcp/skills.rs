@@ -151,6 +151,59 @@ pub fn pick(task: &str, limit: usize) -> Vec<(&'static Skill, String)> {
     out
 }
 
+/// Read before any design, every time (D-213): the agent's first design write waits for them.
+pub const CORE: [&str; 3] = ["impeccable", "taste", "ui-ux-pro-max"];
+
+/// The skills every design task uses: the core three, then the ones for its surface (a website,
+/// a web app, a desktop app, a mobile app). The surface comes from the task's words; with none
+/// named, the web set.
+pub fn kit(task: &str) -> Vec<(&'static Skill, String)> {
+    let t = task.to_lowercase();
+    let any = |ws: &[&str]| ws.iter().any(|w| has_phrase(&t, w));
+    let mut out: Vec<(&'static Skill, String)> = CORE.iter().map(|c| (by_topic(c), "core: every design".to_owned())).collect();
+    let mut add = |topic: &str, why: &str| {
+        if !out.iter().any(|(s, _)| s.topic == topic) {
+            out.push((by_topic(topic), why.to_owned()));
+        }
+    };
+    let mac = any(&["mac", "macos", "mac app"]);
+    let win = any(&["windows", "win11", "windows app"]);
+    let ios = any(&["ios", "iphone", "ipad"]);
+    let android = any(&["android"]);
+    let desktop = mac || win || any(&["desktop", "desktop app", "electron", "tauri"]);
+    let mobile = ios || android || any(&["mobile", "phone", "mobile app", "app store"]);
+    let dashboard = any(&["dashboard", "admin", "analytics", "console"]);
+    if desktop {
+        if mac || !win {
+            add("macos", "desktop app");
+        }
+        if win || !mac {
+            add("windows", "desktop app");
+        }
+    }
+    if mobile {
+        if ios || !android {
+            add("ios", "mobile app");
+        }
+        if android || !ios {
+            add("android", "mobile app");
+        }
+    }
+    if dashboard {
+        add("dashboards", "dashboard");
+    }
+    if !desktop && !mobile {
+        let site = any(&["website", "site", "landing", "landing page", "homepage", "marketing", "portfolio", "pricing page"]);
+        if site {
+            add("website", "website");
+            add("frontend-design", "website");
+        }
+        add("web-interface", "web");
+        add("web", "web");
+    }
+    out
+}
+
 /// The "Skills" index the first `canvas_guide()` of a thread ends with: one line per skill.
 pub fn index() -> String {
     let mut s = String::from(
@@ -337,6 +390,22 @@ mod tests {
         for (_, why) in pick("make the modal animation feel better", 3) {
             assert!(!why.contains(", make") && !why.contains(", the"), "{why}");
         }
+    }
+
+    #[test]
+    fn every_kit_starts_with_the_core_and_adds_its_surface() {
+        let topics = |t: &str| kit(t).into_iter().map(|(s, _)| s.topic).collect::<Vec<_>>();
+        for t in ["a landing page for a coffee brand", "a windows desktop app settings screen", "an iphone onboarding flow", "make it nicer"] {
+            assert_eq!(topics(t)[..3], CORE, "{t}");
+        }
+        assert!(topics("a landing page for a coffee brand").contains(&"website"));
+        assert_eq!(topics("a windows desktop app settings screen")[3..], ["windows"]);
+        let desktop = topics("a desktop app for notes");
+        assert!(desktop.contains(&"windows") && desktop.contains(&"macos"));
+        assert_eq!(topics("an iphone onboarding flow")[3..], ["ios"]);
+        let mobile = topics("a mobile banking app");
+        assert!(mobile.contains(&"ios") && mobile.contains(&"android"));
+        assert!(topics("an analytics dashboard").contains(&"dashboards"));
     }
 
     #[test]

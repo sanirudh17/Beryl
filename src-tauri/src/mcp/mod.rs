@@ -156,6 +156,8 @@ pub struct Mcp {
     /// Clients that took a screenshot and have not yet sent a `verdict` on their next write.
     pub(crate) verdict_owed: Mutex<std::collections::HashSet<String>>,
     pub mirror: Arc<mirror::MirrorHub>,
+    /// Skill topics each agent session has read (`canvas_guide`), by their first part.
+    read: Mutex<HashMap<String, std::collections::HashSet<String>>>,
     /// Agent sessions that already got the design brief with their first call.
     briefed: Mutex<std::collections::HashSet<String>>,
     /// When each client last made a request, for Connect AI's status dots.
@@ -254,6 +256,7 @@ impl Mcp {
             mirror: Arc::new(mirror::MirrorHub::default()),
             seen: Mutex::default(),
             briefed: Mutex::default(),
+            read: Mutex::default(),
         };
         // The command line asks the running app with a token of its own, kept with the others.
         if cli && let Err(e) = mcp.token_for(CLI_CLIENT) {
@@ -286,6 +289,20 @@ impl Mcp {
             return Some(client);
         }
         Some(headers.get(CLIENT_HEADER).and_then(|v| v.to_str().ok()).map_or_else(|| BRIDGE.to_owned(), client_name))
+    }
+
+    /// Notes a skill topic a session read ("impeccable/polish" counts as "impeccable").
+    pub fn note_read(&self, session: &str, topic: &str) {
+        let root = topic.trim().to_ascii_lowercase();
+        let root = root.split('/').next().unwrap_or_default().to_owned();
+        lock(&self.read).entry(session.to_owned()).or_default().insert(root);
+    }
+
+    /// The core skills a session has not read yet.
+    pub fn missing_core(&self, session: &str) -> Vec<&'static str> {
+        let read = lock(&self.read);
+        let have = read.get(session);
+        skills::CORE.iter().copied().filter(|c| !have.is_some_and(|h| h.contains(*c))).collect()
     }
 
     /// A token for one agent turn (BUILD §6: each session token maps to its thread). It is kept
@@ -487,9 +504,9 @@ impl ServerHandler for Server {
         let brief = client != IN_APP
             && client != CLI_CLIENT
             && !lock(&mcp.sessions).contains(&client)
-            && lock(&mcp.briefed).insert(session);
+            && lock(&mcp.briefed).insert(session.clone());
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
-        let ctx = tools::Ctx::new(self.app.clone(), client);
+        let ctx = tools::Ctx::new(self.app.clone(), client).in_session(session);
         Ok(match tools::call(&ctx, &request.name, args).await {
             Ok(out) => {
                 let mut r = out.into_result();

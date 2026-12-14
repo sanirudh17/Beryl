@@ -26,9 +26,12 @@ above and restart your app. Your first call returns Beryl's design brief; read i
 
 ## Work on the canvas
 
-1. Call `canvas_guide` once per thread (it ends with the index of design skills), then
-   `pick_skills("<what you are about to design>")` and read the 2-4 topics it returns, then
-   `canvas_guide("direction")` before designing anything new. Topics: workflow, direction, layout, type, color, components, motion, mobile, review,
+1. The bar: as good as Linear's website or Apple Notes. Simple purpose, architecture, design and
+   implementation; no taglines, helper text or secondary labels (fix the layout instead).
+   Read the core skills first, every session: `canvas_guide("impeccable")`, `canvas_guide("taste")`,
+   `canvas_guide("ui-ux-pro-max")`; Beryl refuses design writes until they are read. Then
+   `pick_skills("<what you are about to design>")` adds the surface's skills (web, desktop,
+   mobile) and the user's own; read them, then `canvas_guide("direction")` before designing anything new. Topics: workflow, direction, layout, type, color, components, motion, mobile, review,
    polish, craft, materials, glass-frost, hig, dashboards, assets, logo, app, repo, website,
    web-interface, web, android, ios, macos, windows. Any logo, wordmark, monogram, app icon or
    favicon: `canvas_guide("logo")` (the bundled Logo Design skill) first, every time. A website:

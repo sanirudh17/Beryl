@@ -293,6 +293,24 @@ for (const el of [frame, ...els]) {
     if (gap > 120 && gap > r.height * 0.25) { problems.push({ kind: 'empty-band', id: idOf(el) || idOf(frame), detail: `${Math.round(gap)} px of empty space between children (justify-content: ${cs.justifyContent}); group the content or give it a fixed gap` }); break; }
   }
 }
+// Buttons: the label sits in the middle, and the button is not stretched far past it (D-213).
+const opaque = (c) => { const p = parse(c); return p && p.a > 0.05; };
+for (const el of els) {
+  const cs = win.getComputedStyle(el);
+  const looks = el.tagName === 'BUTTON' || el.getAttribute('role') === 'button' || (el.tagName === 'A' && (opaque(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0));
+  if (!looks) continue;
+  const label = (el.textContent || '').trim();
+  if (!label || label.length > 40 || el.querySelector('img,svg,input,select,textarea')) continue;
+  const range = d.createRange(); range.selectNodeContents(el);
+  const t = range.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (!t.width || !r.width || r.height > 120) continue;
+  const dy = (t.top + t.height / 2) - (r.top + r.height / 2);
+  const dx = (t.left + t.width / 2) - (r.left + r.width / 2);
+  if (Math.abs(dy) > Math.max(3, r.height * 0.12)) problems.push({ kind: 'button-off-centre', id: idOf(el), detail: `"${label.slice(0, 24)}" sits ${Math.round(Math.abs(dy))} px ${dy > 0 ? 'low' : 'high'} in its ${Math.round(r.height)} px button: display: inline-flex; align-items: center; equal block padding; line-height 1` });
+  else if (Math.abs(dx) > Math.max(6, r.width * 0.12) && cs.textAlign !== 'left' && cs.textAlign !== 'start') problems.push({ kind: 'button-off-centre', id: idOf(el), detail: `"${label.slice(0, 24)}" is ${Math.round(Math.abs(dx))} px off the middle of its button: justify-content: center; equal inline padding` });
+  const parent = el.parentElement ? el.parentElement.getBoundingClientRect() : r;
+  if (r.width > Math.max(t.width * 3, t.width + 200) && r.width < parent.width * 0.9) problems.push({ kind: 'button-stretched', id: idOf(el), detail: `a ${Math.round(r.width)} px button for a ${Math.round(t.width)} px label: size it to the label (padding 12–24 px each side), or make it the full width of its column on purpose` });
+}
 const top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} ×${v}`);
 return { size: `${Math.round(fr.width)}×${Math.round(fr.height)}`, layers: els.length, problems: problems.slice(0, 60), design: { fonts: top(fonts, 6), textStyles: top(sizes, 10), textColors: top(colors, 8), fills: top(fills, 8), radii: top(radii, 6) } };
 "#;
