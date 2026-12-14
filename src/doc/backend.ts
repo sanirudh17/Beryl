@@ -7,7 +7,7 @@
  */
 
 import { Channel } from '@tauri-apps/api/core'
-import { type BackupInfo, commands, type LibraryItem_Serialize } from '../bindings'
+import { type BackupInfo, commands, type DesignSkill, type LibraryItem_Serialize } from '../bindings'
 import { inTauri, useSettings } from '../state/settings'
 import { previewBackend } from './preview'
 import type { Box, DocPatch, NodeData, Op, OpsResult, PageInfo } from './types'
@@ -109,6 +109,8 @@ export interface DocBackend {
   redo(project: string, page: string): Promise<boolean>
   /** The app-wide design library (D-200). */
   library(): Promise<LibraryItem_Serialize[]>
+  /** Every skill an agent can read, bundled and from the library (the core ones are chosen from these). */
+  designSkills(): Promise<DesignSkill[]>
   removeLibraryItem(id: string): Promise<unknown>
   updateLibraryItem(id: string): Promise<unknown>
 }
@@ -195,6 +197,7 @@ const tauriBackend: DocBackend = {
   undo: (project, page) => commands.docUndo(project, page),
   redo: (project, page) => commands.docRedo(project, page),
   library: () => commands.libraryList(),
+  designSkills: () => commands.designSkills(),
   removeLibraryItem: (id) => commands.libraryRemove(id),
   updateLibraryItem: (id) => commands.libraryUpdate(id),
 }

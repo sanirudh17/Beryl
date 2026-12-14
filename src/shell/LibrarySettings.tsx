@@ -5,9 +5,10 @@
  * and whether installs ask first.
  */
 
+import * as Menu from '@radix-ui/react-dropdown-menu'
 import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { LibraryItem_Serialize as Item, LibraryKind } from '../bindings'
+import type { DesignSkill, LibraryItem_Serialize as Item, LibraryKind } from '../bindings'
 import { loadInEditor, useLibraryFonts } from '../canvas/fonts'
 import { backend } from '../doc/backend'
 import { useDoc } from '../doc/store'
@@ -70,6 +71,7 @@ export function LibrarySettings() {
         use them.
       </p>
       <PasteBox />
+      <CoreSkills />
       <Section title="Installing">
         <div className="px-3.5 py-1.5">
           <SwitchRow
@@ -106,6 +108,60 @@ export function LibrarySettings() {
         <p className="mt-3 px-1 text-[11.5px] leading-4 text-ink-3">No {missing.map((m) => m.empty).join(', ')} yet.</p>
       )}
     </div>
+  )
+}
+
+/** The skills every agent reads before its first design (D-214): the user's to change as better
+ *  ones come along, bundled or from the library. */
+function CoreSkills() {
+  const { settings, update } = useSettings()
+  const [all, setAll] = useState<DesignSkill[]>([])
+  useEffect(() => {
+    void backend.designSkills().then(setAll, () => setAll([]))
+  }, [])
+  const core = settings.coreSkills
+  const name = (topic: string) => all.find((s) => s.topic === topic)?.name ?? topic
+  const set = (list: string[]) => update((s) => ({ ...s, coreSkills: list }))
+  const addable = all.filter((s) => !core.includes(s.topic))
+  const add = (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <IconButton icon={I.plus} label="Add a core skill" className="size-6" disabled={addable.length === 0} />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content
+          align="end"
+          sideOffset={6}
+          className="pop glass-pop z-50 max-h-[320px] w-max min-w-56 overflow-y-auto p-1.5"
+        >
+          {addable.map((s) => (
+            <Menu.Item key={s.topic} className="menu-row" onSelect={() => set([...core, s.topic])}>
+              <I.skill size={14} className="text-ink-3" />
+              <span className="flex-1">{s.name}</span>
+            </Menu.Item>
+          ))}
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  )
+  return (
+    <Section title="Core skills" action={add}>
+      {core.length === 0 && <div className="px-3.5 py-2.5 text-[12.5px] text-ink-3">None</div>}
+      {core.map((topic) => (
+        <div key={topic} className="flex items-center gap-2.5 px-3.5 py-1.5">
+          <span aria-hidden className="lib-glyph grid size-7 shrink-0 place-items-center rounded-[8px] text-ink-2">
+            <I.skill size={14} />
+          </span>
+          <span className="flex-1 truncate text-[12.5px] leading-[18px] font-medium text-ink">{name(topic)}</span>
+          <IconButton
+            icon={I.close}
+            label={`Remove ${name(topic)}`}
+            className="size-6"
+            onClick={() => set(core.filter((t) => t !== topic))}
+          />
+        </div>
+      ))}
+    </Section>
   )
 }
 

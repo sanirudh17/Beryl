@@ -202,6 +202,14 @@ pub(crate) fn bring_forward(app: &tauri::AppHandle) {
     }
 }
 
+/// Every skill an agent can read, bundled and from the library, for choosing the core ones
+/// (Settings › Library, D-214).
+#[tauri::command]
+#[specta::specta]
+fn design_skills() -> Vec<mcp::skills::DesignSkill> {
+    mcp::skills::all_skills()
+}
+
 /// Project-scoped open-licence fonts stored under `<project>/assets/fonts/`.
 #[tauri::command]
 #[specta::specta]
@@ -540,6 +548,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             mcp::mcp_answer,
             mcp::render_set_assets,
             project_fonts,
+            design_skills,
             project_asset_data,
             design_kits_list,
             design_patterns_list,

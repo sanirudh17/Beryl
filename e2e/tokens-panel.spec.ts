@@ -16,6 +16,8 @@ async function seed(page: Page, query = '') {
     async ({ system, store }) => {
       const { designApi, changeDesign } = await import(/* @vite-ignore */ system)
       const { useDoc } = await import(/* @vite-ignore */ store)
+      // The preview project opens just after the home tree shows; under load, wait for it.
+      for (let i = 0; i < 200 && !useDoc.getState().project; i++) await new Promise((r) => setTimeout(r, 25))
       const p = useDoc.getState().project?.id as string
       const roles = ['accent', 'accent-ink', 'ground', 'ink', 'ink-soft', 'line']
       const sets: [string, string, string[]][] = [

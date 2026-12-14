@@ -727,6 +727,21 @@ export const previewBackend: DocBackend = {
   async library() {
     return [...previewLibrary()]
   },
+  async designSkills() {
+    const bundled: [string, string][] = [
+      ['impeccable', 'Impeccable'],
+      ['taste', 'Taste'],
+      ['ui-ux-pro-max', 'UI UX Pro Max'],
+      ['frontend-design', 'Frontend design'],
+      ['website', 'Website'],
+    ]
+    return [
+      ...bundled.map(([topic, name]) => ({ topic, name, library: false })),
+      ...previewLibrary()
+        .filter((i) => i.kind === 'skill')
+        .map((i) => ({ topic: `lib/${i.name}`, name: i.name, library: true })),
+    ]
+  },
   async removeLibraryItem(id) {
     const list = previewLibrary()
     const i = list.findIndex((x) => x.id === id)

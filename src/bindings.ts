@@ -310,6 +310,11 @@ export const commands = {
 	renderSetAssets: (baseCss: string, fonts: FontRef[], options?: InvokeOptions) => __TAURI_INVOKE<void>("render_set_assets", { baseCss, fonts }, options),
 	/**  Project-scoped open-licence fonts stored under `<project>/assets/fonts/`. */
 	projectFonts: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<ProjectFont[]>("project_fonts", { project }, options),
+	/**
+	 *  Every skill an agent can read, bundled and from the library, for choosing the core ones
+	 *  (Settings › Library, D-214).
+	 */
+	designSkills: (options?: InvokeOptions) => __TAURI_INVOKE<DesignSkill[]>("design_skills", undefined, options),
 	/**  Resolves a `beryl-asset:` filename in `<project>/assets/` to a data URL for sandboxed frames. */
 	projectAssetData: (project: string, filename: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("project_asset_data", { project, filename }, options),
 	designKitsList: (options?: InvokeOptions) => __TAURI_INVOKE<DesignKit[]>("design_kits_list", undefined, options),
@@ -1046,6 +1051,13 @@ export type DesignPatternPayload = {
 	defaultWidth: number | null,
 	defaultHeight: number | null,
 	html: string,
+};
+
+/**  A skill an agent can read: bundled, or installed in the library. */
+export type DesignSkill = {
+	topic: string,
+	name: string,
+	library: boolean,
 };
 
 export type DesignSystem = DesignSystem_Serialize | DesignSystem_Deserialize;
@@ -2462,6 +2474,11 @@ export type Settings_Deserialize = {
 	libraryWithoutAsking?: boolean,
 	/**  Automatic backups when a project opens; never unless chosen (D-204). */
 	autoBackup?: AutoBackup,
+	/**
+	 *  The skills every agent reads before its first design write (D-214): bundled topics or
+	 *  library ones (`lib/<name>`). The user's to change as better skills come along.
+	 */
+	coreSkills?: string[],
 };
 
 export type Settings_Serialize = {
@@ -2501,6 +2518,11 @@ export type Settings_Serialize = {
 	libraryWithoutAsking: boolean,
 	/**  Automatic backups when a project opens; never unless chosen (D-204). */
 	autoBackup: AutoBackup,
+	/**
+	 *  The skills every agent reads before its first design write (D-214): bundled topics or
+	 *  library ones (`lib/<name>`). The user's to change as better skills come along.
+	 */
+	coreSkills: string[],
 };
 
 export type SourceKind = "image" | "url" | "video" | "frame";

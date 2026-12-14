@@ -151,19 +151,50 @@ pub fn pick(task: &str, limit: usize) -> Vec<(&'static Skill, String)> {
     out
 }
 
-/// Read before any design, every time (D-213): the agent's first design write waits for them.
-pub const CORE: [&str; 3] = ["impeccable", "taste", "ui-ux-pro-max"];
+/// The core skills a new Beryl starts with (D-213); the user changes them in Settings › Library
+/// (D-214).
+pub const DEFAULT_CORE: [&str; 3] = ["impeccable", "taste", "ui-ux-pro-max"];
 
-/// The skills every design task uses: the core three, then the ones for its surface (a website,
-/// a web app, a desktop app, a mobile app). The surface comes from the task's words; with none
-/// named, the web set.
-pub fn kit(task: &str) -> Vec<(&'static Skill, String)> {
+/// A skill an agent can read: bundled, or installed in the library.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct DesignSkill {
+    pub topic: String,
+    pub name: String,
+    pub library: bool,
+}
+
+/// Every skill there is, bundled first, for choosing the core ones.
+pub fn all_skills() -> Vec<DesignSkill> {
+    SKILLS
+        .iter()
+        .filter(|s| !s.topic.starts_with("lib/"))
+        .map(|s| DesignSkill { topic: s.topic.to_owned(), name: s.name.to_owned(), library: false })
+        .chain(library_skills().into_iter().map(|s| DesignSkill { topic: s.topic, name: s.name, library: true }))
+        .collect()
+}
+
+/// The core skills now: the user's list, kept to skills that exist (one uninstalled from the
+/// library never blocks an agent).
+pub fn core(app: &tauri::AppHandle) -> Vec<String> {
+    use tauri::Manager;
+    let list = app
+        .try_state::<std::sync::Arc<crate::AppState>>()
+        .map(|s| s.settings.lock().unwrap_or_else(|e| e.into_inner()).core_skills.clone())
+        .unwrap_or_else(|| DEFAULT_CORE.iter().map(|s| (*s).to_owned()).collect());
+    let lib: Vec<String> = library_skills().into_iter().map(|s| s.topic).collect();
+    list.into_iter().filter(|t| crate::mcp::guide::has_topic(t) || lib.contains(t)).collect()
+}
+
+/// The skills a design task uses: the core ones, then the ones for its surface (a website, a web
+/// app, a desktop app, a mobile app), as `(topic, why)`. The surface comes from the task's words;
+/// with none named, the web set.
+pub fn kit(task: &str, core: &[String]) -> Vec<(String, String)> {
     let t = task.to_lowercase();
     let any = |ws: &[&str]| ws.iter().any(|w| has_phrase(&t, w));
-    let mut out: Vec<(&'static Skill, String)> = CORE.iter().map(|c| (by_topic(c), "core: every design".to_owned())).collect();
+    let mut out: Vec<(String, String)> = core.iter().map(|c| (c.clone(), "core: every design".to_owned())).collect();
     let mut add = |topic: &str, why: &str| {
-        if !out.iter().any(|(s, _)| s.topic == topic) {
-            out.push((by_topic(topic), why.to_owned()));
+        if !out.iter().any(|(s, _)| s == topic) {
+            out.push((topic.to_owned(), why.to_owned()));
         }
     };
     let mac = any(&["mac", "macos", "mac app"]);
@@ -394,18 +425,23 @@ mod tests {
 
     #[test]
     fn every_kit_starts_with_the_core_and_adds_its_surface() {
-        let topics = |t: &str| kit(t).into_iter().map(|(s, _)| s.topic).collect::<Vec<_>>();
+        let core: Vec<String> = DEFAULT_CORE.iter().map(|s| (*s).to_owned()).collect();
+        let topics = |t: &str| kit(t, &core).into_iter().map(|(s, _)| s).collect::<Vec<String>>();
+        let has = |v: &[String], t: &str| v.iter().any(|x| x == t);
         for t in ["a landing page for a coffee brand", "a windows desktop app settings screen", "an iphone onboarding flow", "make it nicer"] {
-            assert_eq!(topics(t)[..3], CORE, "{t}");
+            assert_eq!(topics(t)[..3], DEFAULT_CORE, "{t}");
         }
-        assert!(topics("a landing page for a coffee brand").contains(&"website"));
+        // A user's own core list leads instead, library skills included.
+        let mine = vec!["lib/house-style".to_owned(), "impeccable".to_owned()];
+        assert_eq!(kit("a landing page", &mine)[..2].iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["lib/house-style", "impeccable"]);
+        assert!(has(&topics("a landing page for a coffee brand"), "website"));
         assert_eq!(topics("a windows desktop app settings screen")[3..], ["windows"]);
         let desktop = topics("a desktop app for notes");
-        assert!(desktop.contains(&"windows") && desktop.contains(&"macos"));
+        assert!(has(&desktop, "windows") && has(&desktop, "macos"));
         assert_eq!(topics("an iphone onboarding flow")[3..], ["ios"]);
         let mobile = topics("a mobile banking app");
-        assert!(mobile.contains(&"ios") && mobile.contains(&"android"));
-        assert!(topics("an analytics dashboard").contains(&"dashboards"));
+        assert!(has(&mobile, "ios") && has(&mobile, "android"));
+        assert!(has(&topics("an analytics dashboard"), "dashboards"));
     }
 
     #[test]

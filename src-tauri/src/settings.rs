@@ -241,6 +241,9 @@ pub struct Settings {
     pub library_without_asking: bool,
     /// Automatic backups when a project opens; never unless chosen (D-204).
     pub auto_backup: AutoBackup,
+    /// The skills every agent reads before its first design write (D-214): bundled topics or
+    /// library ones (`lib/<name>`). The user's to change as better skills come along.
+    pub core_skills: Vec<String>,
 }
 
 impl Default for Settings {
@@ -261,6 +264,7 @@ impl Default for Settings {
             scroll_zooms: true,
             library_without_asking: false,
             auto_backup: AutoBackup::Never,
+            core_skills: crate::mcp::skills::DEFAULT_CORE.iter().map(|s| (*s).to_owned()).collect(),
         }
     }
 }

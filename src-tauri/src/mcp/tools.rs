@@ -739,7 +739,7 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
         mcp.note_read(&ctx.session, &t);
     }
     if DESIGN_WRITES.contains(&tool.as_str()) && ctx.client != super::IN_APP && ctx.client != super::CLI_CLIENT {
-        let missing = mcp.missing_core(&ctx.session);
+        let missing = mcp.missing_core(&ctx.session, &skills::core(&ctx.app));
         if !missing.is_empty() {
             let calls: Vec<String> = missing.iter().map(|m| format!("canvas_guide(\"{m}\")")).collect();
             return Err(format!(
@@ -1059,29 +1059,36 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             // A library copy of a skill Beryl already bundles (adapted to the canvas) is named on
             // the bundled pick instead of listed twice.
             let squash = |s: &str| s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect::<String>();
-            // The kit first (D-213): the core three and the surface's skills, then what the task's
-            // words match.
-            let mut seen: Vec<&str> = Vec::new();
-            let all: Vec<_> = skills::kit(&task)
+            // The kit first (D-213): the core skills (the user's list, D-214) and the surface's,
+            // then what the task's words match.
+            let core = skills::core(&ctx.app);
+            let names: std::collections::HashMap<String, String> = skills::all_skills().into_iter().map(|k| (k.topic, k.name)).collect();
+            let mut seen: Vec<String> = picks.iter().filter_map(|p| p["topic"].as_str().map(str::to_owned)).collect();
+            let all: Vec<(String, String)> = skills::kit(&task, &core)
                 .into_iter()
-                .chain(skills::pick(&task, limit))
-                .filter(|(s, _)| {
-                    let new = !seen.contains(&s.topic);
-                    seen.push(s.topic);
-                    new
-                })
+                .chain(skills::pick(&task, limit).into_iter().map(|(s, why)| (s.topic.to_owned(), why)))
                 .collect();
-            for (s, why) in all {
+            for (topic, why) in all {
+                if seen.contains(&topic) {
+                    continue;
+                }
+                seen.push(topic.clone());
                 // "baseline-ui" in the library is the bundled "ibelick/baseline-ui".
-                let leaf = s.topic.rsplit('/').next().unwrap_or(s.topic);
-                let twin = picks.iter().position(|p| p["library"] == true && [squash(s.topic), squash(leaf)].contains(&squash(p["name"].as_str().unwrap_or(""))));
+                let leaf = topic.rsplit('/').next().unwrap_or(&topic).to_owned();
+                let twin = picks.iter().position(|p| p["library"] == true && [squash(&topic), squash(&leaf)].contains(&squash(p["name"].as_str().unwrap_or(""))));
                 let why = match twin.map(|i| picks.remove(i)) {
                     Some(lib) => format!("{why} (your library copy: {})", lib["topic"].as_str().unwrap_or("")),
-                    None => why.to_string(),
+                    None => why,
                 };
-                picks.push(json!({"topic": s.topic, "name": s.name, "why": why}));
+                let name = names.get(&topic).cloned().unwrap_or_else(|| topic.clone());
+                picks.push(json!({"topic": topic, "name": name, "why": why, "library": topic.starts_with("lib/")}));
             }
-            Ok(Out::Json(json!({"skills": picks, "next": "Read each with canvas_guide(topic) before the first write; the core three (impeccable, taste, ui-ux-pro-max) are required before any design write."})))
+            let next = if core.is_empty() {
+                "Read each with canvas_guide(topic) before the first write.".to_owned()
+            } else {
+                format!("Read each with canvas_guide(topic) before the first write; the core skills ({}) are required before any design write.", core.join(", "))
+            };
+            Ok(Out::Json(json!({"skills": picks, "next": next})))
         }
 
         "list_projects" => {

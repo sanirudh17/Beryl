@@ -28,8 +28,9 @@ above and restart your app. Your first call returns Beryl's design brief; read i
 
 1. The bar: as good as Linear's website or Apple Notes. Simple purpose, architecture, design and
    implementation; no taglines, helper text or secondary labels (fix the layout instead).
-   Read the core skills first, every session: `canvas_guide("impeccable")`, `canvas_guide("taste")`,
-   `canvas_guide("ui-ux-pro-max")`; Beryl refuses design writes until they are read. Then
+   Read the core skills first, every session: Beryl's instructions name them (by default
+   `impeccable`, `taste` and `ui-ux-pro-max`; the user changes the list in Settings › Library), and
+   design writes are refused until they are read. Then
    `pick_skills("<what you are about to design>")` adds the surface's skills (web, desktop,
    mobile) and the user's own; read them, then `canvas_guide("direction")` before designing anything new. Topics: workflow, direction, layout, type, color, components, motion, mobile, review,
    polish, craft, materials, glass-frost, hig, dashboards, assets, logo, app, repo, website,

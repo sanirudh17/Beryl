@@ -153,3 +153,15 @@ for (const [theme, material] of [
     await page.screenshot({ path: `docs/screens/${STEP}/library-list-${theme}-${material}.png` })
   })
 }
+
+test('core skills: the three by default, one removed, another added (D-214)', async ({ page }) => {
+  const d = await openLibrary(page, '', [])
+  const core = d.locator('section').filter({ has: page.getByRole('heading', { name: 'Core skills' }) })
+  for (const n of ['Impeccable', 'Taste', 'UI UX Pro Max'])
+    await expect(core.getByText(n, { exact: true })).toBeVisible()
+  await core.getByRole('button', { name: 'Remove Taste' }).click()
+  await expect(core.getByText('Taste', { exact: true })).toHaveCount(0)
+  await core.getByRole('button', { name: 'Add a core skill' }).click()
+  await page.getByRole('menuitem', { name: 'Frontend design' }).click()
+  await expect(core.getByText('Frontend design', { exact: true })).toBeVisible()
+})

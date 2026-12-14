@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   onboarded: true,
   scrollZooms: true,
   libraryWithoutAsking: false,
+  coreSkills: ['impeccable', 'taste', 'ui-ux-pro-max'],
   autoBackup: 'never',
   panels: {
     leftWidth: 248,

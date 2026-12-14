@@ -39,6 +39,7 @@ const base: Settings = {
   onboarded: true,
   scrollZooms: true,
   libraryWithoutAsking: false,
+  coreSkills: [],
   autoBackup: 'never',
   panels: {
     leftWidth: 248,

@@ -1068,3 +1068,9 @@ A field report from an agent (Gemini in Antigravity) making a release poster thr
 - **`pick_skills` returns the kit first:** the core three, then the surface's skills from the task's words (a website: `website`, `frontend-design`, `web-interface`, `web`; a desktop app: `windows` and/or `macos`; a mobile app: `ios` and/or `android`; a dashboard: `dashboards`), then what the words match.
 - **Buttons are checked.** `inspect_frame` (and every `look`) flags `button-off-centre` (the label more than 12% of the height off the middle, or off-centre sideways when the text is not left-aligned) and `button-stretched` (a button-height element, 64 px or less, over 3× its label and 200 px wider, not filling its column).
 - **What Beryl offers is named up front** (kits, patterns, icons, logos, photos, backgrounds, materials, components, motions, tastes, the library), with the tool that lists each.
+
+## D-214 — The core skills are the user's list (2026-12-14)
+
+- The skills every agent reads before its first design write are a setting (`coreSkills`), not code: Impeccable, Taste and UI UX Pro Max by default, changed in Settings › Library › Core skills (remove a row; + adds any bundled or library skill). Better skills come along; the list follows without a release.
+- The gate, `pick_skills` (the kit leads with the list), the instructions an agent gets on connecting and the first-call brief all read it. A skill on the list that no longer exists (uninstalled from the library) is skipped, so it never blocks an agent; an empty list gates nothing.
+- Reading a bundled skill's page counts for the skill (`impeccable/polish` → `impeccable`); a library skill counts by its own topic (`lib/<name>`).

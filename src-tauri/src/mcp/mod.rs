@@ -218,6 +218,21 @@ fn the_bridge_token_names_its_agent_and_others_keep_theirs() {
     assert_eq!(mcp.client_of(&h), None);
 }
 
+#[cfg(test)]
+#[test]
+fn the_gate_follows_the_users_core_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mcp = Mcp::new(dir.path().to_path_buf());
+    let core = vec!["impeccable".to_owned(), "lib/house-style".to_owned()];
+    assert_eq!(mcp.missing_core("s1", &core), core);
+    mcp.note_read("s1", "impeccable/polish");
+    assert_eq!(mcp.missing_core("s1", &core), ["lib/house-style"]);
+    mcp.note_read("s1", "lib/house-style");
+    assert!(mcp.missing_core("s1", &core).is_empty());
+    assert_eq!(mcp.missing_core("s2", &core).len(), 2, "each session reads for itself");
+    assert!(mcp.missing_core("s3", &[]).is_empty(), "an empty list gates nothing");
+}
+
 fn new_token() -> String {
     let bytes: [u8; 24] = rand::rng().random();
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -291,18 +306,25 @@ impl Mcp {
         Some(headers.get(CLIENT_HEADER).and_then(|v| v.to_str().ok()).map_or_else(|| BRIDGE.to_owned(), client_name))
     }
 
-    /// Notes a skill topic a session read ("impeccable/polish" counts as "impeccable").
+    /// Notes a skill topic a session read: the topic itself, and for a bundled skill's page its
+    /// skill too ("impeccable/polish" counts as "impeccable"; a library topic `lib/x` stays whole).
     pub fn note_read(&self, session: &str, topic: &str) {
-        let root = topic.trim().to_ascii_lowercase();
-        let root = root.split('/').next().unwrap_or_default().to_owned();
-        lock(&self.read).entry(session.to_owned()).or_default().insert(root);
+        let topic = topic.trim().to_ascii_lowercase();
+        let mut read = lock(&self.read);
+        let set = read.entry(session.to_owned()).or_default();
+        if !topic.starts_with("lib/")
+            && let Some((root, _)) = topic.split_once('/')
+        {
+            set.insert(root.to_owned());
+        }
+        set.insert(topic);
     }
 
-    /// The core skills a session has not read yet.
-    pub fn missing_core(&self, session: &str) -> Vec<&'static str> {
+    /// The core skills (`core`, the user's list) a session has not read yet.
+    pub fn missing_core(&self, session: &str, core: &[String]) -> Vec<String> {
         let read = lock(&self.read);
         let have = read.get(session);
-        skills::CORE.iter().copied().filter(|c| !have.is_some_and(|h| h.contains(*c))).collect()
+        core.iter().filter(|c| !have.is_some_and(|h| h.contains(&c.to_ascii_lowercase()))).cloned().collect()
     }
 
     /// A token for one agent turn (BUILD §6: each session token maps to its thread). It is kept
@@ -475,7 +497,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("beryl", env!("CARGO_PKG_VERSION")))
-            .with_instructions(guide::instructions())
+            .with_instructions(guide::instructions(&skills::core(&self.app)))
     }
 
     async fn list_tools(
@@ -511,7 +533,7 @@ impl ServerHandler for Server {
             Ok(out) => {
                 let mut r = out.into_result();
                 if brief {
-                    r.content.push(ContentBlock::text(guide::first_brief()));
+                    r.content.push(ContentBlock::text(guide::first_brief(&skills::core(&self.app))));
                 }
                 r
             }
