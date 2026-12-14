@@ -31,9 +31,12 @@ jobs:
         run: cargo test --release -p beryl-core --test budgets
       # The bindings test regenerates src/bindings.ts; it must already be committed.
       - run: git diff --exit-code -- src/bindings.ts
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # The cargo-deny action runs in a Linux container, which a Windows runner cannot start:
+      # install the tool itself and run it.
+      - uses: taiki-e/install-action@v2
         with:
-          manifest-path: src-tauri/Cargo.toml
+          tool: cargo-deny@0.22.3
+      - run: cargo deny --manifest-path src-tauri/Cargo.toml check
       - run: pnpm exec playwright install chromium
       - run: pnpm e2e
       - name: Verify MCP eval harness and Figma fidelity corpus
