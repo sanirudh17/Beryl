@@ -1091,6 +1091,6 @@ A field report from an agent (Gemini in Antigravity) making a release poster thr
 
 ## D-217 — CI runs the essentials on every push; the slow checks before a release (2026-12-15)
 
-- Every push (`ci.yml`): a web job on Linux (no API keys, SPDX headers, types, lint, unit tests; about a minute) and a Rust job on Windows in parallel (clippy, Rust tests, bindings committed). Pushes that change only docs or Markdown skip CI; a newer push cancels the run of an older one. The Rust build cache is saved after a run succeeds, so later runs skip most of the compile.
+- Every push (`ci.yml`): one Windows job: no API keys, SPDX headers, types, lint, unit tests, then clippy, Rust tests and bindings committed. Pushes that change only docs or Markdown skip CI; a newer push cancels the run of an older one. The Rust build cache is saved after a run succeeds, so later runs skip most of the compile.
 - Before a release (`release-checks.yml`, on a `v*` tag or by hand from the Actions tab): the engine speed budgets (a release build), the dependency licence and advisory check, the browser suite and the eval harness checks.
 - One run took over 20 minutes with everything in one job, compiled cold: clippy 5 min, Rust tests 8, speed budgets 3, then the browser suite.
