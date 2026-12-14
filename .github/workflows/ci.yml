@@ -4,9 +4,9 @@
 name: CI
 on:
   push:
-    paths-ignore: ['docs/**', '**/*.md', 'llms.txt']
+    paths-ignore: ["docs/**", "**/*.md", "llms.txt"]
   pull_request:
-    paths-ignore: ['docs/**', '**/*.md', 'llms.txt']
+    paths-ignore: ["docs/**", "**/*.md", "llms.txt"]
 
 concurrency:
   group: ci-${{ github.ref }}
