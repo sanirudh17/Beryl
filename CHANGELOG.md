@@ -2,6 +2,38 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.2.3 (2026-12-15)
+
+Agents work with Beryl without putting it in front of you, and connections keep working across
+updates.
+
+### Agents
+
+- When Beryl is closed, an agent's connection now opens it in the background, with no window.
+  Opening Beryl from the Start menu shows that same copy; a question for you still brings it
+  forward.
+- Opened in the background, Beryl uses little memory: about 30 MB within a minute.
+- Fixed: `beryl mcp` returned nothing to some MCP clients. The installer used to add a `beryl.cmd`
+  wrapper, and through it the connection was lost. It now adds Beryl's folder to your PATH, so
+  `beryl` is Beryl itself, and removes the wrapper. Apps that were open during the install find
+  it after a restart; the full path, `%LOCALAPPDATA%\Beryl\beryl.exe`, always works.
+
+### Connect AI
+
+- No more disconnecting and connecting again. An app whose settings point at Beryl counts as
+  connected, including apps set up by hand or in another harness, and after a reinstall.
+- At each start Beryl brings its entry in each app's settings up to date, so an update never
+  needs a reconnect.
+
+### Updates
+
+- The repository is public, so Beryl can download its updates without a GitHub sign-in.
+
+### Development
+
+- Continuous integration runs the essential checks on every push, in one Windows job; the slower
+  checks (speed budgets, dependency licences, browser tests, evals) run before a release.
+
 ## 0.2.2 (2026-12-14)
 
 Beryl always opens from the Start menu, any agent connects with no setup, and agents read the
