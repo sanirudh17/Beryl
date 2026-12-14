@@ -134,13 +134,20 @@ fn get_appearance_env(state: tauri::State<'_, Arc<AppState>>) -> AppearanceEnv {
     state.env.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Started with no window: by an agent's bridge (`--background`, D-216), so working for an agent
+/// never puts Beryl in front of the user, or for automated checks (`BERYL_BACKGROUND`). Opening
+/// Beryl from the Start menu shows this same copy.
+pub(crate) fn started_hidden() -> bool {
+    std::env::var_os("BERYL_BACKGROUND").is_some() || std::env::args().any(|a| a == "--background")
+}
+
 /// Shows the main window once the UI has painted, so launch never flashes white.
 /// When `BERYL_BACKGROUND` is set (automated background checks over CDP), the window stays hidden
 /// and never steals focus.
 #[tauri::command]
 #[specta::specta]
 fn ui_ready(window: WebviewWindow) -> Result<(), String> {
-    if std::env::var_os("BERYL_BACKGROUND").is_some() {
+    if started_hidden() {
         return Ok(());
     }
     window.show().map_err(|e| e.to_string())?;
@@ -151,7 +158,7 @@ fn ui_ready(window: WebviewWindow) -> Result<(), String> {
 /// load or signal would leave Beryl running with no window, so after 3 s it shows
 /// whatever it has.
 fn show_if_never_ready(window: WebviewWindow) {
-    if std::env::var_os("BERYL_BACKGROUND").is_some() {
+    if started_hidden() {
         return;
     }
     std::thread::spawn(move || {
@@ -179,7 +186,9 @@ fn memory_when_away(app: AppHandle) {
             if focused {
                 away_since = std::time::Instant::now();
             }
-            let want = !focused && (w.is_minimized().unwrap_or(false) || away_since.elapsed().as_secs() >= 30);
+            // Hidden (opened for an agent) or minimised: low at once; unfocused: after 30 s.
+            let hidden = !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false);
+            let want = !focused && (hidden || away_since.elapsed().as_secs() >= 30);
             if want != low {
                 low = want;
                 render::platform::set_memory_low(&w, low);
@@ -664,6 +673,11 @@ pub fn run() {
             manager.set_limit(state.settings.lock().unwrap_or_else(|e| e.into_inner()).agent_limit);
             app.manage(manager);
             mcp::start(app.handle());
+            // Apps whose settings name Beryl keep working after an update (D-216).
+            {
+                let mcp = app.state::<Arc<mcp::Mcp>>().inner().clone();
+                std::thread::spawn(move || connect::refresh(&mcp));
+            }
             apply_material(app.handle(), &state);
             watch_environment(app.handle().clone(), state);
             Ok(())

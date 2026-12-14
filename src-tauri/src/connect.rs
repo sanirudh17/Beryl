@@ -328,7 +328,9 @@ fn status(mcp: &Mcp, def: &Def, home: Option<&Path>) -> ClientStatus {
     let installed = def.bins.iter().any(|b| on_path(b))
         || path.as_deref().and_then(Path::parent).is_some_and(|d| d.is_dir() && def.method == Method::Config);
     let seen = mcp.last_seen(def.id).and_then(|t| SystemTime::now().duration_since(t).ok());
-    let allowed = mcp.has_token(def.id);
+    // Settings that name Beryl are enough (D-216): the bridge connects with Beryl's own key, so
+    // nothing needs connecting again after an update, a reinstall or a setup made by hand.
+    let allowed = mcp.has_token(def.id) || configured;
     let state = match () {
         _ if allowed && seen.is_some_and(|d| d < LIVE_FOR) => State::Live,
         _ if allowed && (configured || def.method == Method::Manual) => State::Ready,
@@ -367,6 +369,44 @@ fn status(mcp: &Mcp, def: &Def, home: Option<&Path>) -> ClientStatus {
         snippet,
         note,
         install_url: def.install.to_owned(),
+    }
+}
+
+/// Brings every client's Beryl entry up to date (D-216): after an update or a move, an entry that
+/// names an old path or old arguments is rewritten, so no one has to disconnect and connect again.
+/// Only the installed Beryl does this: a dev build or a test copy (its own data folder) would point
+/// the user's apps at itself.
+pub fn refresh(mcp: &Mcp) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let under_target = exe.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target"));
+    if cfg!(debug_assertions) || under_target || std::env::var_os("BERYL_DATA_DIR").is_some() {
+        return;
+    }
+    let Some(home) = home() else { return };
+    for d in CLIENTS.iter().filter(|d| d.method != Method::Manual) {
+        let path = match d.method {
+            Method::Command => home.join(".claude.json"),
+            _ => match config_path(d.id, &home) {
+                Some(p) => p,
+                None => continue,
+            },
+        };
+        if !configured(d.id, &path) {
+            continue;
+        }
+        let (exe, args) = bridge(mcp, d.id);
+        let result = if d.id == "codex" {
+            let want = toml_entry(&exe, &args);
+            if std::fs::read_to_string(&path).is_ok_and(|t| t.contains(&want)) { Ok(()) } else { set_toml(&path, Some(&want)) }
+        } else {
+            let want = entry(d.id, &exe, &args);
+            let have = read_json(&path).ok().flatten().and_then(|v| v.get(table(d.id)).and_then(|t| t.get("beryl")).cloned());
+            if have.as_ref() == Some(&want) { Ok(()) } else { set_json(d.id, &path, Some(want)) }
+        };
+        match result {
+            Ok(()) => {}
+            Err(e) => tracing::warn!(client = d.id, %e, "could not bring Beryl's entry up to date"),
+        }
     }
 }
 
@@ -551,6 +591,21 @@ mod tests {
         let t = std::fs::read_to_string(&p).unwrap();
         assert!(!t.contains("beryl") && t.contains("[mcp_servers.other]"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_that_name_beryl_count_as_connected_without_a_key() {
+        let home = tempfile::tempdir().unwrap();
+        let cfg = tempfile::tempdir().unwrap();
+        let mcp = Mcp::new(cfg.path().to_path_buf());
+        let d = def("cursor").unwrap();
+        assert_eq!(status(&mcp, d, Some(home.path())).state, State::Off);
+        // Set up by hand, or by another harness: no key from Beryl, the entry is there.
+        let p = config_path("cursor", home.path()).unwrap();
+        let args = vec!["mcp".to_owned()];
+        set_json("cursor", &p, Some(entry("cursor", "C:/Beryl/beryl.exe", &args))).unwrap();
+        assert!(!mcp.has_token("cursor"));
+        assert_eq!(status(&mcp, d, Some(home.path())).state, State::Ready);
     }
 
     #[test]

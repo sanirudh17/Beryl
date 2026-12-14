@@ -65,7 +65,7 @@ fn name_string(t: &[u8], want: u16) -> Option<String> {
         }
         let raw = t.get(store + off..store + off + len)?;
         if platform == 3 || platform == 0 {
-            let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
             let s = String::from_utf16_lossy(&units);
             if !s.trim().is_empty() {
                 return Some(s.trim().to_owned());

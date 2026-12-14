@@ -171,6 +171,11 @@ args = ["mcp", "--client", "codex"]
 { "mcpServers": { "beryl": { "command": "beryl", "args": ["mcp"] } } }
 ```
 
+An app that was already open when you installed Beryl finds `beryl` after you restart it (PATH
+changes reach programs started afterwards). The full path,
+`%LOCALAPPDATA%\Beryl\beryl.exe`, always works. When Beryl is closed, an agent's first call
+opens it in the background, with no window; open Beryl from the Start menu to watch.
+
 On its first call each agent session also gets Beryl's design brief (direction, fonts, colour,
 layout and your installed library), so it designs well without being told where things are.
 

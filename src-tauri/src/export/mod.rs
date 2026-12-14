@@ -584,10 +584,8 @@ fn dtcg_dimension(css: &str) -> Option<serde_json::Value> {
     }
     let (num, unit) = if let Some(n) = v.strip_suffix("rem") {
         (n, "rem")
-    } else if let Some(n) = v.strip_suffix("px") {
-        (n, "px")
     } else {
-        return None;
+        (v.strip_suffix("px")?, "px")
     };
     let n: f64 = num.trim().parse().ok()?;
     Some(serde_json::json!({ "value": n, "unit": unit }))

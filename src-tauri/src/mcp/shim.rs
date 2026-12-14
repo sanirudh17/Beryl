@@ -70,10 +70,12 @@ fn listening(url: &str) -> bool {
 }
 
 /// Opens Beryl as its own process, outside the agent's console and job, so it stays open when
-/// the agent's command or terminal ends.
+/// the agent's command or terminal ends, and with no window: the Start menu shows it.
 fn open_beryl() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new(&exe);
+    // Hidden: an agent working never puts Beryl in front of the user (D-216).
+    cmd.arg("--background");
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {

@@ -253,7 +253,7 @@ pub fn import_sketch_bytes(
         .collect();
 
     Ok(ImportReport {
-        id: format!("imp-{}", &ctx.id_prefix),
+        id: format!("imp-{}", ctx.id_prefix),
         project: project.info().id,
         page: page_id.to_owned(),
         source: source.to_owned(),
