@@ -3,7 +3,7 @@
   "name": "io.github.sanirudh17/beryl",
   "title": "Beryl",
   "description": "Design canvas for coding agents: read, write, lint and export real HTML/CSS screens in the Beryl desktop app.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "websiteUrl": "https://github.com/sanirudh17/Beryl",
   "repository": {
     "url": "https://github.com/sanirudh17/Beryl",
@@ -12,9 +12,9 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/sanirudh17/Beryl/releases/download/v0.2.1/beryl.mcpb",
-      "version": "0.2.1",
-      "fileSha256": "bac9b7a02f60c6f856f74cb14081b9e9d80f4fdaec26754bf314c780206356ae",
+      "identifier": "https://github.com/sanirudh17/Beryl/releases/download/v0.2.2/beryl.mcpb",
+      "version": "0.2.2",
+      "fileSha256": "b24981e15b966d8cdd2d4db7c734d25b8ae5951e63cafbb130442ad2ca861001",
       "transport": {
         "type": "stdio"
       },
