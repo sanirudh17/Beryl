@@ -19,7 +19,7 @@ pub const PRINCIPLE: &str = principle!();
 
 pub const INSTRUCTIONS: &str = concat!("Beryl is a design canvas: pages hold frames, frames hold real HTML and CSS. \
 ", principle!(), " \
-{CORE} pick_skills(\"<your task>\") adds the skills for its surface (web, desktop, mobile): read those too. \
+{CORE} Then pick_skills(\"<your task>\") (also required before the first design write): the kit for the task, with its skills (web, desktop, mobile, the user's own), font pairings, palette and type from the design database, backgrounds and materials. Read the skills it names and choose from the kit. \
 Then decide the direction (canvas_guide(\"direction\")): palette, fonts (list_fonts: bundled families and pairings; name one in CSS, never @import), type scale, one signature moment. \
 New, separate work (a poster, a site, an icon set) goes in its own project: new_project first, unless the user named a project; the project in front is the user's own work. \
 Keep every iteration of one piece on one page: new frames land side by side on a close grid (leave out x/y); never a page per draft. \
@@ -66,7 +66,7 @@ pub fn first_brief(core: &[String]) -> String {
     format!(
         "BERYL DESIGN BRIEF: sent once, with your first call. Read it before your first frame.\n\n\
 {PRINCIPLE}\n\n\
-{core} Then pick_skills(\"<what you are designing>\") for the surface's skills and the user's own. \
+{core} Then pick_skills(\"<what you are designing>\") (also required before the first design write): the kit for the task, with its skills, font pairings, palette and type, backgrounds and materials. Choose from it. \
 list_fonts lists every font; search_assets, list_components and list_backgrounds show the kits, components, backgrounds and materials. Work: one create_frame(html) per screen (its reply has the screenshot and problems), fixes with apply_ops(look: true), iterations side by side on one page.\n\n\
 {DIRECTION}\n\n{TYPE}\n\n{COLOR}\n\n{LAYOUT}{lib}"
     )

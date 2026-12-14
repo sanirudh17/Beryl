@@ -156,6 +156,8 @@ pub struct Mcp {
     /// Clients that took a screenshot and have not yet sent a `verdict` on their next write.
     pub(crate) verdict_owed: Mutex<std::collections::HashSet<String>>,
     pub mirror: Arc<mirror::MirrorHub>,
+    /// Agent sessions that called `pick_skills` (and so saw the kit for their task).
+    picked: Mutex<std::collections::HashSet<String>>,
     /// Skill topics each agent session has read (`canvas_guide`), by their first part.
     read: Mutex<HashMap<String, std::collections::HashSet<String>>>,
     /// Agent sessions that already got the design brief with their first call.
@@ -272,6 +274,7 @@ impl Mcp {
             seen: Mutex::default(),
             briefed: Mutex::default(),
             read: Mutex::default(),
+            picked: Mutex::default(),
         };
         // The command line asks the running app with a token of its own, kept with the others.
         if cli && let Err(e) = mcp.token_for(CLI_CLIENT) {
@@ -318,6 +321,16 @@ impl Mcp {
             set.insert(root.to_owned());
         }
         set.insert(topic);
+    }
+
+    /// A session called `pick_skills`.
+    pub fn note_picked(&self, session: &str) {
+        lock(&self.picked).insert(session.to_owned());
+    }
+
+    /// Whether a session has called `pick_skills`.
+    pub fn has_picked(&self, session: &str) -> bool {
+        lock(&self.picked).contains(session)
     }
 
     /// The core skills (`core`, the user's list) a session has not read yet.

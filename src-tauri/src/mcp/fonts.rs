@@ -39,6 +39,24 @@ const PAIRINGS: &[(&str, &str, &str)] = &[
     ("Playful", "Bricolage Grotesque + DM Sans", "consumer apps, playful brands"),
 ];
 
+/// The pairings that fit a task (its words against each pairing's name and use), best first, at
+/// most three; with none that fit, the first two (D-215).
+pub(crate) fn pairings_for(keywords: &str) -> Vec<Value> {
+    let ws: Vec<&str> = keywords.split_whitespace().collect();
+    let mut scored: Vec<(usize, usize)> = PAIRINGS
+        .iter()
+        .enumerate()
+        .map(|(i, (n, _, u))| {
+            let hay = format!("{n} {u}").to_lowercase();
+            (ws.iter().filter(|w| hay.contains(*w)).count(), i)
+        })
+        .filter(|(s, _)| *s > 0)
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let picks: Vec<usize> = if scored.is_empty() { vec![0, 1] } else { scored.into_iter().take(3).map(|(_, i)| i).collect() };
+    picks.into_iter().map(|i| { let (n, p, u) = PAIRINGS[i]; json!({"name": n, "fonts": p, "for": u}) }).collect()
+}
+
 /// The catalogue: bundled, the user's library and the project's own, with pairings and the rules.
 pub(crate) fn catalogue(library: Vec<(String, String, usize)>, project: Vec<(String, String)>) -> Value {
     let bundled: Vec<Value> = BUNDLED
@@ -86,5 +104,13 @@ mod tests {
         assert!(c["use"].as_str().unwrap().contains("Never @import"));
         assert_eq!(c["library"][0]["family"], "League Spartan");
         assert!(c["bundled"].as_array().unwrap().len() >= 18);
+    }
+
+    #[test]
+    fn pairings_fit_the_task() {
+        let names = |k: &str| super::pairings_for(k).into_iter().map(|v| v["name"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
+        assert_eq!(names("dashboard analytics")[0], "Tools and dashboards");
+        assert!(names("release notes poster").contains(&"Editorial launch".to_owned()));
+        assert_eq!(names("zzz").len(), 2, "nothing fits: the first two");
     }
 }

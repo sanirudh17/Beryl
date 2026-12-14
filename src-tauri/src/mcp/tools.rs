@@ -738,12 +738,18 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     {
         mcp.note_read(&ctx.session, &t);
     }
+    if tool == "pick_skills" {
+        mcp.note_picked(&ctx.session);
+    }
+    // ...and has seen the kit for its task (D-215): skills, fonts, palette, backgrounds.
     if DESIGN_WRITES.contains(&tool.as_str()) && ctx.client != super::IN_APP && ctx.client != super::CLI_CLIENT {
-        let missing = mcp.missing_core(&ctx.session, &skills::core(&ctx.app));
-        if !missing.is_empty() {
-            let calls: Vec<String> = missing.iter().map(|m| format!("canvas_guide(\"{m}\")")).collect();
+        let mut calls: Vec<String> = mcp.missing_core(&ctx.session, &skills::core(&ctx.app)).iter().map(|m| format!("canvas_guide(\"{m}\")")).collect();
+        if !mcp.has_picked(&ctx.session) {
+            calls.push("pick_skills(\"<what you are designing>\")".into());
+        }
+        if !calls.is_empty() {
             return Err(format!(
-                "Not yet: read the core design skills first, once per session: {}. Then pick_skills(\"<what you are designing>\") names the skills for its surface (web, desktop, mobile); read those too, choose the direction, fonts and palette, then write.",
+                "Not yet, once per session: {}. The core skills set the bar; pick_skills returns the kit for this task (its skills, font pairings, palette and type from the design database, backgrounds and materials). Read the skills it names, choose the direction from the kit, then write.",
                 calls.join(", ")
             ));
         }
@@ -1088,7 +1094,24 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             } else {
                 format!("Read each with canvas_guide(topic) before the first write; the core skills ({}) are required before any design write.", core.join(", "))
             };
-            Ok(Out::Json(json!({"skills": picks, "next": next})))
+            // The rest of the kit (D-215): what fits this task among the fonts, the design database
+            // (style, palette, type) and the assets (backgrounds, materials, patterns), so the
+            // agent chooses from what Beryl has instead of from habit.
+            let keys = skills::keywords(&task);
+            let library_fonts: Vec<String> = crate::library::fonts::fonts(&crate::library::Library::of(&ctx.app)).into_iter().map(|f| f.family).collect();
+            let assets = if keys.is_empty() {
+                Value::Null
+            } else {
+                asset_hub::search(&keys, &["background".into(), "material".into(), "pattern".into()], 8, &[])
+            };
+            let system = if keys.is_empty() { None } else { super::design_data::search("design-system", &keys, 1).ok() };
+            Ok(Out::Json(json!({
+                "skills": picks,
+                "fonts": {"pairings": super::fonts::pairings_for(&keys), "library": library_fonts, "all": "list_fonts"},
+                "designSystem": system,
+                "assets": assets,
+                "next": format!("{next} Then choose the direction from this kit (palette, fonts, background, signature moment), say what you chose and why, and design."),
+            })))
         }
 
         "list_projects" => {

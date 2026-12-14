@@ -72,6 +72,11 @@ fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// A task's meaningful words (no filler), for searching fonts, palettes and assets with it.
+pub fn keywords(task: &str) -> String {
+    words(&task.to_lowercase()).join(" ")
+}
+
 /// Whether `phrase` appears in `task` on word boundaries (so "ios" does not match "audios").
 fn has_phrase(task: &str, phrase: &str) -> bool {
     let mut from = 0;
