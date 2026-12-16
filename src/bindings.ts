@@ -239,6 +239,15 @@ export const commands = {
 	instanceSwap: (project: string, page: string, root: string, component: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("instance_swap", { project, page, root, component }, options),
 	/**  Saves an instance's overrides as its variant (or, with `state`, as that state). */
 	instanceCapture: (project: string, page: string, root: string, state: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Component_Serialize>("instance_capture", { project, page, root, state }, options),
+	/**  Marks or clears a layer inside a main component as a named slot. */
+	componentSetSlot: (project: string, page: string, layer: string, slot: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SlotInfo[]>("component_set_slot", { project, page, layer, slot }, options),
+	/**  Pushes an instance's overrides straight to its main component so every instance updates. */
+	instancePushOverrides: (project: string, page: string, root: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("instance_push_overrides", { project, page, root }, options),
+	/**  Generates a labeled Variant Matrix frame showcasing every variant and state of a component. */
+	componentVariantMatrix: (project: string, page: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<VariantMatrixResult>("component_variant_matrix", { project, page, id }, options),
+	/**  Previews or writes a component's real TSX/JSX code back to the linked repo. */
+	componentCodeSync: (project: string, id: string, format: string, path: string | null, write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ComponentCodeSync_Serialize>("component_code_sync", { project, id, format, path, write }, options),
+	componentImportFromRepo: (project: string, page: string, name: string, frame: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Component_Serialize>("component_import_from_repo", { project, page, name, frame }, options),
 	/**  Writes the project's `library.json` for other projects. */
 	libraryPublish: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Published>("library_publish", { project }, options),
 	/**  Subscribes to another project's library (its folder or its `library.json`). */
@@ -771,6 +780,10 @@ export type ClientStatus_Deserialize = {
 	 *  bridge command to paste into the client's MCP settings.
 	 */
 	command: string,
+	/**  Exact executable path for clients with separate Command and Args fields (e.g. GOAT, stdio). */
+	commandBin: string,
+	/**  Exact argument list for clients with separate Command and Args fields. */
+	commandArgs: string[],
 	/**  The settings file Beryl writes, for Config clients. */
 	configPath?: string | null,
 	/**  The entry to paste, as it would be written. */
@@ -797,6 +810,10 @@ export type ClientStatus_Serialize = {
 	 *  bridge command to paste into the client's MCP settings.
 	 */
 	command: string,
+	/**  Exact executable path for clients with separate Command and Args fields (e.g. GOAT, stdio). */
+	commandBin: string,
+	/**  Exact argument list for clients with separate Command and Args fields. */
+	commandArgs: string[],
 	/**  The settings file Beryl writes, for Config clients. */
 	configPath: string | null,
 	/**  The entry to paste, as it would be written. */
@@ -907,6 +924,32 @@ export type Comment_Serialize = {
 };
 
 export type Component = Component_Serialize | Component_Deserialize;
+
+export type ComponentCodeSync = ComponentCodeSync_Serialize | ComponentCodeSync_Deserialize;
+
+export type ComponentCodeSync_Deserialize = {
+	code: string,
+	path: string,
+	export: string,
+	diff: string,
+	existsInRepo: boolean,
+	written: boolean,
+	changeId?: number | null,
+	repoLinked: boolean,
+	allowWrite: boolean,
+};
+
+export type ComponentCodeSync_Serialize = {
+	code: string,
+	path: string,
+	export: string,
+	diff: string,
+	existsInRepo: boolean,
+	written: boolean,
+	changeId: number | null,
+	repoLinked: boolean,
+	allowWrite: boolean,
+};
 
 export type Component_Deserialize = {
 	id: string,
@@ -2525,6 +2568,13 @@ export type Settings_Serialize = {
 	coreSkills: string[],
 };
 
+/**  A named slot inside a main component where instances can supply their own content. */
+export type SlotInfo = {
+	id: string,
+	name: string,
+	tag: string,
+};
+
 export type SourceKind = "image" | "url" | "video" | "frame";
 
 /**  Where a client stands, for its row and status dot. */
@@ -2938,6 +2988,11 @@ export type UpdateInfo_Serialize = {
 
 /**  What a combination of variant values changes (`when` lists property = value). */
 export type Variant = Variant_Serialize | Variant_Deserialize;
+
+export type VariantMatrixResult = {
+	frameId: string,
+	instanceIds: string[],
+};
 
 /**  What a combination of variant values changes (`when` lists property = value). */
 export type Variant_Deserialize = {

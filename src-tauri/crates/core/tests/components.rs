@@ -357,3 +357,93 @@ fn a_variant_copied_from_layers_and_its_instances_follow_the_main() {
     let clabel = mirror(&mut p, &page, &copy, &label);
     assert_eq!(text(&mut p, &page, &clabel), "Buy now");
 }
+
+#[test]
+fn agent_native_slots_override_push_variant_matrix_and_real_code() {
+    let Fixture { mut p, page, a, b, main, label, icon, _tmp } = fixture();
+    let c = p.create_component(&page, &main, Some("PlantCard"), USER).unwrap();
+
+    // Mark the container child (`icon`) as a named slot and reject invalid slot names.
+    let err = p.set_component_slot(&page, &icon, Some("bad slot!"), USER).unwrap_err().to_string();
+    assert!(err.contains("slot"), "unexpected error: {err}");
+    let (cid, slots) = p.set_component_slot(&page, &icon, Some("media"), USER).unwrap();
+    assert_eq!(cid, c.id);
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0].name, "media");
+    assert_eq!(slots[0].id, icon);
+
+    // Add a text prop + a variant prop and create two instances.
+    let mut c = p.component(&c.id).unwrap();
+    c.props.push(PropDef {
+        name: "title".into(),
+        kind: PropKind::Text,
+        default: "Monstera".into(),
+        options: vec![],
+        targets: vec![label.clone()],
+    });
+    c.props.push(PropDef {
+        name: "variant".into(),
+        kind: PropKind::Variant,
+        default: "card".into(),
+        options: vec!["card".into(), "tile".into()],
+        targets: vec![],
+    });
+    c.variants.push(Variant {
+        when: vec![("variant".into(), "tile".into())],
+        deltas: vec![Delta {
+            node: main.clone(),
+            styles: vec![("border-radius".into(), "24px".into())],
+            text: None,
+            hidden: None,
+        }],
+    });
+    p.put_component(c.clone(), USER).unwrap();
+
+    let inst1 = p.create_instance(&page, &b, &c.id, None, &[], USER).unwrap();
+    let inst2 = p.create_instance(&page, &b, &c.id, None, &[], USER).unwrap();
+
+    // Override style on inst1 and push overrides to main: inst2 should pick up the pushed style.
+    run(&mut p, &page, &b, vec![Op::SetStyles { id: inst1.clone(), styles: styles(&[("padding", "20px")]) }]);
+    let pushed = p.push_instance_overrides(&page, &inst1, USER).unwrap();
+    assert!(pushed.contains(&main));
+    assert_eq!(style(&mut p, &page, &main, "padding").as_deref(), Some("20px"));
+    assert_eq!(style(&mut p, &page, &inst2, "padding").as_deref(), Some("20px"));
+    assert!(link(&p.page(&page).unwrap().node(&inst1).unwrap(), l::OV).is_none());
+
+    // Generate a Variant Matrix showcase frame for the component.
+    let (matrix_frame, instances) = p.create_variant_matrix(&page, &c.id, 1000.0, 0.0, USER).unwrap();
+    assert!(p.page(&page).unwrap().node(&matrix_frame).is_some());
+    assert_eq!(instances.len(), 2);
+
+    // Project::code emits a real component definition on the main and JSX usage on instances.
+    let main_code = p.code(&page, &main, beryl_core::codegen::Format::Tailwind).unwrap();
+    assert!(main_code.contains("export interface PlantCardProps"), "{main_code}");
+    assert!(main_code.contains("media?: React.ReactNode"), "{main_code}");
+    assert!(main_code.contains("export function PlantCard"), "{main_code}");
+
+    p.set_instance_props(
+        &page,
+        &inst2,
+        &[("variant".into(), Some("tile".into())), ("title".into(), Some("Ficus".into()))],
+        None,
+        USER,
+    )
+    .unwrap();
+    let inst_code = p.code(&page, &inst2, beryl_core::codegen::Format::Tailwind).unwrap();
+    assert!(inst_code.contains("<PlantCard"), "{inst_code}");
+    assert!(inst_code.contains("variant=\"tile\""), "{inst_code}");
+    assert!(inst_code.contains("title=\"Ficus\""), "{inst_code}");
+
+    // Repo prop mapping maps string unions to Variant, boolean to Boolean, ReactNode to slots, etc.
+    let mapped = beryl_core::components::map_repo_props(&[
+        beryl_core::repo::RepoProp { name: "size".into(), ty: "\"sm\" | \"md\" | \"lg\"".into(), optional: true, default: Some("\"md\"".into()) },
+        beryl_core::repo::RepoProp { name: "disabled".into(), ty: "boolean".into(), optional: true, default: Some("false".into()) },
+        beryl_core::repo::RepoProp { name: "icon".into(), ty: "React.ReactNode".into(), optional: true, default: None },
+        beryl_core::repo::RepoProp { name: "label".into(), ty: "string".into(), optional: true, default: Some("\"Save\"".into()) },
+    ]);
+    assert_eq!(mapped.variants, vec![("size".into(), vec!["sm".into(), "md".into(), "lg".into()], "md".into())]);
+    assert_eq!(mapped.booleans, vec![("disabled".into(), "false".into())]);
+    assert_eq!(mapped.texts, vec![("label".into(), "Save".into())]);
+    assert_eq!(mapped.slots, vec!["icon".to_owned()]);
+    let _ = a;
+}

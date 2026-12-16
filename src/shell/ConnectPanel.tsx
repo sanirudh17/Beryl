@@ -25,6 +25,7 @@ function phaseOf(c: ClientStatus): Phase {
 
 /** The status line under a client's name. */
 function statusText(c: ClientStatus, phase: Phase): string {
+  if (c.id === 'stdio' && phase !== 'live') return 'Ready · paste Command and Args into any stdio MCP client'
   switch (phase) {
     case 'live':
       return (c.seenSecsAgo ?? 0) < 10 ? 'Connected · working on the canvas now' : 'Connected · active recently'
@@ -109,7 +110,13 @@ function ClientRow({
   }
 
   let action: React.ReactNode
-  if (phase === 'absent')
+  if (c.id === 'stdio')
+    action = (
+      <Button size="sm" variant="secondary" aria-label="Show stdio MCP details" onClick={onToggle}>
+        {open ? 'Hide' : 'Copy'}
+      </Button>
+    )
+  else if (phase === 'absent')
     action = (
       <Button size="sm" variant="secondary" icon={I.arrow} aria-label={`Install ${c.name}`} onClick={install}>
         Install
@@ -216,8 +223,20 @@ function ClientRow({
           )}
           {phase !== 'absent' && c.method === 'manual' && (
             <>
-              <p className="text-[11.5px] leading-4 text-ink-3">Add a stdio MCP server named beryl that runs:</p>
-              <CopyLine value={c.command} label="command" />
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium text-ink-3">Command</p>
+                <CopyLine value={c.commandBin} label="command binary" />
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium text-ink-3">Args</p>
+                <CopyLine value={c.commandArgs.join(' ')} label="arguments" />
+              </div>
+              {(c.id === 'goat' || c.id === 'stdio') && c.snippet && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-medium text-ink-3">JSON config</p>
+                  <CopyLine value={c.snippet} label="JSON config" />
+                </div>
+              )}
             </>
           )}
           {c.note && phase !== 'absent' && <p className="text-[11.5px] leading-4 text-ink-3">{c.note}</p>}

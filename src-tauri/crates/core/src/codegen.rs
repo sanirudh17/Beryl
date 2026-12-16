@@ -963,6 +963,684 @@ pub fn to_tailwind(decls: &[(String, String)]) -> (Vec<String>, Vec<(String, Str
     (classes, rest)
 }
 
+// ---- Agent-native Component codegen (Paper-inspired real code sync) ----
+
+/// Converts a property or slot name ("Show icon", "primary-cta") into a valid camelCase JS identifier.
+pub fn prop_ident(raw: &str) -> String {
+    let words: Vec<&str> = raw.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if words.is_empty() {
+        return "prop".into();
+    }
+    let mut out = String::new();
+    for (i, w) in words.iter().enumerate() {
+        let mut chars = w.chars();
+        if let Some(first) = chars.next() {
+            if i == 0 {
+                out.push(first.to_ascii_lowercase());
+            } else {
+                out.push(first.to_ascii_uppercase());
+            }
+            out.push_str(chars.as_str());
+        }
+    }
+    if out.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("p{out}")
+    } else {
+        out
+    }
+}
+
+/// Converts a component name ("Plant card") into a PascalCase JSX component name (`PlantCard`).
+pub fn component_ident(raw: &str) -> String {
+    pascal(raw)
+}
+
+/// Generates a real, typed React/TSX component with props, variant branches, boolean toggles,
+/// text interpolation, and named slots (`React.ReactNode`).
+pub fn generate_component(
+    c: &crate::components::Component,
+    main_nodes: &[crate::model::NodeData],
+    format: Format,
+) -> String {
+    use crate::components::{PropKind, l, link, slots_in};
+    use std::collections::{HashMap, HashSet};
+
+    let Some(root) = main_nodes.first() else {
+        return String::new();
+    };
+    if format == Format::Html {
+        let html = render_nodes_html(main_nodes, &root.id);
+        return generate(&html, Format::Html, Some(&c.name), None);
+    }
+    let tailwind = format == Format::Tailwind;
+    let comp_name = component_ident(
+        c.code
+            .as_ref()
+            .map(|r| r.export.as_str())
+            .filter(|e| !e.is_empty() && *e != "default")
+            .unwrap_or(&c.name),
+    );
+    let slots = slots_in(main_nodes);
+
+    // Map prop names to unique JS identifiers.
+    let mut prop_names: HashMap<String, String> = HashMap::new();
+    let mut used_idents: HashSet<String> = HashSet::new();
+    let mut alloc_ident = |raw: &str| -> String {
+        let base = prop_ident(raw);
+        if used_idents.insert(base.clone()) {
+            return base;
+        }
+        let mut n = 2;
+        loop {
+            let cand = format!("{base}{n}");
+            if used_idents.insert(cand.clone()) {
+                return cand;
+            }
+            n += 1;
+        }
+    };
+
+    let mut iface_lines: Vec<String> = Vec::new();
+    let mut param_lines: Vec<String> = Vec::new();
+
+    for p in &c.props {
+        let ident = alloc_ident(&p.name);
+        prop_names.insert(p.name.clone(), ident.clone());
+        match p.kind {
+            PropKind::Variant => {
+                let union = p
+                    .options
+                    .iter()
+                    .map(|o| js_str(o))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                iface_lines.push(format!("  {ident}?: {union};"));
+                param_lines.push(format!("  {ident} = {},", js_str(&p.default)));
+            }
+            PropKind::Boolean => {
+                iface_lines.push(format!("  {ident}?: boolean;"));
+                let def = if p.default == "false" { "false" } else { "true" };
+                param_lines.push(format!("  {ident} = {def},"));
+            }
+            PropKind::Text => {
+                iface_lines.push(format!("  {ident}?: string;"));
+                let def = if !p.default.is_empty() {
+                    p.default.clone()
+                } else {
+                    p.targets
+                        .first()
+                        .and_then(|tid| main_nodes.iter().find(|n| &n.id == tid))
+                        .map(|n| crate::model::runs_text(&n.text))
+                        .unwrap_or_default()
+                };
+                param_lines.push(format!("  {ident} = {},", js_str(&def)));
+            }
+            PropKind::Swap => {
+                iface_lines.push(format!("  {ident}?: React.ReactNode;"));
+                param_lines.push(format!("  {ident},"));
+            }
+        }
+    }
+
+    let mut slot_idents: HashMap<String, String> = HashMap::new();
+    for s in &slots {
+        let raw_slot = if s.name.eq_ignore_ascii_case("children") || s.name.eq_ignore_ascii_case("content") {
+            "children"
+        } else {
+            s.name.as_str()
+        };
+        let ident = alloc_ident(raw_slot);
+        slot_idents.insert(s.id.clone(), ident.clone());
+        iface_lines.push(format!("  {ident}?: React.ReactNode;"));
+        param_lines.push(format!("  {ident},"));
+    }
+
+    iface_lines.push("  className?: string;".into());
+    iface_lines.push("  style?: React.CSSProperties;".into());
+    param_lines.push("  className,".into());
+    param_lines.push("  style,".into());
+
+    // Build variant predicate variables (`const isTile = variant === "tile";`)
+    let mut var_helpers: Vec<(String, String, &crate::components::Variant)> = Vec::new();
+    for (vi, v) in c.variants.iter().enumerate() {
+        let cond = v
+            .when
+            .iter()
+            .filter_map(|(k, val)| {
+                let ident = prop_names.get(k)?;
+                Some(format!("{ident} === {}", js_str(val)))
+            })
+            .collect::<Vec<_>>()
+            .join(" && ");
+        if cond.is_empty() {
+            continue;
+        }
+        let label = v
+            .when
+            .iter()
+            .map(|(_, val)| pascal(val))
+            .collect::<Vec<_>>()
+            .join("");
+        let var_name = if label.is_empty() {
+            format!("isVariant{}", vi + 1)
+        } else {
+            format!("is{label}")
+        };
+        var_helpers.push((var_name, cond, v));
+    }
+
+    let mut children_by_parent: HashMap<&str, Vec<&crate::model::NodeData>> = HashMap::new();
+    for n in main_nodes.iter().skip(1) {
+        if let Some(p) = n.parent.as_deref() {
+            children_by_parent.entry(p).or_default().push(n);
+        }
+    }
+    for kids in children_by_parent.values_mut() {
+        kids.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+    }
+
+    // Lookup tables for boolean, text, and swap targets.
+    let mut bool_target: HashMap<&str, &str> = HashMap::new();
+    let mut text_target: HashMap<&str, &str> = HashMap::new();
+    let mut swap_target: HashMap<&str, &str> = HashMap::new();
+    for p in &c.props {
+        let Some(ident) = prop_names.get(&p.name).map(String::as_str) else { continue };
+        for t in &p.targets {
+            match p.kind {
+                PropKind::Boolean => {
+                    bool_target.insert(t.as_str(), ident);
+                }
+                PropKind::Text => {
+                    text_target.insert(t.as_str(), ident);
+                }
+                PropKind::Swap => {
+                    swap_target.insert(t.as_str(), ident);
+                }
+                PropKind::Variant => {}
+            }
+        }
+    }
+
+    let mut out = String::new();
+    if iface_lines.iter().any(|l| l.contains("React.")) {
+        out.push_str("import type React from \"react\";\n\n");
+    }
+    out.push_str(&format!("export interface {comp_name}Props {{\n"));
+    for line in &iface_lines {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str("}\n\n");
+    out.push_str(&format!("export function {comp_name}({{\n"));
+    for line in &param_lines {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str(&format!("}}: {comp_name}Props) {{\n"));
+    for (vname, cond, _) in &var_helpers {
+        out.push_str(&format!("  const {vname} = {cond};\n"));
+    }
+    out.push_str("  return (\n");
+
+    struct EmitCtx<'a> {
+        children: &'a HashMap<&'a str, Vec<&'a crate::model::NodeData>>,
+        bool_target: &'a HashMap<&'a str, &'a str>,
+        text_target: &'a HashMap<&'a str, &'a str>,
+        swap_target: &'a HashMap<&'a str, &'a str>,
+        slot_idents: &'a HashMap<String, String>,
+        var_helpers: &'a [(String, String, &'a crate::components::Variant)],
+        root_id: &'a str,
+        tailwind: bool,
+    }
+
+    fn emit_node(n: &crate::model::NodeData, depth: usize, ctx: &EmitCtx<'_>, out: &mut String) {
+        let bool_prop = ctx.bool_target.get(n.id.as_str()).copied();
+        let swap_prop = ctx.swap_target.get(n.id.as_str()).copied();
+        let d = if bool_prop.is_some() { depth + 1 } else { depth };
+        if let Some(bp) = bool_prop {
+            out.push_str(&format!("{}{{{bp} && (\n", ind(depth)));
+        }
+
+        // Collect variant deltas that affect this node.
+        let mut var_style_deltas: Vec<(&str, Vec<(String, String)>)> = Vec::new();
+        let mut var_text_deltas: Vec<(&str, &str)> = Vec::new();
+        let mut var_hidden_deltas: Vec<(&str, bool)> = Vec::new();
+        for (vname, _, v) in ctx.var_helpers {
+            for delta in &v.deltas {
+                if delta.node == n.id {
+                    if !delta.styles.is_empty() {
+                        var_style_deltas.push((vname.as_str(), delta.styles.clone()));
+                    }
+                    if let Some(t) = delta.text.as_deref() {
+                        var_text_deltas.push((vname.as_str(), t));
+                    }
+                    if let Some(h) = delta.hidden {
+                        var_hidden_deltas.push((vname.as_str(), h));
+                    }
+                }
+            }
+        }
+
+        let is_root = n.id == ctx.root_id;
+        let hide_conds: Vec<String> = var_hidden_deltas
+            .iter()
+            .filter(|(_, h)| *h)
+            .map(|(vname, _)| format!("!{vname}"))
+            .collect();
+        let d2 = if !hide_conds.is_empty() { d + 1 } else { d };
+        if !hide_conds.is_empty() {
+            out.push_str(&format!("{}{{{} && (\n", ind(d), hide_conds.join(" && ")));
+        }
+
+        if let Some(sp) = swap_prop {
+            out.push_str(&format!("{}{{{sp} ?? (\n", ind(d2)));
+        }
+        let d3 = if swap_prop.is_some() { d2 + 1 } else { d2 };
+
+        let tag = if n.tag.is_empty() || n.tag == "#text" { "span" } else { n.tag.as_str() };
+        let svg = tag == "svg";
+
+        // Build clean styles (strip root canvas positioning).
+        let mut base_styles: Vec<(String, String)> = n
+            .style
+            .iter()
+            .filter(|(k, _)| !(is_root && matches!(k.as_str(), "left" | "top" | "translate")))
+            .cloned()
+            .collect();
+        base_styles = compact(base_styles);
+
+        let mut attr_str = String::new();
+        for (k, v) in &n.attrs {
+            if !keep_attr(k) || k == "class" || k == "style" {
+                continue;
+            }
+            let jn = jsx_name(k, svg);
+            attr_str.push_str(&format!(" {jn}={}", js_str(v)));
+        }
+
+        let (base_classes, base_rest) = if ctx.tailwind && !svg {
+            to_tailwind(&base_styles)
+        } else {
+            (Vec::new(), base_styles)
+        };
+
+        // Compose className (including variant class branches and root `className` prop).
+        let mut var_class_exprs: Vec<String> = Vec::new();
+        let mut var_inline_exprs: Vec<String> = Vec::new();
+        for (vname, styles) in &var_style_deltas {
+            let non_empty: Vec<(String, String)> = styles.iter().filter(|(_, v)| !v.is_empty()).cloned().collect();
+            if non_empty.is_empty() {
+                continue;
+            }
+            if ctx.tailwind && !svg {
+                let (vc, vr) = to_tailwind(&non_empty);
+                if !vc.is_empty() {
+                    var_class_exprs.push(format!("{vname} && {}", js_str(&vc.join(" "))));
+                }
+                if !vr.is_empty() {
+                    var_inline_exprs.push(format!("...({vname} ? {} : {{}})", style_object(&vr)));
+                }
+            } else {
+                var_inline_exprs.push(format!("...({vname} ? {} : {{}})", style_object(&non_empty)));
+            }
+        }
+
+        if is_root || !var_class_exprs.is_empty() {
+            let mut parts: Vec<String> = Vec::new();
+            if !base_classes.is_empty() {
+                parts.push(js_str(&base_classes.join(" ")));
+            }
+            parts.extend(var_class_exprs);
+            if is_root {
+                parts.push("className".into());
+            }
+            if parts.len() == 1 && parts[0].starts_with('"') {
+                attr_str.push_str(&format!(" className={}", parts[0]));
+            } else if !parts.is_empty() {
+                attr_str.push_str(&format!(" className={{[{}].filter(Boolean).join(\" \")}}", parts.join(", ")));
+            }
+        } else if !base_classes.is_empty() {
+            attr_str.push_str(&format!(" className={}", js_str(&base_classes.join(" "))));
+        }
+
+        if is_root || !var_inline_exprs.is_empty() {
+            let mut style_parts: Vec<String> = base_rest
+                .iter()
+                .map(|(k, v)| {
+                    let key = if k.starts_with("--") { js_str(k) } else { camel(k) };
+                    format!("{key}: {}", js_str(v))
+                })
+                .collect();
+            style_parts.extend(var_inline_exprs);
+            if is_root {
+                style_parts.push("...style".into());
+            }
+            if style_parts.iter().any(|p| p != "...style") {
+                attr_str.push_str(&format!(" style={{{{ {} }}}}", style_parts.join(", ")));
+            } else if is_root {
+                attr_str.push_str(" style={style}");
+            }
+        } else if !base_rest.is_empty() {
+            attr_str.push_str(&format!(" style={{{}}}", style_object(&base_rest)));
+        }
+
+        let kids = ctx.children.get(n.id.as_str()).map(Vec::as_slice).unwrap_or(&[]);
+        let slot_ident = ctx.slot_idents.get(&n.id);
+        let text_prop = ctx.text_target.get(n.id.as_str()).copied();
+
+        if n.kind == crate::model::Kind::Svg {
+            let raw = n.svg.as_deref().unwrap_or("");
+            if !raw.is_empty() {
+                let parsed = parse(raw);
+                for el in &parsed {
+                    jsx_of(el, d3, ctx.tailwind, true, out);
+                }
+            } else {
+                out.push_str(&format!("{}<svg{attr_str} />\n", ind(d3)));
+            }
+        } else if let Some(slot_id) = slot_ident {
+            out.push_str(&format!("{}<{tag}{attr_str}>\n", ind(d3)));
+            if kids.is_empty() && n.text.is_empty() {
+                out.push_str(&format!("{}{{{slot_id}}}\n", ind(d3 + 1)));
+            } else {
+                out.push_str(&format!("{}{{{slot_id} ?? (\n", ind(d3 + 1)));
+                if kids.len() > 1 {
+                    out.push_str(&format!("{}<>\n", ind(d3 + 2)));
+                }
+                for k in kids {
+                    emit_node(k, if kids.len() > 1 { d3 + 3 } else { d3 + 2 }, ctx, out);
+                }
+                if kids.is_empty() {
+                    let t = crate::model::runs_text(&n.text);
+                    if !t.is_empty() {
+                        out.push_str(&format!("{}{}\n", ind(d3 + 2), jsx_text(&t)));
+                    }
+                }
+                if kids.len() > 1 {
+                    out.push_str(&format!("{}</>\n", ind(d3 + 2)));
+                }
+                out.push_str(&format!("{})}}\n", ind(d3 + 1)));
+            }
+            out.push_str(&format!("{}</{tag}>\n", ind(d3)));
+        } else if let Some(tp) = text_prop {
+            out.push_str(&format!("{}<{tag}{attr_str}>{{{tp}}}</{tag}>\n", ind(d3)));
+        } else if !var_text_deltas.is_empty() {
+            let base_t = crate::model::runs_text(&n.text);
+            let mut expr = js_str(&base_t);
+            for (vname, vt) in var_text_deltas.iter().rev() {
+                expr = format!("{vname} ? {} : {expr}", js_str(vt));
+            }
+            out.push_str(&format!("{}<{tag}{attr_str}>{{{expr}}}</{tag}>\n", ind(d3)));
+        } else if n.kind == crate::model::Kind::Text {
+            let t = crate::model::runs_text(&n.text);
+            out.push_str(&format!("{}<{tag}{attr_str}>{}</{tag}>\n", ind(d3), jsx_text(&t)));
+        } else if VOID.contains(&tag) || kids.is_empty() {
+            out.push_str(&format!("{}<{tag}{attr_str} />\n", ind(d3)));
+        } else {
+            out.push_str(&format!("{}<{tag}{attr_str}>\n", ind(d3)));
+            for k in kids {
+                emit_node(k, d3 + 1, ctx, out);
+            }
+            out.push_str(&format!("{}</{tag}>\n", ind(d3)));
+        }
+
+        if swap_prop.is_some() {
+            out.push_str(&format!("{})}}\n", ind(d2)));
+        }
+        if !hide_conds.is_empty() {
+            out.push_str(&format!("{})}}\n", ind(d)));
+        }
+        if bool_prop.is_some() {
+            out.push_str(&format!("{})}}\n", ind(depth)));
+        }
+    }
+
+    let _ = (l::SLOT, link);
+    let ctx = EmitCtx {
+        children: &children_by_parent,
+        bool_target: &bool_target,
+        text_target: &text_target,
+        swap_target: &swap_target,
+        slot_idents: &slot_idents,
+        var_helpers: &var_helpers,
+        root_id: &root.id,
+        tailwind,
+    };
+    emit_node(root, 2, &ctx, &mut out);
+    out.push_str("  );\n}\n");
+    out
+}
+
+/// Generates clean JSX usage for a component instance (`<PlantCard variant="tile" title="Mint" />`),
+/// including its prop values, custom slot content, and any inline overrides.
+pub fn generate_instance_usage(
+    c: &crate::components::Component,
+    inst_nodes: &[crate::model::NodeData],
+    format: Format,
+) -> String {
+    use crate::components::{PropKind, instance_values, l, link, overrides};
+    let Some(root) = inst_nodes.first() else {
+        return String::new();
+    };
+    if format == Format::Html {
+        let html = render_nodes_html(inst_nodes, &root.id);
+        return generate(&html, Format::Html, Some(&c.name), None);
+    }
+    let comp_name = component_ident(
+        c.code
+            .as_ref()
+            .map(|r| r.export.as_str())
+            .filter(|e| !e.is_empty() && *e != "default")
+            .unwrap_or(&c.name),
+    );
+    let values = instance_values(root);
+    let mut props_out: Vec<String> = Vec::new();
+    for p in &c.props {
+        let ident = prop_ident(&p.name);
+        let val = values
+            .iter()
+            .find(|(k, _)| k == &p.name)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or(p.default.as_str());
+        match p.kind {
+            PropKind::Boolean => {
+                let b = val != "false";
+                props_out.push(format!("{ident}={{{b}}}"));
+            }
+            PropKind::Variant | PropKind::Text => {
+                if !val.is_empty() {
+                    props_out.push(format!("{ident}={}", js_str(val)));
+                }
+            }
+            PropKind::Swap => {
+                if !val.is_empty() {
+                    props_out.push(format!("{ident}={{<{0} />}}", component_ident(val)));
+                }
+            }
+        }
+    }
+    // Check if the instance root has style overrides (e.g. layout/colour tweaks without detaching).
+    let root_ovs = overrides(root);
+    let ov_styles: Vec<(String, String)> = root_ovs
+        .iter()
+        .filter_map(|f| f.strip_prefix("style:"))
+        .filter_map(|k| root.style.iter().find(|(sk, _)| sk == k).cloned())
+        .collect();
+    if !ov_styles.is_empty() {
+        if format == Format::Tailwind {
+            let (cls, rest) = to_tailwind(&ov_styles);
+            if !cls.is_empty() {
+                props_out.push(format!("className={}", js_str(&cls.join(" "))));
+            }
+            if !rest.is_empty() {
+                props_out.push(format!("style={{{}}}", style_object(&rest)));
+            }
+        } else {
+            props_out.push(format!("style={{{}}}", style_object(&ov_styles)));
+        }
+    }
+
+    // Collect custom slot content added inside the instance.
+    let mut children_jsx = String::new();
+    let mut named_slot_props: Vec<String> = Vec::new();
+    for n in inst_nodes {
+        let Some(slot_name) = link(n, l::SLOT) else { continue };
+        let slot_kids: Vec<&crate::model::NodeData> = inst_nodes
+            .iter()
+            .filter(|k| k.parent.as_deref() == Some(n.id.as_str()) && link(k, l::SRC).is_none())
+            .collect();
+        if slot_kids.is_empty() {
+            continue;
+        }
+        let mut inner_html = String::new();
+        for sk in &slot_kids {
+            inner_html.push_str(&render_nodes_html(inst_nodes, &sk.id));
+        }
+        let parsed = parse(&inner_html);
+        let mut buf = String::new();
+        for el in &parsed {
+            jsx_of(el, 1, format == Format::Tailwind, false, &mut buf);
+        }
+        if slot_name.eq_ignore_ascii_case("children") || slot_name.eq_ignore_ascii_case("content") {
+            children_jsx.push_str(&buf);
+        } else {
+            let ident = prop_ident(slot_name);
+            let compact_slot = buf.trim();
+            named_slot_props.push(format!("{ident}={{{compact_slot}}}"));
+        }
+    }
+    props_out.extend(named_slot_props);
+
+    let mut out = String::new();
+    if let Some(code) = &c.code {
+        let import_path = code.path.trim_end_matches(".tsx").trim_end_matches(".jsx");
+        out.push_str(&format!("// import {{ {comp_name} }} from \"./{import_path}\"\n"));
+    }
+    if props_out.is_empty() && children_jsx.is_empty() {
+        out.push_str(&format!("<{comp_name} />\n"));
+    } else if children_jsx.is_empty() {
+        if props_out.len() <= 2 && props_out.iter().map(String::len).sum::<usize>() < 64 {
+            out.push_str(&format!("<{comp_name} {} />\n", props_out.join(" ")));
+        } else {
+            out.push_str(&format!("<{comp_name}\n"));
+            for p in &props_out {
+                out.push_str(&format!("  {p}\n"));
+            }
+            out.push_str("/>\n");
+        }
+    } else {
+        if props_out.is_empty() {
+            out.push_str(&format!("<{comp_name}>\n"));
+        } else {
+            out.push_str(&format!("<{comp_name} {}>\n", props_out.join(" ")));
+        }
+        out.push_str(&children_jsx);
+        out.push_str(&format!("</{comp_name}>\n"));
+    }
+    out
+}
+
+/// Minimal HTML serializer for a `NodeData` slice rooted at `root_id` (used internally by component codegen).
+fn render_nodes_html(nodes: &[crate::model::NodeData], root_id: &str) -> String {
+    fn walk(nodes: &[crate::model::NodeData], id: &str, out: &mut String) {
+        let Some(n) = nodes.iter().find(|x| x.id == id) else { return };
+        if n.kind == crate::model::Kind::Svg {
+            if let Some(s) = &n.svg {
+                out.push_str(s);
+            }
+            return;
+        }
+        let tag = if n.tag.is_empty() || n.tag == "#text" { "span" } else { n.tag.as_str() };
+        out.push('<');
+        out.push_str(tag);
+        for (k, v) in &n.attrs {
+            out.push_str(&format!(" {k}=\"{}\"", esc_attr(v)));
+        }
+        if !n.style.is_empty() {
+            let s = crate::css::to_style_attr(&n.style);
+            out.push_str(&format!(" style=\"{}\"", esc_attr(&s)));
+        }
+        out.push('>');
+        if VOID.contains(&tag) {
+            return;
+        }
+        if n.kind == crate::model::Kind::Text {
+            out.push_str(&esc_text(&crate::model::runs_text(&n.text)));
+        } else {
+            let mut kids: Vec<&crate::model::NodeData> = nodes.iter().filter(|x| x.parent.as_deref() == Some(id)).collect();
+            kids.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+            for k in kids {
+                walk(nodes, &k.id, out);
+            }
+        }
+        out.push_str(&format!("</{tag}>"));
+    }
+    let mut out = String::new();
+    walk(nodes, root_id, &mut out);
+    out
+}
+
+/// Produces a clean line-by-line unified diff between `old` and `new` for Sync-to-Code previews.
+pub fn unified_diff(old: &str, new: &str, path: &str) -> String {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    if a == b {
+        return String::new();
+    }
+    // LCS table for crisp, accurate line diffs (bounded for typical component files).
+    let (m, n) = (a.len(), b.len());
+    if m * n > 250_000 {
+        let mut out = format!("--- a/{path}\n+++ b/{path}\n");
+        for l in &a {
+            out.push_str(&format!("-{l}\n"));
+        }
+        for l in &b {
+            out.push_str(&format!("+{l}\n"));
+        }
+        return out;
+    }
+    let mut dp = vec![vec![0u32; n + 1]; m + 1];
+    for i in (0..m).rev() {
+        for j in (0..n).rev() {
+            dp[i][j] = if a[i] == b[j] {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
+        }
+    }
+    let mut ops: Vec<(char, &str)> = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < m && j < n {
+        if a[i] == b[j] {
+            ops.push((' ', a[i]));
+            i += 1;
+            j += 1;
+        } else if dp[i + 1][j] >= dp[i][j + 1] {
+            ops.push(('-', a[i]));
+            i += 1;
+        } else {
+            ops.push(('+', b[j]));
+            j += 1;
+        }
+    }
+    while i < m {
+        ops.push(('-', a[i]));
+        i += 1;
+    }
+    while j < n {
+        ops.push(('+', b[j]));
+        j += 1;
+    }
+    let mut out = format!("--- a/{path}\n+++ b/{path}\n");
+    for (k, line) in ops {
+        out.push(k);
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1010,5 +1688,84 @@ mod tests {
         // Computed longhands come out as shorthand classes.
         let c = generate(r#"<div style="row-gap: 16px; column-gap: 16px; border-top-width: 1px; border-right-width: 1px; border-bottom-width: 1px; border-left-width: 1px; border-top-style: solid; border-right-style: solid; border-bottom-style: solid; border-left-style: solid; border-top-left-radius: 14px; border-top-right-radius: 14px; border-bottom-right-radius: 14px; border-bottom-left-radius: 14px">x</div>"#, Format::Tailwind, None, None);
         assert!(c.contains("className=\"gap-4 rounded-[14px] border\""), "{c}");
+    }
+
+    #[test]
+    fn generates_real_component_code_with_props_variants_slots_and_instance_usage() {
+        use crate::components::{Component, Delta, PropDef, PropKind, Variant};
+        use crate::model::{Kind, NodeData};
+        use crate::ops::text_runs;
+
+        let mut n1 = NodeData::new("m1", Kind::El, "div");
+        n1.name = Some("Plant Card".into());
+        n1.style = vec![("display".into(), "flex".into()), ("flex-direction".into(), "column".into()), ("padding".into(), "16px".into())];
+        n1.link = vec![("component".into(), "c_plant".into())];
+
+        let mut n2 = NodeData::new("m_title", Kind::Text, "h3");
+        n2.parent = Some("m1".into());
+        n2.order = "a".into();
+        n2.text = text_runs("Tomato");
+
+        let mut n3 = NodeData::new("m_loc", Kind::Text, "span");
+        n3.parent = Some("m1".into());
+        n3.order = "b".into();
+        n3.text = text_runs("London");
+
+        let mut n4 = NodeData::new("m_slot", Kind::El, "div");
+        n4.parent = Some("m1".into());
+        n4.order = "c".into();
+        n4.link = vec![("slot".into(), "actions".into())];
+
+        let main_nodes = vec![n1, n2, n3, n4];
+        let comp = Component {
+            id: "c_plant".into(),
+            name: "Plant Card".into(),
+            page: "p1".into(),
+            main: "m1".into(),
+            description: None,
+            props: vec![
+                PropDef { name: "Variant".into(), kind: PropKind::Variant, default: "card".into(), options: vec!["card".into(), "tile".into()], targets: vec![] },
+                PropDef { name: "Title".into(), kind: PropKind::Text, default: "Tomato".into(), options: vec![], targets: vec!["m_title".into()] },
+                PropDef { name: "Show location".into(), kind: PropKind::Boolean, default: "true".into(), options: vec![], targets: vec!["m_loc".into()] },
+            ],
+            variants: vec![Variant {
+                when: vec![("Variant".into(), "tile".into())],
+                deltas: vec![Delta { node: "m1".into(), styles: vec![("padding".into(), "12px".into())], text: None, hidden: None }],
+            }],
+            states: vec![],
+            behaviour: None,
+            code: Some(crate::components::CodeRef { path: "src/components/PlantCard.tsx".into(), export: "PlantCard".into(), props: vec![] }),
+            library: None,
+            updated: 0,
+            by: None,
+        };
+        let code = generate_component(&comp, &main_nodes, Format::Tailwind);
+        assert!(code.contains("export interface PlantCardProps"), "{code}");
+        assert!(code.contains("variant?: \"card\" | \"tile\";"), "{code}");
+        assert!(code.contains("title?: string;"), "{code}");
+        assert!(code.contains("showLocation?: boolean;"), "{code}");
+        assert!(code.contains("actions?: React.ReactNode;"), "{code}");
+        assert!(code.contains("const isTile = variant === \"tile\";"), "{code}");
+        assert!(code.contains("{showLocation && ("), "{code}");
+        assert!(code.contains("{title}"), "{code}");
+        assert!(code.contains("{actions}"), "{code}");
+
+        let mut inst_root = NodeData::new("i1", Kind::El, "div");
+        inst_root.link = vec![
+            ("instance".into(), "c_plant".into()),
+            ("prop:Variant".into(), "tile".into()),
+            ("prop:Title".into(), "Mint".into()),
+            ("prop:Show location".into(), "false".into()),
+        ];
+        let inst_nodes = vec![inst_root];
+        let usage = generate_instance_usage(&comp, &inst_nodes, Format::Tailwind);
+        assert!(usage.contains("import { PlantCard } from \"./src/components/PlantCard\""), "{usage}");
+        assert!(usage.contains("<PlantCard"), "{usage}");
+        assert!(usage.contains("variant=\"tile\""), "{usage}");
+        assert!(usage.contains("title=\"Mint\""), "{usage}");
+        assert!(usage.contains("showLocation={false}"), "{usage}");
+
+        let diff = unified_diff("const a = 1;\nconst b = 2;\n", "const a = 1;\nconst isTile = true;\nconst b = 2;\n", "PlantCard.tsx");
+        assert!(diff.contains("+const isTile = true;"), "{diff}");
     }
 }

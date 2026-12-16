@@ -8,9 +8,12 @@
 
 import {
   type Component_Serialize as Component,
+  type ComponentCodeSync,
   commands,
   type Library_Serialize as Library,
   type LibraryUpdate,
+  type SlotInfo,
+  type VariantMatrixResult,
 } from '../bindings'
 import { previewPages } from '../doc/preview'
 import type { NodeData, Op, OpsResult } from '../doc/types'
@@ -30,7 +33,7 @@ import {
   value,
 } from './componentEngine'
 
-export type { Component, Library, LibraryUpdate }
+export type { Component, ComponentCodeSync, Library, LibraryUpdate, SlotInfo, VariantMatrixResult }
 
 // ---------- the preview's engine ----------
 
@@ -409,6 +412,68 @@ export const componentsApi = {
       }
     })
     return componentsApi.put(project, c)
+  },
+  async setSlot(project: string, page: string, layer: string, slot: string | null): Promise<SlotInfo[]> {
+    if (inTauri) return commands.componentSetSlot(project, page, layer, slot)
+    const clean = slot?.trim() || null
+    previewPages.change(page, (m) => {
+      const n = m.get(layer)
+      if (n) setLink(n, 'slot', clean)
+    })
+    const host = ancestorLink(page, layer, 'component')
+    if (host) syncComponent(host[1])
+    return []
+  },
+  async pushOverrides(project: string, page: string, root: string): Promise<string[]> {
+    if (inTauri) return commands.instancePushOverrides(project, page, root)
+    const nodes = nodesOf(page)
+    const inst = previewPages.subtree(page, root).map((id) => nodes.get(id) as NodeData)
+    const r = inst[0]
+    const cid = link(r, 'instance')
+    if (!r || !cid) throw new Error(`${root} is not an instance`)
+    const c = need(cid)
+    const deltas = capture(c.main, inst, false)
+    if (!deltas.length) throw new Error('the instance has no overrides to push to main')
+    const updated: string[] = []
+    previewPages.change(c.page, (m) => {
+      for (const d of deltas) {
+        const target = m.get(d.node)
+        if (!target) continue
+        for (const [k, v] of d.styles) {
+          target.style = target.style.filter(([sk]) => sk !== k)
+          if (v) target.style.push([k, v])
+        }
+        if (d.text != null) target.text = [{ text: d.text, marks: {} }] as NodeData['text']
+        if (d.hidden != null) target.hidden = d.hidden
+        updated.push(d.node)
+      }
+    })
+    previewPages.change(page, (m) => {
+      for (const n of inst) {
+        const x = m.get(n.id)
+        if (x && link(x, 'ov')) setLink(x, 'ov', null)
+      }
+    })
+    syncComponent(cid)
+    return updated
+  },
+  async variantMatrix(project: string, page: string, id: string): Promise<VariantMatrixResult> {
+    if (inTauri) return commands.componentVariantMatrix(project, page, id)
+    throw new Error('Variant matrix needs the desktop app.')
+  },
+  async syncCode(
+    project: string,
+    id: string,
+    format: 'tailwind' | 'jsx' | 'html',
+    path: string | null,
+    write: boolean,
+  ): Promise<ComponentCodeSync> {
+    if (inTauri) return commands.componentCodeSync(project, id, format, path, write)
+    throw new Error('Code sync needs the desktop app.')
+  },
+  async importFromRepo(project: string, page: string, name: string, frame: string | null = null): Promise<Component> {
+    if (inTauri) return commands.componentImportFromRepo(project, page, name, frame)
+    throw new Error('Importing repo components needs the desktop app.')
   },
   async publish(project: string) {
     if (inTauri) return commands.libraryPublish(project)

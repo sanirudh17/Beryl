@@ -164,6 +164,9 @@ pub struct Mcp {
     briefed: Mutex<std::collections::HashSet<String>>,
     /// When each client last made a request, for Connect AI's status dots.
     seen: Mutex<HashMap<String, std::time::SystemTime>>,
+    /// Recently deleted frame and layer ids → their last known label, so follow-up errors say
+    /// "was deleted" instead of a bare "No frame <id>".
+    deleted: Mutex<HashMap<String, String>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -275,6 +278,7 @@ impl Mcp {
             briefed: Mutex::default(),
             read: Mutex::default(),
             picked: Mutex::default(),
+            deleted: Mutex::default(),
         };
         // The command line asks the running app with a token of its own, kept with the others.
         if cli && let Err(e) = mcp.token_for(CLI_CLIENT) {
@@ -467,6 +471,20 @@ impl Mcp {
     /// Whether the client's last question went unanswered (and forgets it).
     pub fn take_unanswered(&self, client: &str) -> bool {
         lock(&self.unanswered).remove(client)
+    }
+
+    /// Remembers a recently deleted frame or layer id so errors can tell the caller it was deleted.
+    pub fn note_deleted(&self, id: &str, label: String) {
+        let mut map = lock(&self.deleted);
+        if map.len() >= 512 {
+            map.clear();
+        }
+        map.insert(id.to_owned(), label);
+    }
+
+    /// Returns the label of a recently deleted frame or layer id, if known.
+    pub fn deleted_label(&self, id: &str) -> Option<String> {
+        lock(&self.deleted).get(id).cloned()
     }
 }
 

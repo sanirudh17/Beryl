@@ -11,12 +11,18 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; The wrapper earlier versions installed.
+  ; Remove the .cmd wrapper earlier versions installed (broke stdio pipes on Windows).
   Delete "$LOCALAPPDATA\Microsoft\WindowsApps\beryl.cmd"
+  ; If the console-subsystem shim binary was bundled, place it as beryl.com beside beryl.exe so
+  ; PowerShell and cmd.exe wait synchronously on `beryl --help`, `beryl tree`, and `beryl mcp`
+  ; (PATHEXT resolves .COM before .EXE while Start Menu / CreateProcess still run beryl.exe).
+  IfFileExists "$INSTDIR\beryl-cli.exe" 0 +2
+    CopyFiles /SILENT "$INSTDIR\beryl-cli.exe" "$INSTDIR\beryl.com"
   !insertmacro BERYL_PATH 1
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
   Delete "$LOCALAPPDATA\Microsoft\WindowsApps\beryl.cmd"
+  Delete "$INSTDIR\beryl.com"
   !insertmacro BERYL_PATH 0
 !macroend

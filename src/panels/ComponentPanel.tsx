@@ -6,14 +6,15 @@
  * "Try live". Any other layer offers "Create component" (Ctrl+Alt+K).
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { zoomToIds } from '../canvas/commands'
 import { useSel } from '../canvas/selection'
 import { BEHAVIOURS, link, overrides, STATES } from '../design/componentEngine'
-import { type Component, componentsApi } from '../design/components'
+import { type Component, type ComponentCodeSync, componentsApi } from '../design/components'
 import { changeDesign, useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import { layerName, type NodeData } from '../doc/types'
+import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Kbd, Segmented } from '../ui/kit'
@@ -67,7 +68,7 @@ export function ComponentSection({ node }: { node: NodeData }) {
   if (cur) return <PartOfInstance project={project} node={node} root={cur} />
   let host = node.parent ? nodes.get(node.parent) : undefined
   while (host && !link(host, 'component')) host = host.parent ? nodes.get(host.parent) : undefined
-  if (host) return null
+  if (host) return <PartOfMain project={project} node={node} main={host} />
   return (
     <Section title="Component">
       <Button size="sm" icon={I.component} className="w-full" onClick={() => void createComponentFromSelection()}>
@@ -78,16 +79,81 @@ export function ComponentSection({ node }: { node: NodeData }) {
   )
 }
 
+function PartOfMain({ project, node, main }: { project: string; node: NodeData; main: NodeData }) {
+  const page = useDoc((s) => s.pageId)
+  const slotName = link(node, 'slot') ?? ''
+  const [draft, setDraft] = useState(slotName || (node.name?.toLowerCase().replace(/[^a-z0-9]+/g, '-') ?? 'children'))
+  const canBeSlot = node.kind === 'el' && !VOID.has(node.tag)
+  useEffect(() => {
+    if (slotName) setDraft(slotName)
+  }, [slotName])
+  return (
+    <Section title="Component layer">
+      <p className="text-[12px] leading-[18px] text-ink-3">
+        Inside main <span className="font-medium text-[#7c3aed] dark:text-[#a78bfa]">{layerName(main)}</span>.
+        {slotName
+          ? ` Marked as slot “${slotName}”: instances keep their own content here.`
+          : ' Mark as a slot so instances can swap in custom content without detaching.'}
+      </p>
+      {canBeSlot && page && (
+        <div className="space-y-1.5">
+          {slotName ? (
+            <>
+              <TextField
+                label="Slot name"
+                value={slotName}
+                onCommit={(v) => v && void run(project, () => componentsApi.setSlot(project, page, node.id, v))}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                className="w-full"
+                onClick={() => void run(project, () => componentsApi.setSlot(project, page, node.id, null))}
+              >
+                Remove slot
+              </Button>
+            </>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <input
+                aria-label="Slot name"
+                value={draft}
+                placeholder="children, actions, media…"
+                onChange={(e) => setDraft(e.target.value)}
+                className="h-7 min-w-0 flex-1 rounded-control bg-surface-2 px-2 font-mono text-[11.5px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none focus:shadow-[inset_0_0_0_1px_#7c3aed]"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!draft.trim()}
+                onClick={() => void run(project, () => componentsApi.setSlot(project, page, node.id, draft.trim()))}
+              >
+                Make slot
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      <Button size="sm" variant="ghost" onClick={() => useSel.getState().set([main.id])}>
+        Select main component
+      </Button>
+    </Section>
+  )
+}
+
 function PartOfInstance({ project, node, root }: { project: string; node: NodeData; root: NodeData }) {
   const page = useDoc((s) => s.pageId)
   const ov = overrides(node)
+  const slotName = link(node, 'slot')
   return (
-    <Section title="Instance layer">
+    <Section title={slotName ? `Slot · ${slotName}` : 'Instance layer'}>
       <p className="text-[12px] leading-[18px] text-ink-3">
-        Part of <span className="text-ink">{layerName(root)}</span>.{' '}
-        {ov.length
-          ? `${ov.length} change${ov.length > 1 ? 's' : ''} kept as overrides.`
-          : 'Edits here become overrides.'}
+        Part of <span className="font-medium text-[#7c3aed] dark:text-[#a78bfa]">{layerName(root)}</span>.{' '}
+        {slotName
+          ? 'Drop or edit any content inside this slot — it stays preserved when the main updates.'
+          : ov.length
+            ? `${ov.length} override${ov.length > 1 ? 's' : ''} kept without detaching.`
+            : 'Edits here become overrides without detaching.'}
       </p>
       <div className="flex gap-1.5">
         <Button size="sm" variant="ghost" onClick={() => useSel.getState().set([root.id])}>
@@ -266,29 +332,197 @@ function MainSection({ project, c, node }: { project: string; c: Component; node
           </div>
         </Section>
       )}
-      <Section title="Code" collapsible count={c.code ? 1 : 0}>
-        <div className="space-y-2">
-          <p className="text-[12px] leading-[18px] text-ink-3">
-            Back it with a component in the linked repo. It renders live once a repo is linked.
-          </p>
-          <TextField
-            label="File"
-            value={c.code?.path ?? ''}
-            placeholder="src/components/Button.tsx"
-            onCommit={(v) =>
-              void put({ code: v ? { path: v, export: c.code?.export || c.name.replace(/\W/g, ''), props: [] } : null })
-            }
-          />
-          {c.code && (
-            <TextField
-              label="Export"
-              value={c.code.export}
-              onCommit={(v) => v && c.code && void put({ code: { ...c.code, export: v } })}
-            />
+      <Section title="Slots" collapsible count={layers.filter((l) => Boolean(link(l, 'slot'))).length}>
+        <div className="space-y-1">
+          {layers.filter((l) => Boolean(link(l, 'slot'))).length === 0 ? (
+            <p className="text-[12px] leading-[18px] text-ink-3">
+              Select any container inside this component and click{' '}
+              <span className="font-medium text-ink-2">Make slot</span> to let instances pass custom children.
+            </p>
+          ) : (
+            layers
+              .filter((l) => Boolean(link(l, 'slot')))
+              .map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => useSel.getState().set([l.id])}
+                  className="flex h-7 w-full items-center gap-2 rounded-control px-1.5 text-left hover:bg-[var(--hover)]"
+                >
+                  <span className="font-mono text-[11px] text-[#7c3aed] dark:text-[#a78bfa]">◇ {link(l, 'slot')}</span>
+                  <span className="min-w-0 flex-1 truncate text-[11.5px] text-ink-3">{layerName(l)}</span>
+                </button>
+              ))
           )}
         </div>
       </Section>
+      <div className="px-4 py-2">
+        {inTauri && page && (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={I.grid}
+            className="w-full"
+            onClick={async () => {
+              const res = await run(project, () => componentsApi.variantMatrix(project, page, c.id))
+              if (res?.frameId) {
+                useSel.getState().set([res.frameId])
+                zoomToIds([res.frameId])
+                useDoc.getState().say(`Created ${c.name} variant matrix (${res.instanceIds.length} variations)`, 'info')
+              }
+            }}
+          >
+            Explore variant matrix
+          </Button>
+        )}
+      </div>
+      <CodeSyncSection project={project} c={c} onPut={put} />
     </>
+  )
+}
+
+function CodeSyncSection({
+  project,
+  c,
+  onPut,
+}: {
+  project: string
+  c: Component
+  onPut: (patch: Partial<Component>) => Promise<Component | undefined>
+}) {
+  const [sync, setSync] = useState<ComponentCodeSync | null>(null)
+  const [format, setFormat] = useState<'tailwind' | 'jsx'>('tailwind')
+  const [showCode, setShowCode] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const refresh = async (fmt = format) => {
+    if (!inTauri) return
+    setBusy(true)
+    try {
+      const res = await componentsApi.syncCode(project, c.id, fmt, c.code?.path ?? null, false)
+      setSync(res)
+    } catch (e) {
+      toast(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const writeBack = async () => {
+    if (!inTauri) return
+    setBusy(true)
+    try {
+      const res = await changeDesign(project, () =>
+        componentsApi.syncCode(project, c.id, format, c.code?.path ?? null, true),
+      )
+      setSync(res)
+      useDoc.getState().say(`Synced ${res.export} to ${res.path}`, 'info')
+    } catch (e) {
+      toast(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Section title="Code & Sync" collapsible count={c.code ? 1 : 0}>
+      <div className="space-y-2.5">
+        <p className="text-[12px] leading-[18px] text-ink-3">
+          Generates typed React code with props, variants and slots, and syncs directly back to your linked repo.
+        </p>
+        <TextField
+          label="File"
+          value={c.code?.path ?? ''}
+          placeholder={`src/components/${c.name.replace(/\W/g, '') || 'Component'}.tsx`}
+          onCommit={(v) =>
+            void onPut({
+              code: v ? { path: v, export: c.code?.export || c.name.replace(/\W/g, ''), props: [] } : null,
+            })
+          }
+        />
+        {c.code && (
+          <TextField
+            label="Export"
+            value={c.code.export}
+            onCommit={(v) => v && c.code && void onPut({ code: { ...c.code, export: v } })}
+          />
+        )}
+        {inTauri && (
+          <div className="flex gap-1.5">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={I.code}
+              className="flex-1"
+              disabled={busy}
+              onClick={() => {
+                const next = !showCode
+                setShowCode(next)
+                if (next) void refresh()
+              }}
+            >
+              {showCode ? 'Hide code' : 'Preview code'}
+            </Button>
+            <Button size="sm" variant="accent" disabled={busy} onClick={() => void writeBack()}>
+              Sync to code
+            </Button>
+          </div>
+        )}
+        {showCode && sync && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Segmented<'tailwind' | 'jsx'>
+                label="Code format"
+                size="sm"
+                value={format}
+                options={[
+                  { value: 'tailwind', label: 'Tailwind' },
+                  { value: 'jsx', label: 'JSX' },
+                ]}
+                onChange={(f) => {
+                  setFormat(f)
+                  void refresh(f)
+                }}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={copied ? I.check : I.copy}
+                onClick={() =>
+                  void navigator.clipboard.writeText(sync.code).then(() => {
+                    setCopied(true)
+                    setTimeout(() => setCopied(false), 1400)
+                  })
+                }
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
+            {sync.diff && sync.existsInRepo && (
+              <div className="max-h-[150px] overflow-auto rounded-[8px] bg-surface-2 p-2 font-mono text-[10.5px] leading-[15px] shadow-[inset_0_0_0_1px_var(--hairline)]">
+                {sync.diff.split('\n').map((line, idx) => (
+                  <div
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static diff lines
+                    key={idx}
+                    className={cx(
+                      'whitespace-pre',
+                      line.startsWith('+') && !line.startsWith('+++') && 'text-emerald-600 dark:text-emerald-400',
+                      line.startsWith('-') && !line.startsWith('---') && 'text-rose-600 dark:text-rose-400',
+                    )}
+                  >
+                    {line}
+                  </div>
+                ))}
+              </div>
+            )}
+            <pre className="max-h-[200px] overflow-auto rounded-[8px] bg-surface-2 p-2.5 font-mono text-[10.5px] leading-[15px] whitespace-pre text-ink shadow-[inset_0_0_0_1px_var(--hairline)]">
+              {sync.code}
+            </pre>
+          </div>
+        )}
+      </div>
+    </Section>
   )
 }
 
@@ -513,20 +747,40 @@ function InstanceSection({
             />
           </Prop>
         )}
+        {sub.filter((n) => Boolean(link(n, 'slot'))).length > 0 && (
+          <div className="space-y-1">
+            <div className="t-label text-ink-3">Slots</div>
+            {sub
+              .filter((n) => Boolean(link(n, 'slot')))
+              .map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => useSel.getState().set([s.id])}
+                  className="flex h-7 w-full items-center gap-2 rounded-control bg-surface-2 px-2 text-left text-[11.5px] hover:bg-[var(--hover)]"
+                >
+                  <span className="font-mono text-[#7c3aed] dark:text-[#a78bfa]">◇ {link(s, 'slot')}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink-3">Click to edit slot content</span>
+                </button>
+              ))}
+          </div>
+        )}
         <div
           className={cx(
             'flex items-center gap-2 rounded-control px-2 py-1.5 text-[12px]',
-            ovCount ? 'bg-accent-subtle/60 text-ink' : 'text-ink-3',
+            ovCount ? 'bg-[#7c3aed]/10 text-ink' : 'text-ink-3',
           )}
           data-overrides={ovCount}
         >
           <span className="min-w-0 flex-1">
-            {ovCount ? `${ovCount} override${ovCount > 1 ? 's' : ''}` : 'No overrides: it matches the main'}
+            {ovCount
+              ? `${ovCount} override${ovCount > 1 ? 's' : ''} (live, not detached)`
+              : 'No overrides: matches main'}
           </span>
           {ovCount > 0 && (
             <button
               type="button"
-              className="shrink-0 font-medium text-accent hover:underline"
+              className="shrink-0 font-medium text-[#7c3aed] hover:underline dark:text-[#a78bfa]"
               onClick={() => void run(project, () => componentsApi.reset(project, page, node.id))}
             >
               Reset
@@ -534,28 +788,41 @@ function InstanceSection({
           )}
         </div>
         {ovCount > 0 && (
-          <div className="flex gap-1.5">
-            {variantProps.length > 0 && (
-              <Button
-                size="sm"
-                className="flex-1"
-                onClick={() => void run(project, () => componentsApi.capture(project, page, node.id, null))}
-              >
-                Save as {variantProps.map((p) => values.get(p.name) ?? p.default).join(' · ')}
-              </Button>
-            )}
-            <div className="flex-1">
-              <Choice
-                label="Save as state"
-                value={null}
-                placeholder="Save as state…"
-                options={STATES.map((s) => ({
-                  value: s,
-                  label: s,
-                  hint: c.states.some((x) => x.state === s) ? 'adds' : '',
-                }))}
-                onChange={(s) => void run(project, () => componentsApi.capture(project, page, node.id, s))}
-              />
+          <div className="space-y-1.5">
+            <Button
+              size="sm"
+              variant="secondary"
+              className="w-full"
+              onClick={async () => {
+                const updated = await run(project, () => componentsApi.pushOverrides(project, page, node.id))
+                if (updated) useDoc.getState().say(`Pushed overrides to main ${c.name}`, 'info')
+              }}
+            >
+              Push overrides to main
+            </Button>
+            <div className="flex gap-1.5">
+              {variantProps.length > 0 && (
+                <Button
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => void run(project, () => componentsApi.capture(project, page, node.id, null))}
+                >
+                  Save as {variantProps.map((p) => values.get(p.name) ?? p.default).join(' · ')}
+                </Button>
+              )}
+              <div className="flex-1">
+                <Choice
+                  label="Save as state"
+                  value={null}
+                  placeholder="Save as state…"
+                  options={STATES.map((s) => ({
+                    value: s,
+                    label: s,
+                    hint: c.states.some((x) => x.state === s) ? 'adds' : '',
+                  }))}
+                  onChange={(s) => void run(project, () => componentsApi.capture(project, page, node.id, s))}
+                />
+              </div>
             </div>
           </div>
         )}

@@ -258,12 +258,40 @@ for (const el of [frame, ...els]) {
     if (w > 2 && h > 2) problems.push({ kind: 'overlap', id: idOf(kids[i]), detail: `overlaps ${idOf(kids[j])} by ${Math.round(w)}×${Math.round(h)}` });
   }
 }
-// Pictures that did not load: a refused or broken src shows an empty box.
+// Pictures that did not load, or images/SVGs stretched out of aspect ratio.
 const layerOf = (el) => (el.closest('[data-b-id]') || frame);
 for (const img of frame.querySelectorAll('img')) {
+  const cs = win.getComputedStyle(img);
+  if (cs.display === 'none' || cs.visibility === 'hidden') continue;
   if (img.complete && img.naturalWidth === 0) {
     const src = img.getAttribute('src') || '';
     problems.push({ kind: 'broken-image', id: idOf(layerOf(img)), detail: src ? `the picture did not load (${src.slice(0, 40)}…)` : 'no picture: its src was refused (only beryl-asset:ID or a data:image URL load; see the write\'s dropped list) — inline the <svg> or insert_asset' });
+  } else if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const r = img.getBoundingClientRect();
+    if (r.width > 2 && r.height > 2 && (cs.objectFit === 'fill' || !cs.objectFit)) {
+      const rendered = r.width / r.height, natural = img.naturalWidth / img.naturalHeight;
+      const ratio = Math.max(rendered / natural, natural / rendered);
+      if (ratio > 1.15) {
+        problems.push({ kind: 'image-distorted', id: idOf(layerOf(img)), detail: `image is stretched (${Math.round(r.width)}×${Math.round(r.height)} rendered vs ${img.naturalWidth}×${img.naturalHeight} natural): set object-fit: cover or match its natural aspect ratio` });
+      }
+    }
+  }
+}
+for (const svg of frame.querySelectorAll('svg')) {
+  const cs = win.getComputedStyle(svg);
+  if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+  const par = (svg.getAttribute('preserveAspectRatio') || '').trim().toLowerCase();
+  if (par === 'none') continue;
+  const vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+  if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+    const r = svg.getBoundingClientRect();
+    if (r.width > 2 && r.height > 2) {
+      const rendered = r.width / r.height, intrinsic = vb[2] / vb[3];
+      const ratio = Math.max(rendered / intrinsic, intrinsic / rendered);
+      if (ratio > 1.18) {
+        problems.push({ kind: 'svg-distorted', id: idOf(layerOf(svg)), detail: `SVG aspect ratio is distorted (${Math.round(r.width)}×${Math.round(r.height)} rendered vs viewBox ${vb[2]}×${vb[3]}): keep width/height proportional to viewBox or add flex-shrink: 0` });
+      }
+    }
   }
 }
 // A heading whose last word sits alone on its line.

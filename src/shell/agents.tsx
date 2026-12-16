@@ -11,10 +11,12 @@ import claudeDesktopSvg from '../assets/agents/claude-desktop.svg'
 import codexSvg from '../assets/agents/codex.svg'
 import copilotSvg from '../assets/agents/copilot.svg'
 import cursorSvg from '../assets/agents/cursor.svg'
+import goatSvg from '../assets/agents/goat.svg'
 import grokSvg from '../assets/agents/grok.svg'
 import ohMyPiSvg from '../assets/agents/oh-my-pi.svg'
 import opencodeSvg from '../assets/agents/opencode.svg'
 import piSvg from '../assets/agents/pi.svg'
+import stdioSvg from '../assets/agents/stdio.svg'
 import {
   type AgentInfo_Serialize as AgentInfo,
   type AgentModel,
@@ -79,6 +81,8 @@ export const AGENT_LOGOS: Record<string, { src: string; ink?: boolean }> = {
   antigravity: { src: antigravitySvg },
   cursor: { src: cursorSvg, ink: true },
   copilot: { src: copilotSvg, ink: true },
+  goat: { src: goatSvg, ink: true },
+  stdio: { src: stdioSvg, ink: true },
 }
 
 interface AgentsState {

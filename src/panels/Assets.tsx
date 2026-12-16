@@ -7,11 +7,12 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { type BackgroundItem, commands, type DesignKit, type DesignPatternMeta } from '../bindings'
+import { type BackgroundItem, commands, type DesignKit, type DesignPatternMeta, type RepoComponent } from '../bindings'
+import { zoomToIds } from '../canvas/commands'
 import { layerDocument } from '../canvas/render'
 import { useSel } from '../canvas/selection'
-import type { Component } from '../design/components'
-import { useSystem } from '../design/system'
+import { type Component, componentsApi } from '../design/components'
+import { changeDesign, useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
 import { inTauri, useSettings } from '../state/settings'
@@ -364,17 +365,61 @@ function Thumb({ c }: { c: Component }) {
 }
 
 function ComponentAssets({ components, query }: { components: Component[]; query: string }) {
+  const project = useDoc((s) => s.project?.id ?? null)
+  const pageId = useDoc((s) => s.pageId)
+  const [repoComps, setRepoComps] = useState<RepoComponent[]>([])
+  const [importing, setImporting] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!inTauri || !project) {
+      setRepoComps([])
+      return
+    }
+    let alive = true
+    commands
+      .repoScan(project, false)
+      .then((s) => alive && setRepoComps(s.components.slice(0, 40)))
+      .catch(() => alive && setRepoComps([]))
+    return () => {
+      alive = false
+    }
+  }, [project])
+
   const q = query.trim().toLowerCase()
   const shown = components.filter(
     (c) => !q || c.name.toLowerCase().includes(q) || c.description?.toLowerCase().includes(q),
   )
-  if (!components.length)
+  const repoShown = repoComps.filter(
+    (rc) =>
+      (!q || rc.name.toLowerCase().includes(q) || rc.path.toLowerCase().includes(q)) &&
+      !components.some((c) => c.code?.path === rc.path && c.code?.export === rc.export),
+  )
+
+  const importRepoComp = async (rc: RepoComponent) => {
+    if (!project || !pageId) return
+    setImporting(`${rc.path}:${rc.name}`)
+    try {
+      const made = await changeDesign(project, () => componentsApi.importFromRepo(project, pageId, rc.name))
+      if (made) {
+        useSel.getState().set([made.main])
+        zoomToIds([made.main])
+        useDoc.getState().say(`Imported ${rc.name} from ${rc.path}`, 'info')
+      }
+    } catch (e) {
+      useDoc.getState().say(String(e instanceof Error ? e.message : e), 'error')
+    } finally {
+      setImporting(null)
+    }
+  }
+
+  if (!components.length && !repoShown.length)
     return (
       <p className="px-2 py-6 text-center text-[12px] leading-[18px] text-ink-3">
-        No components yet. Select a layer and press <span className="font-medium text-ink-2">Ctrl+Alt+K</span>.
+        No components yet. Select a layer and press <span className="font-medium text-ink-2">Ctrl+Alt+K</span>, or link
+        a code repo to import real components.
       </p>
     )
-  if (!shown.length)
+  if (!shown.length && !repoShown.length)
     return <p className="px-2 py-6 text-center text-[12px] text-ink-3">No components match “{query}”.</p>
   const groups = new Map<string, Component[]>()
   for (const c of shown) {
@@ -399,20 +444,67 @@ function ComponentAssets({ components, query }: { components: Component[]; query
                   e.dataTransfer.effectAllowed = 'copy'
                 }}
                 onClick={() => void placeComponent(c.id)}
-                className="group flex flex-col overflow-hidden rounded-[9px] bg-surface-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:shadow-[inset_0_0_0_1px_var(--border)]"
+                className="group flex flex-col overflow-hidden rounded-[9px] bg-surface-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:shadow-[inset_0_0_0_1px_#7c3aed]"
               >
-                <span className="block border-b border-hairline bg-[var(--canvas,transparent)]">
+                <span className="relative block border-b border-hairline bg-[var(--canvas,transparent)]">
                   <Thumb c={c} />
+                  {c.code && (
+                    <span
+                      title={`Synced with ${c.code.path}`}
+                      className="absolute top-1 right-1 rounded bg-[#7c3aed]/90 px-1 py-0.5 font-mono text-[9px] leading-none font-medium text-white"
+                    >
+                      &lt;/&gt;
+                    </span>
+                  )}
                 </span>
-                <span className="flex items-center gap-1.5 px-2 py-1.5">
-                  <I.component size={11} className="shrink-0 text-ink-3" />
-                  <span className="truncate text-[11.5px] font-medium text-ink">{c.name}</span>
+                <span className="flex items-center gap-1 px-2 pt-1.5 pb-0.5">
+                  <I.component size={11} className="shrink-0 text-[#7c3aed] dark:text-[#a78bfa]" />
+                  <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink">{c.name}</span>
+                </span>
+                <span className="px-2 pb-1.5 text-[10px] text-ink-3">
+                  {c.props.length > 0 ? `${c.props.length} prop${c.props.length === 1 ? '' : 's'}` : 'Component'}
+                  {c.variants.length > 0 ? ` · ${c.variants.length} var` : ''}
                 </span>
               </button>
             ))}
           </div>
         </div>
       ))}
+      {repoShown.length > 0 && (
+        <div>
+          <div className="t-label mb-1.5 flex items-center justify-between px-1 text-ink-3">
+            <span>From linked repo</span>
+            <span className="font-mono text-[10px]">{repoShown.length}</span>
+          </div>
+          <ul className="space-y-0.5">
+            {repoShown.slice(0, 16).map((rc) => {
+              const key = `${rc.path}:${rc.name}`
+              const busy = importing === key
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    title={`Import ${rc.name} (${rc.path}) onto the canvas`}
+                    onClick={() => void importRepoComp(rc)}
+                    className="group flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-left transition-colors motion hover:bg-[var(--hover)] disabled:opacity-50"
+                  >
+                    <I.code size={12} className="shrink-0 text-[#7c3aed] dark:text-[#a78bfa]" />
+                    <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{rc.name}</span>
+                    <span className="shrink-0 font-mono text-[10px] text-ink-3 group-hover:hidden">
+                      {rc.props.length > 0 ? `${rc.props.length}p` : rc.framework}
+                    </span>
+                    <I.plus
+                      size={13}
+                      className="hidden shrink-0 text-[#7c3aed] group-hover:block dark:text-[#a78bfa]"
+                    />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

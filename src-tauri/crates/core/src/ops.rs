@@ -676,7 +676,39 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
             let to_text = match n.kind {
                 Kind::Text => false,
                 Kind::El if !VOID_TAGS.contains(&n.tag.as_str()) && sim.child_ids(id).is_empty() => true,
-                _ => return Err(e(format!("{id} holds layers, not text; set_text works on text layers"))),
+                _ => {
+                    let sub = sim.subtree(id);
+                    let mut text_kids = Vec::new();
+                    for cid in sub.into_iter().skip(1) {
+                        if let Some(sn) = sim.get(&cid)
+                            && sn.kind == Kind::Text
+                        {
+                            let preview = sim
+                                .page
+                                .node(&cid)
+                                .map(|nd| {
+                                    let t = model::runs_text(&nd.text);
+                                    let trimmed: String = t.trim().chars().take(32).collect();
+                                    if trimmed.is_empty() {
+                                        format!("#{cid} ({})", sn.tag)
+                                    } else {
+                                        format!("#{cid} ({} \"{trimmed}\")", sn.tag)
+                                    }
+                                })
+                                .unwrap_or_else(|| format!("#{cid} ({})", sn.tag));
+                            text_kids.push(preview);
+                            if text_kids.len() >= 8 {
+                                break;
+                            }
+                        }
+                    }
+                    let hint = if text_kids.is_empty() {
+                        format!("No text layers exist inside {id}; use insert_html or replace_html to add text.")
+                    } else {
+                        format!("Text layers inside {id}: {}", text_kids.join(", "))
+                    };
+                    return Err(e(format!("{id} holds child layers, not text; set_text works on text layers. {hint}")));
+                }
             };
             if to_text {
                 sim.place(id, SimNode { kind: Kind::Text, ..n });
@@ -688,12 +720,17 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
             for (k, v) in &attributes.0 {
                 let k = k.trim().to_ascii_lowercase();
                 if k == "style" || k == "class" {
-                    return Err(e(format!("{k} is not an attribute here; use set_styles")));
+                    let hint = if k == "class" {
+                        "use set_styles for CSS declarations, or pass Tailwind classes inside write_html / replace_html"
+                    } else {
+                        "use set_styles for CSS declarations"
+                    };
+                    return Err(e(format!("{k} is not an attribute canvas layers keep; {hint}")));
                 }
                 if let Some(v) = v
                     && !sanitize::attr_allowed(&n.tag, &k, v)
                 {
-                    return Err(e(format!("{k} is not an attribute canvas layers keep")));
+                    return Err(e(format!("{k} is not an attribute canvas layers keep (use set_styles for styling or set_role for ARIA roles)")));
                 }
                 plan.acts.push(Act::Attr { id: id.clone(), k, v: v.clone() });
             }

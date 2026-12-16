@@ -157,6 +157,38 @@ pub fn extract_image(app: &AppHandle, project: &str, path: &str, name: Option<St
     store(app, project, draft, origin)
 }
 
+/// Extracts one unified taste palette across multiple reference screenshots of an existing app.
+pub fn extract_images(app: &AppHandle, project: &str, paths: &[String], name: Option<String>, origin: &str) -> Result<Taste, String> {
+    if paths.is_empty() {
+        return Err("pass at least one image path".into());
+    }
+    if paths.len() == 1 {
+        return extract_image(app, project, &paths[0], name, origin);
+    }
+    let mut pixels: Vec<u8> = Vec::new();
+    let mut total_px: u32 = 0;
+    for path in paths.iter().take(12) {
+        let bytes = std::fs::read(path).map_err(|e| format!("could not read {}: {e}", file_label(path)))?;
+        let img = image::load_from_memory(&bytes)
+            .map_err(|e| format!("{} could not be read ({e}); use PNG, JPEG or WebP", file_label(path)))?;
+        let small = if img.width().max(img.height()) > 140 {
+            img.thumbnail(140, 140).to_rgba8()
+        } else {
+            img.to_rgba8()
+        };
+        total_px += small.width() * small.height();
+        pixels.extend_from_slice(small.as_raw());
+    }
+    let p = taste::palette(&pixels, total_px.max(1), 1);
+    if p.colours.is_empty() {
+        return Err("the screenshots have no opaque pixels to measure".into());
+    }
+    let first = file_label(&paths[0]);
+    let label = format!("{first} (+{} more)", paths.len() - 1);
+    let draft = taste::from_palette(&name.unwrap_or_else(|| name_from(&first)), TasteSource { kind: SourceKind::Image, label }, &p);
+    store(app, project, draft, origin)
+}
+
 fn site_url(raw: &str) -> Result<tauri::Url, String> {
     let raw = raw.trim();
     let with_scheme = if raw.contains("://") { raw.to_owned() } else { format!("https://{raw}") };

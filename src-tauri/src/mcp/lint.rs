@@ -32,6 +32,8 @@ pub fn preset(name: &str) -> Value {
         "slop-purple-gradient": "warning",
         "slop-emoji": "warning",
         "slop-glow-text": "warning",
+        "slop-button-glow": "warning",
+        "slop-nested-glass": "warning",
         "slop-stock-name": "warning",
         "slop-feature-trio": "info",
         "slop-eyebrow": "info",
@@ -178,6 +180,38 @@ for (const el of els) {
     const glows = s.textShadow.split(/,(?![^(]*\))/).filter((sh) => { const n = (sh.replace(/rgba?\([^)]*\)|#[0-9a-f]+/gi, '').match(/-?[\d.]+px/g) || []).map(px); return n.length >= 3 && n[0] === 0 && n[1] === 0 && n[2] >= 8; });
     if (glows.length) add('slop-glow-text', el, 'Glowing text (a blurred shadow with no offset)', 'Drop the glow; let weight, size and contrast carry emphasis', { 'text-shadow': 'none' });
   }
+  if (el.matches(INTERACTIVE) && s.boxShadow && s.boxShadow !== 'none') {
+    const layers = s.boxShadow.split(/,(?![^(]*\))/).map((sh) => sh.trim()).filter((sh) => !/\binset\b/i.test(sh));
+    const hasGlow = layers.some((sh) => {
+      const nums = (sh.replace(/rgba?\([^)]*\)|#[0-9a-f]+/gi, '').match(/-?[\d.]+px/g) || []).map(px);
+      if (nums.length < 3) return false;
+      const [ox, oy, blur, spread = 0] = nums;
+      return (Math.abs(ox) <= 1 && Math.abs(oy) <= 2 && blur >= 10) || (blur >= 8 && spread >= 2);
+    });
+    if (hasGlow) add('slop-button-glow', el, 'Outer glow on an interactive control', 'Keep buttons quiet: flat fill or 1px hairline with zero outer glow', { 'box-shadow': 'none' });
+  }
+  const hasGlass = (e, cs) => {
+    const bf = cs.backdropFilter || cs.webkitBackdropFilter || 'none';
+    const mat = e.getAttribute('data-b-material') || '';
+    return (bf !== 'none' && /blur\(/i.test(bf)) || /glass|frost|solid/i.test(mat);
+  };
+  if (el !== frame && hasGlass(el, s)) {
+    let anc = el.parentElement;
+    while (anc && anc !== frame.parentElement) {
+      if (hasGlass(anc, win.getComputedStyle(anc))) {
+        const inlineBf = el.style.getPropertyValue('backdrop-filter') || el.style.getPropertyValue('-webkit-backdrop-filter');
+        add(
+          'slop-nested-glass',
+          el,
+          el.matches(INTERACTIVE) ? 'Glass stacked on a button/control inside a glass container' : 'Nested glass surface inside another glass container',
+          'Keep glass on the outer shell only; make inner panels and buttons quiet flat or 1px hairline surfaces',
+          inlineBf ? { 'backdrop-filter': 'none' } : undefined,
+        );
+        break;
+      }
+      anc = anc.parentElement;
+    }
+  }
   if (text) {
     const lower = text.toLowerCase();
     const hit = STOCK.find((n) => new RegExp(`\\b${n}\\b`).test(lower));
@@ -271,7 +305,7 @@ mod tests {
     fn slop_rules_are_in_recommended_and_slop_presets() {
         let rec = preset("recommended");
         let slop = preset("slop");
-        for r in ["slop-purple-gradient", "slop-emoji", "slop-glow-text", "slop-stock-name", "slop-feature-trio", "slop-eyebrow"] {
+        for r in ["slop-purple-gradient", "slop-emoji", "slop-glow-text", "slop-button-glow", "slop-nested-glass", "slop-stock-name", "slop-feature-trio", "slop-eyebrow"] {
             assert!(rec.get(r).is_some(), "{r} missing from recommended");
             assert!(slop.get(r).is_some(), "{r} missing from slop");
             assert!(LINT.contains(&format!("'{r}'")), "{r} is never reported");

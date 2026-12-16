@@ -175,6 +175,16 @@ fn check(name: &str, value: &str) -> Result<String, Refusal> {
         // Real properties the parser does not know yet: accepted with plain-token values.
         return if UNPARSED_KNOWN.contains(&name) && plain_tokens(value) { Ok(normalized) } else { Err(Refusal::UnknownProperty) };
     }
+    // CSS-wide keywords are valid on every standard property, and `none` is standard on visual,
+    // shadow, border, outline, filter, transform, layout and media properties where lightningcss
+    // can return `Property::Unparsed` or fail on shorthand resets.
+    let lower = normalized.to_ascii_lowercase();
+    if matches!(lower.as_str(), "initial" | "inherit" | "unset" | "revert" | "revert-layer") {
+        return Ok(normalized);
+    }
+    if lower == "none" && NONE_ALLOWED.contains(&name) {
+        return Ok(normalized);
+    }
     let uses_var = value.contains("var(") || value.contains("env(");
     match Property::parse_string(id, value, ParserOptions::default()) {
         Ok(Property::Unparsed(_)) if uses_var => Ok(normalized),
@@ -183,6 +193,66 @@ fn check(name: &str, value: &str) -> Result<String, Refusal> {
         Err(_) => Err(Refusal::InvalidValue),
     }
 }
+
+/// Standard CSS properties that explicitly accept the keyword `none`.
+const NONE_ALLOWED: &[&str] = &[
+    "box-shadow",
+    "text-shadow",
+    "filter",
+    "backdrop-filter",
+    "-webkit-backdrop-filter",
+    "transform",
+    "background",
+    "background-image",
+    "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "border-style",
+    "border-top-style",
+    "border-right-style",
+    "border-bottom-style",
+    "border-left-style",
+    "outline",
+    "outline-style",
+    "animation",
+    "animation-name",
+    "transition",
+    "transition-property",
+    "text-decoration",
+    "text-decoration-line",
+    "text-transform",
+    "list-style",
+    "list-style-type",
+    "appearance",
+    "-webkit-appearance",
+    "clip-path",
+    "mask",
+    "mask-image",
+    "-webkit-mask-image",
+    "max-width",
+    "max-height",
+    "pointer-events",
+    "user-select",
+    "-webkit-user-select",
+    "resize",
+    "content",
+    "clear",
+    "float",
+    "display",
+    "contain",
+    "mix-blend-mode",
+    "touch-action",
+    "scroll-snap-type",
+    "grid-template-columns",
+    "grid-template-rows",
+    "grid-template-areas",
+    "flex",
+    "line-clamp",
+    "-webkit-line-clamp",
+    "scrollbar-width",
+];
 
 /// Standard (or widely shipped) properties lightningcss does not model, so `PropertyId` calls them
 /// custom. Designs use them for type and media details agents are told to get right.
@@ -266,6 +336,15 @@ mod tests {
         assert!(validate("background", "url(data:image/png;base64,AAAA)").is_ok());
         assert_eq!(validate("width", "calc(100% - 4px)").unwrap().1, "calc(100% - 4px)");
         assert_eq!(validate("color", "red !important").unwrap().1, "red");
+        assert_eq!(validate("box-shadow", "none").unwrap().1, "none");
+        assert_eq!(validate("text-shadow", "none").unwrap().1, "none");
+        assert_eq!(validate("backdrop-filter", "none").unwrap().1, "none");
+        assert_eq!(validate("filter", "none").unwrap().1, "none");
+        assert_eq!(validate("border", "none").unwrap().1, "none");
+        assert_eq!(validate("outline", "none").unwrap().1, "none");
+        assert_eq!(validate("transform", "none").unwrap().1, "none");
+        assert_eq!(validate("color", "inherit").unwrap().1, "inherit");
+        assert_eq!(validate("padding", "unset").unwrap().1, "unset");
     }
 
     #[test]

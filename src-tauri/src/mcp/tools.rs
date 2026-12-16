@@ -127,10 +127,10 @@ fn defs() -> Vec<Def> {
     let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
     vec![
         d("canvas_guide", "orientation", true, true,
-          "How to work on the Beryl canvas. Call once per thread before other canvas tools; it ends with the index of design skills (pick_skills chooses among them). Topics: workflow (default), layout, type, color, components, mobile, review, polish, assets, logo (always, for any logo or app icon), website, dashboards, repo, and every skill in the index (e.g. emil/animate).",
-          schema(json!({"topic": s("A topic name")}), &[], false)),
+          "How to work on the Beryl canvas. Returns a compact summary by default for long skills; pass detail: \"full\" for the complete guide. Topics: workflow (default), direction, layout, type, color, components, mobile, review, polish, assets, logo, website, dashboards, glass-frost, solid-glass, repo, and every skill in the index.",
+          schema(json!({"topic": s("A topic name"), "detail": s("\"summary\" (default for long skills) or \"full\" for the complete unabridged text")}), &[], false)),
         d("pick_skills", "orientation", true, true,
-          "Which design skills to read for a task. Pass your own one-line description of the task; returns the 2-4 canvas_guide topics to read before the first write, each with why. Call it at the start of every design task.",
+          "Call once before your first design write. Returns the compact core rules brief (unlocking design writes in one call), recommended task skills, font pairings, palette/type from the design database, backgrounds and materials.",
           schema(json!({"task": s("What you are about to do, in a sentence (e.g. \"redesign the hero of a SaaS landing page\")"), "limit": n("How many topics, 1-4 (default 3)")}), &["task"], false)),
         d("list_projects", "orientation", false, true,
           "Open and recent projects, with their pages, which one the user is looking at, and the home screen's folders.",
@@ -151,15 +151,15 @@ fn defs() -> Vec<Def> {
           "Find layers by text, name, role, tag or style (substring; style as \"prop\" or \"prop:value\"). Returns summary lines with ids.",
           schema(json!({"text": s("Text contained"), "name": s("Layer name contains"), "role": s("Role"), "tag": s("HTML tag"), "style": s("Style property or property:value"), "frame": s("Only inside this frame"), "limit": n("Max results (default 50)")}), &[], true)),
         d("get_node_info", "reading", true, true,
-          "Exact data for layers: tag, name, role, attributes, inline styles, text runs, flags, frame box, material.",
-          schema(json!({"ids": ids("Layer ids"), "fields": ids("Only these fields")}), &["ids"], true)),
-        d("get_computed_styles", "reading", false, true,
+          "Exact data for layers: tag, name, role, attributes, inline styles, text runs, flags, frame box, material. Accepts id or ids.",
+          schema(json!({"id": s("Single layer id"), "ids": ids("Layer ids"), "fields": ids("Only these fields")}), &[], true)),
+        d("get_computed_styles", "reading", true, true,
           "Computed CSS of a layer as rendered (default: the layout and type properties), plus its box.",
           schema(json!({"id": s("Layer id"), "props": ids("CSS properties")}), &["id"], true)),
         d("get_html", "reading", true, true,
           "A layer's HTML with its data-b-id attributes. Prefer summaries and find_nodes; read HTML only for the part you will rewrite.",
           schema(json!({"id": s("Layer id")}), &["id"], true)),
-        d("query_nodes", "querying", false, true,
+        d("query_nodes", "querying", true, true,
           "Find layers with a CSS selector, run on the rendered frame (e.g. \"h1, h2\", \"button:not([disabled])\", \"[style*=absolute]\").",
           schema(json!({"selector": s("CSS selector"), "frame": s("Frame id (default: every frame on the page, up to 10)"), "limit": n("Max results (default 50)")}), &["selector"], true)),
         d("create_frame", "writing", true, false,
@@ -169,8 +169,8 @@ fn defs() -> Vec<Def> {
           "Move, resize or rename a frame.",
           schema(json!({"id": s("Frame id"), "x": n("x"), "y": n("y"), "w": n("Width"), "h": n("Height"), "name": s("New name")}), &["id"], true)),
         d("delete_frames", "writing", true, false,
-          "Delete frames and everything in them.",
-          schema(json!({"ids": ids("Frame ids")}), &["ids"], true)),
+          "Delete frames and everything in them. Accepts id or ids.",
+          schema(json!({"id": s("Single frame id"), "ids": ids("Frame ids")}), &[], true)),
         d("write_html", "writing", true, false,
           "Add HTML (inline CSS or Tailwind classes) under a layer. One visual group per call (~12 elements). Returns createdIds, idMap, dropped and warnings: fix anything dropped. look: true on the last write returns the frame's screenshot and layout problems too.",
           schema(json!({"look": json!({"type": "boolean", "description": "Also return the frame's screenshot and layout problems"}), "parent": s("Parent layer or frame id"), "html": s("HTML"), "position": pos.clone(), "rev": n("Frame revision you read"), "verdict": s("One-line review verdict after your last screenshot")}), &["parent", "html"], true)),
@@ -178,14 +178,14 @@ fn defs() -> Vec<Def> {
           "Stream one large new section in chunks; each element lands as soon as it is complete. Pass start: true with the parent on the first chunk and done: true on the last.",
           schema(json!({"parent": s("Parent id (first chunk)"), "chunk": s("Next piece of HTML"), "start": json!({"type": "boolean"}), "done": json!({"type": "boolean"}), "verdict": s("One-line review verdict after your last screenshot")}), &["chunk"], true)),
         d("apply_ops", "writing", true, false,
-          "Atomic batch of edits by id: set_styles, set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material. Returns only deltas and conflicts. look: true also returns the frame's screenshot and layout problems.",
-          schema(json!({"look": json!({"type": "boolean", "description": "Also return the frame's screenshot and layout problems"}), "ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key"), "verdict": s("One-line review verdict after your last screenshot")}), &["ops"], true)),
+          "Atomic batch of edits: set_styles, set_styles_matching (selector/tag/role/name + styles), set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material, set_link. Every op accepts either id or ids (insert_html also accepts parent or id). look: true returns screenshot and layout problems.",
+          schema(json!({"look": json!({"type": "boolean", "description": "Also return the frame's screenshot and layout problems"}), "ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}} or {\"op\":\"set_styles_matching\",\"selector\":\"button\",\"styles\":{\"box-shadow\":\"none\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key"), "verdict": s("One-line review verdict after your last screenshot")}), &["ops"], true)),
         d("claim_nodes", "writing", true, false,
-          "Hold layers while you edit them; others see your outline. Claims expire (default 5 minutes).",
-          schema(json!({"ids": ids("Layer ids"), "ttlMs": n("Milliseconds")}), &["ids"], true)),
+          "Hold layers while you edit them; others see your outline. Accepts id or ids. Claims expire (default 5 minutes).",
+          schema(json!({"id": s("Single layer id"), "ids": ids("Layer ids"), "ttlMs": n("Milliseconds")}), &[], true)),
         d("release_nodes", "writing", true, false,
-          "Release layers you claimed.",
-          schema(json!({"ids": ids("Layer ids")}), &["ids"], true)),
+          "Release layers you claimed. Accepts id or ids.",
+          schema(json!({"id": s("Single layer id"), "ids": ids("Layer ids")}), &[], true)),
         d("get_screenshot", "seeing", true, true,
           "A PNG of a frame or a single layer, at most 1280 px on the long edge by default. After every screenshot write one line: \"Verdict: …\".",
           schema(json!({"id": s("Frame or layer id"), "scale": n("Device pixels per CSS pixel")}), &["id"], true)),
@@ -280,7 +280,7 @@ fn defs() -> Vec<Def> {
         d("lint", "quality", true, true,
           "Design lint of a frame (or a layer's subtree): contrast, touch targets, text size, spacing and radius scale, tokens, naming, structure, and generated-UI tells (slop-*: purple gradients, emoji in headings, glow text, placeholder names, feature trios, eyebrows). Presets: recommended (default), strict, accessibility, slop. Findings carry ids and, where safe, a fix.",
           schema(json!({"id": s("Frame id, or a layer inside it"), "preset": s("recommended, strict, accessibility or slop"), "rules": json!({"type": "array", "items": {"type": "string"}, "description": "Only these rule ids"}), "verbose": json!({"type": "boolean", "description": "List every info finding instead of a count per rule"})}), &["id"], true)),
-        d("fix_lint", "quality", false, false,
+        d("fix_lint", "quality", true, false,
           "Apply the safe fixes lint offers (text size, touch targets, spacing and radius to the scale, whole pixels). Pass ids to limit it to those layers.",
           schema(json!({"id": s("Frame id"), "preset": s("Preset"), "ids": json!({"type": "array", "items": {"type": "string"}})}), &["id"], true)),
         d("analyze", "quality", false, true,
@@ -304,52 +304,70 @@ fn defs() -> Vec<Def> {
         d("get_design_system", "system", true, true,
           "The project's design system: tokens (name, kind, light and dark values; use them with apply_token or var(--name)), typography tokens, and the screens frames are made for. Read it before designing.",
           schema(json!({}), &[], true)),
-        d("set_tokens", "system", false, false,
-          "Add, change or remove design tokens. kind: color, dimension, number, font, shadow, typography (with typography: {family, size, weight, lineHeight, tracking}) or other; dark is optional.",
+        d("set_tokens", "system", true, false,
+          "Add, change or remove design tokens. Define shared tokens once on multi-screen projects and reference var(--name) across frames. kind: color, dimension, number, font, shadow, typography or other; dark is optional.",
           schema(json!({"tokens": json!({"type": "array", "items": {"type": "object"}, "description": "Tokens: {name, kind, light, dark?, group?, description?, typography?}"}), "remove": ids("Token names to remove")}), &[], true)),
-        d("list_components", "system", false, true,
-          "The project's components: id, name, properties (variant, boolean, text, swap), variants, states, behaviour, code link, library, and how many instances. Use them before writing new markup.",
+        d("list_components", "system", true, true,
+          "The project's components: id, name, properties (variant, boolean, text, swap), slots, variants, states, behaviour, code link, library, and how many instances. Use them before writing new markup.",
           schema(json!({}), &[], true)),
-        d("get_component", "system", false, true,
-          "One component in full: its definition and its main's HTML (data-b-id on each layer, for property targets and deltas).",
+        d("get_component", "system", true, true,
+          "One component in full: its definition, slots, generated real component code, JSX invocation example, and its main's HTML (data-b-id on each layer, for property targets and deltas).",
           schema(json!({"id": s("Component id or name")}), &["id"], true)),
-        d("create_component", "system", false, false,
+        d("create_component", "system", true, false,
           "Make a layer (not a frame) a main component. Its instances then follow every change to it.",
           schema(json!({"id": s("The layer"), "name": s("Component name")}), &["id"], true)),
-        d("set_component_props", "system", false, false,
+        d("set_component_props", "system", true, false,
           "Change a component: props [{name, kind: variant|boolean|text|swap, default, options?, targets?}], variants [{when: [[prop, value]], deltas: [{node, styles: [[k, v]], text?, hidden?}]}], states [{state: hover|focus|pressed|disabled|…, deltas}], behaviour (button, switch, tabs, dialog… or null), description, code {path, export, props}. Omitted fields stay; see canvas_guide(\"components\").",
           schema(json!({"id": s("Component id or name"), "props": json!({"type": "array"}), "variants": json!({"type": "array"}), "states": json!({"type": "array"}), "behaviour": s("A behaviour or null"), "description": s("What it is for"), "code": json!({"type": "object"}), "name": s("New name")}), &["id"], true)),
         d("add_variant", "system", false, false,
           "Add what a combination of variant values changes: when [[prop, value]], deltas [{node, styles: [[k, v]], text?, hidden?}] on the main's layers.",
           schema(json!({"id": s("Component id or name"), "when": json!({"type": "array"}), "deltas": json!({"type": "array"})}), &["id", "when", "deltas"], true)),
-        d("create_instance", "system", false, false,
+        d("create_instance", "system", true, false,
           "Place an instance of a component in a layer or frame. Prefer this over writing the same markup again.",
           schema(json!({"component": s("Component id or name"), "parent": s("Layer or frame to put it in"), "index": json!({"type": "integer", "description": "Position among the parent's children (default last)"}), "values": json!({"type": "object", "description": "Property values, e.g. {\"Size\": \"lg\"}"})}), &["component", "parent"], true)),
-        d("set_instance_overrides", "system", false, false,
-          "Set an instance's property values (null restores the default) and its state (default, hover, disabled…). Edit its layers with apply_ops for anything else; those edits are kept as overrides.",
+        d("set_instance_overrides", "system", true, false,
+          "Set an instance's property values (null restores the default) and its state (default, hover, disabled…). Edit its layers with apply_ops for anything else; those edits are kept as overrides without detaching.",
           schema(json!({"id": s("The instance's root"), "values": json!({"type": "object"}), "state": s("A state, or default")}), &["id"], true)),
         d("swap_instance", "system", false, false,
           "Make an instance one of another component.",
           schema(json!({"id": s("The instance's root"), "component": s("Component id or name")}), &["id", "component"], true)),
-        d("detach_instance", "system", false, false,
+        d("detach_instance", "system", true, false,
           "Turn an instance into plain layers (it stops following the main).",
           schema(json!({"id": s("The instance's root")}), &["id"], true)),
-        d("reset_instance", "system", false, false,
+        d("reset_instance", "system", true, false,
           "Drop an instance's overrides so it matches its main again.",
           schema(json!({"id": s("The instance's root")}), &["id"], true)),
-        d("extract_taste", "taste", false, false,
-          "Measure a source's taste into a Taste board (palette, fonts, type scale, signature, elements) plus values and numeric rules on the project. source: an image path (png, jpeg, webp), a website (only if Settings -> Measure websites is on) or a frame id/name. For video, ask the user to use Extract taste -> Video. Then review the drafted rules and sharpen them with set_taste.",
-          schema(json!({"source": s("Image path, URL, or frame id/name"), "name": s("Name for the taste (optional)")}), &["source"], true)),
-        d("list_tastes", "taste", false, true,
+        d("set_component_slot", "system", true, false,
+          "Mark (or clear with slot: null) a container layer inside a main component as a named slot (e.g. \"children\", \"actions\", \"media\", \"footer\"). Instances keep their own custom content inside slots when the main updates.",
+          schema(json!({"id": s("Layer id inside a main component"), "slot": json!({"type": ["string", "null"], "description": "Slot name (e.g. \"actions\", \"children\") or null to remove"})}), &["id"], true)),
+        d("push_instance_overrides", "system", true, false,
+          "Push an instance's local overrides straight to its main component so every other instance updates immediately.",
+          schema(json!({"id": s("The instance's root")}), &["id"], true)),
+        d("capture_variant", "system", true, false,
+          "Save an instance's overrides as a variant on its component (for its current variant property values) or as an interaction state (hover, focus, disabled…) without detaching.",
+          schema(json!({"id": s("The instance's root"), "state": s("Optional state name (hover, focus, pressed, disabled, loading, empty, error, checked, selected, open) to capture styles as a state instead of a variant")}), &["id"], true)),
+        d("create_variant_matrix", "system", true, false,
+          "Generate a labeled Variant Matrix frame showcasing every variant and state of a component side-by-side.",
+          schema(json!({"component": s("Component id or name")}), &["component"], true)),
+        d("sync_component_to_code", "system", true, false,
+          "Generate real typed React/TSX code for a component (with props, variant branches, and named slots) and a unified diff against the linked repo. Pass write: true to write it to the repo and link the component to that file.",
+          schema(json!({"id": s("Component id or name"), "path": s("Target repo path (default: linked path or src/components/<Name>.tsx)"), "format": s("tailwind (default), jsx or html"), "write": json!({"type": "boolean", "description": "Write to the linked repo (needs repo write consent; default false returns code + diff preview)"})}), &["id"], true)),
+        d("import_code_component", "system", true, false,
+          "Import a React/Vue/Svelte component from the linked repo onto the canvas as a live Beryl main component with mapped variants, boolean toggles, text props, named slots and a code link.",
+          schema(json!({"name": s("Component name or relative file path in the linked repo"), "frame": s("Optional frame id to place it in (default: creates a clean component frame)")}), &["name"], true)),
+        d("extract_taste", "taste", true, false,
+          "Extract an existing app's real palette, surfaces and rules from screenshot(s), a website, or a frame so mockups stay faithful from frame 1. Pass source (or sources: [...] for multiple screenshots). activate: true activates it immediately and seeds project tokens.",
+          schema(json!({"source": s("Image path, URL, or frame id/name"), "sources": ids("Multiple screenshot image paths to extract one unified app palette from"), "name": s("Name for the taste (optional)"), "activate": json!({"type": "boolean", "description": "Activate this taste on the project immediately (default true for screenshots)"})}), &[], true)),
+        d("list_tastes", "taste", true, true,
           "The project's tastes: id, name, source, whether active, and the board page.",
           schema(json!({}), &[], true)),
-        d("get_taste", "taste", false, true,
+        d("get_taste", "taste", true, true,
           "One taste, compact: feels, values (as var(--<slug>-<role>) tokens), rules, swaps, avoid. Design in it without re-reading the board.",
           schema(json!({"id": s("Taste id or name")}), &["id"], true)),
         d("set_taste", "taste", false, false,
           "Edit a taste: name, feels, values [{role, value}] (4-12), rules (3-6 one-line rules with numbers, layout as shares not coordinates), swaps, avoid. rebuild: true redraws its board.",
           schema(json!({"id": s("Taste id or name"), "name": s("New name"), "feels": s("One line"), "values": json!({"type": "array", "items": {"type": "object"}}), "rules": json!({"type": "array", "items": {"type": "string"}}), "swaps": json!({"type": "array", "items": {"type": "string"}}), "avoid": s("One line"), "rebuild": json!({"type": "boolean"})}), &["id"], true)),
-        d("apply_taste", "taste", false, false,
+        d("apply_taste", "taste", true, false,
           "Use a taste. scope \"project\" makes it the active taste every agent designs in; a list of frame ids applies it to those frames only (for variants); id null with scope \"project\" clears the active taste.",
           schema(json!({"id": json!({"type": ["string", "null"], "description": "Taste id or name"}), "scope": json!({"description": "\"project\" or an array of frame ids"})}), &["scope"], true)),
         d("check_taste", "taste", false, true,
@@ -388,9 +406,9 @@ fn defs() -> Vec<Def> {
         d("get_turn_diff", "review", false, true,
           "What a turn changed, layer by layer, grouped (added, removed, text, layout, colour, other) with the fields that changed. Pass a comment (its turn), a turn id, or before/after checkpoint ids; with none, the page's latest finished turn.",
           schema(json!({"comment": s("Comment id or number"), "turn": s("Turn id"), "before": s("Checkpoint id"), "after": s("Checkpoint id")}), &[], true)),
-        d("get_code", "seeing", false, true,
-          "A layer as code: `html` (clean, no Beryl markers), `jsx` (a React component with style objects) or `tailwind` (JSX with Tailwind v4 classes; anything without a clean class stays in style). Tokens stay var(--name), so code linked to the repo's tokens matches.",
-          schema(json!({"id": s("Layer or frame id"), "format": s("html, jsx or tailwind (default)")}), &["id"], true)),
+        d("get_code", "seeing", true, true,
+          "A layer or component as code: `html` (clean, no Beryl markers), `jsx` (React with style objects) or `tailwind` (JSX with Tailwind v4 classes). For main components, emits typed React props, variant branches and named slots; for instances, emits real JSX usage (`<Card variant=\"tile\" />`). Tokens stay var(--name).",
+          schema(json!({"id": s("Layer, component, or frame id"), "format": s("html, jsx or tailwind (default)")}), &["id"], true)),
         d("start_dev_server", "repo", false, false,
           "Start the linked repo's dev server (its dev command, in the repo folder) and wait until its address answers. Needs the user's consent (\"Run the dev server\" in the Code tab); if they run the app themselves, its URL is used instead. Returns the URL and the last output lines.",
           schema(json!({"wait": n("Seconds to wait for the address (default 90)")}), &[], true)),
@@ -485,7 +503,7 @@ fn defs() -> Vec<Def> {
         d("restore_backup", "app", false, false,
           "Restore a backup from list_backups and open it. A deleted project returns to where it was; a backup of a project that still exists opens as a copy named \"<name> (restored)\", so nothing is overwritten.",
           schema(json!({"file": s("The backup's file, from list_backups")}), &["file"], false)),
-        d("create_page", "app", false, false,
+        d("create_page", "app", true, false,
           "Add a page to the project and show it to the user; later calls without `page` write to it. show: false leaves the user's view where it is. Drafts of one piece share a page: a new page is for a different screen or topic.",
           schema(json!({"name": s("Page name"), "show": json!({"type": "boolean"})}), &["name"], true)),
         d("rename_page", "app", false, false,
@@ -518,9 +536,9 @@ fn defs() -> Vec<Def> {
         d("restore_version", "history", false, false,
           "Restore the page to a saved version (asks the user first; restoring is itself undoable by restoring again).",
           schema(json!({"id": s("Version id from list_versions")}), &["id"], true)),
-        d("duplicate_frames", "writing", false, false,
-          "Copy whole frames with their content, each placed to the right of its original. Returns the new ids.",
-          schema(json!({"ids": json!({"type": "array", "items": {"type": "string"}})}), &["ids"], true)),
+        d("duplicate_frames", "writing", true, false,
+          "Copy whole frames with their content, styles, materials and links, each placed to the right of its original. Accepts id or ids. Returns the new ids.",
+          schema(json!({"id": s("Single frame id"), "ids": json!({"type": "array", "items": {"type": "string"}, "description": "Frame ids"})}), &[], true)),
         d("export", "seeing", false, true,
           "Export frames: png, jpg, webp, avif, svg, pdf (a page per frame), html, jsx, tailwind, tokens (DTCG), pptx, fig, storybook, share (one offline HTML file with states and links). Writes to `path` (default: the project's exports folder) and returns the files and what was rasterized; png without path returns the image.",
           schema(json!({"id": s("Frame id"), "ids": ids("Frame ids (several)"), "format": s("png (default), jpg, webp, avif, svg, pdf, html, jsx, tailwind, tokens, pptx, fig, storybook, share"), "scale": n("Pictures: pixels per CSS pixel, 0.1-4 (default 2)"), "width": n("Pictures: output width in px instead of scale"), "quality": n("jpg, webp, avif: 1-100 (default 90)"), "trim": {"type": "boolean", "description": "Pictures: crop away transparent edges so a shape (an icon, a sticker) exports at its own bounds"}, "path": s("File or folder to write (asks the user first; default: the project's exports folder)"), "wholeProject": {"type": "boolean", "description": "share: every page, not only this one"}}), &[], true)),
@@ -598,6 +616,92 @@ pub(super) fn list(a: &Value, k: &str) -> Vec<String> {
     }
 }
 
+/// Accepts either `ids` (array or string) or `id` (string or array) so callers never fail on
+/// singular vs plural target shapes.
+pub(super) fn id_or_ids(a: &Value) -> Vec<String> {
+    let mut out = list(a, "ids");
+    for id in list(a, "id") {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// Normalizes an `apply_ops` op JSON object so every op accepts either `id` or `ids` (and
+/// `insert_html` accepts `parent` or `id`). Multi-id inputs on single-id ops expand into one op
+/// per id inside the same atomic batch.
+fn normalize_op(mut o: Value, index: usize) -> Result<Vec<Value>, String> {
+    let Some(map) = o.as_object_mut() else {
+        return Err(format!("ops[{index}]: expected an op object"));
+    };
+    let kind = map.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
+    match kind.as_str() {
+        "delete" | "set_material" | "set_link" => {
+            let mut targets = Vec::new();
+            if let Some(v) = map.remove("ids") {
+                match v {
+                    Value::Array(arr) => targets.extend(arr.into_iter().filter_map(|x| x.as_str().map(str::to_owned))),
+                    Value::String(s) => targets.push(s),
+                    _ => return Err(format!("ops[{index}] ({kind}): ids must be a string or list of layer ids")),
+                }
+            }
+            if let Some(v) = map.remove("id") {
+                match v {
+                    Value::String(s) => {
+                        if !targets.contains(&s) {
+                            targets.push(s);
+                        }
+                    }
+                    Value::Array(arr) => {
+                        for s in arr.into_iter().filter_map(|x| x.as_str().map(str::to_owned)) {
+                            if !targets.contains(&s) {
+                                targets.push(s);
+                            }
+                        }
+                    }
+                    _ => return Err(format!("ops[{index}] ({kind}): id must be a string or list of layer ids")),
+                }
+            }
+            if targets.is_empty() {
+                return Err(format!("ops[{index}] ({kind}): missing id or ids"));
+            }
+            map.insert("ids".into(), json!(targets));
+            Ok(vec![o])
+        }
+        "insert_html" => {
+            if !map.contains_key("parent")
+                && let Some(id) = map.remove("id")
+            {
+                map.insert("parent".into(), id);
+            }
+            Ok(vec![o])
+        }
+        "set_styles" | "set_text" | "set_attributes" | "replace_html" | "move" | "reparent" | "duplicate" | "rename"
+        | "set_role" | "set_flags" | "apply_token" => {
+            if let Some(ids_val) = map.remove("ids") {
+                let ids: Vec<String> = match ids_val {
+                    Value::Array(arr) => arr.into_iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
+                    Value::String(s) => vec![s],
+                    _ => return Err(format!("ops[{index}] ({kind}): ids must be a list of layer ids")),
+                };
+                if ids.is_empty() {
+                    return Err(format!("ops[{index}] ({kind}): ids cannot be empty"));
+                }
+                let mut expanded = Vec::with_capacity(ids.len());
+                for id in ids {
+                    let mut clone = map.clone();
+                    clone.insert("id".into(), Value::String(id));
+                    expanded.push(Value::Object(clone));
+                }
+                return Ok(expanded);
+            }
+            Ok(vec![o])
+        }
+        _ => Ok(vec![o]),
+    }
+}
+
 impl Ctx {
     pub fn new(app: AppHandle, client: String) -> Ctx {
         Ctx { app, session: client.clone(), client, touched: Default::default() }
@@ -672,11 +776,20 @@ impl Ctx {
         Ok((project, page))
     }
 
+    /// Actionable error when a frame or layer id is missing (explains if it was recently deleted).
+    fn missing_error(&self, id: &str, kind: &str) -> String {
+        if let Some(label) = self.mcp().deleted_label(id) {
+            format!("{kind} {id} ({label}) was deleted earlier. Call get_tree_summary() to list current frames, or undo() to restore it.")
+        } else {
+            format!("no {kind} {id} on this page. Call get_tree_summary() to see current frame and layer ids.")
+        }
+    }
+
     /// The frame a layer belongs to.
     fn frame_of(&self, project: &str, page: &str, id: &str) -> Result<String, String> {
         self.ws()
             .with(project, |p| Ok(p.page(page)?.frame_of(id)))?
-            .ok_or_else(|| format!("no layer {id} on this page"))
+            .ok_or_else(|| self.missing_error(id, "layer"))
     }
 }
 
@@ -740,16 +853,24 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     }
     if tool == "pick_skills" {
         mcp.note_picked(&ctx.session);
+        // `pick_skills` delivers the compact core brief inline so one call unlocks design writes
+        // without forcing 3–4 full guide reads on every session restart.
+        for c in skills::core(&ctx.app) {
+            mcp.note_read(&ctx.session, &c);
+        }
     }
     // ...and has seen the kit for its task (D-215): skills, fonts, palette, backgrounds.
     if DESIGN_WRITES.contains(&tool.as_str()) && ctx.client != super::IN_APP && ctx.client != super::CLI_CLIENT {
-        let mut calls: Vec<String> = mcp.missing_core(&ctx.session, &skills::core(&ctx.app)).iter().map(|m| format!("canvas_guide(\"{m}\")")).collect();
         if !mcp.has_picked(&ctx.session) {
-            calls.push("pick_skills(\"<what you are designing>\")".into());
+            return Err(
+                "Not yet (once per session): call pick_skills(\"<what you are designing>\") first. One call returns the compact core rules brief, task skills, font pairings, palette and assets and unlocks writing immediately.".into()
+            );
         }
-        if !calls.is_empty() {
+        let missing = mcp.missing_core(&ctx.session, &skills::core(&ctx.app));
+        if !missing.is_empty() {
+            let calls: Vec<String> = missing.iter().map(|m| format!("canvas_guide(\"{m}\")")).collect();
             return Err(format!(
-                "Not yet, once per session: {}. The core skills set the bar; pick_skills returns the kit for this task (its skills, font pairings, palette and type from the design database, backgrounds and materials). Read the skills it names, choose the direction from the kit, then write.",
+                "Not yet, once per session: {} (or call pick_skills once to receive their compact summaries).",
                 calls.join(", ")
             ));
         }
@@ -777,8 +898,8 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
             crate::shader::check(&ctx.app, &glsl).await?;
         }
     }
-    let out = dispatch(ctx, name, a).await;
-    let out = apply_verdict_gate(ctx, &tool, has_verdict, out);
+    let out = dispatch(ctx, name, a.clone()).await;
+    let out = apply_verdict_gate(ctx, &tool, args, has_verdict, out);
     let out = attach_other_agent_claims(ctx, &probe, out);
     tracing::debug!(tool = name, client = %ctx.client, ms = start.elapsed().as_secs_f64() * 1000.0, ok = out.is_ok(), "tool call");
     activity(ctx, &tool, &probe, &out);
@@ -815,12 +936,37 @@ fn attach_other_agent_claims(
     out
 }
 
+/// Whether a canvas write is substantial enough to warrant a review verdict reminder. Small
+/// micro-tweaks (1–3 non-structural style/text/move fixes) should not nag on every edit.
+fn is_substantial_write(tool: &str, args: &Value) -> bool {
+    match tool {
+        "create_frame" => args.get("html").and_then(Value::as_str).is_some_and(|h| !h.trim().is_empty()),
+        "write_html" | "stream_html" => true,
+        "apply_ops" => {
+            let Some(ops) = args.get("ops").and_then(Value::as_array) else {
+                return false;
+            };
+            if ops.len() >= 4 {
+                return true;
+            }
+            ops.iter().any(|o| {
+                matches!(
+                    o.get("op").and_then(Value::as_str),
+                    Some("insert_html" | "replace_html" | "delete" | "duplicate" | "reparent" | "set_styles_matching")
+                )
+            })
+        }
+        _ => false,
+    }
+}
+
 /// Synara Design verdict discipline (BUILD §7 rule 7): a `get_screenshot` marks a review owed for
-/// this client; the next canvas write clears it when a `verdict` line is sent, or attaches a
-/// non-blocking `reviewNotice` reminding the agent to critique its screenshot before continuing.
+/// this client; the next substantial canvas write clears it when a `verdict` line is sent, or
+/// attaches a non-blocking `reviewNotice`. Micro-tweaks do not trigger the reminder.
 fn apply_verdict_gate(
     ctx: &Ctx,
     tool: &str,
+    args: &Value,
     has_verdict: bool,
     mut out: Result<Out, String>,
 ) -> Result<Out, String> {
@@ -837,15 +983,25 @@ fn apply_verdict_gate(
         return out;
     }
     if matches!(tool, "write_html" | "apply_ops" | "stream_html" | "create_frame") {
+        if has_verdict {
+            mcp.verdict_owed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&ctx.client);
+            return out;
+        }
+        if !is_substantial_write(tool, args) {
+            return out;
+        }
         let was_owed = mcp
             .verdict_owed
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&ctx.client);
-        if was_owed && !has_verdict && let Out::Json(Value::Object(map)) = ok {
+        if was_owed && let Out::Json(Value::Object(map)) = ok {
             map.insert(
                 "reviewNotice".into(),
-                json!("Review verdict missing: you took a screenshot since your last write and sent no verdict. Judge spacing, type, contrast, colour, lanes and fit, and pass verdict: \"Verdict: <what passes>; fixing <what fails>\" on your next write."),
+                json!("Review verdict missing: you took a screenshot before this substantial write and sent no verdict. Judge spacing, type, contrast, colour, lanes and fit, and pass verdict: \"Verdict: <what passes>; fixing <what fails>\" on your next substantial write."),
             );
         }
     }
@@ -1037,17 +1193,20 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
     match name {
         "canvas_guide" => {
             let t = opt(a, "topic");
+            let full = opt(a, "detail").is_some_and(|d| d.eq_ignore_ascii_case("full"));
             if let Some(name) = t.as_deref().map(|n| n.trim().to_ascii_lowercase()).filter(|n| n.starts_with("lib/")) {
                 let lib = crate::library::Library::of(&ctx.app);
-                return crate::library::install::topic_text(&lib, &name).map(Out::Text).ok_or_else(|| {
-                    let have: Vec<String> = skills::library_skills().into_iter().map(|k| k.topic).collect();
-                    if have.is_empty() { format!("no {name}: the library has no skills or references yet (canvas_guide('library') says how to install them)") } else { format!("no {name}; the library has: {}", have.join(", ")) }
-                });
+                return crate::library::install::topic_text(&lib, &name)
+                    .map(|text| Out::Text(if full { text } else { guide::compact_excerpt(&name, &text) }))
+                    .ok_or_else(|| {
+                        let have: Vec<String> = skills::library_skills().into_iter().map(|k| k.topic).collect();
+                        if have.is_empty() { format!("no {name}: the library has no skills or references yet (canvas_guide('library') says how to install them)") } else { format!("no {name}; the library has: {}", have.join(", ")) }
+                    });
             }
-            let text = guide::topic(t.as_deref())?;
+            let text = guide::topic_with_detail(t.as_deref(), full)?;
             // The default topic is the one an agent reads first in a thread: it ends with the skill index.
             let first = t.as_deref().is_none_or(|t| t.trim().is_empty() || t.trim().eq_ignore_ascii_case("workflow"));
-            Ok(Out::Text(if first { format!("{text}{}", skills::index()) } else { text.to_owned() }))
+            Ok(Out::Text(if first { format!("{text}{}", skills::index()) } else { text }))
         }
         "pick_skills" => {
             let task = req(a, "task")?;
@@ -1089,10 +1248,11 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 let name = names.get(&topic).cloned().unwrap_or_else(|| topic.clone());
                 picks.push(json!({"topic": topic, "name": name, "why": why, "library": topic.starts_with("lib/")}));
             }
+            let core_brief = guide::core_digest(&core);
             let next = if core.is_empty() {
-                "Read each with canvas_guide(topic) before the first write.".to_owned()
+                "You can start designing now. Call canvas_guide(topic, detail: \"full\") only when you need deep reference details.".to_owned()
             } else {
-                format!("Read each with canvas_guide(topic) before the first write; the core skills ({}) are required before any design write.", core.join(", "))
+                format!("Core rules ({}) are summarized in coreBrief above and writing is now unlocked. Call canvas_guide(topic, detail: \"full\") only when you need deep details for a topic.", core.join(", "))
             };
             // The rest of the kit (D-215): what fits this task among the fonts, the design database
             // (style, palette, type) and the assets (backgrounds, materials, patterns), so the
@@ -1106,11 +1266,12 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             };
             let system = if keys.is_empty() { None } else { super::design_data::search("design-system", &keys, 1).ok() };
             Ok(Out::Json(json!({
+                "coreBrief": core_brief,
                 "skills": picks,
                 "fonts": {"pairings": super::fonts::pairings_for(&keys), "library": library_fonts, "all": "list_fonts"},
                 "designSystem": system,
                 "assets": assets,
-                "next": format!("{next} Then choose the direction from this kit (palette, fonts, background, signature moment), say what you chose and why, and design."),
+                "next": format!("{next} Choose the direction from this kit (or call extract_taste on app screenshots first when matching an existing app), define shared tokens with set_tokens for multi-screen work, and design."),
             })))
         }
 
@@ -1275,6 +1436,12 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, page) = ctx.target(a)?;
             let depth = num(a, "depth").unwrap_or(3.0).clamp(0.0, 30.0) as u32;
             let limit = num(a, "limit").unwrap_or(300.0).clamp(1.0, 5000.0) as usize;
+            if let Some(id) = opt(a, "id") {
+                let exists = ws.with(&project, |p| Ok(p.page(&page)?.exists(&id)))?;
+                if !exists {
+                    return Err(ctx.missing_error(&id, "frame or layer"));
+                }
+            }
             let text = ws.with(&project, |p| {
                 let pg = p.page(&page)?;
                 Ok(match opt(a, "id") {
@@ -1364,10 +1531,11 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         "get_node_info" => {
             let (project, page) = ctx.target(a)?;
             let want = list(a, "fields");
+            let targets = id_or_ids(a);
             let out = ws.with(&project, |p| {
                 let pg = p.page(&page)?;
                 let mut out = serde_json::Map::new();
-                for id in list(a, "ids") {
+                for id in targets {
                     let Some(n) = pg.node(&id) else {
                         out.insert(id, Value::Null);
                         continue;
@@ -1391,6 +1559,10 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         "get_html" => {
             let (project, page) = ctx.target(a)?;
             let id = req(a, "id")?;
+            let exists = ws.with(&project, |p| Ok(p.page(&page)?.exists(&id)))?;
+            if !exists {
+                return Err(ctx.missing_error(&id, "layer"));
+            }
             let html = ws.with(&project, |p| p.html(&page, &id, true))?;
             const CAP: usize = 60_000;
             Ok(Out::Text(if html.len() > CAP {
@@ -1484,6 +1656,11 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if let Some(html) = opt(a, "html") {
                 let r = apply(ctx, &project, &page, &id, None, vec![Op::InsertHtml { parent: id.clone(), html, position: Position::Last }], None)?;
                 merge(&mut out, ops_out(&r));
+                // Multi-screen token nudge: once a page has 2+ frames with zero project tokens, remind
+                // the agent to define shared tokens via `set_tokens` so global tweaks take one call.
+                if !boxes.is_empty() && ws.with(&project, |p| Ok(p.tokens().is_empty())).unwrap_or(false) {
+                    out["tokensTip"] = json!("Multi-screen project with no shared tokens yet: call set_tokens once (--ground, --surface, --ink, --accent, --radius-control) and use var(--...) across frames so global tweaks take one call.");
+                }
                 if a.get("look").and_then(Value::as_bool).unwrap_or(true) {
                     return look(ctx, &project, &page, &id, out).await;
                 }
@@ -1495,6 +1672,10 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, page) = ctx.target(a)?;
             let id = req(a, "id")?;
             let name = opt(a, "name");
+            let exists = ws.with(&project, |p| Ok(p.page(&page)?.node(&id).is_some()))?;
+            if !exists {
+                return Err(ctx.missing_error(&id, "frame"));
+            }
             ws.with(&project, |p| {
                 let pg = p.page(&page)?;
                 let b = pg
@@ -1514,8 +1695,27 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "delete_frames" => {
             let (project, page) = ctx.target(a)?;
-            let ids = list(a, "ids");
+            let ids = id_or_ids(a);
+            if ids.is_empty() {
+                return Err("missing id or ids (frame ids to delete)".into());
+            }
+            let labels: Vec<(String, String)> = ws.with(&project, |p| {
+                let pg = p.page(&page)?;
+                Ok(ids
+                    .iter()
+                    .map(|id| {
+                        let lbl = pg
+                            .node(id)
+                            .and_then(|n| n.name)
+                            .unwrap_or_else(|| "frame".to_owned());
+                        (id.clone(), lbl)
+                    })
+                    .collect())
+            })?;
             ws.with(&project, |p| p.delete_frames(&page, &origin, &ids))?;
+            for (id, lbl) in labels {
+                mcp.note_deleted(&id, lbl);
+            }
             Ok(Out::Json(json!({"deleted": ids})))
         }
 
@@ -1572,48 +1772,126 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "apply_ops" => {
             let (project, page) = ctx.target(a)?;
-            // Parsed one by one, so an error names the op (agents mix up `id` and `ids`).
             let raw = a.get("ops").and_then(|v| v.as_array()).cloned().ok_or("ops is a list of op objects")?;
-            let mut ops: Vec<Op> = Vec::with_capacity(raw.len());
-            for (i, o) in raw.into_iter().enumerate() {
-                let kind = o.get("op").and_then(|v| v.as_str()).unwrap_or("?").to_owned();
-                ops.push(serde_json::from_value(o).map_err(|e| {
-                    format!("ops[{i}] ({kind}): {e}. delete and set_material take `ids` (a list); insert_html takes `parent`; every other op takes one `id`")
-                })?);
-            }
-            if ops.is_empty() {
+            if raw.is_empty() {
                 return Err("no ops".into());
             }
-            let f = match opt(a, "frame") {
-                Some(f) => f,
-                None => {
-                    let first = serde_json::to_value(&ops[0]).unwrap_or(Value::Null);
-                    let id = ["id", "parent"]
+            // Determine the target frame early so `set_styles_matching` can resolve selectors in it.
+            let mut explicit_frame = opt(a, "frame");
+            if explicit_frame.is_none() {
+                for o in &raw {
+                    let probe_id = ["scope", "id", "parent"]
                         .iter()
-                        .find_map(|k| first.get(*k).and_then(|v| v.as_str()).map(str::to_owned))
-                        .or_else(|| first.get("ids").and_then(|v| v.get(0)).and_then(|v| v.as_str()).map(str::to_owned))
-                        .ok_or("pass frame")?;
-                    ctx.frame_of(&project, &page, &id)?
+                        .find_map(|k| o.get(*k).and_then(|v| v.as_str()).map(str::to_owned))
+                        .or_else(|| o.get("ids").and_then(|v| v.get(0)).and_then(|v| v.as_str()).map(str::to_owned));
+                    if let Some(pid) = probe_id {
+                        explicit_frame = Some(ctx.frame_of(&project, &page, &pid)?);
+                        break;
+                    }
                 }
-            };
+            }
+            let f = explicit_frame.ok_or("pass frame (or target a layer id inside the frame)")?;
+            let frame_exists = ws.with(&project, |p| Ok(p.page(&page)?.exists(&f)))?;
+            if !frame_exists {
+                return Err(ctx.missing_error(&f, "frame"));
+            }
+            let mut ops: Vec<Op> = Vec::with_capacity(raw.len());
+            let mut matched_total: usize = 0;
+            for (i, o) in raw.into_iter().enumerate() {
+                let kind = o.get("op").and_then(|v| v.as_str()).unwrap_or("?").to_owned();
+                if kind == "set_styles_matching" {
+                    let styles: beryl_core::ops::Entries = serde_json::from_value(
+                        o.get("styles").cloned().ok_or_else(|| format!("ops[{i}] (set_styles_matching): missing styles"))?,
+                    )
+                    .map_err(|e| format!("ops[{i}] (set_styles_matching): styles: {e}"))?;
+                    if styles.0.is_empty() {
+                        return Err(format!("ops[{i}] (set_styles_matching): no styles given"));
+                    }
+                    let scope = opt(&o, "scope");
+                    let selector = opt(&o, "selector");
+                    let tag = opt(&o, "tag").map(|s| s.to_lowercase());
+                    let role = opt(&o, "role").map(|s| s.to_lowercase());
+                    let nm = opt(&o, "name").map(|s| s.to_lowercase());
+                    if selector.is_none() && tag.is_none() && role.is_none() && nm.is_none() {
+                        return Err(format!("ops[{i}] (set_styles_matching): provide selector, tag, role, or name"));
+                    }
+                    let targets: Vec<String> = if let Some(sel) = selector {
+                        let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
+                        let full_sel = match &scope {
+                            Some(sc) => format!("[data-b-id=\"{sc}\"] {sel}"),
+                            None => sel,
+                        };
+                        let v = frame::eval(&loaded, frame::QUERY, &json!({"selector": full_sel, "limit": 500})).await?;
+                        if let Some(err) = v.get("error") {
+                            return Err(format!("ops[{i}] (set_styles_matching): bad selector: {err}"));
+                        }
+                        v["nodes"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|n| n.get("id").and_then(Value::as_str).map(str::to_owned))
+                            .collect()
+                    } else {
+                        let root = scope.unwrap_or_else(|| f.clone());
+                        ws.with(&project, |p| {
+                            let pg = p.page(&page)?;
+                            let mut hits = Vec::new();
+                            for id in pg.subtree(&root) {
+                                let Some(n) = pg.node(&id) else { continue };
+                                if tag.as_ref().is_some_and(|t| n.tag.to_lowercase() != *t) {
+                                    continue;
+                                }
+                                if role.as_ref().is_some_and(|r| n.role.as_deref().unwrap_or("").to_lowercase() != *r) {
+                                    continue;
+                                }
+                                if nm.as_ref().is_some_and(|m| !n.name.as_deref().unwrap_or("").to_lowercase().contains(m)) {
+                                    continue;
+                                }
+                                hits.push(id);
+                            }
+                            Ok(hits)
+                        })?
+                    };
+                    matched_total += targets.len();
+                    for tid in targets {
+                        ops.push(Op::SetStyles { id: tid, styles: styles.clone() });
+                    }
+                    continue;
+                }
+                for norm in normalize_op(o, i)? {
+                    ops.push(serde_json::from_value(norm).map_err(|e| {
+                        format!("ops[{i}] ({kind}): {e}. Every op accepts id or ids; insert_html takes parent (or id); set_styles_matching takes selector/tag/role/name + styles")
+                    })?);
+                }
+            }
+            if ops.is_empty() {
+                return Ok(Out::Json(json!({"applied": true, "matched": 0, "changed": 0, "note": "set_styles_matching matched 0 layers"})));
+            }
             let rev = num(a, "rev").map(|r| r as u64);
             let r = apply(ctx, &project, &page, &f, rev, ops, opt(a, "mutationId"))?;
-            if a.get("look").and_then(Value::as_bool).unwrap_or(false) {
-                return look(ctx, &project, &page, &f, ops_out(&r)).await;
+            for del_id in &r.deleted {
+                mcp.note_deleted(del_id, "layer".to_owned());
             }
-            Ok(Out::Json(ops_out(&r)))
+            let mut out = ops_out(&r);
+            if matched_total > 0 {
+                out["matched"] = json!(matched_total);
+            }
+            if a.get("look").and_then(Value::as_bool).unwrap_or(false) {
+                return look(ctx, &project, &page, &f, out).await;
+            }
+            Ok(Out::Json(out))
         }
 
         "claim_nodes" => {
             let (project, _) = ctx.target(a)?;
             let ttl = num(a, "ttlMs").unwrap_or(300_000.0) as i64;
-            let c = ws.with(&project, |p| p.claim(&list(a, "ids"), &origin, ttl))?;
+            let c = ws.with(&project, |p| p.claim(&id_or_ids(a), &origin, ttl))?;
             Ok(Out::Json(json!({ "claimed": c })))
         }
 
         "release_nodes" => {
             let (project, _) = ctx.target(a)?;
-            ws.with(&project, |p| p.release(&list(a, "ids"), &origin))?;
+            ws.with(&project, |p| p.release(&id_or_ids(a), &origin))?;
             Ok(Out::Json(json!({"ok": true})))
         }
 
@@ -2194,23 +2472,29 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 let mut out = Vec::new();
                 for c in p.components() {
                     let n = p.instances_of(&c.id)?.len();
+                    let slots = p.component_slots(&c.id).unwrap_or_default();
                     out.push(json!({
                         "id": c.id, "name": c.name, "description": c.description, "main": c.main, "page": c.page,
-                        "props": c.props, "variants": c.variants.len(), "states": c.states.iter().map(|s| &s.state).collect::<Vec<_>>(),
+                        "props": c.props, "slots": slots, "variants": c.variants.len(), "states": c.states.iter().map(|s| &s.state).collect::<Vec<_>>(),
                         "behaviour": c.behaviour, "code": c.code, "library": c.library.as_ref().map(|l| &l.library), "instances": n,
                     }));
                 }
                 Ok(out)
             })?;
-            let note = if list.is_empty() { "No components yet. When markup repeats, make it a component with create_component." } else { "Place them with create_instance; edit the main to change every instance." };
+            let note = if list.is_empty() { "No components yet. When markup repeats, make it a component with create_component, or bring one from your repo with import_code_component." } else { "Place them with create_instance; mark slots with set_component_slot; explore variations without detaching; sync real code with sync_component_to_code." };
             Ok(Out::Json(json!({"components": list, "note": note})))
         }
 
         "get_component" => {
             let (project, _) = ctx.target(a)?;
             let c = find_component(&ws, &project, &req(a, "id")?)?;
-            let html = ws.with(&project, |p| p.html(&c.page, &c.main, true))?;
-            Ok(Out::Json(json!({"component": c, "html": html})))
+            let (html, slots, generated_code) = ws.with(&project, |p| {
+                let html = p.html(&c.page, &c.main, true)?;
+                let slots = p.component_slots(&c.id).unwrap_or_default();
+                let code = p.code(&c.page, &c.main, beryl_core::codegen::Format::Tailwind).unwrap_or_default();
+                Ok((html, slots, code))
+            })?;
+            Ok(Out::Json(json!({"component": c, "slots": slots, "generatedCode": generated_code, "html": html})))
         }
 
         "create_component" => {
@@ -2313,38 +2597,137 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(Out::Json(json!({"ok": true})))
         }
 
+        "set_component_slot" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let slot = opt(a, "slot");
+            let (cid, slots) = ws.with(&project, |p| p.set_component_slot(&page, &id, slot.as_deref(), &origin))?;
+            crate::design::changed(&ctx.app, &project, "components");
+            Ok(Out::Json(json!({"component": cid, "layer": id, "slot": slot, "slots": slots})))
+        }
+
+        "push_instance_overrides" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let updated = ws.with(&project, |p| p.push_instance_overrides(&page, &id, &origin))?;
+            crate::design::changed(&ctx.app, &project, "components");
+            Ok(Out::Json(json!({"ok": true, "updatedMainLayers": updated})))
+        }
+
+        "capture_variant" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let state = opt(a, "state");
+            let c = ws.with(&project, |p| p.capture_instance(&page, &id, state.as_deref(), &origin))?;
+            crate::design::changed(&ctx.app, &project, "components");
+            Ok(Out::Json(json!({"ok": true, "component": c.id, "name": c.name, "variants": c.variants.len(), "states": c.states.len()})))
+        }
+
+        "create_variant_matrix" => {
+            let (project, page) = ctx.target(a)?;
+            let c = find_component(&ws, &project, &req(a, "component")?)?;
+            let boxes = frame_boxes(ctx, &project, &page)?;
+            let (x, y) = next_spot(&boxes);
+            let (fid, inst_ids) = ws.with(&project, |p| p.create_variant_matrix(&page, &c.id, x, y, &origin))?;
+            crate::design::changed(&ctx.app, &project, "components");
+            let out = json!({"frameId": fid, "component": c.name, "instances": inst_ids});
+            return look(ctx, &project, &page, &fid, out).await;
+        }
+
+        "sync_component_to_code" => {
+            let (project, _) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let fmt = opt(a, "format").unwrap_or_else(|| "tailwind".into());
+            let path = opt(a, "path");
+            let write = a.get("write").and_then(Value::as_bool).unwrap_or(false);
+            let res = crate::design::sync_component_code(
+                &ctx.app,
+                &ws,
+                &project,
+                crate::design::SyncCodeReq {
+                    cid: &id,
+                    format_name: &fmt,
+                    path_override: path.as_deref(),
+                    write,
+                    by: &ctx.client,
+                },
+            )?;
+            Ok(Out::Json(serde_json::to_value(res).map_err(|e| e.to_string())?))
+        }
+
+        "import_code_component" => {
+            let (project, page) = ctx.target(a)?;
+            let comp_name = req(a, "name")?;
+            let frame = opt(a, "frame");
+            let c = crate::design::import_repo_component(&ctx.app, &ws, &project, &page, &comp_name, frame.as_deref(), &origin)?;
+            let slots = ws.with(&project, |p| p.component_slots(&c.id)).unwrap_or_default();
+            Ok(Out::Json(json!({
+                "id": c.id,
+                "name": c.name,
+                "main": c.main,
+                "props": c.props,
+                "slots": slots,
+                "code": c.code,
+                "next": "Style the main component or place instances with create_instance; run create_variant_matrix to inspect all variants side-by-side."
+            })))
+        }
+
         "extract_taste" => {
             let (project, page) = ctx.target(a)?;
-            let source = req(a, "source")?;
+            let sources = list(a, "sources");
+            let source = opt(a, "source");
             let name = opt(a, "name");
-            let path = std::path::Path::new(&source);
-            let lower = source.to_lowercase();
-            let t = if path.is_file() {
-                if [".mp4", ".mov", ".webm", ".mkv", ".avi"].iter().any(|e| lower.ends_with(e)) {
-                    return Err("videos are measured in the editor: ask the user to choose Extract taste -> Video in the Design system panel".into());
-                }
-                crate::taste::extract_image(&ctx.app, &project, &source, name, &origin)?
-            } else if lower.starts_with("http://") || lower.starts_with("https://") || (lower.contains('.') && !lower.contains(' ') && !lower.contains('\\')) && ws.with(&project, |p| Ok(p.page(&page)?.node(&source).is_none())).unwrap_or(true) {
-                if !ctx.app.state::<Arc<crate::AppState>>().measure_sites() {
-                    return Err("measuring websites is off. Ask the user to turn on Settings -> Measure websites, or to use Extract taste -> Website in the Design system panel".into());
-                }
-                crate::taste::extract_site(&ctx.app, &project, &source, name, &origin).await?
+            let is_image_input = !sources.is_empty()
+                || source.as_deref().is_some_and(|s| std::path::Path::new(s).is_file());
+            let mut t = if !sources.is_empty() {
+                crate::taste::extract_images(&ctx.app, &project, &sources, name, &origin)?
             } else {
-                let frame = ws.with(&project, |p| {
-                    let pg = p.page(&page)?;
-                    let id = pg.node(&source).map(|n| n.id).or_else(|| {
-                        pg.child_ids(None).into_iter().find(|f| pg.node(f).and_then(|n| n.name).is_some_and(|n| n.eq_ignore_ascii_case(&source)))
-                    });
-                    Ok(id.map(|id| (id.clone(), pg.node(&id).and_then(|n| n.name).unwrap_or_else(|| "Frame".into()))))
-                })?;
-                let (fid, fname) = frame.ok_or_else(|| format!("{source:?} is not a file, a web address or a frame on this page"))?;
-                let doc = super::frame::document(&ctx.app, &project, &page, &fid)?;
-                crate::taste::extract_frame(&ctx.app, &project, crate::taste::FrameSource { name: &fname, html: &doc.html, w: doc.w, h: doc.h }, name, &origin).await?
+                let source = source.ok_or("missing source (image path, URL, or frame id) or sources (array of screenshot paths)")?;
+                let path = std::path::Path::new(&source);
+                let lower = source.to_lowercase();
+                if path.is_file() {
+                    if [".mp4", ".mov", ".webm", ".mkv", ".avi"].iter().any(|e| lower.ends_with(e)) {
+                        return Err("videos are measured in the editor: ask the user to choose Extract taste -> Video in the Design system panel".into());
+                    }
+                    crate::taste::extract_image(&ctx.app, &project, &source, name, &origin)?
+                } else if lower.starts_with("http://") || lower.starts_with("https://") || (lower.contains('.') && !lower.contains(' ') && !lower.contains('\\')) && ws.with(&project, |p| Ok(p.page(&page)?.node(&source).is_none())).unwrap_or(true) {
+                    if !ctx.app.state::<Arc<crate::AppState>>().measure_sites() {
+                        return Err("measuring websites is off. Ask the user to turn on Settings -> Measure websites, or to use Extract taste -> Website in the Design system panel".into());
+                    }
+                    crate::taste::extract_site(&ctx.app, &project, &source, name, &origin).await?
+                } else {
+                    let frame = ws.with(&project, |p| {
+                        let pg = p.page(&page)?;
+                        let id = pg.node(&source).map(|n| n.id).or_else(|| {
+                            pg.child_ids(None).into_iter().find(|f| pg.node(f).and_then(|n| n.name).is_some_and(|n| n.eq_ignore_ascii_case(&source)))
+                        });
+                        Ok(id.map(|id| (id.clone(), pg.node(&id).and_then(|n| n.name).unwrap_or_else(|| "Frame".into()))))
+                    })?;
+                    let (fid, fname) = frame.ok_or_else(|| format!("{source:?} is not a file, a web address or a frame on this page"))?;
+                    let doc = super::frame::document(&ctx.app, &project, &page, &fid)?;
+                    crate::taste::extract_frame(&ctx.app, &project, crate::taste::FrameSource { name: &fname, html: &doc.html, w: doc.w, h: doc.h }, name, &origin).await?
+                }
             };
+            let activate = a.get("activate").and_then(Value::as_bool).unwrap_or(is_image_input);
+            if activate {
+                ws.with(&project, |p| p.set_active_taste(Some(&t.id), &origin))?;
+                crate::design::changed(&ctx.app, &project, "tastes");
+                t.active = true;
+            }
+            let palette_summary: Vec<Value> = t.values.iter().map(|v| json!({"role": v.role, "value": v.value})).collect();
             Ok(Out::Json(json!({
-                "id": t.id, "name": t.name, "board": t.board, "context": beryl_core::taste::context_lines(&t),
+                "id": t.id,
+                "name": t.name,
+                "active": t.active,
+                "board": t.board,
+                "values": palette_summary,
+                "context": beryl_core::taste::context_lines(&t),
                 "notes": t.notes,
-                "next": "Look at the board (screenshot its frames), then sharpen rules that a capable model would still get wrong with set_taste; apply_taste to use it."
+                "next": if t.active {
+                    "Taste is active and its tokens are ready (var(--<slug>-<role>)). Use these exact colours and flat/solid surfaces so mockups stay faithful from frame 1; sharpen rules with set_taste if needed."
+                } else {
+                    "Look at the board (screenshot its frames), sharpen rules with set_taste, then apply_taste to activate it."
+                }
             })))
         }
 
@@ -3086,13 +3469,20 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "duplicate_frames" => {
             let (project, page) = ctx.target(a)?;
-            let ids = list(a, "ids");
+            let ids = id_or_ids(a);
+            if ids.is_empty() {
+                return Err("missing id or ids (frame ids to duplicate)".into());
+            }
             let mut made = Vec::new();
             let mut boxes = frame_boxes(ctx, &project, &page)?;
             for id in &ids {
+                let exists = ws.with(&project, |p| Ok(p.page(&page)?.node(id).is_some()))?;
+                if !exists {
+                    return Err(ctx.missing_error(id, "frame"));
+                }
                 let (n, html) = ws.with(&project, |p| {
                     let pg = p.page(&page)?;
-                    let n = pg.node(id).filter(|n| n.frame.is_some()).ok_or_else(|| beryl_core::project::ProjectError::NoFrame(id.clone()))?;
+                    let n = pg.node(id).filter(|n| n.frame.is_some()).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("{id} is not a frame")))?;
                     let kids = pg.child_ids(Some(id));
                     let mut html = String::new();
                     for k in kids {
@@ -3113,6 +3503,14 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 if !n.style.is_empty() {
                     let styles = beryl_core::ops::Entries(n.style.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect());
                     ops.push(Op::SetStyles { id: new.clone(), styles });
+                }
+                if !n.mat.is_empty() {
+                    let material = beryl_core::ops::Entries(n.mat.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect());
+                    ops.push(Op::SetMaterial { ids: vec![new.clone()], material });
+                }
+                if !n.link.is_empty() {
+                    let link = beryl_core::ops::Entries(n.link.iter().map(|(k, v)| (k.clone(), Some(v.clone()))).collect());
+                    ops.push(Op::SetLink { ids: vec![new.clone()], link });
                 }
                 if !ops.is_empty() {
                     apply(ctx, &project, &page, &new, None, ops, None)?;
@@ -3477,8 +3875,9 @@ mod registry_tests {
         assert_eq!(first_found("search icons"), "search_icons");
     }
 
-    /// BUILD §7: 80+ tools in groups, about 25 core ones listed by default with find_tools and
-    /// call_tool for the rest, and every description under 400 characters.
+    /// BUILD §7: 80+ tools in groups; high-frequency canvas, token, taste and component tools
+    /// are listed directly so agents don't pay find_tools/call_tool round-trips for common work,
+    /// and every description stays under 400 characters.
     #[test]
     fn the_registry_meets_the_spec() {
         let all = super::all();
@@ -3486,8 +3885,54 @@ mod registry_tests {
         assert!(all.len() >= 80, "{} tools", all.len());
         assert!(long.is_empty(), "descriptions of 400+ characters: {long:?}");
         let listed = super::listed();
-        assert!((20..=30).contains(&listed.len()), "{} tools listed by default", listed.len());
+        assert!((20..=55).contains(&listed.len()), "{} tools listed by default", listed.len());
         assert!(listed.iter().any(|t| t.name == "find_tools") && listed.iter().any(|t| t.name == "call_tool"));
+        assert!(listed.iter().any(|t| t.name == "duplicate_frames") && listed.iter().any(|t| t.name == "set_tokens"));
+        assert!(listed.iter().any(|t| t.name == "extract_taste") && listed.iter().any(|t| t.name == "sync_component_to_code"));
         assert!(listed.iter().all(|t| t.description.as_deref().map_or(0, |d| d.chars().count()) < 400));
+    }
+
+    #[test]
+    fn normalize_op_accepts_uniform_id_or_ids_and_parent() {
+        use serde_json::json;
+        // delete accepts single `id`
+        let del = super::normalize_op(json!({"op": "delete", "id": "n1"}), 0).unwrap();
+        assert_eq!(del.len(), 1);
+        assert_eq!(del[0]["ids"], json!(["n1"]));
+
+        // insert_html accepts `id` as alias for `parent`
+        let ins = super::normalize_op(json!({"op": "insert_html", "id": "f1", "html": "<p>hi</p>"}), 0).unwrap();
+        assert_eq!(ins[0]["parent"], json!("f1"));
+
+        // single-id ops expand `ids` into one op per id
+        let styles = super::normalize_op(json!({"op": "set_styles", "ids": ["a", "b"], "styles": {"color": "#111"}}), 0).unwrap();
+        assert_eq!(styles.len(), 2);
+        assert_eq!(styles[0]["id"], json!("a"));
+        assert_eq!(styles[1]["id"], json!("b"));
+    }
+
+    #[test]
+    fn verdict_gate_ignores_micro_tweaks_but_catches_substantial_writes() {
+        use serde_json::json;
+        // 1px style tweak is not substantial
+        assert!(!super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "set_styles", "id": "n1", "styles": {"margin-top": "1px"}}]})));
+        // 2 text edits are not substantial
+        assert!(!super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "set_text", "id": "n1", "text": "a"}, {"op": "set_text", "id": "n2", "text": "b"}]})));
+        // Structural ops or 4+ ops or write_html/create_frame(html) ARE substantial
+        assert!(super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "replace_html", "id": "n1", "html": "<div/>"}]})));
+        assert!(super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "set_styles_matching", "selector": "button", "styles": {"box-shadow": "none"}}]})));
+        assert!(super::is_substantial_write("write_html", &json!({"parent": "f1", "html": "<div/>"})));
+        assert!(super::is_substantial_write("create_frame", &json!({"html": "<div/>"})));
+        assert!(!super::is_substantial_write("create_frame", &json!({"name": "Empty"})));
+    }
+
+    #[test]
+    fn guide_summary_is_compact_and_full_returns_complete_text() {
+        let sum = super::guide::topic_with_detail(Some("impeccable"), false).unwrap();
+        let full = super::guide::topic_with_detail(Some("impeccable"), true).unwrap();
+        assert!(sum.len() < 1500, "summary should stay compact ({} bytes)", sum.len());
+        assert!(full.len() > sum.len() * 3, "full guide should be much longer than summary");
+        let digest = super::guide::core_digest(&["impeccable".into(), "taste".into(), "ui-ux-pro-max".into()]);
+        assert!(digest.contains("Impeccable") && digest.contains("Taste Skill") && digest.contains("UI UX Pro Max"));
     }
 }

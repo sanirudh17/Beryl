@@ -333,6 +333,100 @@ fn check_deltas(deltas: &[Delta], main: &HashSet<&str>, what: &str) -> Result<()
     Ok(())
 }
 
+/// A named slot inside a main component where instances can supply their own content.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotInfo {
+    pub id: String,
+    pub name: String,
+    pub tag: String,
+}
+
+/// Lists every layer marked with a `slot` link inside a component's subtree.
+pub fn slots_in(nodes: &[NodeData]) -> Vec<SlotInfo> {
+    nodes
+        .iter()
+        .filter_map(|n| {
+            let name = link(n, l::SLOT)?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            Some(SlotInfo {
+                id: n.id.clone(),
+                name: name.to_owned(),
+                tag: n.tag.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Validates and normalizes a slot name (e.g. `children`, `actions`, `media`, `footer`).
+pub fn check_slot_name(raw: &str) -> Result<String, String> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 40 || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ') {
+        return Err(format!("“{raw}” is not a valid slot name (letters, digits, spaces, - and _, max 40 chars)"));
+    }
+    Ok(s.to_owned())
+}
+
+/// Converts a linked repo component's parsed props (`RepoProp`) into Beryl variant options,
+/// boolean toggles, text props, and named slot candidates.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MappedRepoProps {
+    pub variants: Vec<(String, Vec<String>, String)>,
+    pub booleans: Vec<(String, String)>,
+    pub texts: Vec<(String, String)>,
+    pub slots: Vec<String>,
+}
+
+pub fn map_repo_props(props: &[crate::repo::RepoProp]) -> MappedRepoProps {
+    let mut out = MappedRepoProps::default();
+    for p in props {
+        let name = p.name.trim();
+        if name.is_empty() || matches!(name, "className" | "class" | "style" | "key" | "ref") {
+            continue;
+        }
+        let ty = p.ty.trim();
+        let lower_ty = ty.to_ascii_lowercase();
+        let clean_def = p
+            .default
+            .as_deref()
+            .map(|d| d.trim().trim_matches(['"', '\'', '`']).to_owned())
+            .unwrap_or_default();
+        if name == "children" || lower_ty.contains("reactnode") || lower_ty.contains("reactelement") || lower_ty.contains("jsx.element") {
+            out.slots.push(name.to_owned());
+            continue;
+        }
+        // String literal union: `'sm' | 'md' | 'lg'` or `"default" | "tile"`
+        if ty.contains('|') {
+            let opts: Vec<String> = ty
+                .split('|')
+                .map(|part| part.trim())
+                .filter(|part| {
+                    (part.starts_with('\'') && part.ends_with('\''))
+                        || (part.starts_with('"') && part.ends_with('"'))
+                })
+                .map(|part| part[1..part.len() - 1].to_owned())
+                .filter(|s| name_ok(s))
+                .collect();
+            if opts.len() >= 2 {
+                let def = if opts.contains(&clean_def) { clean_def } else { opts[0].clone() };
+                out.variants.push((name.to_owned(), opts, def));
+                continue;
+            }
+        }
+        if lower_ty == "boolean" || lower_ty == "bool" || matches!(clean_def.as_str(), "true" | "false") {
+            let def = if clean_def == "false" { "false".into() } else { "true".into() };
+            out.booleans.push((name.to_owned(), def));
+            continue;
+        }
+        if lower_ty.is_empty() || lower_ty.contains("string") || lower_ty.contains("number") {
+            out.texts.push((name.to_owned(), clean_def));
+        }
+    }
+    out
+}
+
 /// Checks a component against its main's layers.
 pub fn validate(c: &Component, main_ids: &[String]) -> Result<(), String> {
     if c.name.trim().is_empty() || c.name.len() > 80 {

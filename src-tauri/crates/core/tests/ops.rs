@@ -206,3 +206,68 @@ fn ops_parse_from_agent_json_in_order() {
     }
     assert!(matches!(&req.ops[1], Op::InsertHtml { position: Position::Before(b), .. } if b == "b"));
 }
+
+#[test]
+fn actionable_errors_and_standard_css_none_resets() {
+    let (mut p, f) = setup();
+    let r = insert(&mut p, &f, "<div><h2>Pricing</h2><p>Simple plans</p></div>");
+    let (container, heading, para) = (r.created[0].clone(), r.created[1].clone(), r.created[2].clone());
+
+    // set_text on a container names the text layer ids inside it.
+    let err = apply_ops(
+        &mut p,
+        &OpsRequest {
+            frame: f.clone(),
+            rev: None,
+            ops: vec![Op::SetText { id: container.clone(), text: Some("New".into()), runs: None }],
+            mutation_id: None,
+        },
+        AGENT,
+        "agent:s1",
+        &NoClaims,
+    )
+    .unwrap_err();
+    assert!(err.message.contains(&heading) && err.message.contains("Pricing"), "{}", err.message);
+    assert!(err.message.contains(&para) && err.message.contains("Simple plans"), "{}", err.message);
+
+    // set_attributes refusing `class` explicitly suggests `set_styles`.
+    let err = apply_ops(
+        &mut p,
+        &OpsRequest {
+            frame: f.clone(),
+            rev: None,
+            ops: vec![Op::SetAttributes { id: container.clone(), attributes: Entries::from([("class", Some("p-4"))]) }],
+            mutation_id: None,
+        },
+        AGENT,
+        "agent:s1",
+        &NoClaims,
+    )
+    .unwrap_err();
+    assert!(err.message.contains("set_styles"), "{}", err.message);
+
+    // Standard CSS resets like `box-shadow: none` and `backdrop-filter: none` are accepted.
+    let ok = apply_ops(
+        &mut p,
+        &OpsRequest {
+            frame: f.clone(),
+            rev: None,
+            ops: vec![Op::SetStyles {
+                id: container,
+                styles: Entries::from([
+                    ("box-shadow", Some("none")),
+                    ("text-shadow", Some("none")),
+                    ("backdrop-filter", Some("none")),
+                    ("border", Some("none")),
+                    ("outline", Some("none")),
+                ]),
+            }],
+            mutation_id: None,
+        },
+        AGENT,
+        "agent:s1",
+        &NoClaims,
+    )
+    .unwrap();
+    assert!(ok.applied);
+}

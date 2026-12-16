@@ -871,12 +871,35 @@ impl Project {
     }
 
     /// A layer as code (D-168): clean HTML, JSX, or JSX with Tailwind classes, named after it.
+    /// For main components, emits a real typed React component with props, variants and named
+    /// slots; for instances, emits the real JSX invocation (`<Card variant="tile" />`).
     pub fn code(&mut self, page_id: &str, id: &str, format: crate::codegen::Format) -> Result<String> {
+        let node = self
+            .page(page_id)?
+            .node(id)
+            .ok_or_else(|| ProjectError::Invalid(format!("no layer {id}")))?;
+        if format != crate::codegen::Format::Html {
+            if let Some(cid) = comp::link(&node, cl::COMPONENT).map(str::to_owned)
+                && let Some(c) = self.component(&cid)
+            {
+                let tree = self.main_tree(&c)?;
+                if !tree.is_empty() {
+                    return Ok(crate::codegen::generate_component(&c, &tree, format));
+                }
+            }
+            if let Some(cid) = comp::link(&node, cl::INSTANCE).map(str::to_owned)
+                && let Some(c) = self.component(&cid)
+            {
+                let page = self.page(page_id)?;
+                let inst: Vec<NodeData> = page.subtree(id).iter().filter_map(|nid| page.node(nid)).collect();
+                if !inst.is_empty() {
+                    return Ok(crate::codegen::generate_instance_usage(&c, &inst, format));
+                }
+            }
+        }
         let html = self.html(page_id, id, false)?;
-        let page = self.page(page_id)?;
-        let node = page.node(id);
-        let name = node.as_ref().map(|n| n.name.clone().unwrap_or_else(|| if n.kind == crate::model::Kind::Frame { "Frame".into() } else { n.tag.clone() }));
-        let size = node.as_ref().and_then(|n| n.frame.as_ref()).map(|f| (f.w, f.h));
+        let name = Some(node.name.clone().unwrap_or_else(|| if node.kind == crate::model::Kind::Frame { "Frame".into() } else { node.tag.clone() }));
+        let size = node.frame.as_ref().map(|f| (f.w, f.h));
         Ok(crate::codegen::generate(&html, format, name.as_deref(), size))
     }
 
@@ -1758,6 +1781,222 @@ impl Project {
         });
         self.after_write(page_id, &ch, origin)?;
         self.sync_instance_as(page_id, root, &c, origin)
+    }
+
+    /// Lists all named slots inside a component's main tree.
+    pub fn component_slots(&mut self, cid: &str) -> Result<Vec<comp::SlotInfo>> {
+        let c = self.component(cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        let main = self.main_tree(&c)?;
+        Ok(comp::slots_in(&main))
+    }
+
+    /// Marks or unmarks a layer inside a main component as a named slot, then syncs all instances
+    /// so slot boundaries propagate cleanly while preserving existing instance content.
+    pub fn set_component_slot(
+        &mut self,
+        page_id: &str,
+        layer_id: &str,
+        slot: Option<&str>,
+        origin: &str,
+    ) -> Result<(String, Vec<comp::SlotInfo>)> {
+        let cid = self
+            .main_of(page_id, layer_id)?
+            .ok_or_else(|| ProjectError::Invalid(format!("{layer_id} is not inside a main component")))?;
+        let c = self.component(&cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        if layer_id == c.main {
+            return Err(ProjectError::Invalid("the component's root layer cannot be a slot; pick a container layer inside it".into()));
+        }
+        let n = self.page(page_id)?.node(layer_id).ok_or_else(|| ProjectError::Invalid(format!("no layer {layer_id}")))?;
+        if n.kind == crate::model::Kind::Text || n.kind == crate::model::Kind::Svg {
+            return Err(ProjectError::Invalid(format!("{layer_id} is a text/SVG layer; slots must be container elements (e.g. div, section)")));
+        }
+        let clean = match slot {
+            Some(raw) if !raw.trim().is_empty() => Some(comp::check_slot_name(raw).map_err(ProjectError::Invalid)?),
+            _ => None,
+        };
+        let ((), ch) = self.page(page_id)?.write(origin, |txn, nodes| {
+            if let Some(m) = crate::model::node_map(txn, nodes, layer_id) {
+                crate::model::set_link(txn, &m, cl::SLOT, clean.as_deref());
+            }
+        });
+        self.after_write(page_id, &ch, origin)?;
+        self.sync_component(&cid)?;
+        let slots = self.component_slots(&cid)?;
+        Ok((cid, slots))
+    }
+
+    /// Pushes an instance's overrides straight to its main component so every other instance
+    /// updates immediately, then clears the instance's local override flags.
+    pub fn push_instance_overrides(&mut self, page_id: &str, root: &str, origin: &str) -> Result<Vec<String>> {
+        let page = self.page(page_id)?;
+        let inst: Vec<NodeData> = page.subtree(root).iter().filter_map(|id| page.node(id)).collect();
+        let r = inst.first().ok_or_else(|| ProjectError::Invalid(format!("no layer {root}")))?;
+        let cid = comp::link(r, cl::INSTANCE)
+            .ok_or_else(|| ProjectError::Invalid(format!("{root} is not an instance")))?
+            .to_owned();
+        let c = self.component(&cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        let deltas = comp::capture(&c.main, &inst, false);
+        if deltas.is_empty() {
+            return Err(ProjectError::Invalid("the instance has no overrides to push to main".into()));
+        }
+        let mut updated_layers = Vec::new();
+        let ((), ch_main) = self.page(&c.page)?.write(origin, |txn, nodes| {
+            for d in &deltas {
+                let Some(m) = crate::model::node_map(txn, nodes, &d.node) else { continue };
+                for (k, v) in &d.styles {
+                    crate::model::set_style(txn, &m, k, (!v.is_empty()).then_some(v.as_str()));
+                }
+                if let Some(t) = &d.text {
+                    crate::model::set_runs(txn, &m, &crate::ops::text_runs(t));
+                }
+                if let Some(h) = d.hidden {
+                    crate::model::set_flag(txn, &m, "hidden", h);
+                }
+                updated_layers.push(d.node.clone());
+            }
+        });
+        let main_page = c.page.clone();
+        self.after_write(&main_page, &ch_main, origin)?;
+
+        // Clear the pushed overrides on the source instance.
+        let ids: Vec<String> = inst.iter().map(|n| n.id.clone()).collect();
+        let ((), ch_inst) = self.page(page_id)?.write(origin, |txn, nodes| {
+            for id in &ids {
+                if let Some(m) = crate::model::node_map(txn, nodes, id) {
+                    crate::model::set_link(txn, &m, cl::OV, None);
+                }
+            }
+        });
+        self.after_write(page_id, &ch_inst, origin)?;
+        self.sync_component(&cid)?;
+        Ok(updated_layers)
+    }
+
+    /// Creates a clean, labeled Variant Matrix frame on `page_id` showcasing every variant and
+    /// state of component `cid` side-by-side (Paper Components style).
+    pub fn create_variant_matrix(
+        &mut self,
+        page_id: &str,
+        cid: &str,
+        x: f64,
+        y: f64,
+        origin: &str,
+    ) -> Result<(String, Vec<String>)> {
+        let c = self.component(cid).ok_or_else(|| ProjectError::Invalid(format!("no component {cid}")))?;
+        struct Combo {
+            label: String,
+            vals: Vec<(String, String)>,
+            state: Option<String>,
+        }
+        let mut combos: Vec<Combo> = Vec::new();
+        // Collect combinations from the first two variant props (capped at 12 cards for clarity).
+        let vprops: Vec<&comp::PropDef> = c.props.iter().filter(|p| p.kind == comp::PropKind::Variant).collect();
+        if vprops.is_empty() {
+            combos.push(Combo { label: "Default".into(), vals: Vec::new(), state: None });
+        } else if vprops.len() == 1 {
+            for opt in &vprops[0].options {
+                combos.push(Combo {
+                    label: format!("{} = {opt}", vprops[0].name),
+                    vals: vec![(vprops[0].name.clone(), opt.clone())],
+                    state: None,
+                });
+            }
+        } else {
+            for a in &vprops[0].options {
+                for b in &vprops[1].options {
+                    if combos.len() >= 12 {
+                        break;
+                    }
+                    combos.push(Combo {
+                        label: format!("{a} · {b}"),
+                        vals: vec![(vprops[0].name.clone(), a.clone()), (vprops[1].name.clone(), b.clone())],
+                        state: None,
+                    });
+                }
+            }
+        }
+        for s in &c.states {
+            if combos.len() >= 16 {
+                break;
+            }
+            combos.push(Combo { label: format!("State: {}", s.state), vals: Vec::new(), state: Some(s.state.clone()) });
+        }
+
+        let cols = combos.len().clamp(1, 4) as f64;
+        let rows = ((combos.len() as f64) / cols).ceil().max(1.0);
+        let w = (cols * 320.0 + 96.0).clamp(420.0, 1440.0);
+        let h = (rows * 260.0 + 132.0).clamp(320.0, 2400.0);
+        let frame_name = format!("{} — Variants", c.name);
+        let fid = self.create_frame(page_id, origin, Some(&frame_name), FrameBox { x, y, w, h })?;
+        let header_html = format!(
+            "<div data-b-name=\"Matrix header\" style=\"display:flex;align-items:center;justify-content:space-between;padding:0 0 16px 0;border-bottom:1px solid rgba(15,23,42,0.08)\"><div style=\"display:flex;align-items:center;gap:8px\"><p style=\"padding:3px 9px;border-radius:999px;background:rgba(139,92,246,0.12);color:#7c3aed;font-size:12px;font-weight:600\">◎ {}</p><p style=\"font-size:12px;color:#64748b\">{} variations</p></div></div><div data-b-name=\"Variants grid\" style=\"display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;padding-top:20px\"></div>",
+            c.name.replace('&', "&amp;").replace('<', "&lt;"),
+            combos.len()
+        );
+        let setup = self.apply_ops(
+            page_id,
+            &OpsRequest {
+                frame: fid.clone(),
+                rev: None,
+                mutation_id: None,
+                ops: vec![
+                    ops::Op::SetStyles {
+                        id: fid.clone(),
+                        styles: ops::Entries::from([
+                            ("background", Some("#f8fafc")),
+                            ("padding", Some("32px")),
+                            ("display", Some("flex")),
+                            ("flex-direction", Some("column")),
+                            ("font-family", Some("Geist, Inter, sans-serif")),
+                        ]),
+                    },
+                    ops::Op::InsertHtml { parent: fid.clone(), html: header_html, position: ops::Position::Last },
+                ],
+            },
+            origin,
+        )?;
+        let grid_id = {
+            let page = self.page(page_id)?;
+            setup
+                .created
+                .iter()
+                .find(|id| page.node(id).and_then(|n| n.name).as_deref() == Some("Variants grid"))
+                .cloned()
+                .ok_or_else(|| ProjectError::Invalid("could not create matrix grid".into()))?
+        };
+        let mut instance_ids = Vec::new();
+        for Combo { label, vals, state } in combos {
+            let cell_html = format!(
+                "<div data-b-name=\"{}\" style=\"display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:12px;background:#ffffff;border:1px solid rgba(15,23,42,0.08);min-width:240px\"><p style=\"font-size:11px;font-weight:500;color:#7c3aed\">◎ {}</p><div data-b-name=\"Preview\" style=\"display:flex;align-items:center\"></div></div>",
+                label.replace('"', "&quot;"),
+                label.replace('&', "&amp;").replace('<', "&lt;")
+            );
+            let cell_res = self.apply_ops(
+                page_id,
+                &OpsRequest {
+                    frame: fid.clone(),
+                    rev: None,
+                    mutation_id: None,
+                    ops: vec![ops::Op::InsertHtml { parent: grid_id.clone(), html: cell_html, position: ops::Position::Last }],
+                },
+                origin,
+            )?;
+            let preview_id = {
+                let page = self.page(page_id)?;
+                cell_res
+                    .created
+                    .iter()
+                    .find(|id| page.node(id).and_then(|n| n.name).as_deref() == Some("Preview"))
+                    .cloned()
+            };
+            let Some(cell_id) = preview_id else { continue };
+            let inst_id = self.create_instance(page_id, &cell_id, cid, None, &vals, origin)?;
+            if let Some(st) = state {
+                let _ = self.set_instance_props(page_id, &inst_id, &[], Some(Some(&st)), origin);
+            }
+            instance_ids.push(inst_id);
+        }
+        Ok((fid, instance_ids))
     }
 
     fn sync_instance(&mut self, page_id: &str, root: &str, c: &Component) -> Result<()> {

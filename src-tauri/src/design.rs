@@ -459,3 +459,408 @@ pub fn instance_capture(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String,
     changed(&app, &project, "components");
     Ok(c)
 }
+
+/// Marks or clears a layer inside a main component as a named slot.
+#[tauri::command]
+#[specta::specta]
+pub fn component_set_slot(
+    app: AppHandle,
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    page: String,
+    layer: String,
+    slot: Option<String>,
+) -> Result<Vec<beryl_core::components::SlotInfo>, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let (_, slots) = ws.with(&project, |p| p.set_component_slot(&page, &layer, slot.as_deref(), USER))?;
+    changed(&app, &project, "components");
+    Ok(slots)
+}
+
+/// Pushes an instance's overrides straight to its main component so every instance updates.
+#[tauri::command]
+#[specta::specta]
+pub fn instance_push_overrides(
+    app: AppHandle,
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    page: String,
+    root: String,
+) -> Result<Vec<String>, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let updated = ws.with(&project, |p| p.push_instance_overrides(&page, &root, USER))?;
+    changed(&app, &project, "components");
+    Ok(updated)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VariantMatrixResult {
+    pub frame_id: String,
+    pub instance_ids: Vec<String>,
+}
+
+/// Generates a labeled Variant Matrix frame showcasing every variant and state of a component.
+#[tauri::command]
+#[specta::specta]
+pub fn component_variant_matrix(
+    app: AppHandle,
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    page: String,
+    id: String,
+) -> Result<VariantMatrixResult, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let (x, y) = ws.with(&project, |p| {
+        let pg = p.page(&page)?;
+        let mut max_right = f64::NEG_INFINITY;
+        let mut min_top = f64::INFINITY;
+        for fid in pg.frames() {
+            if let Some(b) = pg.node(&fid).and_then(|n| n.frame) {
+                max_right = max_right.max(b.x + b.w);
+                min_top = min_top.min(b.y);
+            }
+        }
+        Ok(if max_right.is_finite() { (max_right + 96.0, min_top) } else { (80.0, 80.0) })
+    })?;
+    let (frame_id, instance_ids) = ws.with(&project, |p| p.create_variant_matrix(&page, &id, x, y, USER))?;
+    changed(&app, &project, "components");
+    Ok(VariantMatrixResult { frame_id, instance_ids })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentCodeSync {
+    pub code: String,
+    pub path: String,
+    pub export: String,
+    pub diff: String,
+    pub exists_in_repo: bool,
+    pub written: bool,
+    #[specta(type = Option<f64>)]
+    pub change_id: Option<i64>,
+    pub repo_linked: bool,
+    pub allow_write: bool,
+}
+
+/// Options for `sync_component_code`.
+pub struct SyncCodeReq<'a> {
+    pub cid: &'a str,
+    pub format_name: &'a str,
+    pub path_override: Option<&'a str>,
+    pub write: bool,
+    pub by: &'a str,
+}
+
+/// Core helper shared by the inspector's "Sync to code" UI and the `sync_component_to_code` MCP tool.
+pub fn sync_component_code(
+    app: &AppHandle,
+    ws: &Workspace,
+    project: &str,
+    req: SyncCodeReq<'_>,
+) -> Result<ComponentCodeSync, String> {
+    let SyncCodeReq { cid, format_name, path_override, write, by } = req;
+    let format = beryl_core::codegen::Format::parse(format_name).ok_or("format is tailwind, jsx or html")?;
+    let (mut c, code) = ws.with(project, |p| {
+        let c = p
+            .components()
+            .into_iter()
+            .find(|x| x.id == cid || x.name.eq_ignore_ascii_case(cid))
+            .ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no component {cid}")))?;
+        let code = p.code(&c.page, &c.main, format)?;
+        Ok((c, code))
+    })?;
+    let export = c
+        .code
+        .as_ref()
+        .map(|r| r.export.clone())
+        .filter(|e| !e.is_empty() && e != "default")
+        .unwrap_or_else(|| beryl_core::codegen::component_ident(&c.name));
+    let rel_path = path_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| c.code.as_ref().map(|r| r.path.clone()).filter(|p| !p.is_empty()))
+        .unwrap_or_else(|| format!("src/components/{export}.tsx"));
+
+    let link = ws.repo_link(project);
+    let repo_linked = link.is_some();
+    let allow_write = link.as_ref().is_some_and(|l| l.allow_write);
+    let existing = link.as_ref().and_then(|l| {
+        let target = beryl_core::repo::writable(std::path::Path::new(&l.path), &rel_path).ok()?;
+        std::fs::read_to_string(target).ok()
+    });
+    let exists_in_repo = existing.is_some();
+    let diff = beryl_core::codegen::unified_diff(existing.as_deref().unwrap_or(""), &code, &rel_path);
+
+    let mut written = false;
+    let mut change_id = None;
+    if write {
+        let ch = crate::repo::write_file(ws, project, by, &rel_path, &code)?;
+        written = true;
+        change_id = Some(ch.id);
+        let prop_names: Vec<String> = c.props.iter().map(|p| beryl_core::codegen::prop_ident(&p.name)).collect();
+        c.code = Some(beryl_core::components::CodeRef {
+            path: ch.path.clone(),
+            export: export.clone(),
+            props: prop_names,
+        });
+        ws.with(project, |p| p.put_component(c, by))?;
+        changed(app, project, "components");
+    }
+
+    Ok(ComponentCodeSync {
+        code,
+        path: rel_path,
+        export,
+        diff,
+        exists_in_repo,
+        written,
+        change_id,
+        repo_linked,
+        allow_write,
+    })
+}
+
+/// Previews or writes a component's real TSX/JSX code back to the linked repo.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::too_many_arguments)]
+pub fn component_code_sync(
+    app: AppHandle,
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    id: String,
+    format: String,
+    path: Option<String>,
+    write: bool,
+) -> Result<ComponentCodeSync, String> {
+    if write {
+        cm.ensure_can_edit_nodes(&project)?;
+    }
+    sync_component_code(
+        &app,
+        &ws,
+        &project,
+        SyncCodeReq { cid: &id, format_name: &format, path_override: path.as_deref(), write, by: USER },
+    )
+}
+
+/// Imports a component from the linked code repo onto the canvas as a live Beryl main component
+/// with mapped variants, boolean toggles, text props, named slots, and a `CodeRef` link.
+pub fn import_repo_component(
+    app: &AppHandle,
+    ws: &Workspace,
+    project: &str,
+    page: &str,
+    component_name: &str,
+    parent_frame: Option<&str>,
+    origin: &str,
+) -> Result<Component, String> {
+    let link = crate::repo::linked(ws, project)?;
+    let scan = crate::repo::scan(std::path::Path::new(&link.path), false)?;
+    let rc = scan
+        .components
+        .iter()
+        .find(|c| c.name.eq_ignore_ascii_case(component_name) || c.path.eq_ignore_ascii_case(component_name))
+        .ok_or_else(|| {
+            let sample: Vec<&str> = scan.components.iter().take(8).map(|c| c.name.as_str()).collect();
+            format!(
+                "no component {component_name:?} in the linked repo. Found: {}",
+                if sample.is_empty() { "(none)".into() } else { sample.join(", ") }
+            )
+        })?
+        .clone();
+
+    let mapped = beryl_core::components::map_repo_props(&rc.props);
+    let target_frame = match parent_frame {
+        Some(f) => f.to_owned(),
+        None => {
+            let (x, y) = ws.with(project, |p| {
+                let pg = p.page(page)?;
+                let mut max_right = f64::NEG_INFINITY;
+                let mut min_top = f64::INFINITY;
+                for fid in pg.frames() {
+                    if let Some(b) = pg.node(&fid).and_then(|n| n.frame) {
+                        max_right = max_right.max(b.x + b.w);
+                        min_top = min_top.min(b.y);
+                    }
+                }
+                Ok(if max_right.is_finite() { (max_right + 96.0, min_top) } else { (80.0, 80.0) })
+            })?;
+            let fid = ws.with(project, |p| {
+                p.create_frame(
+                    page,
+                    origin,
+                    Some(&format!("{} — Code component", rc.name)),
+                    beryl_core::model::FrameBox { x, y, w: 420.0, h: 320.0 },
+                )
+            })?;
+            ws.with(project, |p| {
+                p.apply_ops(
+                    page,
+                    &beryl_core::ops::OpsRequest {
+                        frame: fid.clone(),
+                        rev: None,
+                        mutation_id: None,
+                        ops: vec![beryl_core::ops::Op::SetStyles {
+                            id: fid.clone(),
+                            styles: beryl_core::ops::Entries::from([
+                                ("background", Some("#f8fafc")),
+                                ("padding", Some("32px")),
+                                ("display", Some("flex")),
+                                ("align-items", Some("center")),
+                                ("justify-content", Some("center")),
+                            ]),
+                        }],
+                    },
+                    origin,
+                )
+            })?;
+            fid
+        }
+    };
+
+    // Build an editable main component scaffold with real layers wired to the repo component's
+    // text props, boolean toggles, and named slots.
+    let mut inner = String::new();
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+    if mapped.texts.is_empty() {
+        inner.push_str(&format!(
+            "<h3 data-b-name=\"Title\" style=\"margin:0;font-size:16px;font-weight:600;color:#0f172a\">{}</h3>",
+            esc(&rc.name)
+        ));
+    } else {
+        for (i, (pname, def)) in mapped.texts.iter().take(6).enumerate() {
+            let sample = if def.is_empty() { pname.as_str() } else { def.as_str() };
+            let tag = if i == 0 { "h3" } else { "p" };
+            let style = if i == 0 {
+                "margin:0;font-size:16px;font-weight:600;color:#0f172a"
+            } else {
+                "margin:0;font-size:13px;color:#475569"
+            };
+            inner.push_str(&format!(
+                "<{tag} data-b-name=\"{}\" style=\"{style}\">{}</{tag}>",
+                esc(pname),
+                esc(sample)
+            ));
+        }
+    }
+    for (bname, _) in mapped.booleans.iter().take(4) {
+        inner.push_str(&format!(
+            "<span data-b-name=\"{}\" style=\"display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:rgba(139,92,246,0.1);color:#6d28d9;font-size:11px;font-weight:500;width:fit-content\">{}</span>",
+            esc(bname),
+            esc(bname)
+        ));
+    }
+    for sname in mapped.slots.iter().take(4) {
+        inner.push_str(&format!(
+            "<div data-b-name=\"Slot: {}\" style=\"display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;border:1px dashed rgba(139,92,246,0.45);background:rgba(139,92,246,0.04);min-height:36px\"><p style=\"font-size:11px;color:#7c3aed\">{} slot</p></div>",
+            esc(sname),
+            esc(sname)
+        ));
+    }
+
+    let root_html = format!(
+        "<div data-b-name=\"{}\" style=\"display:flex;flex-direction:column;gap:10px;padding:20px;border-radius:14px;background:#ffffff;border:1px solid rgba(15,23,42,0.1);min-width:260px;font-family:Geist,Inter,sans-serif\">{inner}</div>",
+        esc(&rc.name)
+    );
+    let inserted = ws.with(project, |p| {
+        p.apply_ops(
+            page,
+            &beryl_core::ops::OpsRequest {
+                frame: target_frame.clone(),
+                rev: None,
+                mutation_id: None,
+                ops: vec![beryl_core::ops::Op::InsertHtml {
+                    parent: target_frame.clone(),
+                    html: root_html,
+                    position: beryl_core::ops::Position::Last,
+                }],
+            },
+            origin,
+        )
+    })?;
+    let main_id = inserted
+        .created
+        .first()
+        .cloned()
+        .ok_or("could not insert component scaffold")?;
+
+    let mut comp = ws.with(project, |p| p.create_component(page, &main_id, Some(&rc.name), origin))?;
+
+    // Map created child layers by name so props and slots attach cleanly.
+    let kids: Vec<(String, String)> = ws.with(project, |p| {
+        let pg = p.page(page)?;
+        Ok(pg
+            .child_ids(Some(&main_id))
+            .into_iter()
+            .filter_map(|id| pg.node(&id).and_then(|n| n.name.map(|nm| (id, nm))))
+            .collect())
+    })?;
+
+    for (vname, opts, def) in mapped.variants {
+        comp.props.push(beryl_core::components::PropDef {
+            name: vname,
+            kind: beryl_core::components::PropKind::Variant,
+            default: def,
+            options: opts,
+            targets: vec![],
+        });
+    }
+    for (tname, def) in mapped.texts.iter().take(6) {
+        if let Some((lid, _)) = kids.iter().find(|(_, nm)| nm == tname) {
+            comp.props.push(beryl_core::components::PropDef {
+                name: tname.clone(),
+                kind: beryl_core::components::PropKind::Text,
+                default: def.clone(),
+                options: vec![],
+                targets: vec![lid.clone()],
+            });
+        }
+    }
+    for (bname, def) in mapped.booleans.iter().take(4) {
+        if let Some((lid, _)) = kids.iter().find(|(_, nm)| nm == bname) {
+            comp.props.push(beryl_core::components::PropDef {
+                name: bname.clone(),
+                kind: beryl_core::components::PropKind::Boolean,
+                default: def.clone(),
+                options: vec![],
+                targets: vec![lid.clone()],
+            });
+        }
+    }
+    for sname in mapped.slots.iter().take(4) {
+        let expected = format!("Slot: {sname}");
+        if let Some((lid, _)) = kids.iter().find(|(_, nm)| nm == &expected) {
+            let _ = ws.with(project, |p| p.set_component_slot(page, lid, Some(sname), origin));
+        }
+    }
+    comp.code = Some(beryl_core::components::CodeRef {
+        path: rc.path.clone(),
+        export: rc.export.clone(),
+        props: rc.props.iter().map(|p| p.name.clone()).collect(),
+    });
+    let comp = ws.with(project, |p| p.put_component(comp, origin))?;
+    changed(app, project, "components");
+    Ok(comp)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn component_import_from_repo(
+    app: AppHandle,
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    page: String,
+    name: String,
+    frame: Option<String>,
+) -> Result<Component, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    import_repo_component(&app, &ws, &project, &page, &name, frame.as_deref(), USER)
+}

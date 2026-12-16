@@ -62,6 +62,10 @@ pub struct ClientStatus {
     /// The command that adds Beryl, ready to paste in a terminal (Command clients), or the
     /// bridge command to paste into the client's MCP settings.
     pub command: String,
+    /// Exact executable path for clients with separate Command and Args fields (e.g. GOAT, stdio).
+    pub command_bin: String,
+    /// Exact argument list for clients with separate Command and Args fields.
+    pub command_args: Vec<String>,
     /// The settings file Beryl writes, for Config clients.
     pub config_path: Option<String>,
     /// The entry to paste, as it would be written.
@@ -86,10 +90,12 @@ const CLIENTS: &[Def] = &[
     Def { id: "claude-code", name: "Claude Code", method: Method::Command, bins: &["claude"], install: "https://docs.anthropic.com/en/docs/claude-code/setup" },
     Def { id: "codex", name: "Codex", method: Method::Config, bins: &["codex"], install: "https://developers.openai.com/codex/cli" },
     Def { id: "opencode", name: "OpenCode", method: Method::Config, bins: &["opencode"], install: "https://opencode.ai/docs" },
+    Def { id: "goat", name: "GOAT", method: Method::Manual, bins: &["goat"], install: "https://goat.dev" },
     Def { id: "pi", name: "Pi", method: Method::Manual, bins: &["pi"], install: "https://www.npmjs.com/package/@mariozechner/pi-coding-agent" },
     Def { id: "grok", name: "Grok Build", method: Method::Manual, bins: &["grok"], install: "https://x.ai/cli" },
     Def { id: "antigravity", name: "Antigravity", method: Method::Config, bins: &["antigravity", "agy"], install: "https://antigravity.google/docs/cli/install" },
     Def { id: "cursor", name: "Cursor", method: Method::Config, bins: &["cursor"], install: "https://cursor.com/download" },
+    Def { id: "stdio", name: "Any MCP client (stdio)", method: Method::Manual, bins: &[], install: "https://modelcontextprotocol.io" },
 ];
 
 const LIVE_FOR: Duration = Duration::from_secs(120);
@@ -122,7 +128,11 @@ fn config_path(id: &str, home: &Path) -> Option<PathBuf> {
 /// it runs with a data folder of its own.
 fn bridge(mcp: &Mcp, id: &str) -> (String, Vec<String>) {
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "beryl".into());
-    let mut args = vec!["mcp".to_owned(), "--client".to_owned(), id.to_owned()];
+    let mut args = if id == "stdio" {
+        vec!["mcp".to_owned()]
+    } else {
+        vec!["mcp".to_owned(), "--client".to_owned(), id.to_owned()]
+    };
     if std::env::var_os("BERYL_DATA_DIR").is_some()
         && let Some(d) = mcp.config_dir()
     {
@@ -325,12 +335,14 @@ fn status(mcp: &Mcp, def: &Def, home: Option<&Path>) -> ClientStatus {
     let (exe, args) = bridge(mcp, def.id);
     let path = home.and_then(|h| config_path(def.id, h));
     let configured = def.method != Method::Manual && path.as_deref().is_some_and(|p| configured(def.id, p));
-    let installed = def.bins.iter().any(|b| on_path(b))
+    let installed = def.id == "stdio"
+        || def.bins.iter().any(|b| on_path(b))
+        || (def.id == "goat" && home.is_some_and(|h| h.join(".goat").is_dir()))
         || path.as_deref().and_then(Path::parent).is_some_and(|d| d.is_dir() && def.method == Method::Config);
     let seen = mcp.last_seen(def.id).and_then(|t| SystemTime::now().duration_since(t).ok());
     // Settings that name Beryl are enough (D-216): the bridge connects with Beryl's own key, so
     // nothing needs connecting again after an update, a reinstall or a setup made by hand.
-    let allowed = mcp.has_token(def.id) || configured;
+    let allowed = def.id == "stdio" || mcp.has_token(def.id) || configured;
     let state = match () {
         _ if allowed && seen.is_some_and(|d| d < LIVE_FOR) => State::Live,
         _ if allowed && (configured || def.method == Method::Manual) => State::Ready,
@@ -344,6 +356,10 @@ fn status(mcp: &Mcp, def: &Def, home: Option<&Path>) -> ClientStatus {
             serde_json::to_string_pretty(&json!({ "mcpServers": { "beryl": entry(def.id, &exe, &args) } })).unwrap_or_default(),
         ),
         "codex" => (bridge_cmd, toml_entry(&exe, &args)),
+        "goat" | "stdio" => (
+            bridge_cmd,
+            serde_json::to_string_pretty(&json!({ "mcpServers": { "beryl": { "command": exe, "args": args } } })).unwrap_or_default(),
+        ),
         _ if def.method == Method::Manual => (bridge_cmd.clone(), bridge_cmd),
         id => (
             bridge_cmd,
@@ -351,8 +367,11 @@ fn status(mcp: &Mcp, def: &Def, home: Option<&Path>) -> ClientStatus {
         ),
     };
     let note = match def.id {
+        "goat" => Some("Add in GOAT under Settings → Integrations → MCP servers using the Command and Args above. Applies to new threads started after saving.".to_owned()),
+        "stdio" => Some("Works with any stdio MCP client via Beryl's zero-setup bridge token. Applies to new threads started after saving.".to_owned()),
         "pi" => Some("Pi has no MCP settings of its own: add the command to an MCP extension, or use Pi from Beryl's agent dock.".to_owned()),
         "grok" => Some("Add the command as a stdio MCP server in Grok Build, or use Grok Build from Beryl's agent dock.".to_owned()),
+        "antigravity" => Some("Writes ~/.gemini/antigravity/mcp_config.json for standalone Antigravity. If you run Antigravity inside GOAT, configure GOAT above instead.".to_owned()),
         "cursor" => Some("Restart Cursor after connecting so it picks up the new server.".to_owned()),
         _ => None,
     };
@@ -365,6 +384,8 @@ fn status(mcp: &Mcp, def: &Def, home: Option<&Path>) -> ClientStatus {
         configured,
         seen_secs_ago: seen.map(|d| d.as_secs().min(u32::MAX as u64) as u32),
         command,
+        command_bin: exe,
+        command_args: args,
         config_path: path.filter(|_| def.method == Method::Config).map(|p| p.display().to_string()),
         snippet,
         note,
@@ -612,5 +633,25 @@ mod tests {
     fn comments_are_stripped_outside_strings_only() {
         let s = strip_comments("{\"a\": \"http://x\" /* c */, // d\n\"b\": 1}");
         assert_eq!(serde_json::from_str::<Value>(&s).unwrap()["a"], "http://x");
+    }
+
+    #[test]
+    fn goat_and_generic_stdio_provide_command_bin_args_and_note() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join(".goat")).unwrap();
+        let cfg = tempfile::tempdir().unwrap();
+        let mcp = Mcp::new(cfg.path().to_path_buf());
+        let goat = status(&mcp, def("goat").unwrap(), Some(home.path()));
+        assert!(goat.installed, "detects ~/.goat folder");
+        assert_eq!(goat.method, Method::Manual);
+        assert!(!goat.command_bin.is_empty());
+        assert_eq!(goat.command_args[0], "mcp");
+        assert!(goat.note.as_deref().unwrap_or("").contains("Applies to new threads started after saving"));
+        assert!(goat.snippet.contains("\"mcpServers\""));
+
+        let stdio = status(&mcp, def("stdio").unwrap(), Some(home.path()));
+        assert!(stdio.installed, "generic stdio card is always available");
+        assert_eq!(stdio.command_args, vec!["mcp".to_owned()]);
+        assert!(stdio.snippet.contains("\"mcpServers\""));
     }
 }

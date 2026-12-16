@@ -108,6 +108,11 @@ const LayerRow = memo(function LayerRow({
   if (!n) return null
   const Icon = iconFor(n)
   const name = layerName(n)
+  const isMain = n.link?.some(([k]) => k === 'component') ?? false
+  const isInst = n.link?.some(([k]) => k === 'instance') ?? false
+  const slotName = n.link?.find(([k]) => k === 'slot')?.[1] ?? null
+  const hasOverrides = Boolean(n.link?.find(([k]) => k === 'ov')?.[1])
+  const isComp = isMain || isInst
   return (
     <div
       role="treeitem"
@@ -140,7 +145,12 @@ const LayerRow = memo(function LayerRow({
       >
         <I.chevronRight size={12} className={`motion transition-transform ${r.isOpen ? 'rotate-90' : ''}`} />
       </button>
-      <Icon size={14} className={`shrink-0 ${isSel ? 'text-selection' : 'text-ink-3'}`} />
+      <Icon
+        size={14}
+        className={`shrink-0 ${
+          isComp || slotName ? 'text-[#7c3aed] dark:text-[#a78bfa]' : isSel ? 'text-selection' : 'text-ink-3'
+        }`}
+      />
       {renaming ? (
         <input
           // biome-ignore lint/a11y/noAutofocus: rename starts from a double-click on this row
@@ -162,9 +172,31 @@ const LayerRow = memo(function LayerRow({
           }}
         />
       ) : (
-        <span className={`min-w-0 flex-1 truncate ${n.kind === 'frame' && !n.parent ? 'font-medium text-ink' : ''}`}>
+        <span
+          className={`min-w-0 flex-1 truncate ${
+            n.kind === 'frame' && !n.parent
+              ? 'font-medium text-ink'
+              : isComp
+                ? 'font-medium text-[#7c3aed] dark:text-[#a78bfa]'
+                : ''
+          }`}
+        >
           {name}
         </span>
+      )}
+      {slotName && !renaming && (
+        <span
+          title={`Slot: ${slotName}`}
+          className="shrink-0 rounded-[4px] bg-[#7c3aed]/10 px-1 py-0.5 font-mono text-[9.5px] leading-none font-medium text-[#7c3aed] dark:bg-[#a78bfa]/15 dark:text-[#a78bfa]"
+        >
+          ◇ {slotName}
+        </span>
+      )}
+      {hasOverrides && !renaming && (
+        <span
+          title="Overridden on this instance"
+          className="size-1.5 shrink-0 rounded-full bg-[#7c3aed] dark:bg-[#a78bfa]"
+        />
       )}
       <span className={`flex shrink-0 items-center ${n.hidden || n.locked ? '' : 'opacity-0 group-hover:opacity-100'}`}>
         <button

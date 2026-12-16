@@ -586,7 +586,11 @@ pub fn from_palette(name: &str, source: TasteSource, p: &Palette) -> Taste {
         values,
         rules,
         swaps: vec![],
-        avoid: if accent.is_some() { "a second accent; pure black or white where the picture has none".into() } else { "saturated colour; pure black or white where the picture has none".into() },
+        avoid: if accent.is_some() {
+            "a second accent; pure black or white where the picture has none; glassmorphism, backdrop blur or glows not present in the reference".into()
+        } else {
+            "saturated colour; pure black or white where the picture has none; glassmorphism, backdrop blur or glows not present in the reference".into()
+        },
         palette: p.colours.clone(),
         type_scale: vec![],
         fonts: vec![],
