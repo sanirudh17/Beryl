@@ -11,30 +11,32 @@ const STEP = '22-tokens'
 async function seed(page: Page, query = '') {
   await page.goto(`/${query ? `?${query}` : ''}`)
   await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
-  // Beryl's own design API, loaded in the page from the dev server.
-  await page.evaluate(
-    async ({ system, store }) => {
-      const { designApi, changeDesign } = await import(/* @vite-ignore */ system)
-      const { useDoc } = await import(/* @vite-ignore */ store)
-      // The preview project opens just after the home tree shows; under load, wait for it.
-      for (let i = 0; i < 200 && !useDoc.getState().project; i++) await new Promise((r) => setTimeout(r, 25))
-      const p = useDoc.getState().project?.id as string
-      const roles = ['accent', 'accent-ink', 'ground', 'ink', 'ink-soft', 'line']
-      const sets: [string, string, string[]][] = [
-        ['taste-brand', 'brand', ['#3d8bff', '#111111', '#10141c', '#e8e4da', '#969592', '#2a2d33']],
-        ['taste-paper', 'paper', ['#b4532a', '#ffffff', '#fbf7f0', '#2b2118', '#6b5d50', '#eae9e8']],
-      ]
-      await changeDesign(p, async () => {
-        for (const [group, pre, cols] of sets) {
-          for (const [i, c] of cols.entries())
-            await designApi.putToken(p, { name: `${pre}-${roles[i]}`, kind: 'color', light: c, group })
-          await designApi.putToken(p, { name: `${pre}-radius`, kind: 'dimension', light: '8px', group })
-          await designApi.putToken(p, { name: `${pre}-sans`, kind: 'font', light: '"Inter", system-ui', group })
-        }
-      })
-    },
-    { system: '/src/design/system.ts', store: '/src/doc/store.ts' },
-  )
+  // Beryl's own stores, through the preview's test handle: importing `/src/...` here would load a
+  // second copy of a module the app holds under a `?t=` URL after an edit, with no project open.
+  await page.evaluate(async () => {
+    type Api = {
+      useDoc: { getState: () => { project: { id: string } | null } }
+      useDesign: { getState: () => { load: (p: string) => Promise<unknown> } }
+      designApi: { putToken: (p: string, t: object) => Promise<unknown> }
+    }
+    const { useDoc, useDesign, designApi } = (window as unknown as { __beryl: Api }).__beryl
+    // The preview project opens just after the home tree shows; under load, wait for it.
+    for (let i = 0; i < 200 && !useDoc.getState().project; i++) await new Promise((r) => setTimeout(r, 25))
+    const p = useDoc.getState().project?.id
+    if (!p) throw new Error('the preview project did not open')
+    const roles = ['accent', 'accent-ink', 'ground', 'ink', 'ink-soft', 'line']
+    const sets: [string, string, string[]][] = [
+      ['taste-brand', 'brand', ['#3d8bff', '#111111', '#10141c', '#e8e4da', '#969592', '#2a2d33']],
+      ['taste-paper', 'paper', ['#b4532a', '#ffffff', '#fbf7f0', '#2b2118', '#6b5d50', '#eae9e8']],
+    ]
+    for (const [group, pre, cols] of sets) {
+      for (const [i, c] of cols.entries())
+        await designApi.putToken(p, { name: `${pre}-${roles[i]}`, kind: 'color', light: c, group })
+      await designApi.putToken(p, { name: `${pre}-radius`, kind: 'dimension', light: '8px', group })
+      await designApi.putToken(p, { name: `${pre}-sans`, kind: 'font', light: '"Inter", system-ui', group })
+    }
+    await useDesign.getState().load(p)
+  })
   await page.keyboard.press('Escape')
   return page.locator('[data-system-panel]')
 }

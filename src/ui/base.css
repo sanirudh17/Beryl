@@ -1169,7 +1169,7 @@
    edge like a legend, and a code card that settles in beside the component. Violet marks the
    component; everything else is chrome grey. */
 .sel-outline-component {
-  box-shadow: 0 0 0 1px var(--component);
+  box-shadow: 0 0 0 1px var(--component-solid);
 }
 .comp-tag {
   height: 20px;

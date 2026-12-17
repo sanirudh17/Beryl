@@ -14,6 +14,7 @@ import { layerName, type NodeData } from '../doc/types'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
+import { viewport } from './commands'
 import { gaps, type Rect, union } from './geometry'
 import { useLive } from './live'
 import { useMeasure } from './measure'
@@ -125,7 +126,13 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
   }
 
   return (
-    <div ref={rootRef} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+    <div
+      ref={rootRef}
+      className="pointer-events-none absolute inset-0 overflow-hidden"
+      aria-hidden
+      // A selected component draws its outline, handles and size in the component colour.
+      style={singleCompId ? ({ '--selection': 'var(--component-solid)' } as React.CSSProperties) : undefined}
+    >
       {top.map((fid) => {
         const f = nodes.get(fid)
         if (!f || f.hidden) return null
@@ -191,9 +198,11 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
           isMain={isSingleMain}
           codeLinked={Boolean(singleComp?.code)}
           rect={toScreen(selBox)}
-          view={{
-            w: rootRef.current?.clientWidth ?? window.innerWidth,
-            h: rootRef.current?.clientHeight ?? window.innerHeight,
+          free={{
+            l: viewport.left,
+            r: (viewport.width || (rootRef.current?.clientWidth ?? window.innerWidth)) - viewport.right,
+            t: viewport.top,
+            b: (viewport.height || (rootRef.current?.clientHeight ?? window.innerHeight)) - viewport.bottom,
           }}
           flipped={codeFlipId === singleId}
           code={flipCode}
@@ -323,7 +332,7 @@ function ComponentPill({
   isMain,
   codeLinked,
   rect,
-  view,
+  free,
   flipped,
   code,
   copied,
@@ -335,8 +344,8 @@ function ComponentPill({
   isMain: boolean
   codeLinked: boolean
   rect: Rect
-  /** The canvas area's size: the tag and the code card stay inside it. */
-  view: { w: number; h: number }
+  /** The canvas area the panels leave free: the tag and the code card stay inside it. */
+  free: { l: number; r: number; t: number; b: number }
   flipped: boolean
   code: string
   copied: boolean
@@ -352,24 +361,25 @@ function ComponentPill({
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)))
   // The tag sits just above the component's top edge, inside it when there is no room above.
   const TAG_H = 20
-  const tagTop = rect.y - TAG_H - 4 >= 4 ? rect.y - TAG_H - 4 : clamp(rect.y + 4, 4, view.h - TAG_H - 4)
-  const tagLeft = clamp(rect.x, 4, view.w - 140)
+  const tagTop =
+    rect.y - TAG_H - 4 >= free.t + 4 ? rect.y - TAG_H - 4 : clamp(rect.y + 4, free.t + 4, free.b - TAG_H - 4)
+  const tagLeft = clamp(rect.x, free.l + 4, free.r - 140)
   // The card goes right of the component, else left of it, else over its top-right corner, always
-  // on screen and clear of the page bar above and the toolbar below the canvas.
+  // inside the free canvas: never under the side panels, the page bar or the toolbar.
   const CARD_W = 360
   const CARD_H = 320
-  const TOP = 56
-  const BOTTOM = 76
-  const cardTop = clamp(rect.y, TOP, view.h - CARD_H - BOTTOM)
+  const cardTop = clamp(rect.y, free.t + 4, free.b - CARD_H - 4)
   let cardLeft = rect.x + rect.w + 12
-  if (cardLeft + CARD_W > view.w - 8)
+  if (cardLeft + CARD_W > free.r - 8)
     cardLeft =
-      rect.x - CARD_W - 12 >= 8 ? rect.x - CARD_W - 12 : clamp(rect.x + rect.w - CARD_W - 8, 8, view.w - CARD_W - 8)
+      rect.x - CARD_W - 12 >= free.l + 8
+        ? rect.x - CARD_W - 12
+        : clamp(rect.x + rect.w - CARD_W - 8, free.l + 8, free.r - CARD_W - 8)
   return (
     <>
       <div
         className="comp-tag pointer-events-auto absolute flex items-center gap-1 whitespace-nowrap select-none"
-        style={{ left: tagLeft, top: tagTop, maxWidth: Math.max(120, Math.min(320, view.w - tagLeft - 8)) }}
+        style={{ left: tagLeft, top: tagTop, maxWidth: Math.max(120, Math.min(320, free.r - tagLeft - 8)) }}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <Mark size={12} className="shrink-0 text-component" />

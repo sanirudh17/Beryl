@@ -72,6 +72,8 @@
   --selection: var(--accent);
   /* Components, instances and slots: one violet, as in every design tool, never the chrome accent. */
   --component: #7c3aed;
+  /* Solid component fills (the selection's size badge, handles): white text reads on it in both themes. */
+  --component-solid: #7c3aed;
 
   --primary: #111315;
   --primary-hover: #2a2d31;
