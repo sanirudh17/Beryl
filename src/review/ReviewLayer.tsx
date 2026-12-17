@@ -20,7 +20,7 @@ import { useUi } from '../state/ui'
 import { onHome } from '../state/workspace'
 import { I } from '../ui/icons'
 import { Button, IconButton } from '../ui/kit'
-import { DraftMarks, isMarkTool, MarkBar, MarkShape, MarkSurface, markedArea } from './MarkLayer'
+import { DraftMarks, isMarkTool, MarkBar, MarkDefs, MarkShape, MarkSurface, markedArea } from './MarkLayer'
 import { marksOf, useMarks } from './marks'
 import { acceptComment, anchorBox, contextOf, cropOf, followUp, revertComment, sendComments } from './send'
 import { blankComment, type Comment, type Draft, type DrawTool, STATUS_LABEL, useReview } from './store'
@@ -321,6 +321,7 @@ function Drawings({ comments, toScreen, zoom }: { comments: Comment[]; toScreen:
     <>
       {drawn && (
         <svg className="absolute inset-0 h-full w-full" aria-hidden data-annotations>
+          <MarkDefs />
           {comments
             .filter((c) => c.marks?.length && c.status !== 'resolved')
             .map((c) => {
@@ -435,43 +436,36 @@ function Drawings({ comments, toScreen, zoom }: { comments: Comment[]; toScreen:
 function ToolBar() {
   const draw = useReview((s) => s.tool)
   const layer = useReview((s) => s.layer)
-  const Eye = layer ? I.eye : I.eyeOff
   return (
     <div
       role="toolbar"
       aria-label="Review tools"
       onPointerDown={(e) => e.stopPropagation()}
-      className="review-bar island pointer-events-auto absolute bottom-16 left-1/2 flex -translate-x-1/2 items-center gap-0.5 p-1"
+      className="review-bar island tool-pill pointer-events-auto absolute bottom-16 left-1/2 flex h-10 -translate-x-1/2 items-center gap-0.5 px-1"
     >
-      {TOOLS.map((t, i) => {
-        const Icon = I[t.icon] ?? I.comment
-        return (
-          <span key={t.label} className="contents">
-            {(i === 1 || t.id === 'sticky') && <span className="mark-sep" aria-hidden />}
-            <button
-              type="button"
-              aria-label={t.label}
-              aria-pressed={draw === t.id}
-              title={t.label}
-              onClick={() => useReview.getState().set({ tool: t.id })}
-              className="mark-tool mark-tool-lg"
-            >
-              <Icon size={17} />
-            </button>
-          </span>
-        )
-      })}
-      <span className="mark-sep" aria-hidden />
-      <button
-        type="button"
-        aria-pressed={!layer}
-        aria-label={layer ? 'Hide annotations' : 'Show annotations'}
+      {TOOLS.map((t, i) => (
+        <span key={t.label} className="contents">
+          {(i === 1 || t.id === 'sticky') && <span className="mx-1.5 h-5 w-px bg-hairline" aria-hidden />}
+          <IconButton
+            icon={I[t.icon] ?? I.comment}
+            iconSize={17}
+            label={t.label}
+            tipSide="top"
+            tone="fill"
+            active={draw === t.id}
+            onClick={() => useReview.getState().set({ tool: t.id })}
+          />
+        </span>
+      ))}
+      <span className="mx-1.5 h-5 w-px bg-hairline" aria-hidden />
+      <IconButton
+        icon={layer ? I.eye : I.eyeOff}
+        iconSize={17}
+        label={layer ? 'Hide annotations' : 'Show annotations'}
+        keys="Shift+C"
+        tipSide="top"
         onClick={() => useReview.getState().set({ layer: !layer })}
-        className="mark-tool mark-tool-lg"
-        title={`${layer ? 'Hide' : 'Show'} marks and notes (Shift+C)`}
-      >
-        <Eye size={17} />
-      </button>
+      />
     </div>
   )
 }
@@ -562,56 +556,65 @@ function Composer({ draft, toScreen }: { draft: Draft; toScreen: (p: P) => P }) 
       role="dialog"
       aria-label="New comment"
       onPointerDown={(e) => e.stopPropagation()}
-      className="review-pop pop glass-pop pointer-events-auto absolute w-[300px] text-ink"
-      style={place({ anchor: draft.anchor, marks: draft.marks }, toScreen, { w: 300, h: 150 })}
+      className="review-pop review-composer pop glass-pop pointer-events-auto absolute w-[296px] text-ink"
+      style={place({ anchor: draft.anchor, marks: draft.marks }, toScreen, { w: 296, h: 132 })}
     >
-      <div className="flex h-9 items-center gap-1.5 pr-1.5 pl-3">
+      <div className="flex h-9 items-center gap-1.5 pr-1 pl-3.5">
         <span className="truncate text-[12px] font-medium">{head.label}</span>
-        {head.size && <span className="shrink-0 text-[11.5px] text-ink-3 tabular-nums">{head.size}</span>}
+        {head.size && <span className="shrink-0 text-[12px] text-ink-3 tabular-nums">{head.size}</span>}
+        <span className="flex-1" />
+        <IconButton icon={I.close} iconSize={14} label="Discard comment" className="size-7" onClick={close} />
+      </div>
+      <textarea
+        ref={input}
+        aria-label="Comment"
+        value={text}
+        rows={2}
+        placeholder={sticky ? 'Write a note' : marks ? 'Say what the marks mean' : 'Add a comment'}
+        onChange={(e) => setText(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') close()
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            void save(!sticky)
+          }
+        }}
+        className="block max-h-[180px] min-h-[44px] w-full resize-none bg-transparent px-3.5 text-[13px] leading-[19px] outline-none placeholder:text-ink-3"
+      />
+      <div className="flex h-11 items-center gap-1 pr-2 pl-3.5">
         {marks > 0 && (
-          <span className="shrink-0 text-[11px] text-ink-3" data-mark-count>
-            · {marks} {marks === 1 ? 'mark' : 'marks'}
+          <span className="flex items-center gap-1.5 text-[11.5px] text-ink-3" data-mark-count>
+            <I.pen size={12} />
+            {marks} {marks === 1 ? 'mark' : 'marks'}
           </span>
         )}
         <span className="flex-1" />
-        <IconButton icon={I.close} label="Discard comment" onClick={close} />
-      </div>
-      <div className="px-2 pb-2">
-        <div className="review-field">
-          <textarea
-            ref={input}
-            aria-label="Comment"
-            value={text}
-            rows={3}
-            placeholder={sticky ? 'Write a note…' : marks ? 'Say what the marks mean…' : 'Add a comment…'}
-            onChange={(e) => setText(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') close()
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                void save(!sticky)
-              }
-            }}
-            className="block max-h-[180px] min-h-[60px] w-full resize-none bg-transparent px-2.5 pt-2 text-[13px] leading-[18px] outline-none placeholder:text-ink-3"
-          />
-          <div className="flex items-center justify-end gap-1 pr-1.5 pb-1.5 pl-2.5">
-            <Button size="sm" variant="ghost" disabled={empty && !sticky} onClick={() => void save(false)}>
-              {sticky ? 'Add note' : 'Comment'}
-            </Button>
-            {!sticky && (
-              <button
-                type="button"
-                className="review-send"
-                aria-label="Send to agent"
-                title="Send to agent (Enter; Shift+Enter for a new line)"
-                disabled={empty || busy}
-                onClick={() => void save(true)}
-              >
-                <I.send size={15} />
-              </button>
-            )}
-          </div>
-        </div>
+        {sticky ? (
+          <Button size="sm" variant="ghost" onClick={() => void save(false)}>
+            Add note
+          </Button>
+        ) : (
+          <>
+            <IconButton
+              icon={I.comment}
+              iconSize={15}
+              label="Save without sending"
+              className="size-7"
+              disabled={empty || busy}
+              onClick={() => void save(false)}
+            />
+            <button
+              type="button"
+              className="review-send"
+              aria-label="Send to agent"
+              title="Send to agent (Enter)"
+              disabled={empty || busy}
+              onClick={() => void save(true)}
+            >
+              <I.send size={15} />
+            </button>
+          </>
+        )}
       </div>
     </div>
   )

@@ -48,7 +48,7 @@ test('a comment pins to a layer, takes replies, resolves, and follows the layer 
   const composer = page.getByRole('dialog', { name: 'New comment' })
   await expect(composer).toContainText('On ')
   await composer.getByRole('textbox', { name: 'Comment' }).fill('Make the headline tighter')
-  await composer.getByRole('button', { name: 'Comment', exact: true }).click()
+  await composer.getByRole('button', { name: 'Save without sending' }).click()
   const thread = page.getByRole('dialog', { name: 'Comment 1' })
   await expect(thread).toContainText('Make the headline tighter')
   await expect(thread.locator('[data-status]')).toHaveText('Open')
@@ -110,10 +110,10 @@ test('marks and sticky notes draw on their own layer; Shift+C hides it (D-166, D
   // The first mark starts a comment on the area around it.
   const composer = page.getByRole('dialog', { name: 'New comment' })
   await expect(composer).toContainText('Area')
-  await expect(composer.locator('[data-mark-count]')).toHaveText('· 1 mark')
+  await expect(composer.locator('[data-mark-count]')).toHaveText('1 mark')
   await composer.getByRole('textbox', { name: 'Comment' }).fill('Point here')
-  await composer.getByRole('button', { name: 'Comment', exact: true }).click()
-  await expect(page.locator('[data-annotations] line')).toHaveCount(1)
+  await composer.getByRole('button', { name: 'Save without sending' }).click()
+  await expect(page.locator('[data-annotations] [data-mark-tool="arrow"]')).toHaveCount(1)
 
   await page.getByRole('button', { name: 'Close comment' }).click()
   await tools.getByRole('button', { name: 'Sticky note' }).click()
@@ -155,8 +155,8 @@ test('marks are drawn, moved, recoloured, undone and kept with the layers under 
   await draw('Ellipse', { x: h1.x - 60, y: h1.y - 20 }, { x: h1.x + 60, y: h1.y + 20 })
   await draw('Box', { x: h1.x - 140, y: h1.y - 40 }, { x: h1.x - 90, y: h1.y + 30 })
   await draw('Pen', { x: h1.x + 80, y: h1.y + 30 }, { x: h1.x + 140, y: h1.y + 36 })
-  await expect(composer.locator('[data-mark-count]')).toHaveText('· 3 marks')
-  await expect(page.locator('[data-draft-marks] ellipse')).toHaveCount(1)
+  await expect(composer.locator('[data-mark-count]')).toHaveText('3 marks')
+  await expect(page.locator('[data-draft-marks] [data-mark-tool="ellipse"]')).toHaveCount(1)
 
   // Text goes where it is clicked.
   await bar.getByRole('button', { name: 'Text', exact: true }).click()
@@ -173,7 +173,7 @@ test('marks are drawn, moved, recoloured, undone and kept with the layers under 
 
   // Pick the ellipse up by its outline: move it and make it blue.
   await bar.getByRole('button', { name: 'Move marks' }).click()
-  const ellipse = page.locator('[data-draft-marks] ellipse')
+  const ellipse = page.locator('[data-draft-marks] [data-mark-tool="ellipse"]')
   const eb = await ellipse.boundingBox()
   if (!eb) throw new Error('no ellipse')
   await page.mouse.move(eb.x + 1, eb.y + eb.height / 2)
@@ -209,12 +209,12 @@ test('marks are drawn, moved, recoloured, undone and kept with the layers under 
   await page.mouse.down()
   await page.mouse.up()
   await page.keyboard.press('Delete')
-  await expect(composer.locator('[data-mark-count]')).toHaveText('· 3 marks')
-  await expect(page.locator('[data-draft-marks] rect:not(.mark-picked)')).toHaveCount(0)
+  await expect(composer.locator('[data-mark-count]')).toHaveText('3 marks')
+  await expect(page.locator('[data-draft-marks] [data-mark-tool="box"]')).toHaveCount(0)
   await expect(page.locator('iframe[title="Home — Desktop"]').first().contentFrame().locator('h1')).toHaveCount(1)
 
   await composer.getByRole('textbox', { name: 'Comment' }).fill('Add a sound preview here')
-  await composer.getByRole('button', { name: 'Comment', exact: true }).click()
+  await composer.getByRole('button', { name: 'Save without sending' }).click()
   const [c] = (await page.evaluate(
     () =>
       (
@@ -235,7 +235,7 @@ test('marks are drawn, moved, recoloured, undone and kept with the layers under 
   )
   expect(c?.marks[0]?.layers).toContain(h1Id)
   // Saved marks stay on the canvas with the comment.
-  await expect(page.locator('[data-comment-marks="1"] ellipse')).toHaveCount(1)
+  await expect(page.locator('[data-comment-marks="1"] [data-mark-tool="ellipse"]')).toHaveCount(1)
 })
 
 test('the review panel moves with J/K, a question takes a quick reply, a removed layer keeps its comment (D-166)', async ({

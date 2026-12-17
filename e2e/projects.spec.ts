@@ -25,7 +25,7 @@ const tabs = (page: Page) => page.getByRole('tablist', { name: 'Open files' }).g
 
 test('home lists projects; a new project opens in a tab; home comes back from the title bar', async ({ page }) => {
   await page.goto('/?home=1')
-  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'All projects', level: 1 })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open Untitled project' })).toBeVisible()
   await expect(tabs(page)).toHaveCount(0)
 

@@ -1146,3 +1146,20 @@ A field report from an agent (Gemini in Antigravity) making a release poster thr
 
   The gain is larger than the number of windows. Why has not been isolated: one window also waits on its own page loads between calls. Release builds have not been measured.
 - **Not a bottleneck.** MCP calls themselves already ran concurrently.
+
+## D-224 — Review and Home, second pass: quieter composer, drawn marks, one tool pill, Home in one row (2026-12-18)
+
+The user's feedback on D-220 and D-221, worked with impeccable, taste and UI UX Pro Max.
+
+- **Composer.** There is no box inside the box: the popover is the field. The header is the area and its size. The footer holds the mark count, one quiet icon button to save without sending, and the round Send to agent button. The keyboard hint is gone because Enter-to-send is the convention and Send's tooltip says it.
+- **Marks are drawn, not plotted.**
+  - An ellipse is a marker loop that starts just inside and ends just past its start.
+  - An arrow bows gently and ends in an open head that follows the curve.
+  - Every mark has a soft, offset shadow, so it reads on light and dark designs.
+  - `markPath` is the one source for the canvas, the saved comment and the picture the agent receives, so all three match. Hit-testing follows the drawn line.
+- **Review toolbar.** It uses the canvas tool pill's own button and spacing, with a soft tint for the active tool instead of a solid blue fill. The mark bar's active tool uses the same tint. Sticky note has a note icon (a square with a folded corner) instead of the clipboard.
+- **Home.** This follows the reference layout the user chose.
+  - One header row: "All projects" with what it holds ("2 folders · 13 projects") on the left; search, Open, New folder and New project on the right, ending on the grid's edge.
+  - Pinned, Folders and Projects are sections whose titles fold them.
+  - A denser grid (208 px minimum), smaller card titles, and card metadata in the UI face instead of monospace.
+  - The sidebar's views sit on small coloured tiles (blue, orange, pink, grey); folders are plain glyphs.

@@ -149,15 +149,13 @@ export function hits(m: Mark, p: P, slop: number): boolean {
     ]
     return c.some((a, i) => toSegment(p, a, c[(i + 1) % 4] as P) <= reach)
   }
-  if (m.tool === 'ellipse') {
-    const b = bounds(m)
-    const rx = b.w / 2
-    const ry = b.h / 2
-    if (rx < 1 || ry < 1) return toSegment(p, pts[0] as P, pts[pts.length - 1] as P) <= reach
-    const nx = (p.x - (b.x + rx)) / rx
-    const ny = (p.y - (b.y + ry)) / ry
-    // Distance from the outline, roughly, in frame pixels.
-    return Math.abs(Math.hypot(nx, ny) - 1) * Math.min(rx, ry) <= reach
+  const a0 = pts[0]
+  const z0 = pts[pts.length - 1]
+  if (a0 && z0 && (m.tool === 'ellipse' || m.tool === 'arrow')) {
+    // On the line as it is drawn: the loop, or the curve.
+    const line = m.tool === 'ellipse' ? loopPoints(a0, z0, 48) : arrowPoints(a0, z0)
+    for (let i = 1; i < line.length; i++) if (toSegment(p, line[i - 1] as P, line[i] as P) <= reach) return true
+    return false
   }
   for (let i = 1; i < pts.length; i++) if (toSegment(p, pts[i - 1] as P, pts[i] as P) <= reach) return true
   return pts.length === 1 && Math.hypot(p.x - (pts[0] as P).x, p.y - (pts[0] as P).y) <= reach
@@ -199,10 +197,91 @@ export function smoothPath(pts: P[]): string {
 /** The two barbs of an arrowhead at b, pointing from a, sized for the stroke width. */
 export function arrowHead(a: P, b: P, width: number): [P, P] {
   const ang = Math.atan2(b.y - a.y, b.x - a.x)
-  const len = Math.min(Math.max(10, width * 4), Math.hypot(b.x - a.x, b.y - a.y) * 0.6)
+  const len = Math.min(Math.max(10, width * 3.6), Math.hypot(b.x - a.x, b.y - a.y) * 0.6)
   const at = (s: number) => ({ x: b.x - len * Math.cos(ang + s), y: b.y - len * Math.sin(ang + s) })
-  return [at(0.5), at(-0.5)]
+  return [at(0.48), at(-0.48)]
 }
+
+/**
+ * An ellipse as a marker draws one (D-220): a loop that starts just inside the shape and runs a
+ * little past its start, ending just outside, so the two ends overlap like a pen's.
+ */
+export function loopPoints(a: P, z: P, n = 72): P[] {
+  const cx = (a.x + z.x) / 2
+  const cy = (a.y + z.y) / 2
+  const rx = Math.abs(z.x - a.x) / 2
+  const ry = Math.abs(z.y - a.y) / 2
+  const t0 = -2.35
+  const span = Math.PI * 2 + 0.5
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const f = i / n
+    const k = 0.955 + 0.09 * f
+    const t = t0 + span * f
+    return { x: cx + rx * k * Math.cos(t), y: cy + ry * k * Math.sin(t) }
+  })
+}
+
+/** An arrow's bend: the control point of a gentle curve that bows upward, as a hand draws one. */
+export function arrowControl(a: P, z: P): P {
+  const dx = z.x - a.x
+  const dy = z.y - a.y
+  const len = Math.hypot(dx, dy)
+  if (len < 1) return a
+  let nx = -dy / len
+  let ny = dx / len
+  if (ny > 0) {
+    nx = -nx
+    ny = -ny
+  }
+  const bend = Math.min(len * 0.12, 48)
+  return { x: (a.x + z.x) / 2 + nx * bend, y: (a.y + z.y) / 2 + ny * bend }
+}
+
+/** Points along an arrow's curve, for hit-testing. */
+function arrowPoints(a: P, z: P, n = 24): P[] {
+  const c = arrowControl(a, z)
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n
+    const u = 1 - t
+    return { x: u * u * a.x + 2 * u * t * c.x + t * t * z.x, y: u * u * a.y + 2 * u * t * c.y + t * t * z.y }
+  })
+}
+
+/**
+ * A mark's outline as one SVG path in mapped (screen or image) coordinates: what the canvas draws
+ * and what the crop sent to the agent paints, so the two always match. Text marks have none.
+ */
+export function markPath(m: Mark, map: (p: P) => P, scale: number): string {
+  const pts = m.points.map(([x, y]) => ({ x, y }))
+  const a = pts[0]
+  const z = pts[pts.length - 1]
+  if (!a || !z || m.tool === 'text') return ''
+  const f = (n: number) => Math.round(n * 100) / 100
+  if (m.tool === 'box') {
+    const p = map({ x: Math.min(a.x, z.x), y: Math.min(a.y, z.y) })
+    const q = map({ x: Math.max(a.x, z.x), y: Math.max(a.y, z.y) })
+    const w = q.x - p.x
+    const h = q.y - p.y
+    const r = Math.max(0, Math.min(4 * scale, w / 2, h / 2))
+    return `M${f(p.x + r)},${f(p.y)} H${f(q.x - r)} A${f(r)},${f(r)} 0 0 1 ${f(q.x)},${f(p.y + r)} V${f(q.y - r)} A${f(r)},${f(r)} 0 0 1 ${f(q.x - r)},${f(q.y)} H${f(p.x + r)} A${f(r)},${f(r)} 0 0 1 ${f(p.x)},${f(q.y - r)} V${f(p.y + r)} A${f(r)},${f(r)} 0 0 1 ${f(p.x + r)},${f(p.y)} Z`
+  }
+  if (m.tool === 'ellipse') return smoothPath(loopPoints(a, z).map(map))
+  if (m.tool === 'arrow') {
+    const A = map(a)
+    const Z = map(z)
+    const C = map(arrowControl(a, z))
+    // The head follows the curve's last direction and is sized by the whole arrow.
+    const t = Math.hypot(Z.x - C.x, Z.y - C.y) || 1
+    const L = Math.hypot(Z.x - A.x, Z.y - A.y)
+    const from = { x: Z.x - ((Z.x - C.x) / t) * L, y: Z.y - ((Z.y - C.y) / t) * L }
+    const [h1, h2] = arrowHead(from, Z, m.width * scale)
+    return `M${f(A.x)},${f(A.y)} Q${f(C.x)},${f(C.y)} ${f(Z.x)},${f(Z.y)} M${f(h1.x)},${f(h1.y)} L${f(Z.x)},${f(Z.y)} L${f(h2.x)},${f(h2.y)}`
+  }
+  return smoothPath(pts.map(map))
+}
+
+/** The shadow under every mark: a little below it and soft, so it reads on light and dark designs. */
+export const MARK_SHADOW = { dy: 1, blur: 2.5, color: 'rgb(0 0 0 / 0.28)' }
 
 /** Where a mark points: an arrow's head, the middle of anything else. */
 export function focus(m: Mark): P {
@@ -264,6 +343,9 @@ export function paintMarks(
   g.save()
   g.lineCap = 'round'
   g.lineJoin = 'round'
+  g.shadowColor = MARK_SHADOW.color
+  g.shadowOffsetY = MARK_SHADOW.dy * scale
+  g.shadowBlur = MARK_SHADOW.blur * scale
   for (const m of marks) {
     const pts = m.points.map(([x, y]) => map(x, y))
     g.strokeStyle = m.color
@@ -280,30 +362,7 @@ export function paintMarks(
       })
       continue
     }
-    g.beginPath()
-    if (m.tool === 'box') {
-      const x = Math.min(a.x, z.x)
-      const y = Math.min(a.y, z.y)
-      g.roundRect(x, y, Math.abs(z.x - a.x), Math.abs(z.y - a.y), 4 * scale)
-    } else if (m.tool === 'ellipse') {
-      g.ellipse((a.x + z.x) / 2, (a.y + z.y) / 2, Math.abs(z.x - a.x) / 2, Math.abs(z.y - a.y) / 2, 0, 0, Math.PI * 2)
-    } else if (m.tool === 'arrow') {
-      g.moveTo(a.x, a.y)
-      g.lineTo(z.x, z.y)
-      const [h1, h2] = arrowHead(a, z, m.width * scale)
-      g.moveTo(h1.x, h1.y)
-      g.lineTo(z.x, z.y)
-      g.lineTo(h2.x, h2.y)
-    } else {
-      g.moveTo(a.x, a.y)
-      for (let i = 1; i < pts.length - 1; i++) {
-        const p = pts[i] as P
-        const n = pts[i + 1] as P
-        g.quadraticCurveTo(p.x, p.y, (p.x + n.x) / 2, (p.y + n.y) / 2)
-      }
-      g.lineTo(z.x, z.y)
-    }
-    g.stroke()
+    g.stroke(new Path2D(markPath(m, (p) => map(p.x, p.y), scale)))
   }
   g.restore()
 }

@@ -16,19 +16,19 @@ import { hitPath, worldRect } from '../canvas/selection'
 import { frameBox, useDoc } from '../doc/store'
 import { I } from '../ui/icons'
 import {
-  arrowHead,
   bounds,
   canAdd,
   focus,
   MARK_COLORS,
+  MARK_SHADOW,
   type Mark,
   markAt,
   markBox,
+  markPath,
   moved,
   newMarkId,
   remember,
   STROKES,
-  smoothPath,
   TEXT_SIZES,
   thin,
   useMarks,
@@ -56,13 +56,26 @@ function layersUnder(p: P): string[] {
 }
 
 /** One mark as SVG, in screen space. */
+/** The soft shadow every mark draws with; render once in any SVG that holds marks. */
+export function MarkDefs() {
+  return (
+    <defs>
+      <filter id="beryl-mark-shadow" x="-20%" y="-20%" width="140%" height="140%">
+        <feDropShadow
+          dx={0}
+          dy={MARK_SHADOW.dy}
+          stdDeviation={MARK_SHADOW.blur / 2}
+          floodColor="#000"
+          floodOpacity={0.28}
+        />
+      </filter>
+    </defs>
+  )
+}
+
 export function MarkShape({ m, toScreen, zoom }: { m: Mark; toScreen: (p: P) => P; zoom: number }) {
-  const pts = m.points.map(([x, y]) => toScreen({ x, y }))
-  const a = pts[0]
-  const z = pts[pts.length - 1]
-  if (!a || !z) return null
-  const w = Math.max(1, m.width * zoom)
-  const stroke = { stroke: m.color, strokeWidth: w, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+  const a = m.points[0] ? toScreen({ x: m.points[0][0], y: m.points[0][1] }) : null
+  if (!a) return null
   if (m.tool === 'text')
     return (
       <text
@@ -72,6 +85,8 @@ export function MarkShape({ m, toScreen, zoom }: { m: Mark; toScreen: (p: P) => 
         fontSize={m.width * zoom}
         fontWeight={600}
         dominantBaseline="hanging"
+        data-mark-tool="text"
+        filter="url(#beryl-mark-shadow)"
         style={{ fontFamily: '"Inter Variable", Inter, system-ui, sans-serif' }}
       >
         {(m.text ?? '').split('\n').map((line, i) => (
@@ -82,39 +97,18 @@ export function MarkShape({ m, toScreen, zoom }: { m: Mark; toScreen: (p: P) => 
         ))}
       </text>
     )
-  if (m.tool === 'box')
-    return (
-      <rect
-        x={Math.min(a.x, z.x)}
-        y={Math.min(a.y, z.y)}
-        width={Math.abs(z.x - a.x)}
-        height={Math.abs(z.y - a.y)}
-        rx={4 * zoom}
-        fill="none"
-        {...stroke}
-      />
-    )
-  if (m.tool === 'ellipse')
-    return (
-      <ellipse
-        cx={(a.x + z.x) / 2}
-        cy={(a.y + z.y) / 2}
-        rx={Math.abs(z.x - a.x) / 2}
-        ry={Math.abs(z.y - a.y) / 2}
-        fill="none"
-        {...stroke}
-      />
-    )
-  if (m.tool === 'arrow') {
-    const [h1, h2] = arrowHead(a, z, w)
-    return (
-      <g fill="none" {...stroke}>
-        <line x1={a.x} y1={a.y} x2={z.x} y2={z.y} />
-        <polyline points={`${h1.x},${h1.y} ${z.x},${z.y} ${h2.x},${h2.y}`} />
-      </g>
-    )
-  }
-  return <path d={smoothPath(pts)} fill="none" {...stroke} />
+  return (
+    <path
+      data-mark-tool={m.tool}
+      d={markPath(m, toScreen, zoom)}
+      fill="none"
+      stroke={m.color}
+      strokeWidth={Math.max(1, m.width * zoom)}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      filter="url(#beryl-mark-shadow)"
+    />
+  )
 }
 
 /** The marks of the comment being written: drawn, picked, moved. */
@@ -130,6 +124,7 @@ export function DraftMarks({ draft, toScreen, zoom }: { draft: Draft; toScreen: 
   const br = box ? atXY({ x: box.x + box.w, y: box.y + box.h }) : null
   return (
     <svg className="absolute inset-0 h-full w-full overflow-visible" aria-hidden data-draft-marks>
+      <MarkDefs />
       {marks.map((m) => (
         <MarkShape key={m.id} m={m} toScreen={(p) => at(p)} zoom={zoom} />
       ))}

@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
-import { arrowHead, bounds, describeMarks, focus, hits, type Mark, markAt, moved, smoothPath, thin } from './marks'
+import {
+  arrowControl,
+  arrowHead,
+  bounds,
+  describeMarks,
+  focus,
+  hits,
+  loopPoints,
+  type Mark,
+  markAt,
+  markPath,
+  moved,
+  smoothPath,
+  thin,
+} from './marks'
 
 const mark = (tool: Mark['tool'], points: [number, number][], extra: Partial<Mark> = {}): Mark => ({
   id: `m-${tool}`,
@@ -135,5 +149,30 @@ describe('marks', () => {
     ).toBe('M0,0 Q10,0 15,5 L20,10')
     const [h1] = arrowHead({ x: 0, y: 0 }, { x: 10, y: 0 }, 3)
     expect(Math.hypot(h1.x - 10, h1.y)).toBeLessThanOrEqual(6.01)
+  })
+
+  it('draws an ellipse as a loop that overlaps its start, and an arrow that bows', () => {
+    const loop = loopPoints({ x: 0, y: 0 }, { x: 100, y: 50 })
+    const [first, last] = [loop[0], loop[loop.length - 1]]
+    // The ends sit apart (one inside, one outside), as a marker leaves them.
+    expect(Math.hypot((first?.x ?? 0) - (last?.x ?? 0), (first?.y ?? 0) - (last?.y ?? 0))).toBeGreaterThan(2)
+    const c = arrowControl({ x: 0, y: 100 }, { x: 100, y: 100 })
+    expect(c.y).toBeLessThan(100)
+    const m = {
+      id: 'a',
+      tool: 'arrow',
+      points: [
+        [0, 100],
+        [100, 100],
+      ],
+      color: '#e5484d',
+      width: 3,
+      text: null,
+      layers: [],
+    } as Mark
+    expect(markPath(m, (p) => p, 1)).toMatch(/^M0,100 Q50,88 100,100 M/)
+    // A click on the bowed middle hits it; one on the straight chord below does not.
+    expect(hits(m, { x: 50, y: 94 }, 3)).toBe(true)
+    expect(hits(m, { x: 50, y: 106 }, 3)).toBe(false)
   })
 })

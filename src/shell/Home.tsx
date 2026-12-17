@@ -21,7 +21,7 @@ import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
-import { Button, cx, Tip } from '../ui/kit'
+import { Button, cx, IconButton, Tip } from '../ui/kit'
 import { bytes, DeleteProjectDialog, useBackups } from './Backups'
 import { type DropTarget, type ProjectDrag, useProjectDrag } from './homeDrag'
 
@@ -377,16 +377,16 @@ function ProjectCard({ p, showPlace }: { p: RecentItem; showPlace: boolean }) {
         className="home-card block w-full text-left disabled:cursor-default"
       >
         <Thumb p={p} className="aspect-[16/10] rounded-[10px]" />
-        <div className="min-w-0 px-0.5 pt-3.5">
+        <div className="min-w-0 px-0.5 pt-2.5">
           <p
             className={cx(
-              'truncate text-[15px] leading-5 font-medium tracking-[-0.01em]',
+              'truncate text-[13.5px] leading-5 font-medium tracking-[-0.01em]',
               p.exists ? 'text-ink' : 'text-ink-3',
             )}
           >
             {p.name}
           </p>
-          <p className="mt-1 truncate font-mono text-[11px] leading-4 text-ink-3">
+          <p className="mt-0.5 truncate text-[12px] leading-4 text-ink-3 tabular-nums">
             {projectMeta(p, h.folders, showPlace)}
           </p>
         </div>
@@ -434,9 +434,9 @@ function FolderCard({ f, items }: { f: FolderItem; items: RecentItem[] }) {
       }}
     />
   ) : (
-    <p className="truncate text-[15px] leading-5 font-medium tracking-[-0.01em] text-ink">{f.name}</p>
+    <p className="truncate text-[13.5px] leading-5 font-medium tracking-[-0.01em] text-ink">{f.name}</p>
   )
-  const meta = <p className="mt-1 truncate font-mono text-[11px] leading-4 text-ink-3">{folderMeta(items)}</p>
+  const meta = <p className="mt-0.5 truncate text-[12px] leading-4 text-ink-3 tabular-nums">{folderMeta(items)}</p>
   const art = <FolderArt items={items} over={over} landed={h.landed === f.id} />
   const open = () => h.openFolder(f.id)
   const keys = (e: React.KeyboardEvent) => {
@@ -460,7 +460,7 @@ function FolderCard({ f, items }: { f: FolderItem; items: RecentItem[] }) {
       >
         {art}
         {!renaming && (
-          <div className="px-0.5 pt-3.5">
+          <div className="px-0.5 pt-2.5">
             {name}
             {meta}
           </div>
@@ -488,15 +488,32 @@ function FolderCard({ f, items }: { f: FolderItem; items: RecentItem[] }) {
 }
 
 function Grid({ children }: { children: ReactNode }) {
-  return <ul className="home-grid grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-6 gap-y-8">{children}</ul>
+  return <ul className="home-grid grid grid-cols-[repeat(auto-fill,minmax(208px,1fr))] gap-x-5 gap-y-7">{children}</ul>
 }
 
+/** A titled group of cards; its title folds it away (remembered while Home is open). */
+const folded = new Set<string>()
 function Section({ title, children, count }: { title: string; children: ReactNode; count: number }) {
+  const [open, setOpen] = useState(!folded.has(title))
   if (!count) return null
   return (
     <section aria-label={title}>
-      <h2 className="mb-4 text-[12.5px] leading-[18px] font-medium text-ink-3">{title}</h2>
-      <Grid>{children}</Grid>
+      <h2 className="mb-3">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => {
+            if (open) folded.add(title)
+            else folded.delete(title)
+            setOpen(!open)
+          }}
+          className="home-section-toggle"
+        >
+          {title}
+          <I.chevronDown size={13} className="home-section-chevron" />
+        </button>
+      </h2>
+      {open && <Grid>{children}</Grid>}
     </section>
   )
 }
@@ -524,13 +541,14 @@ function Ghost({ d, p, folders }: { d: ProjectDrag; p: RecentItem | undefined; f
 }
 
 type View = 'all' | 'recent' | 'pinned' | 'archive'
-const VIEWS: { id: View; label: string; icon: IconType }[] = [
-  { id: 'all', label: 'All projects', icon: I.grid },
-  { id: 'recent', label: 'Recent', icon: I.clock },
-  { id: 'pinned', label: 'Pinned', icon: I.pin },
-  { id: 'archive', label: 'Archive', icon: I.archive },
+/** The views, each with its own tile colour so the list scans at a glance. */
+const VIEWS: { id: View; label: string; icon: IconType; tint: string }[] = [
+  { id: 'all', label: 'All projects', icon: I.allProjects, tint: '#2f6feb' },
+  { id: 'recent', label: 'Recent', icon: I.history, tint: '#e8710a' },
+  { id: 'pinned', label: 'Pinned', icon: I.pinned, tint: '#d6409f' },
+  { id: 'archive', label: 'Archive', icon: I.archive, tint: '#6f7480' },
 ]
-const VIEW_TITLE: Record<View, string> = { all: 'Projects', recent: 'Recent', pinned: 'Pinned', archive: 'Archive' }
+const VIEW_TITLE: Record<View, string> = { all: 'All projects', recent: 'Recent', pinned: 'Pinned', archive: 'Archive' }
 /** "Recent" is what was opened in the last two weeks. */
 const RECENT_DAYS = 14
 
@@ -543,6 +561,7 @@ function SideRow({
   onSelect,
   drop,
   over,
+  tint,
 }: {
   icon: IconType
   label: string
@@ -551,6 +570,8 @@ function SideRow({
   onSelect: () => void
   drop?: string
   over?: boolean
+  /** A view's colour: its icon sits on a small tile of it. Folders have none. */
+  tint?: string
 }) {
   return (
     <button
@@ -562,7 +583,13 @@ function SideRow({
       onClick={onSelect}
       className="home-side-row"
     >
-      <Icon size={16} className="shrink-0" />
+      {tint ? (
+        <span className="home-side-tile" style={{ '--tile': tint } as React.CSSProperties} aria-hidden>
+          <Icon size={13} />
+        </span>
+      ) : (
+        <Icon size={16} className="home-side-glyph shrink-0" />
+      )}
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       {count > 0 && <span className="home-side-count">{count}</span>}
     </button>
@@ -667,6 +694,15 @@ export function Home() {
   const mine = folder ? (inFolder.get(folder.id) ?? []) : []
   const rootOver = drag?.over?.kind === 'root'
 
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  const summary = folder
+    ? plural(mine.length, 'project')
+    : view === 'all'
+      ? [folders.length ? plural(folders.length, 'folder') : '', plural(live.length, 'project')]
+          .filter(Boolean)
+          .join(' · ')
+      : plural((view === 'recent' ? fresh : view === 'pinned' ? pinned : archived).length, 'project')
+
   const folderCards = (list: FolderItem[]) =>
     list.map((f) => <FolderCard key={f.id} f={f} items={inFolder.get(f.id) ?? []} />)
   const projectCards = (list: RecentItem[], showPlace: boolean) =>
@@ -687,6 +723,7 @@ export function Home() {
                 <SideRow
                   key={v.id}
                   icon={v.icon}
+                  tint={v.tint}
                   label={v.label}
                   count={
                     v.id === 'all'
@@ -720,7 +757,7 @@ export function Home() {
               {folders.map((f) => (
                 <SideRow
                   key={f.id}
-                  icon={folder?.id === f.id ? I.folderOpen : I.folder}
+                  icon={I.folder}
                   label={f.name}
                   count={inFolder.get(f.id)?.length ?? 0}
                   selected={folder?.id === f.id && !searching}
@@ -734,27 +771,27 @@ export function Home() {
           </aside>
         )}
         <div className="min-w-0 flex-1 overflow-auto">
-          <div className="mx-auto flex max-w-[1080px] flex-col gap-12 px-12 pt-16 pb-20">
-            {/* Two rows (D-204): the title faces the one main action; search and the quieter actions sit
-              on their own row, on the grid's edges, so the header reads in order instead of crowding. */}
-            <header className="flex flex-col gap-7">
-              <div className="flex min-w-0 items-center justify-between gap-6">
+          <div className="home-main flex flex-col gap-9 px-9 pt-8 pb-20">
+            {/* One row (D-221, after the reference the user chose): the title and what it holds on the
+              left; search, the quieter actions and New project on the right, ending on the grid's edge. */}
+            <header className="flex min-w-0 items-center gap-2">
+              <div className="min-w-0 flex-1">
                 {folder ? (
-                  <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+                  <nav aria-label="Breadcrumb" className="-ml-1.5 flex min-w-0 items-center gap-1">
                     <button
                       type="button"
                       data-drop="root"
                       data-over={rootOver || undefined}
                       onClick={() => setInside(null)}
-                      className="home-crumb rounded-control px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink-3 transition-colors motion hover:text-ink"
+                      className="home-crumb rounded-control px-1.5 font-display text-[26px] leading-[32px] font-normal tracking-[-0.01em] text-ink-3 transition-colors motion hover:text-ink"
                     >
                       Projects
                     </button>
-                    <I.chevronRight size={22} className="shrink-0 text-ink-3" />
+                    <I.chevronRight size={18} className="shrink-0 text-ink-3" />
                     {renaming === folder.id ? (
                       <RenameField
                         initial={folder.name}
-                        className="h-10 min-w-0 px-1.5 font-display text-[34px] leading-[40px]"
+                        className="h-8 min-w-0 px-1.5 font-display text-[26px] leading-[32px]"
                         onDone={(n) => {
                           setRenaming(null)
                           if (n?.trim() && n.trim() !== folder.name) void renameFolder(folder.id, n)
@@ -765,49 +802,40 @@ export function Home() {
                         aria-current="page"
                         title="Double-click to rename"
                         onDoubleClick={() => setRenaming(folder.id)}
-                        className="min-w-0 truncate px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink"
+                        className="min-w-0 truncate px-1.5 font-display text-[26px] leading-[32px] font-normal tracking-[-0.01em] text-ink"
                       >
                         {folder.name}
                       </h1>
                     )}
                   </nav>
                 ) : (
-                  <h1 className="font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink">
+                  <h1 className="-ml-1.5 min-w-0 truncate px-1.5 font-display text-[26px] leading-[32px] font-normal tracking-[-0.01em] text-ink">
                     {VIEW_TITLE[view]}
                   </h1>
                 )}
-                <Button variant="ink" icon={I.plus} onClick={() => void newProject(folder?.id ?? null)}>
-                  New project
-                </Button>
+                <p className="mt-0.5 truncate text-[12px] leading-4 text-ink-3 tabular-nums">{summary}</p>
               </div>
-              {(recent.length > 0 || (inTauri && !folder)) && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {recent.length > 0 && (
-                    <label className="field-search flex h-8 w-full max-w-[340px] min-w-[200px] flex-1 items-center gap-2 rounded-control px-2.5 text-ink-3">
-                      <I.search size={15} />
-                      <input
-                        value={q}
-                        onChange={(e) => setQ(e.target.value)}
-                        placeholder="Search projects"
-                        aria-label="Search projects"
-                        className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
-                      />
-                    </label>
-                  )}
-                  <div className="ml-auto flex items-center gap-1">
-                    {inTauri && !folder && (
-                      <Button variant="ghost" icon={I.folderOpen} onClick={() => void pickFolder()}>
-                        Open…
-                      </Button>
-                    )}
-                    {!folder && view === 'all' && recent.length > 0 && (
-                      <Button variant="ghost" icon={I.folderAdd} onClick={() => void newFolder()}>
-                        New folder
-                      </Button>
-                    )}
-                  </div>
-                </div>
+              {recent.length > 0 && (
+                <label className="field-search flex h-8 w-[232px] min-w-[140px] shrink items-center gap-2 rounded-control px-2.5 text-ink-3">
+                  <I.search size={15} />
+                  <input
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="Search projects"
+                    aria-label="Search projects"
+                    className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
+                  />
+                </label>
               )}
+              {inTauri && !folder && (
+                <IconButton icon={I.folderOpen} label="Open a project folder" onClick={() => void pickFolder()} />
+              )}
+              {!folder && view === 'all' && recent.length > 0 && (
+                <IconButton icon={I.folderAdd} label="New folder" onClick={() => void newFolder()} />
+              )}
+              <Button variant="ink" icon={I.plus} className="ml-1" onClick={() => void newProject(folder?.id ?? null)}>
+                New project
+              </Button>
             </header>
 
             {recent.length === 0 && folders.length === 0 ? (
@@ -875,7 +903,7 @@ export function Home() {
                 <Section title="Folders" count={folders.length}>
                   {folderCards(folders)}
                 </Section>
-                <Section title={pinned.length || folders.length ? 'Recent' : 'Recent projects'} count={loose.length}>
+                <Section title="Projects" count={loose.length}>
                   {projectCards(loose, false)}
                 </Section>
               </>
