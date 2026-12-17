@@ -12,6 +12,7 @@ import { useDoc } from '../doc/store'
 import { layerName } from '../doc/types'
 import { effortFor, protocolFor, useAgents } from '../shell/agents'
 import { inTauri } from '../state/settings'
+import { describeMarks, type Mark, marksOf, paintMarks } from './marks'
 import { type Comment, useReview } from './store'
 
 /** Where a comment points, in frame coordinates. */
@@ -51,24 +52,56 @@ export function contextOf(c: Pick<Comment, 'anchor'>): string {
     .join('\n')
 }
 
-/** A crop of the anchor (with some room around it), as a JPEG data URL; null in the preview. */
-export async function cropOf(c: Pick<Comment, 'anchor'>): Promise<string | null> {
+/** The anchor's box grown to take in its marks, in frame coordinates. */
+function areaOf(c: Pick<Comment, 'anchor'>, marks: Mark[]) {
+  const b = anchorBox(c)
+  let [x0, y0, x1, y1] = [b.x, b.y, b.x + b.w, b.y + b.h]
+  for (const m of marks) {
+    for (const [x, y] of m.points) {
+      x0 = Math.min(x0, x - m.width)
+      y0 = Math.min(y0, y - m.width)
+      x1 = Math.max(x1, x + m.width)
+      y1 = Math.max(y1, y + m.width)
+    }
+    if (m.tool === 'text') {
+      const lines = (m.text ?? '').split('\n')
+      x1 = Math.max(x1, (m.points[0]?.[0] ?? 0) + Math.max(...lines.map((l) => l.length)) * m.width * 0.56)
+      y1 = Math.max(y1, (m.points[0]?.[1] ?? 0) + lines.length * m.width * 1.25)
+    }
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+/**
+ * A crop of the anchor (with some room around it) as a data URL; null in the preview. With
+ * marks, they are drawn in and the crop is a PNG at up to 640 px, so the agent sees the area the
+ * way the user marked it (D-220).
+ */
+export async function cropOf(
+  c: Pick<Comment, 'anchor'> & { marks?: Comment['marks'] | Mark[] },
+): Promise<string | null> {
   if (!inTauri) return null
   try {
-    const blob = await renderFrame(c.anchor.frame, 1)
+    const marks = marksOf(c as { marks?: Comment['marks'] })
+    const blob = await renderFrame(c.anchor.frame, marks.length ? 2 : 1)
     const img = await createImageBitmap(blob)
-    const b = anchorBox(c)
-    const pad = 48
+    const k = marks.length ? 2 : 1
+    const b = marks.length ? areaOf(c, marks) : anchorBox(c)
+    const pad = marks.length ? 32 : 48
     const w = Math.max(b.w, 160) + pad * 2
     const h = Math.max(b.h, 120) + pad * 2
     const x = Math.max(0, b.x + b.w / 2 - w / 2)
     const y = Math.max(0, b.y + b.h / 2 - h / 2)
-    const s = Math.min(1, 480 / Math.max(w, h))
+    const s = Math.min(1, (marks.length ? 640 : 480) / Math.max(w, h))
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(w * s)
     canvas.height = Math.round(h * s)
-    canvas.getContext('2d')?.drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/jpeg', 0.85)
+    const g = canvas.getContext('2d')
+    if (!g) return null
+    g.drawImage(img, x * k, y * k, w * k, h * k, 0, 0, canvas.width, canvas.height)
+    if (!marks.length) return canvas.toDataURL('image/jpeg', 0.85)
+    paintMarks(g, marks, (mx, my) => ({ x: (mx - x) * s, y: (my - y) * s }), s)
+    return canvas.toDataURL('image/png')
   } catch {
     return null
   }
@@ -92,6 +125,22 @@ export function outgoing(text: string, agentId?: string | null): Outgoing | null
   }
 }
 
+/** The marks in words (frame pixels, with the layers under them), and where to see them. */
+function marksBrief(c: Comment): string {
+  const marks = marksOf(c)
+  if (!marks.length) return ''
+  const { nodes } = useDoc.getState()
+  const lines = describeMarks(marks, (id) => {
+    const n = nodes.get(id)
+    return n ? layerName(n) : null
+  })
+  return [
+    `The user marked the design (frame pixels from the frame's top-left; each mark is part of the instruction):`,
+    ...lines,
+    `get_comment with id ${c.id} shows the area with the marks drawn in.`,
+  ].join('\n')
+}
+
 function brief(c: Comment): string {
   const target = c.anchor.node ?? c.anchor.frame
   return [
@@ -101,6 +150,7 @@ function brief(c: Comment): string {
     c.drawing
       ? `The user drew a ${c.drawing.tool} there (${c.drawing.points.length} points) as part of the instruction.`
       : '',
+    marksBrief(c),
     `Claim ${target} first (claim_nodes), change only what this comment points at, then call reply_comment with id ${c.id} saying what you changed.`,
   ]
     .filter(Boolean)

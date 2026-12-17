@@ -391,6 +391,17 @@ pub fn project_pin(ws: Ws<'_>, path: String, pinned: bool) -> Result<(), String>
         .map_err(|e| e.to_string())
 }
 
+/// Puts a project in the home screen's Archive, or takes it out (D-221).
+#[tauri::command]
+#[specta::specta]
+pub fn project_archive(ws: Ws<'_>, path: String, archived: bool) -> Result<(), String> {
+    ws.recent
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .archive(&path, archived)
+        .map_err(|e| e.to_string())
+}
+
 /// What a folder call's database error means to a person or an agent.
 fn folder_error(e: rusqlite::Error) -> String {
     match e {

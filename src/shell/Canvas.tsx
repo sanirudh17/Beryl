@@ -40,6 +40,7 @@ import {
   up,
 } from '../canvas/gestures'
 import { pickSelection } from '../canvas/grab'
+import { ImageJobs } from '../canvas/ImageJobs'
 import { designFiles, importDesignFiles, pictureFiles } from '../canvas/importing'
 import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
@@ -536,6 +537,7 @@ export function Canvas({
       <PresenceLayer />
       <TasteDropCard />
       <DialsPanel />
+      <ImageJobs />
       <ReviewLayer />
       <ReviewPanel right={viewport.right} />
       {showRulers && (

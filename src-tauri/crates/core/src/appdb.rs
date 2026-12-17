@@ -17,6 +17,9 @@ pub struct RecentProject {
     pub pinned: bool,
     /// The home-screen folder it is filed in, if any.
     pub folder: Option<String>,
+    /// Put away in the home screen's Archive (D-221): out of the views, never off the disk.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 /// A home-screen folder of projects (D-195).
@@ -83,6 +86,13 @@ impl AppDb {
         if !has_folder {
             conn.execute_batch("ALTER TABLE recent_projects ADD COLUMN folder_id TEXT")?;
         }
+        // And the Archive (D-221).
+        let has_archived: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('recent_projects') WHERE name = 'archived'")?
+            .exists([])?;
+        if !has_archived {
+            conn.execute_batch("ALTER TABLE recent_projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")?;
+        }
         let db = AppDb { conn };
         db.merge_spellings()?;
         Ok(db)
@@ -126,6 +136,15 @@ impl AppDb {
 
     pub fn pin(&self, path: &str, pinned: bool) -> rusqlite::Result<()> {
         self.conn.execute("UPDATE recent_projects SET pinned = ?2 WHERE path = ?1", params![recent_key(path), pinned])?;
+        Ok(())
+    }
+
+    /// Puts a project in the Archive or takes it out; archiving also takes its pin off.
+    pub fn archive(&self, path: &str, archived: bool) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE recent_projects SET archived = ?2, pinned = CASE WHEN ?2 THEN 0 ELSE pinned END WHERE path = ?1",
+            params![recent_key(path), archived],
+        )?;
         Ok(())
     }
 
@@ -176,7 +195,7 @@ impl AppDb {
     /// Pinned first, then most recent.
     pub fn recent(&self, limit: u32) -> rusqlite::Result<Vec<RecentProject>> {
         let mut stmt = self.conn.prepare(
-            "SELECT path, name, opened_at, pinned, folder_id FROM recent_projects
+            "SELECT path, name, opened_at, pinned, folder_id, archived FROM recent_projects
              ORDER BY pinned DESC, opened_at DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map([limit], |r| {
@@ -186,6 +205,7 @@ impl AppDb {
                 opened_at: r.get::<_, i64>(2)? as f64,
                 pinned: r.get(3)?,
                 folder: r.get(4)?,
+                archived: r.get(5)?,
             })
         })?;
         rows.collect()
@@ -346,8 +366,24 @@ mod tests {
         }
         let db = AppDb::open(&path).unwrap();
         assert!(db.recent(5).unwrap()[0].folder.is_none());
+        assert!(!db.recent(5).unwrap()[0].archived);
         // Opening again does not try to add the column twice.
         drop(db);
         AppDb::open(&path).unwrap();
+    }
+
+    #[test]
+    fn archiving_puts_a_project_away_and_takes_its_pin_off() {
+        let db = AppDb::in_memory().unwrap();
+        db.touch("C:/p/a.beryl", "A").unwrap();
+        db.pin("C:/p/a.beryl", true).unwrap();
+        db.archive("C:/p/a.beryl", true).unwrap();
+        let r = &db.recent(5).unwrap()[0];
+        assert!(r.archived && !r.pinned);
+        // Opening it again keeps it archived until it is taken out.
+        db.touch("C:/p/a.beryl", "A").unwrap();
+        assert!(db.recent(5).unwrap()[0].archived);
+        db.archive("C:/p/a.beryl", false).unwrap();
+        assert!(!db.recent(5).unwrap()[0].archived);
     }
 }

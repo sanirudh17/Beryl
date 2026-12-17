@@ -429,6 +429,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             figma::apply_font_swaps,
             figma::copy_for_figma,
             documents::project_pin,
+            documents::project_archive,
             documents::project_forget,
             backup::project_delete,
             backup::backup_list,

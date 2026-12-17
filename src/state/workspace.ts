@@ -50,6 +50,7 @@ interface WorkspaceState {
   moveTab: (from: number, to: number) => void
   goHome: () => Promise<void>
   pin: (path: string, pinned: boolean) => Promise<void>
+  archive: (path: string, archived: boolean) => Promise<void>
   forget: (path: string) => Promise<void>
   /** Closes the project's tabs, then deletes its folder; a backup of it stays in Backups (D-202). */
   deleteProject: (path: string) => Promise<boolean>
@@ -326,6 +327,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
 
     async pin(path, pinned) {
       await backend.pinProject(path, pinned)
+      await get().refreshRecent()
+    },
+
+    async archive(path, archived) {
+      await backend.archiveProject(path, archived)
       await get().refreshRecent()
     },
 

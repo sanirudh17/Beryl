@@ -210,6 +210,9 @@ fn defs() -> Vec<Def> {
         d("import_asset", "assets", false, false,
           "Import a local image/SVG or an http(s) URL (asks first) into <project>/assets/ and return a beryl-asset: URL for frames.",
           schema(json!({"path": s("Local image or SVG path"), "url": s("HTTP/S image URL (asks user first)"), "name": s("Optional filename base"), "license": s("Licence string, e.g. CC-BY-4.0 or user-provided"), "attribution": s("Credit line if required")}), &[], true)),
+        d("generate_image", "assets", false, false,
+          "Put an image you generate into a frame. Beryl has no image model: call with `prompt` to show a placeholder where it goes and get a `job`, make the picture with your own image tool, then call with `image` (a data URL) and that `job`. It fills `target` (<img> src, else a cover background) or adds a layer to `parent` (default: the frame).",
+          schema(json!({"frame": s("Frame id"), "prompt": s("What the image shows (step one; also its alt text)"), "image": s("The picture you made: a data:image/…;base64 URL or base64"), "job": s("The job step one returned"), "target": s("A layer to fill: <img> gets the src, others a cover background"), "parent": s("Layer to add a new image layer to (default: the frame)"), "aspect": s("Width:height, e.g. 16:9, 4:3, 1:1 (default), 3:4, 9:16"), "alt": s("Alt text (default: the prompt)"), "name": s("Layer name (default: Image)")}), &["frame"], true)),
         d("list_fonts", "assets", true, true,
           "Every font a frame can use by name: Beryl's 18 bundled families (sans, display, serif, mono), the user's library fonts and this project's own, with pairings that work. Name a family in CSS and it renders offline; never @import Google Fonts (frames are sandboxed).",
           schema(json!({}), &[], true)),
@@ -395,7 +398,7 @@ fn defs() -> Vec<Def> {
           "Ask the user a question pinned to a layer, with optional quick replies, and wait for the answer (up to `wait` seconds, default 300). Use it for real decisions only (which of two directions, a missing fact), not for permission to continue.",
           schema(json!({"frame": s("Frame id"), "node": s("Layer id (optional)"), "question": s("The question"), "choices": {"type": "array", "items": {"type": "string"}}, "wait": {"type": "number"}}), &["frame", "question"], true)),
         d("get_comment", "review", false, true,
-          "One comment in full: text, anchor (and whether its layer still exists, with the layer's name), status, the context captured when it was written, the drawing's points, every reply with its time, and the checkpoints of the turn that worked on it (pass the comment to get_turn_diff).",
+          "One comment in full: text, anchor (and whether its layer exists), status, the context captured with it, the user's marks (each with colour, place in frame pixels and the layers under it), replies, and the checkpoints of the turn that worked on it (for get_turn_diff). Returns the area as the user saw it, marks drawn in.",
           schema(json!({"id": s("Comment id or number")}), &["id"], true)),
         d("resolve_comment", "review", false, false,
           "Mark a comment resolved (or reopen it with status: reopened), optionally with a closing reply. Resolve only what is done; the user can reopen it.",
@@ -629,6 +632,34 @@ pub(super) fn id_or_ids(a: &Value) -> Vec<String> {
 }
 
 /// Why some selector matches were left alone: they are parts of a layer, not layers.
+/// A comment's marks in words, with the layers they sit on named.
+fn marks_brief(p: &mut beryl_core::project::Project, c: &beryl_core::review::Comment) -> Vec<String> {
+    let page = p.page(&c.page).ok();
+    beryl_core::review::describe_marks(&c.marks, &|id| page.as_ref().and_then(|pg| pg.node(id)).map(|n| n.name.clone().unwrap_or_else(|| n.tag.clone())))
+}
+
+/// At most `max` points of a stroke, evenly picked, ends kept; rounded to whole pixels.
+fn simplify_points(points: &[(f64, f64)], max: usize) -> Vec<[f64; 2]> {
+    let n = points.len();
+    let pick = |i: usize| points[i];
+    let idx: Vec<usize> = if n <= max { (0..n).collect() } else { (0..max).map(|k| k * (n - 1) / (max - 1)).collect() };
+    idx.into_iter().map(pick).map(|(x, y)| [x.round(), y.round()]).collect()
+}
+
+/// A comment's crop (a PNG or JPEG data URL) as PNG bytes.
+fn crop_png(data_url: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    let (head, body) = data_url.split_once(',')?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(body).ok()?;
+    if head.starts_with("data:image/png") {
+        return Some(bytes);
+    }
+    let img = image::load_from_memory(&bytes).ok()?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 fn skipped_note(n: u64) -> String {
     if n == 1 {
         "1 match is part of a layer (an inline text run or SVG shape), not a layer, and was left alone: style the layer that holds it".into()
@@ -1164,6 +1195,103 @@ async fn insert_asset(ctx: &Ctx, a: &Value) -> Result<Out, String> {
         }
         _ => Err(format!("unknown asset {id}: use an id from search_assets")),
     }
+}
+
+/// `generate_image` (D-222): the agent makes the picture with its own image tool; Beryl shows the
+/// placeholder while it does, then files the picture in the project's assets and puts it in the frame.
+async fn generate_image(ctx: &Ctx, a: &Value) -> Result<Out, String> {
+    use super::imagegen;
+    use tauri::Emitter as _;
+    let (project, page) = ctx.target(a)?;
+    let frame = req(a, "frame")?;
+    let target = opt(a, "target");
+    let parent = opt(a, "parent").unwrap_or_else(|| frame.clone());
+    let prompt = opt(a, "prompt").map(|p| p.trim().to_owned()).filter(|p| !p.is_empty());
+    let image = opt(a, "image").filter(|i| !i.trim().is_empty());
+    let job = opt(a, "job");
+    if prompt.is_none() && image.is_none() {
+        return Err("pass prompt (to show the placeholder while you make the image) or image (the picture you made, as a data URL)".into());
+    }
+    if prompt.as_ref().is_some_and(|p| p.chars().count() > 4000) {
+        return Err("a prompt is at most 4,000 characters".into());
+    }
+    if job.as_deref().is_some_and(|j| !imagegen::job_ok(j)) {
+        return Err("job is the id an earlier generate_image call returned".into());
+    }
+    let ratio = match opt(a, "aspect") {
+        Some(x) => imagegen::aspect_ratio(&x).ok_or("aspect is width:height, e.g. 16:9 or 1:1")?,
+        None => 1.0,
+    };
+    let place = target.clone().unwrap_or_else(|| parent.clone());
+    let (tag, frame_ok) = ctx.ws().with(&project, |p| {
+        let pg = p.page(&page)?;
+        Ok((pg.node(&place).map(|n| n.tag), pg.node(&frame).is_some()))
+    })?;
+    if !frame_ok {
+        return Err(format!("no frame {frame} on this page: get_tree_summary lists them"));
+    }
+    let tag = tag.ok_or_else(|| format!("no layer {place} in frame {frame}"))?;
+    let token = job.clone().unwrap_or_else(|| format!("img{}", beryl_core::id::new_id()));
+    let note = |state: &str, error: Option<&str>| {
+        let _ = ctx.app.emit(
+            "image-generating",
+            json!({"id": token, "project": project, "page": page, "frame": frame, "layer": place, "state": state, "prompt": prompt.as_deref().unwrap_or(""), "ratio": ratio, "error": error}),
+        );
+    };
+    note("start", None);
+    // Step one: the placeholder stays on the canvas while the agent makes the picture.
+    let Some(image) = image else {
+        return Ok(Out::Json(json!({
+            "job": token,
+            "next": format!("Make the image with your own image tool, then call generate_image with frame {frame}, job {token}, the same target or parent, and image (a data URL). Beryl has no image model of its own."),
+        })));
+    };
+    let bytes = match imagegen::from_agent(&image) {
+        Ok(b) => b,
+        Err(e) => {
+            note("error", Some(&e));
+            return Err(e);
+        }
+    };
+    let alt = opt(a, "alt").or_else(|| prompt.clone()).unwrap_or_default();
+    let dir = ctx.project_dir(&project)?;
+    let name = imagegen::name_for(prompt.as_deref().unwrap_or("generated"));
+    let imported = tokio::task::spawn_blocking(move || {
+        super::assets::import_asset_bytes(&dir, bytes, None, "made by the agent", Some("Made by the agent"), None, Some(&name))
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    let imported = match imported {
+        Ok(v) => v,
+        Err(e) => {
+            note("error", Some(&e));
+            return Err(e);
+        }
+    };
+    let src = imported.get("url").or(imported.get("src")).and_then(Value::as_str).ok_or("the import returned no address")?.to_owned();
+    let esc = |t: &str| t.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+    let ops = match (&target, tag.as_str()) {
+        (Some(t), "img") => json!([{"op": "set_attributes", "id": t, "attributes": {"src": src, "alt": alt}}]),
+        (Some(t), _) => json!([{"op": "set_styles", "id": t, "styles": {"background-image": format!("url(\"{src}\")"), "background-size": "cover", "background-position": "center"}}]),
+        (None, _) => json!([{"op": "insert_html", "parent": parent, "position": "last", "html": format!(
+            "<img data-name=\"{}\" src=\"{src}\" alt=\"{}\" style=\"display:block;width:100%;height:auto;aspect-ratio:{:.4};object-fit:cover\">",
+            esc(&opt(a, "name").unwrap_or_else(|| "Image".into())), esc(&alt), ratio
+        )}]),
+    };
+    let mut args = json!({"frame": frame, "ops": ops});
+    for k in ["project", "page"] {
+        if let Some(x) = a.get(k) {
+            args[k] = x.clone();
+        }
+    }
+    let out = Box::pin(dispatch(ctx, "apply_ops", args)).await;
+    note(if out.is_ok() { "done" } else { "error" }, out.as_ref().err().map(String::as_str));
+    let applied = match out? {
+        Out::Json(v) => v,
+        other => return Ok(other),
+    };
+    Ok(Out::Json(json!({"src": src, "width": imported.get("width"), "height": imported.get("height"), "placed": if target.is_some() { "target" } else { "new layer" }, "result": applied})))
 }
 
 /// The tools that fit a query, best first: a word in the tool's name counts 3, in its group 2,
@@ -2310,6 +2438,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         }
 
         "insert_asset" => Box::pin(insert_asset(ctx, a)).await,
+        "generate_image" => Box::pin(generate_image(ctx, a)).await,
 
         "get_design_pattern" => {
             let q = opt(a, "id").or_else(|| opt(a, "query")).ok_or("pass id or query")?;
@@ -2823,6 +2952,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                         "id": c.id, "number": c.number, "kind": c.kind, "status": c.status, "text": c.text, "author": c.author,
                         "anchor": c.anchor, "layer_removed": removed, "context": c.context, "handoff": c.handoff,
                         "drawing": c.drawing.as_ref().map(|d| json!({"tool": d.tool, "points": d.points.len()})),
+                        "marks": (!c.marks.is_empty()).then(|| marks_brief(p, &c)),
                         "answer": c.answer, "replies": c.replies.iter().map(|r| json!({"author": r.author, "text": r.text})).collect::<Vec<_>>(),
                     }));
                 }
@@ -2921,10 +3051,29 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                     "layer_removed": c.anchor.node.is_some() && layer.is_none(),
                     "context": c.context, "handoff": c.handoff, "choices": c.choices, "answer": c.answer,
                     "drawing": c.drawing, "agent": c.agent, "before": c.before, "after": c.after,
-                    "created": c.created, "updated": c.updated,
+                    "marks": (!c.marks.is_empty()).then(|| json!({
+                        "summary": marks_brief(p, &c),
+                        "list": c.marks.iter().map(|m| { let (x, y, w, h) = m.bounds(); json!({
+                            "tool": m.tool, "color": m.color, "colorName": beryl_core::review::color_name(&m.color),
+                            "box": {"x": x.round(), "y": y.round(), "w": w.round(), "h": h.round()},
+                            "points": simplify_points(&m.points, 48), "text": m.text, "layers": m.layers,
+                        })}).collect::<Vec<_>>(),
+                        "coordinates": "frame pixels, from the frame's top-left",
+                    })),
+                    "created": c.created, "updated": c.updated, "crop": c.crop,
                     "replies": c.replies.iter().map(|r| json!({"author": r.author, "text": r.text, "at": r.at})).collect::<Vec<_>>(),
                 }))
             })?;
+            // The crop shows the area as the user saw it, marks drawn in: the agent sees exactly where.
+            let crop = v["crop"].as_str().map(str::to_owned);
+            let mut v = v;
+            if let Some(o) = v.as_object_mut() {
+                o.remove("crop");
+            }
+            if let Some(png) = crop.as_deref().and_then(crop_png) {
+                let note = format!("{v}\nThe image is the area when the comment was written{}.", if v["marks"].is_null() { "" } else { ", with the user's marks drawn in" });
+                return Ok(Out::Image { png, note });
+            }
             Ok(Out::Json(v))
         }
 
@@ -3942,6 +4091,7 @@ mod registry_tests {
         assert_eq!(first_found("back up this project"), "backup_project");
         assert_eq!(first_found("backups"), "list_backups");
         assert_eq!(first_found("search icons"), "search_icons");
+        assert_eq!(first_found("generate an image"), "generate_image");
     }
 
     /// BUILD §7: 80+ tools in groups; high-frequency canvas, token, taste and component tools

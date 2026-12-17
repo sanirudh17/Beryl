@@ -29,6 +29,8 @@ export interface RecentItem {
   thumb: string | null
   /** The home-screen folder it is filed in (D-195). */
   folder: string | null
+  /** In the home screen's Archive (D-221). */
+  archived: boolean
 }
 
 /** A home-screen folder: Beryl's own grouping of projects; nothing on disk moves (D-195). */
@@ -68,6 +70,7 @@ export interface DocBackend {
   createProject(name: string): Promise<OpenProject>
   closeProject(id: string): Promise<unknown>
   pinProject(path: string, pinned: boolean): Promise<unknown>
+  archiveProject(path: string, archived: boolean): Promise<unknown>
   forgetProject(path: string): Promise<unknown>
   folders(): Promise<FolderItem[]>
   createFolder(name: string): Promise<FolderItem>
@@ -139,12 +142,14 @@ const tauriBackend: DocBackend = {
       exists: r.exists,
       thumb: r.thumb ?? null,
       folder: r.folder ?? null,
+      archived: r.archived ?? false,
     })),
   openProject: (path) => commands.projectOpen(path),
   // A folder chosen in Settings → Projects, or the default one in Documents.
   createProject: (name) => commands.projectCreate(useSettings.getState().settings.projectDir ?? null, name),
   closeProject: (id) => commands.projectClose(id),
   pinProject: (path, pinned) => commands.projectPin(path, pinned),
+  archiveProject: (path, archived) => commands.projectArchive(path, archived),
   forgetProject: (path) => commands.projectForget(path),
   folders: async () => (await commands.projectFolders()).map((f) => ({ id: f.id, name: f.name })),
   createFolder: async (name) => {

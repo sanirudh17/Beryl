@@ -156,3 +156,40 @@ test('a card with a picture drags too (the browser does not take the image)', as
   await dragTo(page, card(page, 'Untitled project 2').locator('img'), folderCard(page, 'Pictures'))
   await expect(folderCard(page, 'Pictures')).toContainText('1 project')
 })
+
+test('the sidebar lists the views and folders; a project dragged onto a folder row is filed; Archive puts it away (D-221)', async ({
+  page,
+}) => {
+  await threeProjects(page)
+  const side = page.getByRole('tablist', { name: 'Views' })
+  await expect(side.getByRole('tab', { name: /All projects/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(side.getByRole('tab', { name: /All projects/ })).toContainText('3')
+  await newFolder(page, 'Studio')
+  const row = side.getByRole('tab', { name: /^Studio/ })
+  await expect(row).toBeVisible()
+
+  // Filing by dragging a card onto the folder's row in the sidebar.
+  await dragTo(page, card(page, 'Untitled project 2'), row)
+  await expect(row).toContainText('1')
+  await row.click()
+  await expect(page.getByRole('heading', { name: 'Studio' })).toBeVisible()
+  await expect(row).toHaveAttribute('aria-selected', 'true')
+  await expect(card(page, 'Untitled project 2')).toBeVisible()
+
+  // Archive: out of every view but its own; taking it out brings it back.
+  await side.getByRole('tab', { name: /All projects/ }).click()
+  await card(page, 'Untitled project 3').hover()
+  await page.getByRole('button', { name: 'More for Untitled project 3', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Archive/ }).click()
+  await expect(card(page, 'Untitled project 3')).toHaveCount(0)
+  await expect(side.getByRole('tab', { name: /All projects/ })).toContainText('2')
+  await side.getByRole('tab', { name: /^Archive/ }).click()
+  await expect(page.getByRole('heading', { name: 'Archive', level: 1 })).toBeVisible()
+  await expect(card(page, 'Untitled project 3')).toBeVisible()
+  await card(page, 'Untitled project 3').hover()
+  await page.getByRole('button', { name: 'More for Untitled project 3', exact: true }).click()
+  await page.getByRole('menuitem', { name: /Take out of Archive/ }).click()
+  await expect(page.getByText('The Archive is empty')).toBeVisible()
+  await side.getByRole('tab', { name: /^Recent/ }).click()
+  await expect(card(page, 'Untitled project 3')).toBeVisible()
+})

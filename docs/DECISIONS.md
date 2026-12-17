@@ -1111,3 +1111,38 @@ A field report from an agent (Gemini in Antigravity) making a release poster thr
 - **One violet.** `--component` (`#7c3aed` light, `#a78bfa` dark, for text and marks) replaces every hard-coded violet in the canvas, Layers, Assets and the component inspector. A selected component draws its outline, handles and size badge in `--component-solid` (`#7c3aed` in both themes, so the badge's white text reads), not the chrome's selection blue.
 - **Placed in the free canvas.** The tag and the code card stay inside the area the side panels, page bar and toolbar leave free (the canvas `viewport`), never underneath a panel.
 - **Padding and gap bands (D-161) show only on demand.** The handles stay, slimmer and at half opacity. A band's hatch appears while its handle is hovered or dragged, so a selected padded box reads as one clean outline. Before this, every selected component was covered in magenta hatching.
+
+- **Slot legends are solid chips** (amended 2026-12-18): `--component-solid` with white text, as the selected component's size badge is. A surface-coloured legend disappeared on a white frame and fought a dark one; a slot is drawn over design content of any colour, and a solid chip reads on all of it.
+
+## D-220 — Marks: draw on a design to say where; the agent gets the words, the layers and the picture (2026-12-18)
+
+- **What.** The review toolbar now has Box, Ellipse, Arrow, Text and Pen beside Comment and Sticky note. Dragging the first mark opens an area around it, and the composer takes the note. A small bar over the area has Move, the tools, eight colours, stroke or text size, and Undo/Redo. Marks can be picked up, moved, recoloured, resized and deleted (Delete, Ctrl+Z, Ctrl+Shift+Z, V R O A T P) until the comment is sent.
+- **What the agent receives.** Pixels alone are not enough for an agent. Each mark is stored in frame coordinates with the layers under it (`Comment.marks`, at most 40), and `describe_marks` turns them into sentences: "blue ellipse around 40, 41, 97 × 53, on Glow › Shell". `list_comments` carries the sentences, and `get_comment` carries the full list plus the area as a PNG with the marks painted in, returned as an image. The brief sent with Send to agent carries the sentences and points the agent at `get_comment`.
+- **Why on the comment.** Marks belong to a note, so they are resolved, sent and removed with it. They never touch the design: nothing is written into the frame. Older comments load unchanged (`#[serde(default)]`), and the old marker and callout drawings still render.
+- **Checked.** The core enforces the tool, the point count (up to 4000), finite numbers, a `#rrggbb` colour, a 0.5–96 stroke and text of up to 500 characters, so a bad client cannot store junk.
+
+## D-221 — Home has a sidebar: All, Recent, Pinned, Archive and the folders (2026-12-18)
+
+- A 232 px sidebar lists the views with counts, then the folders (drop a project on one to file it). Under 860 px it hides and the page works as before.
+- **Archive** puts a project away without deleting anything: the column `archived` in the app database, and the project is also unpinned. Archived projects leave every other view and come back with "Take out of Archive". Recent means opened in the last 14 days.
+
+## D-222 — Agents put the images they make straight into a frame (2026-12-18)
+
+- **Flow.** `generate_image` is found with `find_tools` and is not in the default list. It takes two calls:
+  1. `generate_image(frame, prompt, aspect?, target? | parent?)` shows a shimmering placeholder with the prompt over the layer the image goes into and returns a `job`.
+  2. The agent makes the picture with its own image tool, then calls `generate_image(frame, image, job, …)`. Beryl files the picture in the project's assets and places it: an `<img>` target gets the `src`, any other target gets a cover background, and with no target a new image layer is added at the end of `parent` (the frame by default). The placeholder clears.
+- **No keys (BUILD §1).** Beryl has no image model and never reads a provider key. A first draft called OpenAI or Gemini with a key from the environment. `check:keys` caught it, and it was removed before commit. The picture comes from the agent's own tools and subscription, so nothing leaves the machine.
+- **Placeholders.** One the agent never fills goes after five minutes. A failure (bad data, too large over 24 MB, unknown layer) shows for five seconds and is returned to the agent.
+
+## D-223 — Screenshots render in a pool of windows, so agents work on frames in parallel (2026-12-18)
+
+- **Change.** One hidden render window and one lock serialised every screenshot, `look`, export and inspect. They now take a slot from a pool of `BERYL_RENDER_SLOTS` windows (1–4, default 3). Each window is created on first use and closes when idle.
+- **Measured.** Six agents ran in parallel against a debug build, two runs each:
+
+  | Work | 1 window | 3 windows | Speed-up |
+  |---|---|---|---|
+  | Screenshots (median) | 2.05 s | 0.40–0.43 s | about 5× |
+  | `write_html` with `look` | 4.05–4.16 s | 0.51–0.63 s | about 7× |
+
+  The gain is larger than the number of windows. Why has not been isolated: one window also waits on its own page loads between calls. Release builds have not been measured.
+- **Not a bottleneck.** MCP calls themselves already ran concurrently.

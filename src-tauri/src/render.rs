@@ -4,49 +4,83 @@
 //! One hidden window (`render`) loads `render.html`, which holds the design in a sandboxed iframe
 //! with no scripts. No capability names that window, so it cannot call Beryl's commands. The
 //! caller hands over a self-contained static document (fonts and images inline); WebView2's
-//! `CapturePreview` returns a PNG. Requests are serialised: one render at a time.
+//! `CapturePreview` returns a PNG.
+//!
+//! Up to three render windows work side by side (D-223), so agents editing frames in parallel
+//! do not wait in one line for screenshots and layout checks. Each window holds one render at a
+//! time; the first is used whenever it is free, so a lone agent keeps one warm window, and the
+//! others open only under load and close again when idle.
 
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
-const LABEL: &str = "render";
 /// The largest side we render, in device pixels (WebView2 surfaces stop well above this).
 const MAX_SIDE: f64 = 8192.0;
+/// The most render windows at once; `BERYL_RENDER_SLOTS` (1 to 4) sets fewer or more.
+const MAX_SLOTS: usize = 4;
 
-static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-/// Bumped by every render; the idle closer checks it did not move.
-static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// How many render windows may work at once.
+fn slots() -> usize {
+    static N: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
+        std::env::var("BERYL_RENDER_SLOTS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(3usize).clamp(1, MAX_SLOTS)
+    });
+    *N
+}
+
+static FREE: std::sync::LazyLock<tokio::sync::Semaphore> = std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(slots()));
+static LOCKS: [tokio::sync::Mutex<()>; MAX_SLOTS] = [const { tokio::sync::Mutex::const_new(()) }; MAX_SLOTS];
+/// Bumped by every render in a slot; the idle closer checks it did not move.
+static GENERATION: [std::sync::atomic::AtomicU64; MAX_SLOTS] = [const { std::sync::atomic::AtomicU64::new(0) }; MAX_SLOTS];
+
+fn label(slot: usize) -> String {
+    if slot == 0 { "render".into() } else { format!("render-{slot}") }
+}
 /// With no render for this long the window closes: its renderer process (about 90 MB) and its
 /// last surface (up to 8192 px a side) are freed. An agent's next screenshot opens it again in
 /// about a second (D-212; was 90 s).
 const IDLE_CLOSE: Duration = Duration::from_secs(20);
 
-fn close_when_idle(app: &AppHandle) {
+fn close_when_idle(app: &AppHandle, slot: usize) {
     use std::sync::atomic::Ordering;
-    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let generation = GENERATION[slot].fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(IDLE_CLOSE).await;
         // A later render restarts the wait; one still running holds the lock.
-        if GENERATION.load(Ordering::SeqCst) != generation {
+        if GENERATION[slot].load(Ordering::SeqCst) != generation {
             return;
         }
-        let Ok(_held) = LOCK.try_lock() else { return };
-        if GENERATION.load(Ordering::SeqCst) != generation {
+        let Ok(_held) = LOCKS[slot].try_lock() else { return };
+        if GENERATION[slot].load(Ordering::SeqCst) != generation {
             return;
         }
-        if let Some(w) = app.get_webview_window(LABEL) {
+        if let Some(w) = app.get_webview_window(&label(slot)) {
             let _ = w.destroy();
         }
     });
 }
 
-fn window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
-    if let Some(w) = app.get_webview_window(LABEL) {
+/// Takes a free render slot, the lowest first (it is the one most likely to be open already).
+async fn take_slot() -> Result<(tokio::sync::SemaphorePermit<'static>, usize, tokio::sync::MutexGuard<'static, ()>), String> {
+    let permit = FREE.acquire().await.map_err(|e| e.to_string())?;
+    loop {
+        for (i, lock) in LOCKS.iter().enumerate().take(slots()) {
+            if let Ok(guard) = lock.try_lock() {
+                return Ok((permit, i, guard));
+            }
+        }
+        // A permit means a slot is free; the idle closer may hold its lock for a moment.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+fn window(app: &AppHandle, slot: usize) -> Result<tauri::WebviewWindow, String> {
+    let label = label(slot);
+    if let Some(w) = app.get_webview_window(&label) {
         return Ok(w);
     }
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("render.html".into()))
+    WebviewWindowBuilder::new(app, &label, WebviewUrl::App("render.html".into()))
         .additional_browser_args(crate::BROWSER_ARGS)
         .title("Beryl render")
         .visible(false)
@@ -62,6 +96,7 @@ fn window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
 /// next render waits until it is dropped.
 pub struct Loaded {
     _guard: tokio::sync::MutexGuard<'static, ()>,
+    _permit: tokio::sync::SemaphorePermit<'static>,
     w: tauri::WebviewWindow,
 }
 
@@ -128,9 +163,9 @@ pub async fn load(app: &AppHandle, html: &str, width: f64, height: f64, scale: f
         return Err("nothing to render: the frame has no size".into());
     }
     let scale = scale.clamp(0.1, 4.0).min(MAX_SIDE / width.max(height));
-    let guard = LOCK.lock().await;
-    close_when_idle(app);
-    let w = window(app)?;
+    let (permit, slot, guard) = take_slot().await?;
+    close_when_idle(app, slot);
+    let w = window(app, slot)?;
     wait_until(&w, "document.readyState === 'complete' && typeof window.__render === 'function'", Duration::from_secs(10))
         .await?;
     platform::prepare(&w, width, height, scale)?;
@@ -142,7 +177,7 @@ pub async fn load(app: &AppHandle, html: &str, width: f64, height: f64, scale: f
     );
     w.eval(&call).map_err(|e| e.to_string())?;
     wait_until(&w, "window.__ready === true", Duration::from_secs(15)).await?;
-    Ok(Loaded { _guard: guard, w })
+    Ok(Loaded { _guard: guard, _permit: permit, w })
 }
 
 /// Renders a static HTML document to PNG bytes (see [`load`]).

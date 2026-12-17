@@ -76,6 +76,8 @@ export const commands = {
 	/**  Builds Figma clipboard HTML + SVG fallback for the given frames (or all frames on the page). */
 	copyForFigma: (project: string, page: string, frames: string[], options?: InvokeOptions) => __TAURI_INVOKE<FigmaClipboard_Serialize>("copy_for_figma", { project, page, frames }, options),
 	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
+	/**  Puts a project in the home screen's Archive, or takes it out (D-221). */
+	projectArchive: (path: string, archived: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_archive", { path, archived }, options),
 	/**  Removes a project from the recent list. The folder on disk is left alone. */
 	projectForget: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_forget", { path }, options),
 	/**  Deletes a project, keeping a backup of it. */
@@ -883,6 +885,11 @@ export type Comment_Deserialize = {
 	color?: string | null,
 	/**  Set when the anchored layer was deleted: the comment stays, with its crop. */
 	removed?: boolean,
+	/**
+	 *  Marks drawn with the comment (D-220): boxes, ellipses, arrows, strokes and words on the
+	 *  design, each in frame coordinates. The crop is taken with them drawn in.
+	 */
+	marks?: Mark_Deserialize[],
 };
 
 export type Comment_Serialize = {
@@ -921,6 +928,11 @@ export type Comment_Serialize = {
 	color: string | null,
 	/**  Set when the anchored layer was deleted: the comment stays, with its crop. */
 	removed: boolean,
+	/**
+	 *  Marks drawn with the comment (D-220): boxes, ellipses, arrows, strokes and words on the
+	 *  design, each in frame coordinates. The crop is taken with them drawn in.
+	 */
+	marks: Mark_Serialize[],
 };
 
 export type Component = Component_Serialize | Component_Deserialize;
@@ -1718,6 +1730,56 @@ export type Library_Serialize = {
 	hashes: ([string, string])[],
 };
 
+/**
+ *  A mark drawn on a comment (D-220): the user circles, points at and writes on the design, and
+ *  the agent reads each mark with its place in the frame and the layers under it.
+ */
+export type Mark = Mark_Serialize | Mark_Deserialize;
+
+/**
+ *  A mark drawn on a comment (D-220): the user circles, points at and writes on the design, and
+ *  the agent reads each mark with its place in the frame and the layers under it.
+ */
+export type Mark_Deserialize = {
+	id: string,
+	/**  box, ellipse, arrow, pen or text. */
+	tool: string,
+	/**
+	 *  Frame coordinates. A box, an ellipse and an arrow run from the first point to the last; a
+	 *  pen stroke passes through them all; text sits at the first.
+	 */
+	points: ([number | null, number | null])[],
+	/**  `#rrggbb`. */
+	color: string,
+	/**  Stroke width in frame pixels (for text, its size). */
+	width: number | null,
+	text?: string | null,
+	/**  The layers under the mark when it was drawn, deepest first. */
+	layers?: string[],
+};
+
+/**
+ *  A mark drawn on a comment (D-220): the user circles, points at and writes on the design, and
+ *  the agent reads each mark with its place in the frame and the layers under it.
+ */
+export type Mark_Serialize = {
+	id: string,
+	/**  box, ellipse, arrow, pen or text. */
+	tool: string,
+	/**
+	 *  Frame coordinates. A box, an ellipse and an arrow run from the first point to the last; a
+	 *  pen stroke passes through them all; text sits at the first.
+	 */
+	points: ([number | null, number | null])[],
+	/**  `#rrggbb`. */
+	color: string,
+	/**  Stroke width in frame pixels (for text, its size). */
+	width: number | null,
+	text: string | null,
+	/**  The layers under the mark when it was drawn, deepest first. */
+	layers: string[],
+};
+
 export type Material = "solid" | "glass";
 
 export type McpInfo = McpInfo_Serialize | McpInfo_Deserialize;
@@ -2112,6 +2174,8 @@ export type RecentProject_Deserialize = {
 	pinned: boolean,
 	/**  The home-screen folder it is filed in, if any. */
 	folder?: string | null,
+	/**  Put away in the home screen's Archive (D-221): out of the views, never off the disk. */
+	archived?: boolean,
 };
 
 export type RecentProject_Serialize = {
@@ -2121,6 +2185,8 @@ export type RecentProject_Serialize = {
 	pinned: boolean,
 	/**  The home-screen folder it is filed in, if any. */
 	folder: string | null,
+	/**  Put away in the home screen's Archive (D-221): out of the views, never off the disk. */
+	archived: boolean,
 };
 
 export type Reply = {

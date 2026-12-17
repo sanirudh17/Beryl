@@ -8,9 +8,14 @@
 import { create } from 'zustand'
 import { type Comment_Serialize as Comment, commands } from '../bindings'
 import { inTauri } from '../state/settings'
+import type { Mark } from './marks'
 
 export type { Comment }
-export type DrawTool = 'pen' | 'arrow' | 'box' | 'marker' | 'callout' | 'sticky'
+/**
+ * The review tool: null pins a comment (or drags an area); a mark tool draws on the design and
+ * starts a comment with that mark (D-220); `move` picks marks up; `sticky` places a sticky note.
+ */
+export type DrawTool = 'move' | 'pen' | 'arrow' | 'box' | 'ellipse' | 'text' | 'sticky'
 export type Filter = 'open' | 'all' | 'mine' | 'agents' | 'handoff'
 
 /** A comment being written: where it points and what it may carry. */
@@ -20,6 +25,8 @@ export interface Draft {
   kind: 'comment' | 'annotation' | 'sticky'
   drawing?: Comment['drawing']
   color?: string
+  /** Marks drawn with it, in frame coordinates (D-220): editable until it is saved. */
+  marks?: Mark[]
 }
 
 interface ReviewState {
@@ -32,11 +39,13 @@ interface ReviewState {
   layer: boolean
   panel: boolean
   filter: Filter
+  /** A word about the last send (no agent connected), shown in the thread that opened. */
+  notice: string | null
   load: (project: string) => Promise<void>
   put: (c: Comment) => Promise<Comment | null>
   remove: (id: string) => Promise<void>
   answer: (id: string, answer: string) => Promise<void>
-  set: (p: Partial<Pick<ReviewState, 'active' | 'draft' | 'tool' | 'layer' | 'panel' | 'filter'>>) => void
+  set: (p: Partial<Pick<ReviewState, 'active' | 'draft' | 'tool' | 'layer' | 'panel' | 'filter' | 'notice'>>) => void
 }
 
 /** The preview's comments, by project (Rust keeps them in the app). */
@@ -51,6 +60,7 @@ export const useReview = create<ReviewState>((set, get) => ({
   layer: true,
   panel: false,
   filter: 'open',
+  notice: null,
   async load(project) {
     const list = inTauri ? await commands.commentList(project) : [...(memory.get(project)?.values() ?? [])]
     set({ project, comments: [...list].sort((a, b) => a.number - b.number) })
@@ -130,6 +140,7 @@ export function blankComment(d: Draft, text: string): Comment {
     answer: null,
     color: d.color ?? null,
     removed: false,
+    marks: d.marks ?? [],
   }
 }
 

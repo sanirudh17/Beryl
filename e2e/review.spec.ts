@@ -96,7 +96,7 @@ test('a comment pins to a layer, takes replies, resolves, and follows the layer 
   await expect(panel.getByRole('list', { name: 'Comments' })).toContainText('Make the headline tighter')
 })
 
-test('annotations and sticky notes draw on their own layer; Shift+C hides it (D-166)', async ({ page }) => {
+test('marks and sticky notes draw on their own layer; Shift+C hides it (D-166, D-220)', async ({ page }) => {
   await open(page)
   await page.keyboard.press('c')
   const tools = page.getByRole('toolbar', { name: 'Review tools' })
@@ -107,8 +107,10 @@ test('annotations and sticky notes draw on their own layer; Shift+C hides it (D-
   await page.mouse.move(p.x - 20, p.y + 20, { steps: 4 })
   await page.mouse.move(p.x, p.y, { steps: 4 })
   await page.mouse.up()
+  // The first mark starts a comment on the area around it.
   const composer = page.getByRole('dialog', { name: 'New comment' })
-  await expect(composer).toContainText('Drawing · arrow')
+  await expect(composer).toContainText('Area')
+  await expect(composer.locator('[data-mark-count]')).toHaveText('· 1 mark')
   await composer.getByRole('textbox', { name: 'Comment' }).fill('Point here')
   await composer.getByRole('button', { name: 'Comment', exact: true }).click()
   await expect(page.locator('[data-annotations] line')).toHaveCount(1)
@@ -126,6 +128,114 @@ test('annotations and sticky notes draw on their own layer; Shift+C hides it (D-
   await expect(page.locator('[data-sticky]')).toHaveCount(0)
   await page.keyboard.press('Shift+C')
   await expect(page.locator('[data-sticky]')).toHaveCount(1)
+})
+
+test('marks are drawn, moved, recoloured, undone and kept with the layers under them (D-220)', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('c')
+  const h1 = await centreOf(page, 'h1')
+  // An area for the comment, then marks on it from the mark bar.
+  await page.mouse.move(h1.x - 160, h1.y - 50)
+  await page.mouse.down()
+  await page.mouse.move(h1.x + 160, h1.y + 50, { steps: 6 })
+  await page.mouse.up()
+  const composer = page.getByRole('dialog', { name: 'New comment' })
+  await expect(composer).toContainText('Area')
+  const bar = page.getByRole('toolbar', { name: 'Marks' })
+  await expect(bar).toBeVisible()
+
+  const draw = async (tool: string, from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await bar.getByRole('button', { name: tool, exact: true }).click()
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2 + 6, { steps: 3 })
+    await page.mouse.move(to.x, to.y, { steps: 3 })
+    await page.mouse.up()
+  }
+  await draw('Ellipse', { x: h1.x - 60, y: h1.y - 20 }, { x: h1.x + 60, y: h1.y + 20 })
+  await draw('Box', { x: h1.x - 140, y: h1.y - 40 }, { x: h1.x - 90, y: h1.y + 30 })
+  await draw('Pen', { x: h1.x + 80, y: h1.y + 30 }, { x: h1.x + 140, y: h1.y + 36 })
+  await expect(composer.locator('[data-mark-count]')).toHaveText('· 3 marks')
+  await expect(page.locator('[data-draft-marks] ellipse')).toHaveCount(1)
+
+  // Text goes where it is clicked.
+  await bar.getByRole('button', { name: 'Text', exact: true }).click()
+  await page.mouse.click(h1.x + 90, h1.y - 40)
+  await page.getByRole('textbox', { name: 'Mark text' }).fill('Hear it')
+  await page.getByRole('textbox', { name: 'Mark text' }).press('Enter')
+  await expect(page.locator('[data-draft-marks] text')).toHaveText('Hear it')
+
+  // Undo takes the text away, redo brings it back.
+  await bar.getByRole('button', { name: 'Undo mark' }).click()
+  await expect(page.locator('[data-draft-marks] text')).toHaveCount(0)
+  await bar.getByRole('button', { name: 'Redo mark' }).click()
+  await expect(page.locator('[data-draft-marks] text')).toHaveCount(1)
+
+  // Pick the ellipse up by its outline: move it and make it blue.
+  await bar.getByRole('button', { name: 'Move marks' }).click()
+  const ellipse = page.locator('[data-draft-marks] ellipse')
+  const eb = await ellipse.boundingBox()
+  if (!eb) throw new Error('no ellipse')
+  await page.mouse.move(eb.x + 1, eb.y + eb.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(eb.x + 21, eb.y + eb.height / 2 + 10, { steps: 4 })
+  await page.mouse.up()
+  await expect(page.locator('.mark-picked')).toHaveCount(1)
+  const moved = await ellipse.boundingBox()
+  expect(Math.round((moved?.x ?? 0) - eb.x)).toBe(20)
+  await bar.getByRole('button', { name: 'Mark colour' }).click()
+  await page.getByRole('button', { name: 'Blue' }).click()
+  await expect(ellipse).toHaveAttribute('stroke', '#2f6feb')
+  await bar.getByRole('button', { name: 'Thicker stroke' }).click()
+  // Widths are in frame pixels (drawn at the zoom): 3 px steps up to 4 px.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __beryl: { useReview: { getState: () => { draft: { marks: { tool: string; width: number }[] } | null } } }
+            }
+          ).__beryl.useReview
+            .getState()
+            .draft?.marks.find((m) => m.tool === 'ellipse')?.width,
+      ),
+    )
+    .toBe(4)
+
+  // Delete takes the picked mark away; the canvas selection is left alone.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.mouse.move(h1.x - 140, h1.y - 40)
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.keyboard.press('Delete')
+  await expect(composer.locator('[data-mark-count]')).toHaveText('· 3 marks')
+  await expect(page.locator('[data-draft-marks] rect:not(.mark-picked)')).toHaveCount(0)
+  await expect(page.locator('iframe[title="Home — Desktop"]').first().contentFrame().locator('h1')).toHaveCount(1)
+
+  await composer.getByRole('textbox', { name: 'Comment' }).fill('Add a sound preview here')
+  await composer.getByRole('button', { name: 'Comment', exact: true }).click()
+  const [c] = (await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __beryl: {
+            useReview: {
+              getState: () => { comments: { marks: { tool: string; color: string; layers: string[] }[] }[] }
+            }
+          }
+        }
+      ).__beryl.useReview.getState().comments,
+  )) as { marks: { tool: string; color: string; layers: string[] }[] }[]
+  expect(c?.marks.map((m) => m.tool)).toEqual(['ellipse', 'pen', 'text'])
+  expect(c?.marks[0]?.color).toBe('#2f6feb')
+  // Each mark knows the layers under it, so the agent knows what it points at.
+  const h1Id = await page.evaluate(
+    () => [...(window as unknown as W).__beryl.useDoc.getState().nodes.values()].find((x) => x.tag === 'h1')?.id,
+  )
+  expect(c?.marks[0]?.layers).toContain(h1Id)
+  // Saved marks stay on the canvas with the comment.
+  await expect(page.locator('[data-comment-marks="1"] ellipse')).toHaveCount(1)
 })
 
 test('the review panel moves with J/K, a question takes a quick reply, a removed layer keeps its comment (D-166)', async ({

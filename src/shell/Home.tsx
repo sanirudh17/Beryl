@@ -6,8 +6,12 @@
  *
  * Folders are Beryl's own grouping, kept in the app database; nothing on disk moves. A folder
  * card holds its newest projects as sheets that fan out on hover. Drag a project onto a folder
- * to file it, onto another project to make a folder of the two, or onto the "Projects" crumb to
- * take it out; the same moves are in each card's menu for the keyboard.
+ * (a card or its row in the sidebar) to file it, onto another project to make a folder of the
+ * two, or onto the "Projects" crumb to take it out; the same moves are in each card's menu for
+ * the keyboard.
+ *
+ * The sidebar (D-221) holds the views (all projects, recent, pinned, the Archive) and the
+ * folders, each with its count, so any place is one click away.
  */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
@@ -245,7 +249,7 @@ async function backUp(p: RecentItem) {
 /** Move to a folder, a new folder, or out of one: the keyboard's way to file a project. */
 function ProjectMenuItems({ p }: { p: RecentItem }) {
   const { folders, setRenaming } = useHome()
-  const { fileProjects, createFolder, pin, forget } = useWorkspace.getState()
+  const { fileProjects, createFolder, pin, archive, forget } = useWorkspace.getState()
   const others = folders.filter((f) => f.id !== p.folder)
   return (
     <>
@@ -289,6 +293,13 @@ function ProjectMenuItems({ p }: { p: RecentItem }) {
         </>
       )}
       <Menu.Separator className="mx-1 my-2 h-px bg-hairline" />
+      <MenuRow
+        icon={I.archive}
+        note={p.archived ? 'Back with your projects' : 'Out of sight; nothing on disk changes'}
+        onSelect={() => void archive(p.path, !p.archived)}
+      >
+        {p.archived ? 'Take out of Archive' : 'Archive'}
+      </MenuRow>
       <MenuRow icon={I.close} note="The folder stays on disk" onSelect={() => void forget(p.path)}>
         Remove from this list
       </MenuRow>
@@ -512,6 +523,52 @@ function Ghost({ d, p, folders }: { d: ProjectDrag; p: RecentItem | undefined; f
   )
 }
 
+type View = 'all' | 'recent' | 'pinned' | 'archive'
+const VIEWS: { id: View; label: string; icon: IconType }[] = [
+  { id: 'all', label: 'All projects', icon: I.grid },
+  { id: 'recent', label: 'Recent', icon: I.clock },
+  { id: 'pinned', label: 'Pinned', icon: I.pin },
+  { id: 'archive', label: 'Archive', icon: I.archive },
+]
+const VIEW_TITLE: Record<View, string> = { all: 'Projects', recent: 'Recent', pinned: 'Pinned', archive: 'Archive' }
+/** "Recent" is what was opened in the last two weeks. */
+const RECENT_DAYS = 14
+
+/** A row in the sidebar: a view or a folder, with its count. */
+function SideRow({
+  icon: Icon,
+  label,
+  count,
+  selected,
+  onSelect,
+  drop,
+  over,
+}: {
+  icon: IconType
+  label: string
+  count: number
+  selected: boolean
+  onSelect: () => void
+  drop?: string
+  over?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      data-drop={drop}
+      data-over={over || undefined}
+      onClick={onSelect}
+      className="home-side-row"
+    >
+      <Icon size={16} className="shrink-0" />
+      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      {count > 0 && <span className="home-side-count">{count}</span>}
+    </button>
+  )
+}
+
 export function Home() {
   const recent = useWorkspace((s) => s.recent)
   const folders = useWorkspace((s) => s.folders)
@@ -520,6 +577,7 @@ export function Home() {
   const [inside, setInside] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [landed, setLanded] = useState<string | null>(null)
+  const [view, setView] = useState<View>('all')
   const folder = inside ? (folders.find((f) => f.id === inside) ?? null) : null
   // A folder deleted (here or by an agent) while open: back to the top.
   useEffect(() => {
@@ -527,11 +585,18 @@ export function Home() {
   }, [inside, folders])
 
   const sorted = useMemo(() => [...recent].sort(byOpened), [recent])
+  // Archived projects (D-221) leave every view but the Archive and search.
+  const live = useMemo(() => sorted.filter((p) => !p.archived), [sorted])
+  const archived = useMemo(() => sorted.filter((p) => p.archived), [sorted])
   const inFolder = useMemo(() => {
     const m = new Map<string, RecentItem[]>()
-    for (const p of sorted) if (p.folder) m.set(p.folder, [...(m.get(p.folder) ?? []), p])
+    for (const p of live) if (p.folder) m.set(p.folder, [...(m.get(p.folder) ?? []), p])
     return m
-  }, [sorted])
+  }, [live])
+  const fresh = useMemo(() => {
+    const since = Date.now() - RECENT_DAYS * DAY
+    return live.filter((p) => p.openedAt >= since)
+  }, [live])
 
   const land = (id: string) => {
     setLanded(id)
@@ -585,6 +650,11 @@ export function Home() {
       setInside(id)
     },
   }
+  const go = (v: View) => {
+    setQ('')
+    setInside(null)
+    setView(v)
+  }
 
   const t = q.trim().toLowerCase()
   const searching = t.length > 0
@@ -592,8 +662,8 @@ export function Home() {
     ? sorted.filter((p) => p.name.toLowerCase().includes(t) || p.path.toLowerCase().includes(t))
     : []
   const matchedFolders = searching ? folders.filter((f) => f.name.toLowerCase().includes(t)) : []
-  const pinned = recent.filter((p) => p.pinned)
-  const loose = recent.filter((p) => !p.pinned && !p.folder)
+  const pinned = live.filter((p) => p.pinned)
+  const loose = live.filter((p) => !p.pinned && !p.folder)
   const mine = folder ? (inFolder.get(folder.id) ?? []) : []
   const rootOver = drag?.over?.kind === 'root'
 
@@ -609,153 +679,236 @@ export function Home() {
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="home absolute inset-0 overflow-auto" data-dragging={drag ? '' : undefined}>
-        <div className="mx-auto flex max-w-[1080px] flex-col gap-12 px-12 pt-16 pb-20">
-          {/* Two rows (D-204): the title faces the one main action; search and the quieter actions sit
-              on their own row, on the grid's edges, so the header reads in order instead of crowding. */}
-          <header className="flex flex-col gap-7">
-            <div className="flex min-w-0 items-center justify-between gap-6">
-              {folder ? (
-                <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+      <div className="home absolute inset-0 flex" data-dragging={drag ? '' : undefined}>
+        {recent.length + folders.length > 0 && (
+          <aside className="home-side" aria-label="Project views">
+            <div role="tablist" aria-orientation="vertical" aria-label="Views" className="flex flex-col gap-px">
+              {VIEWS.map((v) => (
+                <SideRow
+                  key={v.id}
+                  icon={v.icon}
+                  label={v.label}
+                  count={
+                    v.id === 'all'
+                      ? live.length
+                      : v.id === 'recent'
+                        ? fresh.length
+                        : v.id === 'pinned'
+                          ? pinned.length
+                          : archived.length
+                  }
+                  selected={!folder && !searching && view === v.id}
+                  onSelect={() => go(v.id)}
+                />
+              ))}
+              <div className="home-side-label">
+                <span>Folders</span>
+                <Tip label="New folder">
                   <button
                     type="button"
-                    data-drop="root"
-                    data-over={rootOver || undefined}
-                    onClick={() => setInside(null)}
-                    className="home-crumb rounded-control px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink-3 transition-colors motion hover:text-ink"
+                    aria-label="Create folder"
+                    className="home-side-add"
+                    onClick={() => {
+                      setView('all')
+                      void newFolder()
+                    }}
                   >
-                    Projects
+                    <I.plus size={14} />
                   </button>
-                  <I.chevronRight size={22} className="shrink-0 text-ink-3" />
-                  {renaming === folder.id ? (
-                    <RenameField
-                      initial={folder.name}
-                      className="h-10 min-w-0 px-1.5 font-display text-[34px] leading-[40px]"
-                      onDone={(n) => {
-                        setRenaming(null)
-                        if (n?.trim() && n.trim() !== folder.name) void renameFolder(folder.id, n)
-                      }}
-                    />
-                  ) : (
-                    <h1
-                      aria-current="page"
-                      title="Double-click to rename"
-                      onDoubleClick={() => setRenaming(folder.id)}
-                      className="min-w-0 truncate px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink"
-                    >
-                      {folder.name}
-                    </h1>
-                  )}
-                </nav>
-              ) : (
-                <h1 className="font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink">
-                  Projects
-                </h1>
-              )}
-              <Button variant="ink" icon={I.plus} onClick={() => void newProject(folder?.id ?? null)}>
-                New project
-              </Button>
+                </Tip>
+              </div>
+              {folders.map((f) => (
+                <SideRow
+                  key={f.id}
+                  icon={folder?.id === f.id ? I.folderOpen : I.folder}
+                  label={f.name}
+                  count={inFolder.get(f.id)?.length ?? 0}
+                  selected={folder?.id === f.id && !searching}
+                  onSelect={() => ctx.openFolder(f.id)}
+                  drop={`folder:${f.id}`}
+                  over={drag?.over?.kind === 'folder' && drag.over.id === f.id}
+                />
+              ))}
+              {folders.length === 0 && <p className="home-side-empty">Group projects by dragging one onto another.</p>}
             </div>
-            {(recent.length > 0 || (inTauri && !folder)) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {recent.length > 0 && (
-                  <label className="field-search flex h-8 w-full max-w-[340px] min-w-[200px] flex-1 items-center gap-2 rounded-control px-2.5 text-ink-3">
-                    <I.search size={15} />
-                    <input
-                      value={q}
-                      onChange={(e) => setQ(e.target.value)}
-                      placeholder="Search projects"
-                      aria-label="Search projects"
-                      className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
-                    />
-                  </label>
+          </aside>
+        )}
+        <div className="min-w-0 flex-1 overflow-auto">
+          <div className="mx-auto flex max-w-[1080px] flex-col gap-12 px-12 pt-16 pb-20">
+            {/* Two rows (D-204): the title faces the one main action; search and the quieter actions sit
+              on their own row, on the grid's edges, so the header reads in order instead of crowding. */}
+            <header className="flex flex-col gap-7">
+              <div className="flex min-w-0 items-center justify-between gap-6">
+                {folder ? (
+                  <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-drop="root"
+                      data-over={rootOver || undefined}
+                      onClick={() => setInside(null)}
+                      className="home-crumb rounded-control px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink-3 transition-colors motion hover:text-ink"
+                    >
+                      Projects
+                    </button>
+                    <I.chevronRight size={22} className="shrink-0 text-ink-3" />
+                    {renaming === folder.id ? (
+                      <RenameField
+                        initial={folder.name}
+                        className="h-10 min-w-0 px-1.5 font-display text-[34px] leading-[40px]"
+                        onDone={(n) => {
+                          setRenaming(null)
+                          if (n?.trim() && n.trim() !== folder.name) void renameFolder(folder.id, n)
+                        }}
+                      />
+                    ) : (
+                      <h1
+                        aria-current="page"
+                        title="Double-click to rename"
+                        onDoubleClick={() => setRenaming(folder.id)}
+                        className="min-w-0 truncate px-1.5 font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink"
+                      >
+                        {folder.name}
+                      </h1>
+                    )}
+                  </nav>
+                ) : (
+                  <h1 className="font-display text-[34px] leading-[40px] font-normal tracking-[-0.01em] text-ink">
+                    {VIEW_TITLE[view]}
+                  </h1>
                 )}
-                <div className="ml-auto flex items-center gap-1">
-                  {inTauri && !folder && (
-                    <Button variant="ghost" icon={I.folderOpen} onClick={() => void pickFolder()}>
-                      Open…
-                    </Button>
-                  )}
-                  {!folder && recent.length > 0 && (
-                    <Button variant="ghost" icon={I.folderAdd} onClick={() => void newFolder()}>
-                      New folder
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )}
-          </header>
-
-          {recent.length === 0 && folders.length === 0 ? (
-            <div className="flex flex-col items-center gap-4 pt-[12vh] text-center">
-              <span className="icon-tile" style={{ width: 56, height: 56 }}>
-                <I.folder size={26} />
-              </span>
-              <div>
-                <p className="t-body text-[15px] font-semibold text-ink">Start your first project</p>
-                <p className="t-secondary mx-auto mt-1 max-w-[42ch] text-ink-2">
-                  A project is a folder on this computer with its pages, assets and history. Agents design in it with
-                  you.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="ink" icon={I.plus} onClick={() => void newProject()}>
+                <Button variant="ink" icon={I.plus} onClick={() => void newProject(folder?.id ?? null)}>
                   New project
                 </Button>
-                {inTauri && (
-                  <Button icon={I.folderOpen} onClick={() => void pickFolder()}>
-                    Open a folder…
-                  </Button>
-                )}
               </div>
-            </div>
-          ) : searching ? (
-            matchedFolders.length + matchedProjects.length === 0 ? (
-              <p className="t-body pt-10 text-center text-ink-2">No project or folder matches “{q.trim()}”.</p>
-            ) : (
+              {(recent.length > 0 || (inTauri && !folder)) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {recent.length > 0 && (
+                    <label className="field-search flex h-8 w-full max-w-[340px] min-w-[200px] flex-1 items-center gap-2 rounded-control px-2.5 text-ink-3">
+                      <I.search size={15} />
+                      <input
+                        value={q}
+                        onChange={(e) => setQ(e.target.value)}
+                        placeholder="Search projects"
+                        aria-label="Search projects"
+                        className="t-body w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
+                      />
+                    </label>
+                  )}
+                  <div className="ml-auto flex items-center gap-1">
+                    {inTauri && !folder && (
+                      <Button variant="ghost" icon={I.folderOpen} onClick={() => void pickFolder()}>
+                        Open…
+                      </Button>
+                    )}
+                    {!folder && view === 'all' && recent.length > 0 && (
+                      <Button variant="ghost" icon={I.folderAdd} onClick={() => void newFolder()}>
+                        New folder
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </header>
+
+            {recent.length === 0 && folders.length === 0 ? (
+              <div className="flex flex-col items-center gap-4 pt-[12vh] text-center">
+                <span className="icon-tile" style={{ width: 56, height: 56 }}>
+                  <I.folder size={26} />
+                </span>
+                <div>
+                  <p className="t-body text-[15px] font-semibold text-ink">Start your first project</p>
+                  <p className="t-secondary mx-auto mt-1 max-w-[42ch] text-ink-2">
+                    A project is a folder on this computer with its pages, assets and history. Agents design in it with
+                    you.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="ink" icon={I.plus} onClick={() => void newProject()}>
+                    New project
+                  </Button>
+                  {inTauri && (
+                    <Button icon={I.folderOpen} onClick={() => void pickFolder()}>
+                      Open a folder…
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : searching ? (
+              matchedFolders.length + matchedProjects.length === 0 ? (
+                <p className="t-body pt-10 text-center text-ink-2">No project or folder matches “{q.trim()}”.</p>
+              ) : (
+                <>
+                  <Section title="Folders" count={matchedFolders.length}>
+                    {folderCards(matchedFolders)}
+                  </Section>
+                  <Section title="Projects" count={matchedProjects.length}>
+                    {projectCards(matchedProjects, true)}
+                  </Section>
+                </>
+              )
+            ) : folder ? (
+              mine.length === 0 ? (
+                <div className="flex flex-col items-center gap-3 pt-[10vh] text-center">
+                  <div className="w-[180px]">
+                    <FolderArt items={[]} />
+                  </div>
+                  <p className="t-body text-[15px] font-semibold text-ink">This folder is empty</p>
+                  <p className="t-secondary max-w-[44ch] text-ink-2">
+                    Drag projects onto it from Projects, or start one here.
+                  </p>
+                </div>
+              ) : (
+                <section aria-label={folder.name}>
+                  <Grid>
+                    {projectCards(
+                      [...mine].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+                      false,
+                    )}
+                  </Grid>
+                </section>
+              )
+            ) : view === 'all' ? (
               <>
-                <Section title="Folders" count={matchedFolders.length}>
-                  {folderCards(matchedFolders)}
+                <Section title="Pinned" count={pinned.length}>
+                  {projectCards(pinned, true)}
                 </Section>
-                <Section title="Projects" count={matchedProjects.length}>
-                  {projectCards(matchedProjects, true)}
+                <Section title="Folders" count={folders.length}>
+                  {folderCards(folders)}
+                </Section>
+                <Section title={pinned.length || folders.length ? 'Recent' : 'Recent projects'} count={loose.length}>
+                  {projectCards(loose, false)}
                 </Section>
               </>
-            )
-          ) : folder ? (
-            mine.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 pt-[10vh] text-center">
-                <div className="w-[180px]">
-                  <FolderArt items={[]} />
-                </div>
-                <p className="t-body text-[15px] font-semibold text-ink">This folder is empty</p>
-                <p className="t-secondary max-w-[44ch] text-ink-2">
-                  Drag projects onto it from Projects, or start one here.
-                </p>
-              </div>
             ) : (
-              <section aria-label={folder.name}>
-                <Grid>
-                  {projectCards(
-                    [...mine].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
-                    false,
-                  )}
-                </Grid>
-              </section>
-            )
-          ) : (
-            <>
-              <Section title="Pinned" count={pinned.length}>
-                {projectCards(pinned, true)}
-              </Section>
-              <Section title="Folders" count={folders.length}>
-                {folderCards(folders)}
-              </Section>
-              <Section title={pinned.length || folders.length ? 'Recent' : 'Recent projects'} count={loose.length}>
-                {projectCards(loose, false)}
-              </Section>
-            </>
-          )}
+              (() => {
+                const list = view === 'recent' ? fresh : view === 'pinned' ? pinned : archived
+                if (!list.length)
+                  return (
+                    <div className="flex flex-col items-center gap-2 pt-[10vh] text-center">
+                      <p className="t-body text-[15px] font-semibold text-ink">
+                        {view === 'recent'
+                          ? 'Nothing opened in the last two weeks'
+                          : view === 'pinned'
+                            ? 'No pinned projects'
+                            : 'The Archive is empty'}
+                      </p>
+                      <p className="t-secondary max-w-[44ch] text-ink-2">
+                        {view === 'recent'
+                          ? 'Projects you open show up here.'
+                          : view === 'pinned'
+                            ? 'Pin a project from its menu to keep it at the top.'
+                            : 'Archive a project from its menu to put it away. Nothing on disk changes.'}
+                      </p>
+                    </div>
+                  )
+                return (
+                  <section aria-label={VIEW_TITLE[view]}>
+                    <Grid>{projectCards(list, true)}</Grid>
+                  </section>
+                )
+              })()
+            )}
+          </div>
         </div>
       </div>
       {drag && <Ghost d={drag} p={recent.find((r) => r.path === drag.path)} folders={folders} />}

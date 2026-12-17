@@ -583,7 +583,7 @@ const DASHBOARDS: &str = r#"# OpenUI & OpenDashboards
 const ASSETS: &str = r#"# Assets
 
 - Start here: `search_assets(query, kinds?)` searches everything in the Assets panel (design-kit patterns, the project's components, icons, brand logos, backgrounds, materials) and `insert_asset(id, frame?, parent?)` places a result exactly as the user's Insert would. Anything the user can insert, you can.
-- Images: use real images the user or project provides (`import_asset`), or keyless open-licence photography (`search_images`). Placeholder boxes must look intentional, never broken or flat grey.
+- Images: use real images the user or project provides (`import_asset`), keyless open-licence photography (`search_images`), or one you make with your own image tool and place with `generate_image` (it shows a placeholder while you work). Placeholder boxes must look intentional, never broken or flat grey.
 - Curated backgrounds: `list_backgrounds(mood?)` returns offline CSS grounds with AA text colour.
 - Design kits & blueprints: `list_design_kits` and `get_design_pattern(id, theme?)` provide ready-to-insert HTML/CSS components (Keyline/Frost, Apple HIG, shadcn/HeroUI, OpenUI/OpenDashboards, AI Canvas).
 - Vectorization: `vectorize_image` traces a local raster image or `beryl-asset:` into an editable inline `<svg>` locally via `vtracer`.
@@ -601,7 +601,7 @@ Besides designing, you can operate Beryl the way the user does:
 - Versions: `save_version(name)`, `list_versions`, `restore_version(id)` (asks the user first).
 - Frames: `create_frame`, `update_frame`, `duplicate_frames`, `delete_frames`.
 - Projects: `list_projects` (with the home screen's folders), `new_project(name, folder?)` (a fresh canvas in a new tab, filed in a folder if given), `open_canvas` (opens a project in a tab), `file_project(project, folder)` (files a project in a home-screen folder, made if missing; `folder: null` takes it out; nothing on disk moves).
-- Assets: `search_assets` and `insert_asset` (everything in the Assets panel), `import_asset`, `import_webpage`, `import_figma`.
+- Assets: `search_assets` and `insert_asset` (everything in the Assets panel), `import_asset`, `generate_image`, `import_webpage`, `import_figma`.
 - Export: `export` (PNG, JPG, WebP, AVIF, SVG, PDF, .fig, PPTX, HTML, JSX, Tailwind), the same as the Export dialog.
 
 Move the user's view only when it helps them see what you made; say so with `set_status`. Never delete a page or restore a version the user did not ask for."#;

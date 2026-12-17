@@ -5,10 +5,12 @@
  * and a comment's thread with its before/after, Accept and Revert.
  *
  * The comment tool (C) pins to the deepest layer under a click, or to a region when dragged;
- * with a selection, C comments on it. The drawing tools sketch the instruction itself.
+ * with a selection, C comments on it. The mark tools draw on the design (D-220): the first mark
+ * starts a comment around it, and every mark stays editable until the comment is saved.
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { viewport } from '../canvas/commands'
 import { useMeasure } from '../canvas/measure'
 import { hitPath, useSel, worldRect } from '../canvas/selection'
 import { frameBox, useDoc } from '../doc/store'
@@ -18,6 +20,8 @@ import { useUi } from '../state/ui'
 import { onHome } from '../state/workspace'
 import { I } from '../ui/icons'
 import { Button, IconButton } from '../ui/kit'
+import { DraftMarks, isMarkTool, MarkBar, MarkShape, MarkSurface, markedArea } from './MarkLayer'
+import { marksOf, useMarks } from './marks'
 import { acceptComment, anchorBox, contextOf, cropOf, followUp, revertComment, sendComments } from './send'
 import { blankComment, type Comment, type Draft, type DrawTool, STATUS_LABEL, useReview } from './store'
 
@@ -34,11 +38,11 @@ const STATUS_COLOR: Record<string, string> = {
 
 const TOOLS: { id: DrawTool | null; label: string; icon: keyof typeof I }[] = [
   { id: null, label: 'Comment', icon: 'comment' },
-  { id: 'pen', label: 'Pen', icon: 'pen' },
-  { id: 'arrow', label: 'Arrow', icon: 'arrow' },
   { id: 'box', label: 'Box', icon: 'rect' },
-  { id: 'marker', label: 'Marker', icon: 'marker' },
-  { id: 'callout', label: 'Callout', icon: 'callout' },
+  { id: 'ellipse', label: 'Ellipse', icon: 'ellipse' },
+  { id: 'arrow', label: 'Arrow', icon: 'arrow' },
+  { id: 'text', label: 'Text', icon: 'text' },
+  { id: 'pen', label: 'Pen', icon: 'pen' },
   { id: 'sticky', label: 'Sticky note', icon: 'note' },
 ]
 
@@ -155,7 +159,10 @@ export function ReviewLayer() {
       !useReview.getState().draft
     ) {
       const d = draftForSelection()
-      if (d) useReview.getState().set({ draft: d, active: null })
+      if (d) {
+        useMarks.getState().reset()
+        useReview.getState().set({ draft: d, active: null })
+      }
     }
     if (tool !== 'comment') useReview.getState().set({ tool: null })
     prevTool.current = tool
@@ -179,49 +186,40 @@ export function ReviewLayer() {
   const onPage = comments.filter((c) => c.page === pageId)
   const finish = (start: P, pts: P[]) => {
     const end = pts[pts.length - 1] ?? null
-    if (!draw) {
+    if (draw !== 'sticky') {
       const d = draftAt(start, end)
-      if (d) useReview.getState().set({ draft: d, active: null })
+      if (d) {
+        useMarks.getState().reset()
+        useReview.getState().set({ draft: d, active: null })
+      }
       return
     }
     const d = draftAt(start, null)
     if (!d) return
     const f = useDoc.getState().nodes.get(d.anchor.frame)
     const fb = frameBox(f)
-    const local = (
-      draw === 'pen' ? [start, ...pts] : draw === 'arrow' || draw === 'box' ? [start, end ?? start] : [start]
-    ).map((p) => [p.x - fb.x, p.y - fb.y] as [number, number])
-    const xs = local.map((p) => p[0])
-    const ys = local.map((p) => p[1])
-    const x = Math.min(...xs)
-    const y = Math.min(...ys)
     useReview.getState().set({
       active: null,
       draft: {
         page: d.page,
-        kind: draw === 'sticky' ? 'sticky' : 'annotation',
-        color: draw === 'sticky' ? '#fff3b0' : undefined,
-        drawing: draw === 'sticky' ? null : { tool: draw, points: local, color: '#e5484d' },
-        anchor: {
-          kind: local.length > 1 ? 'region' : 'point',
-          frame: d.anchor.frame,
-          node: null,
-          x,
-          y,
-          w: Math.max(...xs) - x,
-          h: Math.max(...ys) - y,
-        },
+        kind: 'sticky',
+        color: '#fff3b0',
+        drawing: null,
+        anchor: { kind: 'point', frame: d.anchor.frame, node: null, x: start.x - fb.x, y: start.y - fb.y, w: 0, h: 0 },
       },
     })
   }
 
+  // Marks take the pointer while a comment is being written, or when a mark tool is picked.
+  const marking = capturing && ((!!draft && draft.kind !== 'sticky') || isMarkTool(draw) || draw === 'move')
+
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" data-review-layer>
-      {capturing && (
+      {capturing && !marking && (
         <div
           ref={surface}
           className="pointer-events-auto absolute inset-0"
-          style={{ cursor: draw ? 'crosshair' : 'cell' }}
+          style={{ cursor: draw === 'sticky' ? 'copy' : 'cell' }}
           onPointerDown={(e) => {
             if (e.button !== 0) return
             e.stopPropagation()
@@ -231,8 +229,7 @@ export function ReviewLayer() {
           }}
           onPointerMove={(e) => {
             if (!drag) return
-            const p = toWorld(e)
-            setDrag({ start: drag.start, pts: draw === 'pen' ? [...drag.pts, p] : [p] })
+            setDrag({ start: drag.start, pts: [toWorld(e)] })
           }}
           onPointerUp={() => {
             if (drag) finish(drag.start, drag.pts)
@@ -240,38 +237,31 @@ export function ReviewLayer() {
           }}
         />
       )}
-      {/* A region being dragged or a drawing in progress. */}
-      {drag && drag.pts.length > 0 && (
-        <svg className="absolute inset-0 h-full w-full" aria-hidden>
-          {draw === 'pen' ? (
-            <polyline
-              points={[drag.start, ...drag.pts].map((p) => `${toScreen(p).x},${toScreen(p).y}`).join(' ')}
-              fill="none"
-              stroke="#e5484d"
-              strokeWidth={2.5}
-            />
-          ) : (
-            (() => {
-              const a = toScreen(drag.start)
-              const b = toScreen(drag.pts[drag.pts.length - 1] as P)
-              return draw === 'arrow' ? (
-                <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#e5484d" strokeWidth={2.5} />
-              ) : (
-                <rect
-                  x={Math.min(a.x, b.x)}
-                  y={Math.min(a.y, b.y)}
-                  width={Math.abs(b.x - a.x)}
-                  height={Math.abs(b.y - a.y)}
-                  fill={draw ? 'none' : 'color-mix(in oklab, var(--selection) 10%, transparent)'}
-                  stroke={draw ? '#e5484d' : 'var(--selection)'}
-                  strokeWidth={draw ? 2.5 : 1.5}
-                  strokeDasharray={draw ? undefined : '5 4'}
-                />
-              )
-            })()
-          )}
-        </svg>
-      )}
+      {/* An area being dragged out for a comment. */}
+      {drag &&
+        drag.pts.length > 0 &&
+        (() => {
+          const a = toScreen(drag.start)
+          const b = toScreen(drag.pts[drag.pts.length - 1] as P)
+          return (
+            <div
+              className="review-area pointer-events-none absolute"
+              style={{
+                left: Math.min(a.x, b.x),
+                top: Math.min(a.y, b.y),
+                width: Math.abs(b.x - a.x),
+                height: Math.abs(b.y - a.y),
+              }}
+            >
+              <span className="review-area-size">
+                {Math.round(Math.abs(b.x - a.x) / zoom)} × {Math.round(Math.abs(b.y - a.y) / zoom)}
+              </span>
+            </div>
+          )
+        })()}
+      {draft && draft.kind !== 'sticky' && <DraftArea draft={draft} toScreen={toScreen} />}
+      {marking && <MarkSurface draft={draft} toScreen={toScreen} zoom={zoom} pageId={pageId} />}
+      {draft && draft.kind !== 'sticky' && <DraftMarks draft={draft} toScreen={toScreen} zoom={zoom} />}
       {layer && <Drawings comments={onPage} toScreen={toScreen} zoom={zoom} />}
       {onPage
         .filter((c) => c.kind !== 'sticky' && (c.status !== 'resolved' || c.id === active))
@@ -300,20 +290,56 @@ export function ReviewLayer() {
           )
         })}
       {draft && <Composer draft={draft} toScreen={toScreen} />}
+      {draft && draft.kind !== 'sticky' && capturing && <MarkBar draft={draft} toScreen={toScreen} />}
       {active && <Thread id={active} toScreen={toScreen} />}
       {capturing && <ToolBar />}
     </div>
   )
 }
 
+/** The area a comment being written points at: a quiet outline with its size. */
+function DraftArea({ draft, toScreen }: { draft: Draft; toScreen: (p: P) => P }) {
+  if (draft.anchor.kind !== 'region') return null
+  const f = frameBox(useDoc.getState().nodes.get(draft.anchor.frame))
+  const ab = anchorBox(draft)
+  const a = toScreen({ x: f.x + ab.x, y: f.y + ab.y })
+  const b = toScreen({ x: f.x + ab.x + ab.w, y: f.y + ab.y + ab.h })
+  return (
+    <div
+      className="review-area pointer-events-none absolute"
+      data-draft-area
+      style={{ left: a.x, top: a.y, width: b.x - a.x, height: b.y - a.y }}
+    />
+  )
+}
+
 function Drawings({ comments, toScreen, zoom }: { comments: Comment[]; toScreen: (p: P) => P; zoom: number }) {
   const nodes = useDoc((s) => s.nodes)
   // No empty full-canvas SVG: a layer over the frames costs compositing on every update.
-  const drawn = comments.some((c) => c.drawing && c.status !== 'resolved')
+  const drawn = comments.some((c) => (c.drawing || c.marks?.length) && c.status !== 'resolved')
   return (
     <>
       {drawn && (
         <svg className="absolute inset-0 h-full w-full" aria-hidden data-annotations>
+          {comments
+            .filter((c) => c.marks?.length && c.status !== 'resolved')
+            .map((c) => {
+              const f = nodes.get(c.anchor.frame)
+              if (!f) return null
+              const fb = frameBox(f)
+              return (
+                <g key={`marks-${c.id}`} data-comment-marks={c.number}>
+                  {marksOf(c).map((m) => (
+                    <MarkShape
+                      key={m.id}
+                      m={m}
+                      toScreen={(p) => toScreen({ x: fb.x + p.x, y: fb.y + p.y })}
+                      zoom={zoom}
+                    />
+                  ))}
+                </g>
+              )
+            })}
           {comments
             .filter((c) => c.drawing && c.status !== 'resolved')
             .map((c) => {
@@ -409,48 +435,76 @@ function Drawings({ comments, toScreen, zoom }: { comments: Comment[]; toScreen:
 function ToolBar() {
   const draw = useReview((s) => s.tool)
   const layer = useReview((s) => s.layer)
+  const Eye = layer ? I.eye : I.eyeOff
   return (
     <div
       role="toolbar"
       aria-label="Review tools"
       onPointerDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto absolute bottom-16 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-[12px] bg-surface p-1 shadow-[0_0_0_1px_var(--hairline),0_8px_28px_rgb(0_0_0/0.16)]"
+      className="review-bar island pointer-events-auto absolute bottom-16 left-1/2 flex -translate-x-1/2 items-center gap-0.5 p-1"
     >
-      {TOOLS.map((t) => {
+      {TOOLS.map((t, i) => {
         const Icon = I[t.icon] ?? I.comment
         return (
-          <button
-            key={t.label}
-            type="button"
-            aria-label={t.label}
-            aria-pressed={draw === t.id}
-            title={t.label}
-            onClick={() => useReview.getState().set({ tool: t.id })}
-            className={`flex h-8 w-8 items-center justify-center rounded-[8px] ${draw === t.id ? 'bg-[var(--selection)] text-white' : 'text-ink-2 hover:bg-surface-2'}`}
-          >
-            <Icon size={16} />
-          </button>
+          <span key={t.label} className="contents">
+            {(i === 1 || t.id === 'sticky') && <span className="mark-sep" aria-hidden />}
+            <button
+              type="button"
+              aria-label={t.label}
+              aria-pressed={draw === t.id}
+              title={t.label}
+              onClick={() => useReview.getState().set({ tool: t.id })}
+              className="mark-tool mark-tool-lg"
+            >
+              <Icon size={17} />
+            </button>
+          </span>
         )
       })}
-      <span className="mx-1 h-5 w-px bg-[var(--hairline)]" />
+      <span className="mark-sep" aria-hidden />
       <button
         type="button"
-        aria-pressed={layer}
+        aria-pressed={!layer}
+        aria-label={layer ? 'Hide annotations' : 'Show annotations'}
         onClick={() => useReview.getState().set({ layer: !layer })}
-        className="h-8 rounded-[8px] px-2 text-[12px] text-ink-2 hover:bg-surface-2"
-        title="Shift+C"
+        className="mark-tool mark-tool-lg"
+        title={`${layer ? 'Hide' : 'Show'} marks and notes (Shift+C)`}
       >
-        {layer ? 'Hide annotations' : 'Show annotations'}
+        <Eye size={17} />
       </button>
     </div>
   )
 }
 
-/** Where a popover sits: next to the anchor, kept on screen. */
-function place(c: Pick<Comment, 'anchor'> & Partial<Comment>, toScreen: (p: P) => P): React.CSSProperties {
-  const w = pinWorld(c as Comment)
-  const s = w ? toScreen(w) : { x: 200, y: 200 }
-  return { left: Math.min(Math.max(8, s.x + 12), window.innerWidth - 360), top: Math.max(8, s.y - 8) }
+/** Where a popover sits: beside what it points at (and its marks), inside the free canvas. */
+function place(
+  c: Pick<Comment, 'anchor'> & { marks?: Draft['marks'] },
+  toScreen: (p: P) => P,
+  size: { w: number; h: number },
+): React.CSSProperties {
+  const f = frameBox(useDoc.getState().nodes.get(c.anchor.frame))
+  const node = c.anchor.node && !c.marks?.length ? worldRect(c.anchor.node) : null
+  const ab = c.marks?.length ? markedArea(c) : anchorBox(c)
+  const box = node ?? {
+    x: f.x + ab.x,
+    y: f.y + ab.y,
+    w: c.anchor.kind === 'point' ? 0 : ab.w,
+    h: c.anchor.kind === 'point' ? 0 : ab.h,
+  }
+  const a = toScreen({ x: box.x, y: box.y })
+  const b = toScreen({ x: box.x + box.w, y: box.y + box.h })
+  const free = {
+    l: viewport.left + 8,
+    t: viewport.top + 8,
+    r: (viewport.width || window.innerWidth) - viewport.right - 8,
+    b: (viewport.height || window.innerHeight) - viewport.bottom - 8,
+  }
+  // Right of it; else left of it; else over it, kept inside the free canvas.
+  let left = b.x + 12
+  if (left + size.w > free.r) left = a.x - 12 - size.w
+  if (left < free.l) left = Math.min(Math.max(free.l, a.x), free.r - size.w)
+  const top = Math.min(Math.max(free.t, a.y), Math.max(free.t, free.b - size.h))
+  return { left, top }
 }
 
 function agentMention(text: string): string | null {
@@ -461,77 +515,103 @@ function agentMention(text: string): string | null {
   return list.find((a) => a.id.toLowerCase() === want || a.name.toLowerCase().startsWith(want))?.id ?? null
 }
 
+/** What a comment points at, for a popover's header: the layer, or the area and its size. */
+function anchorTitle(d: Pick<Draft, 'anchor' | 'kind'>): { label: string; size: string | null } {
+  if (d.kind === 'sticky') return { label: 'Sticky note', size: null }
+  const n = d.anchor.node ? useDoc.getState().nodes.get(d.anchor.node) : undefined
+  const size = d.anchor.w && d.anchor.h ? `${Math.round(d.anchor.w)} × ${Math.round(d.anchor.h)}` : null
+  if (n) return { label: `On ${layerName(n)}`, size }
+  if (d.anchor.kind === 'region') return { label: 'Area', size }
+  return { label: 'On the frame', size: null }
+}
+
 function Composer({ draft, toScreen }: { draft: Draft; toScreen: (p: P) => P }) {
   const [text, setText] = useState('')
-  const [note, setNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => input.current?.focus(), [])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focus once per new comment
+  useEffect(() => input.current?.focus(), [draft.anchor.frame, draft.anchor.x, draft.anchor.y])
+  const marks = draft.marks?.length ?? 0
+  const sticky = draft.kind === 'sticky'
+  const empty = !text.trim() && !marks
   const save = async (send: boolean) => {
     const body = text.trim()
-    if (!body && draft.kind === 'comment') return
-    const c = blankComment(draft, body || (draft.kind === 'sticky' ? 'Note' : 'See drawing'))
+    if (busy || (!body && draft.kind === 'comment' && !marks)) return
+    setBusy(true)
+    const c = blankComment(draft, body || (sticky ? 'Note' : marks ? 'See the marks' : 'See drawing'))
     c.context = contextOf(c)
     c.crop = await cropOf(c)
     const saved = await useReview.getState().put(c)
+    useMarks.getState().reset()
     useReview.getState().set({ draft: null, active: saved?.id ?? null })
     const agent = agentMention(body)
     if (saved && (send || agent)) {
+      // The composer is gone by now: the thread that opens shows why it was not sent.
       const err = await sendComments([saved.id], 'sequential', agent)
-      if (err) setNote(err)
+      if (err) useReview.getState().set({ notice: err })
     }
+    setBusy(false)
   }
-  const target = draft.anchor.node ? useDoc.getState().nodes.get(draft.anchor.node) : undefined
+  const close = () => {
+    useMarks.getState().reset()
+    useReview.getState().set({ draft: null })
+  }
+  const head = anchorTitle(draft)
   return (
     <div
       role="dialog"
       aria-label="New comment"
       onPointerDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto absolute w-[320px] rounded-[12px] bg-surface p-3 text-ink shadow-[0_0_0_1px_var(--hairline),0_12px_40px_rgb(0_0_0/0.2)]"
-      style={place({ anchor: draft.anchor }, toScreen)}
+      className="review-pop pop glass-pop pointer-events-auto absolute w-[300px] text-ink"
+      style={place({ anchor: draft.anchor, marks: draft.marks }, toScreen, { w: 300, h: 150 })}
     >
-      <p className="mb-2 truncate text-[11.5px] text-ink-3">
-        {draft.kind === 'sticky'
-          ? 'Sticky note'
-          : draft.kind === 'annotation'
-            ? `Drawing · ${draft.drawing?.tool}`
-            : target
-              ? `On ${layerName(target)}`
-              : draft.anchor.kind === 'region'
-                ? 'On a region'
-                : 'On the frame'}
-      </p>
-      <textarea
-        ref={input}
-        aria-label="Comment"
-        value={text}
-        placeholder={
-          draft.kind === 'sticky'
-            ? 'Write a note…'
-            : 'Say what to change. @agent sends it; Ctrl+Enter sends to the default agent.'
-        }
-        onChange={(e) => setText(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') useReview.getState().set({ draft: null })
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-            e.preventDefault()
-            void save(true)
-          }
-        }}
-        className="h-[84px] w-full resize-none rounded-control bg-surface-2 p-2 text-[13px] leading-[18px] shadow-[inset_0_0_0_1px_var(--hairline)] outline-none"
-      />
-      {note && <p className="mt-1.5 text-[11.5px] text-ink-3">{note}</p>}
-      <div className="mt-2 flex justify-end gap-1.5">
-        <Button size="sm" variant="ghost" onClick={() => useReview.getState().set({ draft: null })}>
-          Cancel
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => void save(false)}>
-          {draft.kind === 'sticky' ? 'Add note' : 'Comment'}
-        </Button>
-        {draft.kind !== 'sticky' && (
-          <Button size="sm" variant="accent" onClick={() => void save(true)}>
-            Send to agent
-          </Button>
+      <div className="flex h-9 items-center gap-1.5 pr-1.5 pl-3">
+        <span className="truncate text-[12px] font-medium">{head.label}</span>
+        {head.size && <span className="shrink-0 text-[11.5px] text-ink-3 tabular-nums">{head.size}</span>}
+        {marks > 0 && (
+          <span className="shrink-0 text-[11px] text-ink-3" data-mark-count>
+            · {marks} {marks === 1 ? 'mark' : 'marks'}
+          </span>
         )}
+        <span className="flex-1" />
+        <IconButton icon={I.close} label="Discard comment" onClick={close} />
+      </div>
+      <div className="px-2 pb-2">
+        <div className="review-field">
+          <textarea
+            ref={input}
+            aria-label="Comment"
+            value={text}
+            rows={3}
+            placeholder={sticky ? 'Write a note…' : marks ? 'Say what the marks mean…' : 'Add a comment…'}
+            onChange={(e) => setText(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') close()
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                void save(!sticky)
+              }
+            }}
+            className="block max-h-[180px] min-h-[60px] w-full resize-none bg-transparent px-2.5 pt-2 text-[13px] leading-[18px] outline-none placeholder:text-ink-3"
+          />
+          <div className="flex items-center justify-end gap-1 pr-1.5 pb-1.5 pl-2.5">
+            <Button size="sm" variant="ghost" disabled={empty && !sticky} onClick={() => void save(false)}>
+              {sticky ? 'Add note' : 'Comment'}
+            </Button>
+            {!sticky && (
+              <button
+                type="button"
+                className="review-send"
+                aria-label="Send to agent"
+                title="Send to agent (Enter; Shift+Enter for a new line)"
+                disabled={empty || busy}
+                onClick={() => void save(true)}
+              >
+                <I.send size={15} />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   )
@@ -568,9 +648,11 @@ export function Compare({ before, after }: { before: string; after: string }) {
 
 function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
   const c = useReview((s) => s.comments.find((x) => x.id === id))
+  const notice = useReview((s) => s.notice)
   const [reply, setReply] = useState('')
   const [note, setNote] = useState<string | null>(null)
   if (!c) return null
+  const shown = note ?? notice
   const removed = isRemoved(c)
   const put = (p: Partial<Comment>) => void useReview.getState().put({ ...c, ...p })
   const author = (a: string) => (a === 'user:local' ? 'You' : a.replace(/^agent:/, '').replace(/^user:/, ''))
@@ -579,21 +661,27 @@ function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
       role="dialog"
       aria-label={`Comment ${c.number}`}
       onPointerDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto absolute flex max-h-[70vh] w-[340px] flex-col rounded-[12px] bg-surface text-ink shadow-[0_0_0_1px_var(--hairline),0_12px_40px_rgb(0_0_0/0.2)]"
-      style={place(c, toScreen)}
+      className="review-pop pop glass-pop pointer-events-auto absolute flex max-h-[70vh] w-[320px] flex-col text-ink"
+      style={place({ anchor: c.anchor, marks: marksOf(c) }, toScreen, { w: 320, h: 260 })}
     >
-      <div className="flex items-center gap-2 px-3 pt-3 pb-2">
-        <span className="text-[12.5px] font-semibold">#{c.number}</span>
-        <span
-          className="rounded-[4px] px-1.5 text-[10.5px] leading-[16px] font-medium text-white"
-          style={{ background: STATUS_COLOR[c.status] }}
-          data-status={c.status}
-        >
-          {STATUS_LABEL[c.status] ?? c.status}
+      <div className="flex h-9 items-center gap-2 pr-1.5 pl-3">
+        <span className="text-[12px] font-medium tabular-nums">#{c.number}</span>
+        <span className="review-status" style={{ '--status': STATUS_COLOR[c.status] } as React.CSSProperties}>
+          <span className="review-status-dot" aria-hidden />
+          <span data-status={c.status}>{STATUS_LABEL[c.status] ?? c.status}</span>
         </span>
+        {c.marks?.length > 0 && (
+          <span className="text-[11px] text-ink-3">
+            · {c.marks.length} {c.marks.length === 1 ? 'mark' : 'marks'}
+          </span>
+        )}
         {removed && <span className="text-[11px] text-ink-3">Layer removed</span>}
         <span className="flex-1" />
-        <IconButton icon={I.close} label="Close comment" onClick={() => useReview.getState().set({ active: null })} />
+        <IconButton
+          icon={I.close}
+          label="Close comment"
+          onClick={() => useReview.getState().set({ active: null, notice: null })}
+        />
       </div>
       <div className="min-h-0 flex-1 space-y-2.5 overflow-auto px-3 pb-2 text-[13px] leading-[18px]">
         <p>
@@ -619,8 +707,8 @@ function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
           </p>
         ))}
       </div>
-      {note && <p className="px-3 text-[11.5px] text-ink-3">{note}</p>}
-      <div className="flex flex-wrap gap-1.5 border-t border-[var(--hairline)] px-3 py-2">
+      {shown && <p className="px-3 pb-1 text-[11.5px] text-ink-3">{shown}</p>}
+      <div className="flex flex-wrap items-center gap-1 border-t border-[var(--hairline)] px-2 py-1.5">
         {c.status === 'review' && c.before && c.after && (
           <>
             <Button size="sm" variant="accent" onClick={() => void acceptComment(c)}>
@@ -632,7 +720,14 @@ function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
           </>
         )}
         {(c.status === 'open' || c.status === 'reopened') && c.kind !== 'sticky' && (
-          <Button size="sm" variant="ghost" onClick={async () => setNote(await sendComments([c.id]))}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={async () => {
+              useReview.getState().set({ notice: null })
+              setNote(await sendComments([c.id]))
+            }}
+          >
             Send to agent
           </Button>
         )}
@@ -653,7 +748,7 @@ function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
         <IconButton icon={I.trash} label="Delete comment" onClick={() => void useReview.getState().remove(c.id)} />
       </div>
       <form
-        className="px-3 pb-3"
+        className="px-2 pb-2"
         onSubmit={(e) => {
           e.preventDefault()
           const t = reply.trim()
@@ -668,7 +763,7 @@ function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
           value={reply}
           onChange={(e) => setReply(e.currentTarget.value)}
           placeholder={c.kind === 'question' ? 'Answer…' : c.thread ? 'Reply (continues the agent chat)…' : 'Reply…'}
-          className="h-8 w-full rounded-control bg-surface-2 px-2 text-[12.5px] shadow-[inset_0_0_0_1px_var(--hairline)] outline-none"
+          className="review-field h-8 w-full px-2.5 text-[12.5px] outline-none placeholder:text-ink-3"
         />
       </form>
     </div>

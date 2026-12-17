@@ -17,6 +17,7 @@ interface PreviewProject {
   pinned: boolean
   openedAt: number
   folder?: string | null
+  archived?: boolean
 }
 /** Home-screen folders of this browser session (D-195). */
 const folders: { id: string; name: string }[] = []
@@ -473,6 +474,7 @@ export const previewBackend: DocBackend = {
         exists: true,
         thumb: null,
         folder: p.folder ?? null,
+        archived: p.archived ?? false,
       }))
   },
   async openProject(path) {
@@ -505,6 +507,13 @@ export const previewBackend: DocBackend = {
   async closeProject() {},
   async pinProject(path, pinned) {
     for (const p of projects.values()) if (p.path === path) p.pinned = pinned
+  },
+  async archiveProject(path, archived) {
+    for (const p of projects.values())
+      if (p.path === path) {
+        p.archived = archived
+        if (archived) p.pinned = false
+      }
   },
   async forgetProject(path) {
     for (const [id, p] of projects) if (p.path === path && id !== 'preview') projects.delete(id)

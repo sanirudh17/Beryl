@@ -13,6 +13,7 @@ mod design_data;
 pub mod assets;
 pub mod frame;
 mod fonts;
+pub(crate) mod imagegen;
 pub(crate) mod guide;
 pub(crate) mod icons;
 pub mod kits;
