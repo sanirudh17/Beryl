@@ -167,6 +167,8 @@ pub struct Mcp {
     /// Recently deleted frame and layer ids → their last known label, so follow-up errors say
     /// "was deleted" instead of a bare "No frame <id>".
     deleted: Mutex<HashMap<String, String>>,
+    /// One-time tips already given, as "<session>:<tip>".
+    tipped: Mutex<std::collections::HashSet<String>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -279,6 +281,7 @@ impl Mcp {
             read: Mutex::default(),
             picked: Mutex::default(),
             deleted: Mutex::default(),
+            tipped: Mutex::default(),
         };
         // The command line asks the running app with a token of its own, kept with the others.
         if cli && let Err(e) = mcp.token_for(CLI_CLIENT) {
@@ -480,6 +483,11 @@ impl Mcp {
             map.clear();
         }
         map.insert(id.to_owned(), label);
+    }
+
+    /// True the first time a session is given `tip`: a tip worth one mention, not one per call.
+    pub fn first_tip(&self, session: &str, tip: &str) -> bool {
+        lock(&self.tipped).insert(format!("{session}:{tip}"))
     }
 
     /// Returns the label of a recently deleted frame or layer id, if known.

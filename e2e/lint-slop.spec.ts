@@ -9,9 +9,16 @@ import { expect, type Page, test } from '@playwright/test'
 const source = readFileSync(new URL('../src-tauri/src/mcp/lint.rs', import.meta.url), 'utf8')
 const LINT = source.split('pub const LINT: &str = r#"')[1]?.split('"#;')[0] ?? ''
 const RULES = Object.fromEntries(
-  ['slop-purple-gradient', 'slop-emoji', 'slop-glow-text', 'slop-stock-name', 'slop-feature-trio', 'slop-eyebrow'].map(
-    (r) => [r, 'warning'],
-  ),
+  [
+    'slop-purple-gradient',
+    'slop-emoji',
+    'slop-glow-text',
+    'slop-button-glow',
+    'slop-nested-glass',
+    'slop-stock-name',
+    'slop-feature-trio',
+    'slop-eyebrow',
+  ].map((r) => [r, 'warning']),
 )
 
 async function lint(page: Page, html: string): Promise<string[]> {
@@ -88,5 +95,35 @@ test.describe('anti-slop lint rules', () => {
     expect(await lint(page, frame(`<div ${id()}>${eyebrow}<p ${id()}>Body text here.</p></div>`))).not.toContain(
       'slop-eyebrow',
     )
+  })
+
+  test('button glow: a coloured or light halo is flagged; elevation and focus rings are not', async ({ page }) => {
+    const btn = (shadow: string) =>
+      frame(`<button ${id()} style="padding:10px 16px;box-shadow:${shadow}">Save</button>`)
+    expect(await lint(page, btn('0 0 24px rgba(124,58,237,.55)'))).toContain('slop-button-glow')
+    expect(await lint(page, btn('0 0 18px 4px rgba(255,255,255,.5)'))).toContain('slop-button-glow')
+    expect(await lint(page, btn('0 2px 12px rgba(0,0,0,.08)'))).not.toContain('slop-button-glow')
+    expect(await lint(page, btn('0 1px 2px rgba(15,23,42,.12), 0 4px 16px rgba(15,23,42,.08)'))).not.toContain(
+      'slop-button-glow',
+    )
+    expect(await lint(page, btn('0 0 0 3px rgba(59,130,246,.45)'))).not.toContain('slop-button-glow')
+    expect(await lint(page, btn('inset 0 1px 0 rgba(255,255,255,.4)'))).not.toContain('slop-button-glow')
+  })
+
+  test('nested glass: glass inside a glass shell is flagged; a quiet button on glass is not', async ({ page }) => {
+    const shell = (inner: string, mat = 'preset: regular') =>
+      frame(`<div ${id()} data-b-material="${mat}" style="padding:24px">${inner}</div>`)
+    expect(await lint(page, shell(`<button ${id()} style="backdrop-filter:blur(12px)">Save</button>`))).toContain(
+      'slop-nested-glass',
+    )
+    expect(await lint(page, shell(`<div ${id()} data-b-material="preset: frosted">Panel</div>`))).toContain(
+      'slop-nested-glass',
+    )
+    expect(
+      await lint(page, shell(`<button ${id()} style="background:rgba(255,255,255,.08)">Save</button>`)),
+    ).not.toContain('slop-nested-glass')
+    expect(
+      await lint(page, shell(`<div ${id()} data-b-material="kind: shader; shader: warp">Wave</div>`, 'preset: clear')),
+    ).not.toContain('slop-nested-glass')
   })
 })

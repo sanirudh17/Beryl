@@ -246,7 +246,7 @@ export const commands = {
 	/**  Generates a labeled Variant Matrix frame showcasing every variant and state of a component. */
 	componentVariantMatrix: (project: string, page: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<VariantMatrixResult>("component_variant_matrix", { project, page, id }, options),
 	/**  Previews or writes a component's real TSX/JSX code back to the linked repo. */
-	componentCodeSync: (project: string, id: string, format: string, path: string | null, write: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ComponentCodeSync_Serialize>("component_code_sync", { project, id, format, path, write }, options),
+	componentCodeSync: (project: string, id: string, format: string, path: string | null, write: boolean, overwrite: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ComponentCodeSync_Serialize>("component_code_sync", { project, id, format, path, write, overwrite }, options),
 	componentImportFromRepo: (project: string, page: string, name: string, frame: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Component_Serialize>("component_import_from_repo", { project, page, name, frame }, options),
 	/**  Writes the project's `library.json` for other projects. */
 	libraryPublish: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Published>("library_publish", { project }, options),
@@ -937,6 +937,13 @@ export type ComponentCodeSync_Deserialize = {
 	changeId?: number | null,
 	repoLinked: boolean,
 	allowWrite: boolean,
+	/**
+	 *  The repo's file exists and Beryl did not write it: syncing replaces hand-written code, so
+	 *  it needs `overwrite` (the inspector asks first).
+	 */
+	handWritten: boolean,
+	/**  The repo's file already holds exactly this code. */
+	inSync: boolean,
 };
 
 export type ComponentCodeSync_Serialize = {
@@ -949,6 +956,13 @@ export type ComponentCodeSync_Serialize = {
 	changeId: number | null,
 	repoLinked: boolean,
 	allowWrite: boolean,
+	/**
+	 *  The repo's file exists and Beryl did not write it: syncing replaces hand-written code, so
+	 *  it needs `overwrite` (the inspector asks first).
+	 */
+	handWritten: boolean,
+	/**  The repo's file already holds exactly this code. */
+	inSync: boolean,
 };
 
 export type Component_Deserialize = {

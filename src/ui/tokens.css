@@ -70,6 +70,8 @@
   --on-accent: #ffffff;
   /* Canvas selection and focus stay visible with the Graphite preset. */
   --selection: var(--accent);
+  /* Components, instances and slots: one violet, as in every design tool, never the chrome accent. */
+  --component: #7c3aed;
 
   --primary: #111315;
   --primary-hover: #2a2d31;
@@ -148,6 +150,7 @@
   --accent-hover: #74b3f7;
   --accent-subtle: rgb(88 162 242 / 0.16);
   --on-accent: #0a0a0a;
+  --component: #a78bfa;
 
   --primary: #ededed;
   --primary-hover: #d4d4d4;

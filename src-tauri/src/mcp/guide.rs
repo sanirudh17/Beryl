@@ -665,14 +665,17 @@ pub fn summary_for(topic: &str) -> Option<&'static str> {
 }
 
 /// Compact combined digest of the user's active core skills, embedded in `pick_skills` so agents
-/// start designing in a single call.
-pub fn core_digest(core: &[String]) -> String {
+/// start designing in a single call. `lib` reads a skill from the user's library (`lib/…`): a core
+/// skill of their own is in the brief too, since `pick_skills` counts every core skill as read.
+pub fn core_digest(core: &[String], lib: &dyn Fn(&str) -> Option<String>) -> String {
     let mut parts = Vec::new();
     for c in core {
         if let Some(s) = summary_for(c) {
             parts.push(s.to_owned());
         } else if let Ok(full) = topic(Some(c)) {
             parts.push(compact_excerpt(c, full));
+        } else if let Some(text) = lib(c) {
+            parts.push(compact_excerpt(c, &text));
         }
     }
     parts.join("\n\n")
@@ -704,16 +707,16 @@ pub fn compact_excerpt(topic_name: &str, full: &str) -> String {
     out
 }
 
+/// A topic as `canvas_guide` returns it: the written summary of the long core skills unless
+/// `full`, every other topic whole (an agent asks for those to follow them, so cutting them short
+/// would only cost it another call).
 pub fn topic_with_detail(name: Option<&str>, full: bool) -> Result<String, String> {
     let key = name.unwrap_or("workflow").trim().to_ascii_lowercase();
     let raw = topic(name)?;
-    if full || key == "workflow" {
-        return Ok(raw.to_owned());
-    }
-    if let Some(s) = summary_for(&key) {
+    if !full && let Some(s) = summary_for(&key) {
         return Ok(s.to_owned());
     }
-    Ok(compact_excerpt(&key, raw))
+    Ok(raw.to_owned())
 }
 
 pub fn topic(name: Option<&str>) -> Result<&'static str, String> {

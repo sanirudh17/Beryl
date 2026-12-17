@@ -182,18 +182,28 @@ for (const el of els) {
   }
   if (el.matches(INTERACTIVE) && s.boxShadow && s.boxShadow !== 'none') {
     const layers = s.boxShadow.split(/,(?![^(]*\))/).map((sh) => sh.trim()).filter((sh) => !/\binset\b/i.test(sh));
+    // A glow is a soft halo of colour or light all round the control. A soft dark shadow below it
+    // (0 2px 12px rgba(0,0,0,.08)) is elevation, and a crisp ring (0 0 0 3px) is focus: neither is.
     const hasGlow = layers.some((sh) => {
       const nums = (sh.replace(/rgba?\([^)]*\)|#[0-9a-f]+/gi, '').match(/-?[\d.]+px/g) || []).map(px);
       if (nums.length < 3) return false;
-      const [ox, oy, blur, spread = 0] = nums;
-      return (Math.abs(ox) <= 1 && Math.abs(oy) <= 2 && blur >= 10) || (blur >= 8 && spread >= 2);
+      const [ox, oy, blur] = nums;
+      if (blur < 8 || Math.abs(ox) > 2 || Math.abs(oy) > 4) return false;
+      const c = parse(sh);
+      if (!c || c.a < 0.12) return false;
+      const hi = Math.max(c.r, c.g, c.b) / 255, lo = Math.min(c.r, c.g, c.b) / 255;
+      const light = (hi + lo) / 2, sat = hi === lo ? 0 : (hi - lo) / (1 - Math.abs(2 * light - 1));
+      return sat >= 0.25 || light >= 0.6;
     });
     if (hasGlow) add('slop-button-glow', el, 'Outer glow on an interactive control', 'Keep buttons quiet: flat fill or 1px hairline with zero outer glow', { 'box-shadow': 'none' });
   }
   const hasGlass = (e, cs) => {
     const bf = cs.backdropFilter || cs.webkitBackdropFilter || 'none';
     const mat = e.getAttribute('data-b-material') || '';
-    return (bf !== 'none' && /blur\(/i.test(bf)) || /glass|frost|solid/i.test(mat);
+    // Every material is glass of some kind (clear, regular, frosted, tinted, dark, solid) except
+    // grain and shaders.
+    const glassMat = mat.trim() !== '' && !/(^|[;\s])(kind|preset)\s*:\s*(grain|shader)\b|(^|[;\s])shader\s*:/i.test(mat);
+    return (bf !== 'none' && /blur\(/i.test(bf)) || glassMat;
   };
   if (el !== frame && hasGlass(el, s)) {
     let anc = el.parentElement;

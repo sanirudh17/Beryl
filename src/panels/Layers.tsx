@@ -147,9 +147,7 @@ const LayerRow = memo(function LayerRow({
       </button>
       <Icon
         size={14}
-        className={`shrink-0 ${
-          isComp || slotName ? 'text-[#7c3aed] dark:text-[#a78bfa]' : isSel ? 'text-selection' : 'text-ink-3'
-        }`}
+        className={`shrink-0 ${isComp || slotName ? 'text-component' : isSel ? 'text-selection' : 'text-ink-3'}`}
       />
       {renaming ? (
         <input
@@ -174,11 +172,7 @@ const LayerRow = memo(function LayerRow({
       ) : (
         <span
           className={`min-w-0 flex-1 truncate ${
-            n.kind === 'frame' && !n.parent
-              ? 'font-medium text-ink'
-              : isComp
-                ? 'font-medium text-[#7c3aed] dark:text-[#a78bfa]'
-                : ''
+            n.kind === 'frame' && !n.parent ? 'font-medium text-ink' : isComp ? 'font-medium text-component' : ''
           }`}
         >
           {name}
@@ -187,16 +181,13 @@ const LayerRow = memo(function LayerRow({
       {slotName && !renaming && (
         <span
           title={`Slot: ${slotName}`}
-          className="shrink-0 rounded-[4px] bg-[#7c3aed]/10 px-1 py-0.5 font-mono text-[9.5px] leading-none font-medium text-[#7c3aed] dark:bg-[#a78bfa]/15 dark:text-[#a78bfa]"
+          className="shrink-0 rounded-[4px] bg-component/10 px-1 py-0.5 font-mono text-[9.5px] leading-none font-medium text-component"
         >
-          ◇ {slotName}
+          {slotName}
         </span>
       )}
       {hasOverrides && !renaming && (
-        <span
-          title="Overridden on this instance"
-          className="size-1.5 shrink-0 rounded-full bg-[#7c3aed] dark:bg-[#a78bfa]"
-        />
+        <span title="Overridden on this instance" className="size-1.5 shrink-0 rounded-full bg-component" />
       )}
       <span className={`flex shrink-0 items-center ${n.hidden || n.locked ? '' : 'opacity-0 group-hover:opacity-100'}`}>
         <button

@@ -26,6 +26,7 @@
   --color-warning: var(--warning);
   --color-danger: var(--danger);
   --color-selection: var(--selection);
+  --color-component: var(--component);
 
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
@@ -1163,6 +1164,86 @@
     0 0 0 1px var(--selection),
     0 1px 3px rgb(0 0 0 / 0.16);
 }
+
+/* Components on the canvas: a quiet name tag above the outline, slot names set into their dashed
+   edge like a legend, and a code card that settles in beside the component. Violet marks the
+   component; everything else is chrome grey. */
+.sel-outline-component {
+  box-shadow: 0 0 0 1px var(--component);
+}
+.comp-tag {
+  height: 20px;
+  padding: 0 2px 0 5px;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px rgb(0 0 0 / 0.06);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.005em;
+}
+.comp-tag-meta {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.comp-btn {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: var(--text-3);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.comp-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.comp-btn:active {
+  transform: scale(0.92);
+}
+.comp-btn-lg {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.comp-btn[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--component) 14%, transparent);
+  color: var(--component);
+}
+.slot-outline {
+  border: 1px dashed color-mix(in oklab, var(--component) 55%, transparent);
+  border-radius: 3px;
+}
+.slot-legend {
+  position: absolute;
+  left: 5px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--component);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.code-flip {
+  animation: code-flip-in var(--dur) var(--ease);
+  transform-origin: top left;
+}
+@keyframes code-flip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.985);
+  }
+}
 .sel-handle::before {
   content: "";
   position: absolute;
@@ -1193,7 +1274,8 @@
   color: oklch(0.48 0.12 250);
   background: color-mix(in oklab, oklch(0.62 0.14 250) 16%, transparent);
 }
-/* Padding and gap handles (D-161): a hatched band, a pill to drag. */
+/* Padding and gap handles (D-161): a slim pill to drag on each side and gap; its hatched band
+   shows only while that pill is hovered or dragged, so a selection stays a clean outline. */
 .spacing-band {
   background: repeating-linear-gradient(
     -45deg,
@@ -1201,21 +1283,33 @@
     transparent 1px 5px
   );
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--spacing-mark) 35%, transparent);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.spacing-zone[data-active="true"] > .spacing-band {
+  opacity: 1;
+}
+.spacing-zone:has(> .spacing-handle:hover) > .spacing-band {
+  opacity: 1;
 }
 .spacing-handle {
-  border-radius: 3px;
+  border-radius: 2px;
   background: var(--spacing-mark);
-  box-shadow: 0 0 0 1.5px var(--surface, #fff);
-  opacity: 0.9;
+  box-shadow: 0 0 0 1px var(--surface, #fff);
+  opacity: 0.55;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
-.spacing-handle:hover {
+.spacing-handle:hover,
+.spacing-zone[data-active="true"] > .spacing-handle {
   opacity: 1;
   transform: scale(1.15);
 }
 .spacing-handle::before {
   content: "";
   position: absolute;
-  inset: -5px;
+  inset: -6px;
 }
 :root {
   --spacing-mark: oklch(0.66 0.2 350);

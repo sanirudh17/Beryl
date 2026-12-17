@@ -399,7 +399,9 @@ function ComponentAssets({ components, query }: { components: Component[]; query
     if (!project || !pageId) return
     setImporting(`${rc.path}:${rc.name}`)
     try {
-      const made = await changeDesign(project, () => componentsApi.importFromRepo(project, pageId, rc.name))
+      const made = await changeDesign(project, () =>
+        componentsApi.importFromRepo(project, pageId, `${rc.path}#${rc.name}`),
+      )
       if (made) {
         useSel.getState().set([made.main])
         zoomToIds([made.main])
@@ -444,21 +446,21 @@ function ComponentAssets({ components, query }: { components: Component[]; query
                   e.dataTransfer.effectAllowed = 'copy'
                 }}
                 onClick={() => void placeComponent(c.id)}
-                className="group flex flex-col overflow-hidden rounded-[9px] bg-surface-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:shadow-[inset_0_0_0_1px_#7c3aed]"
+                className="group flex flex-col overflow-hidden rounded-[9px] bg-surface-2 text-left shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:shadow-[inset_0_0_0_1px_var(--component)]"
               >
                 <span className="relative block border-b border-hairline bg-[var(--canvas,transparent)]">
                   <Thumb c={c} />
                   {c.code && (
                     <span
                       title={`Synced with ${c.code.path}`}
-                      className="absolute top-1 right-1 rounded bg-[#7c3aed]/90 px-1 py-0.5 font-mono text-[9px] leading-none font-medium text-white"
+                      className="absolute top-1 right-1 rounded bg-component px-1 py-0.5 font-mono text-[9px] leading-none font-medium text-white"
                     >
                       &lt;/&gt;
                     </span>
                   )}
                 </span>
                 <span className="flex items-center gap-1 px-2 pt-1.5 pb-0.5">
-                  <I.component size={11} className="shrink-0 text-[#7c3aed] dark:text-[#a78bfa]" />
+                  <I.component size={11} className="shrink-0 text-component" />
                   <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-ink">{c.name}</span>
                 </span>
                 <span className="px-2 pb-1.5 text-[10px] text-ink-3">
@@ -489,15 +491,12 @@ function ComponentAssets({ components, query }: { components: Component[]; query
                     onClick={() => void importRepoComp(rc)}
                     className="group flex h-8 w-full items-center gap-2 rounded-[7px] px-2 text-left transition-colors motion hover:bg-[var(--hover)] disabled:opacity-50"
                   >
-                    <I.code size={12} className="shrink-0 text-[#7c3aed] dark:text-[#a78bfa]" />
+                    <I.code size={12} className="shrink-0 text-component" />
                     <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{rc.name}</span>
                     <span className="shrink-0 font-mono text-[10px] text-ink-3 group-hover:hidden">
                       {rc.props.length > 0 ? `${rc.props.length}p` : rc.framework}
                     </span>
-                    <I.plus
-                      size={13}
-                      className="hidden shrink-0 text-[#7c3aed] group-hover:block dark:text-[#a78bfa]"
-                    />
+                    <I.plus size={13} className="hidden shrink-0 text-component group-hover:block" />
                   </button>
                 </li>
               )

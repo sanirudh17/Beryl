@@ -127,8 +127,8 @@ fn defs() -> Vec<Def> {
     let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
     vec![
         d("canvas_guide", "orientation", true, true,
-          "How to work on the Beryl canvas. Returns a compact summary by default for long skills; pass detail: \"full\" for the complete guide. Topics: workflow (default), direction, layout, type, color, components, mobile, review, polish, assets, logo, website, dashboards, glass-frost, solid-glass, repo, and every skill in the index.",
-          schema(json!({"topic": s("A topic name"), "detail": s("\"summary\" (default for long skills) or \"full\" for the complete unabridged text")}), &[], false)),
+          "How to work on the Beryl canvas. The long core skills (impeccable, taste, ui-ux-pro-max) and a few others come as a short summary unless detail: \"full\"; every other topic comes whole. Topics: workflow (default), direction, layout, type, color, components, mobile, review, polish, assets, logo, website, dashboards, glass-frost, solid-glass, repo, and every skill in the index.",
+          schema(json!({"topic": s("A topic name"), "detail": s("\"full\" for the complete text of a summarised skill")}), &[], false)),
         d("pick_skills", "orientation", true, true,
           "Call once before your first design write. Returns the compact core rules brief (unlocking design writes in one call), recommended task skills, font pairings, palette/type from the design database, backgrounds and materials.",
           schema(json!({"task": s("What you are about to do, in a sentence (e.g. \"redesign the hero of a SaaS landing page\")"), "limit": n("How many topics, 1-4 (default 3)")}), &["task"], false)),
@@ -351,12 +351,12 @@ fn defs() -> Vec<Def> {
           schema(json!({"component": s("Component id or name")}), &["component"], true)),
         d("sync_component_to_code", "system", true, false,
           "Generate real typed React/TSX code for a component (with props, variant branches, and named slots) and a unified diff against the linked repo. Pass write: true to write it to the repo and link the component to that file.",
-          schema(json!({"id": s("Component id or name"), "path": s("Target repo path (default: linked path or src/components/<Name>.tsx)"), "format": s("tailwind (default), jsx or html"), "write": json!({"type": "boolean", "description": "Write to the linked repo (needs repo write consent; default false returns code + diff preview)"})}), &["id"], true)),
+          schema(json!({"id": s("Component id or name"), "path": s("Target repo path (default: linked path or src/components/<Name>.tsx)"), "format": s("tailwind (default), jsx or html"), "write": json!({"type": "boolean", "description": "Write to the linked repo (needs repo write consent; default false returns code + diff preview)"}), "overwrite": json!({"type": "boolean", "description": "Replace a file Beryl did not generate (hand-written code); default false refuses"})}), &["id"], true)),
         d("import_code_component", "system", true, false,
           "Import a React/Vue/Svelte component from the linked repo onto the canvas as a live Beryl main component with mapped variants, boolean toggles, text props, named slots and a code link.",
           schema(json!({"name": s("Component name or relative file path in the linked repo"), "frame": s("Optional frame id to place it in (default: creates a clean component frame)")}), &["name"], true)),
         d("extract_taste", "taste", true, false,
-          "Extract an existing app's real palette, surfaces and rules from screenshot(s), a website, or a frame so mockups stay faithful from frame 1. Pass source (or sources: [...] for multiple screenshots). activate: true activates it immediately and seeds project tokens.",
+          "Extract an existing app's real palette, surfaces and rules from screenshot(s), a website, or a frame so mockups stay faithful from frame 1. Pass source, or sources: [...] (up to 12 screenshots). activate (default true for screenshots) makes it the active taste, so every frame gets its values as var(--<slug>-<role>).",
           schema(json!({"source": s("Image path, URL, or frame id/name"), "sources": ids("Multiple screenshot image paths to extract one unified app palette from"), "name": s("Name for the taste (optional)"), "activate": json!({"type": "boolean", "description": "Activate this taste on the project immediately (default true for screenshots)"})}), &[], true)),
         d("list_tastes", "taste", true, true,
           "The project's tastes: id, name, source, whether active, and the board page.",
@@ -628,6 +628,15 @@ pub(super) fn id_or_ids(a: &Value) -> Vec<String> {
     out
 }
 
+/// Why some selector matches were left alone: they are parts of a layer, not layers.
+fn skipped_note(n: u64) -> String {
+    if n == 1 {
+        "1 match is part of a layer (an inline text run or SVG shape), not a layer, and was left alone: style the layer that holds it".into()
+    } else {
+        format!("{n} matches are parts of layers (inline text runs, SVG shapes), not layers, and were left alone: style the layers that hold them")
+    }
+}
+
 /// Normalizes an `apply_ops` op JSON object so every op accepts either `id` or `ids` (and
 /// `insert_html` accepts `parent` or `id`). Multi-id inputs on single-id ops expand into one op
 /// per id inside the same atomic batch.
@@ -636,37 +645,36 @@ fn normalize_op(mut o: Value, index: usize) -> Result<Vec<Value>, String> {
         return Err(format!("ops[{index}]: expected an op object"));
     };
     let kind = map.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
+    // Every target an op names, from `ids` then `id`, each a string or a list, without repeats.
+    let targets = |map: &mut serde_json::Map<String, Value>| -> Result<Vec<String>, String> {
+        let mut out: Vec<String> = Vec::new();
+        for key in ["ids", "id"] {
+            match map.remove(key) {
+                None | Some(Value::Null) => {}
+                Some(Value::String(s)) => out.push(s),
+                Some(Value::Array(arr)) => {
+                    for v in arr {
+                        match v {
+                            Value::String(s) => out.push(s),
+                            other => return Err(format!("ops[{index}] ({kind}): {key} holds {other}, not a layer id")),
+                        }
+                    }
+                }
+                Some(other) => return Err(format!("ops[{index}] ({kind}): {key} must be a layer id or a list of them, not {other}")),
+            }
+        }
+        out.retain(|s| !s.trim().is_empty());
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|s| seen.insert(s.clone()));
+        Ok(out)
+    };
     match kind.as_str() {
         "delete" | "set_material" | "set_link" => {
-            let mut targets = Vec::new();
-            if let Some(v) = map.remove("ids") {
-                match v {
-                    Value::Array(arr) => targets.extend(arr.into_iter().filter_map(|x| x.as_str().map(str::to_owned))),
-                    Value::String(s) => targets.push(s),
-                    _ => return Err(format!("ops[{index}] ({kind}): ids must be a string or list of layer ids")),
-                }
-            }
-            if let Some(v) = map.remove("id") {
-                match v {
-                    Value::String(s) => {
-                        if !targets.contains(&s) {
-                            targets.push(s);
-                        }
-                    }
-                    Value::Array(arr) => {
-                        for s in arr.into_iter().filter_map(|x| x.as_str().map(str::to_owned)) {
-                            if !targets.contains(&s) {
-                                targets.push(s);
-                            }
-                        }
-                    }
-                    _ => return Err(format!("ops[{index}] ({kind}): id must be a string or list of layer ids")),
-                }
-            }
-            if targets.is_empty() {
+            let ids = targets(map)?;
+            if ids.is_empty() {
                 return Err(format!("ops[{index}] ({kind}): missing id or ids"));
             }
-            map.insert("ids".into(), json!(targets));
+            map.insert("ids".into(), json!(ids));
             Ok(vec![o])
         }
         "insert_html" => {
@@ -679,24 +687,21 @@ fn normalize_op(mut o: Value, index: usize) -> Result<Vec<Value>, String> {
         }
         "set_styles" | "set_text" | "set_attributes" | "replace_html" | "move" | "reparent" | "duplicate" | "rename"
         | "set_role" | "set_flags" | "apply_token" => {
-            if let Some(ids_val) = map.remove("ids") {
-                let ids: Vec<String> = match ids_val {
-                    Value::Array(arr) => arr.into_iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
-                    Value::String(s) => vec![s],
-                    _ => return Err(format!("ops[{index}] ({kind}): ids must be a list of layer ids")),
-                };
-                if ids.is_empty() {
-                    return Err(format!("ops[{index}] ({kind}): ids cannot be empty"));
-                }
-                let mut expanded = Vec::with_capacity(ids.len());
-                for id in ids {
-                    let mut clone = map.clone();
-                    clone.insert("id".into(), Value::String(id));
-                    expanded.push(Value::Object(clone));
-                }
-                return Ok(expanded);
+            if !map.contains_key("ids") && map.get("id").is_none_or(Value::is_string) {
+                return Ok(vec![o]);
             }
-            Ok(vec![o])
+            let ids = targets(map)?;
+            if ids.is_empty() {
+                return Err(format!("ops[{index}] ({kind}): missing id or ids"));
+            }
+            Ok(ids
+                .into_iter()
+                .map(|id| {
+                    let mut one = map.clone();
+                    one.insert("id".into(), Value::String(id));
+                    Value::Object(one)
+                })
+                .collect())
         }
         _ => Ok(vec![o]),
     }
@@ -1197,7 +1202,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if let Some(name) = t.as_deref().map(|n| n.trim().to_ascii_lowercase()).filter(|n| n.starts_with("lib/")) {
                 let lib = crate::library::Library::of(&ctx.app);
                 return crate::library::install::topic_text(&lib, &name)
-                    .map(|text| Out::Text(if full { text } else { guide::compact_excerpt(&name, &text) }))
+                    .map(Out::Text)
                     .ok_or_else(|| {
                         let have: Vec<String> = skills::library_skills().into_iter().map(|k| k.topic).collect();
                         if have.is_empty() { format!("no {name}: the library has no skills or references yet (canvas_guide('library') says how to install them)") } else { format!("no {name}; the library has: {}", have.join(", ")) }
@@ -1248,7 +1253,8 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 let name = names.get(&topic).cloned().unwrap_or_else(|| topic.clone());
                 picks.push(json!({"topic": topic, "name": name, "why": why, "library": topic.starts_with("lib/")}));
             }
-            let core_brief = guide::core_digest(&core);
+            let lib = crate::library::Library::of(&ctx.app);
+            let core_brief = guide::core_digest(&core, &|t: &str| crate::library::install::topic_text(&lib, t));
             let next = if core.is_empty() {
                 "You can start designing now. Call canvas_guide(topic, detail: \"full\") only when you need deep reference details.".to_owned()
             } else {
@@ -1532,6 +1538,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, page) = ctx.target(a)?;
             let want = list(a, "fields");
             let targets = id_or_ids(a);
+            if targets.is_empty() {
+                return Err("missing id or ids (the layers to read)".into());
+            }
             let out = ws.with(&project, |p| {
                 let pg = p.page(&page)?;
                 let mut out = serde_json::Map::new();
@@ -1658,7 +1667,10 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 merge(&mut out, ops_out(&r));
                 // Multi-screen token nudge: once a page has 2+ frames with zero project tokens, remind
                 // the agent to define shared tokens via `set_tokens` so global tweaks take one call.
-                if !boxes.is_empty() && ws.with(&project, |p| Ok(p.tokens().is_empty())).unwrap_or(false) {
+                if !boxes.is_empty()
+                    && ws.with(&project, |p| Ok(p.tokens().is_empty())).unwrap_or(false)
+                    && mcp.first_tip(&ctx.session, "tokens")
+                {
                     out["tokensTip"] = json!("Multi-screen project with no shared tokens yet: call set_tokens once (--ground, --surface, --ink, --accent, --radius-control) and use var(--...) across frames so global tweaks take one call.");
                 }
                 if a.get("look").and_then(Value::as_bool).unwrap_or(true) {
@@ -1780,13 +1792,30 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let mut explicit_frame = opt(a, "frame");
             if explicit_frame.is_none() {
                 for o in &raw {
-                    let probe_id = ["scope", "id", "parent"]
-                        .iter()
-                        .find_map(|k| o.get(*k).and_then(|v| v.as_str()).map(str::to_owned))
-                        .or_else(|| o.get("ids").and_then(|v| v.get(0)).and_then(|v| v.as_str()).map(str::to_owned));
+                    // The first layer the op names: a string, or the first of a list.
+                    let probe_id = ["scope", "id", "parent", "ids"].iter().find_map(|k| {
+                        let v = o.get(*k)?;
+                        v.as_str().or_else(|| v.get(0).and_then(Value::as_str)).filter(|s| !s.is_empty()).map(str::to_owned)
+                    });
                     if let Some(pid) = probe_id {
                         explicit_frame = Some(ctx.frame_of(&project, &page, &pid)?);
                         break;
+                    }
+                }
+            }
+            // No layer named (set_styles_matching with only a selector): the page's only frame, or
+            // a list of the frames to choose from.
+            if explicit_frame.is_none() {
+                let frames: Vec<(String, String)> = ws.with(&project, |p| {
+                    let pg = p.page(&page)?;
+                    Ok(pg.child_ids(None).into_iter().filter_map(|id| pg.node(&id).filter(|n| n.frame.is_some()).map(|n| (id, n.name.unwrap_or_else(|| "Frame".into())))).collect())
+                })?;
+                match frames.as_slice() {
+                    [(only, _)] => explicit_frame = Some(only.clone()),
+                    [] => return Err("this page has no frames yet: create_frame first".into()),
+                    many => {
+                        let list: Vec<String> = many.iter().take(12).map(|(id, n)| format!("{n} #{id}")).collect();
+                        return Err(format!("pass frame: the ops name no layer, and this page has {} frames ({})", many.len(), list.join(", ")));
                     }
                 }
             }
@@ -1797,9 +1826,18 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             }
             let mut ops: Vec<Op> = Vec::with_capacity(raw.len());
             let mut matched_total: usize = 0;
+            // Matching reads the frame as it was before this batch, so layers an earlier op of the
+            // batch adds are not matched: the reply says so.
+            let mut added_before = false;
+            let mut matched_stale = false;
+            let mut not_layers: u64 = 0;
             for (i, o) in raw.into_iter().enumerate() {
                 let kind = o.get("op").and_then(|v| v.as_str()).unwrap_or("?").to_owned();
+                if matches!(kind.as_str(), "insert_html" | "replace_html" | "duplicate" | "reparent") {
+                    added_before = true;
+                }
                 if kind == "set_styles_matching" {
+                    matched_stale |= added_before;
                     let styles: beryl_core::ops::Entries = serde_json::from_value(
                         o.get("styles").cloned().ok_or_else(|| format!("ops[{i}] (set_styles_matching): missing styles"))?,
                     )
@@ -1817,20 +1855,12 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                     }
                     let targets: Vec<String> = if let Some(sel) = selector {
                         let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
-                        let full_sel = match &scope {
-                            Some(sc) => format!("[data-b-id=\"{sc}\"] {sel}"),
-                            None => sel,
-                        };
-                        let v = frame::eval(&loaded, frame::QUERY, &json!({"selector": full_sel, "limit": 500})).await?;
-                        if let Some(err) = v.get("error") {
-                            return Err(format!("ops[{i}] (set_styles_matching): bad selector: {err}"));
+                        let v = frame::eval(&loaded, frame::MATCH, &json!({"selector": sel, "scope": scope})).await?;
+                        if let Some(err) = v.get("error").and_then(Value::as_str) {
+                            return Err(format!("ops[{i}] (set_styles_matching): {err}"));
                         }
-                        v["nodes"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|n| n.get("id").and_then(Value::as_str).map(str::to_owned))
-                            .collect()
+                        not_layers += v["skipped"].as_u64().unwrap_or(0);
+                        v["ids"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(str::to_owned)).collect()
                     } else {
                         let root = scope.unwrap_or_else(|| f.clone());
                         ws.with(&project, |p| {
@@ -1865,16 +1895,36 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 }
             }
             if ops.is_empty() {
-                return Ok(Out::Json(json!({"applied": true, "matched": 0, "changed": 0, "note": "set_styles_matching matched 0 layers"})));
+                let mut out = json!({"applied": true, "matched": 0, "changed": 0, "note": "set_styles_matching matched no layers"});
+                if not_layers > 0 {
+                    out["skippedMatches"] = json!(skipped_note(not_layers));
+                }
+                return Ok(Out::Json(out));
             }
+            // Names of what this batch deletes, for a later "was deleted earlier" message.
+            let doomed: std::collections::HashMap<String, String> = ws.with(&project, |p| {
+                let pg = p.page(&page)?;
+                Ok(ops
+                    .iter()
+                    .filter_map(|o| if let Op::Delete { ids } = o { Some(ids) } else { None })
+                    .flatten()
+                    .filter_map(|id| pg.node(id).map(|n| (id.clone(), n.name.unwrap_or_else(|| n.tag.clone()))))
+                    .collect())
+            })?;
             let rev = num(a, "rev").map(|r| r as u64);
             let r = apply(ctx, &project, &page, &f, rev, ops, opt(a, "mutationId"))?;
             for del_id in &r.deleted {
-                mcp.note_deleted(del_id, "layer".to_owned());
+                mcp.note_deleted(del_id, doomed.get(del_id).cloned().unwrap_or_else(|| "a layer".to_owned()));
             }
             let mut out = ops_out(&r);
             if matched_total > 0 {
                 out["matched"] = json!(matched_total);
+            }
+            if not_layers > 0 {
+                out["skippedMatches"] = json!(skipped_note(not_layers));
+            }
+            if matched_stale {
+                out["matchNote"] = json!("set_styles_matching matched the frame as it was before this batch: layers this batch added or moved were not matched. Run it in its own apply_ops call to include them.");
             }
             if a.get("look").and_then(Value::as_bool).unwrap_or(false) {
                 return look(ctx, &project, &page, &f, out).await;
@@ -1885,13 +1935,21 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         "claim_nodes" => {
             let (project, _) = ctx.target(a)?;
             let ttl = num(a, "ttlMs").unwrap_or(300_000.0) as i64;
-            let c = ws.with(&project, |p| p.claim(&id_or_ids(a), &origin, ttl))?;
+            let ids = id_or_ids(a);
+            if ids.is_empty() {
+                return Err("missing id or ids (the layers to claim)".into());
+            }
+            let c = ws.with(&project, |p| p.claim(&ids, &origin, ttl))?;
             Ok(Out::Json(json!({ "claimed": c })))
         }
 
         "release_nodes" => {
             let (project, _) = ctx.target(a)?;
-            ws.with(&project, |p| p.release(&id_or_ids(a), &origin))?;
+            let ids = id_or_ids(a);
+            if ids.is_empty() {
+                return Err("missing id or ids (the layers to release)".into());
+            }
+            ws.with(&project, |p| p.release(&ids, &origin))?;
             Ok(Out::Json(json!({"ok": true})))
         }
 
@@ -2630,6 +2688,15 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (x, y) = next_spot(&boxes);
             let (fid, inst_ids) = ws.with(&project, |p| p.create_variant_matrix(&page, &c.id, x, y, &origin))?;
             crate::design::changed(&ctx.app, &project, "components");
+            // The grid's height depends on the component's size: grow the frame to hold it all.
+            if let Ok((loaded, doc)) = frame::load(&ctx.app, &project, &page, &fid, 1.0).await
+                && let Ok(size) = frame::eval(&loaded, frame::CONTENT_SIZE, &Value::Null).await
+                && let (Some(cw), Some(ch)) = (size["w"].as_f64(), size["h"].as_f64())
+                && (ch > doc.h + 1.0 || cw > doc.w + 1.0)
+            {
+                let nb = FrameBox { x, y, w: cw.max(doc.w).min(4000.0), h: ch.max(doc.h).min(8000.0) };
+                ws.with(&project, |p| p.update_frame(&page, &origin, &fid, nb, None))?;
+            }
             let out = json!({"frameId": fid, "component": c.name, "instances": inst_ids});
             return look(ctx, &project, &page, &fid, out).await;
         }
@@ -2640,6 +2707,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let fmt = opt(a, "format").unwrap_or_else(|| "tailwind".into());
             let path = opt(a, "path");
             let write = a.get("write").and_then(Value::as_bool).unwrap_or(false);
+            let overwrite = a.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
             let res = crate::design::sync_component_code(
                 &ctx.app,
                 &ws,
@@ -2649,6 +2717,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                     format_name: &fmt,
                     path_override: path.as_deref(),
                     write,
+                    overwrite,
                     by: &ctx.client,
                 },
             )?;
@@ -3893,6 +3962,12 @@ mod registry_tests {
     }
 
     #[test]
+    fn skipped_note_agrees_in_number() {
+        assert!(super::skipped_note(1).starts_with("1 match is part of a layer"));
+        assert!(super::skipped_note(3).starts_with("3 matches are parts of layers"));
+    }
+
+    #[test]
     fn normalize_op_accepts_uniform_id_or_ids_and_parent() {
         use serde_json::json;
         // delete accepts single `id`
@@ -3909,6 +3984,20 @@ mod registry_tests {
         assert_eq!(styles.len(), 2);
         assert_eq!(styles[0]["id"], json!("a"));
         assert_eq!(styles[1]["id"], json!("b"));
+
+        // `id` and `ids` together: both, once each, never dropping the single `id`.
+        let both = super::normalize_op(json!({"op": "set_styles", "id": "c", "ids": ["a", "c"], "styles": {"color": "#111"}}), 0).unwrap();
+        let got: Vec<&str> = both.iter().map(|o| o["id"].as_str().unwrap()).collect();
+        assert_eq!(got, ["a", "c"]);
+        // `id` as a list on a single-id op, and `ids` as one string on delete.
+        assert_eq!(super::normalize_op(json!({"op": "rename", "id": ["a", "b"], "name": "x"}), 0).unwrap().len(), 2);
+        assert_eq!(super::normalize_op(json!({"op": "delete", "ids": "n1"}), 0).unwrap()[0]["ids"], json!(["n1"]));
+        // Nothing to act on, or ids that are not ids: a clear error naming the op.
+        let e = super::normalize_op(json!({"op": "set_text", "ids": [], "text": "x"}), 3).unwrap_err();
+        assert!(e.contains("ops[3] (set_text): missing id or ids"), "{e}");
+        assert!(super::normalize_op(json!({"op": "delete", "ids": [1, 2]}), 0).unwrap_err().contains("not a layer id"));
+        // A plain single id passes through untouched.
+        assert_eq!(super::normalize_op(json!({"op": "set_text", "id": "a", "text": "x"}), 0).unwrap()[0]["id"], json!("a"));
     }
 
     #[test]
@@ -3932,7 +4021,14 @@ mod registry_tests {
         let full = super::guide::topic_with_detail(Some("impeccable"), true).unwrap();
         assert!(sum.len() < 1500, "summary should stay compact ({} bytes)", sum.len());
         assert!(full.len() > sum.len() * 3, "full guide should be much longer than summary");
-        let digest = super::guide::core_digest(&["impeccable".into(), "taste".into(), "ui-ux-pro-max".into()]);
+        let lib = |t: &str| (t == "lib/house-style").then(|| "# House style\nOnly ever use the brand teal.".to_owned());
+        let digest = super::guide::core_digest(&["impeccable".into(), "taste".into(), "ui-ux-pro-max".into(), "lib/house-style".into()], &lib);
         assert!(digest.contains("Impeccable") && digest.contains("Taste Skill") && digest.contains("UI UX Pro Max"));
+        assert!(digest.contains("brand teal"), "a core skill from the user's library is in the brief: {digest}");
+        // Topics without a written summary come whole: an agent reads them to follow them.
+        for t in ["components", "logo", "impeccable/polish"] {
+            let text = super::guide::topic_with_detail(Some(t), false).unwrap();
+            assert_eq!(text, super::guide::topic(Some(t)).unwrap(), "{t} is cut short");
+        }
     }
 }

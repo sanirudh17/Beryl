@@ -447,3 +447,35 @@ fn agent_native_slots_override_push_variant_matrix_and_real_code() {
     assert_eq!(mapped.slots, vec!["icon".to_owned()]);
     let _ = a;
 }
+
+/// Pushing text edited on a text property's layer makes it the property's default, so the other
+/// instances show it (the default would otherwise win on every instance); a second slot can't
+/// take a name the component already uses.
+#[test]
+fn pushed_text_reaches_every_instance_and_slot_names_stay_unique() {
+    let Fixture { mut p, page, a, b, main, label, icon, .. } = fixture();
+    let c = p.create_component(&page, &main, Some("Chip"), USER).unwrap();
+    let mut c = p.component(&c.id).unwrap();
+    c.props.push(PropDef { name: "Label".into(), kind: PropKind::Text, default: "Buy".into(), options: vec![], targets: vec![label.clone()] });
+    p.put_component(c.clone(), USER).unwrap();
+    let one = p.create_instance(&page, &b, &c.id, None, &[], USER).unwrap();
+    let two = p.create_instance(&page, &b, &c.id, None, &[], USER).unwrap();
+
+    let one_label = mirror(&mut p, &page, &one, &label);
+    run(&mut p, &page, &b, vec![Op::SetText { id: one_label, text: Some("Order".into()), runs: None }]);
+    p.push_instance_overrides(&page, &one, USER).unwrap();
+    assert_eq!(p.component(&c.id).unwrap().props[0].default, "Order");
+    let two_label = mirror(&mut p, &page, &two, &label);
+    assert_eq!(text(&mut p, &page, &two_label), "Order", "a sibling instance shows the pushed text");
+    assert!(p.push_instance_overrides(&page, &one, USER).is_err(), "nothing left to push");
+
+    // Slots: one name per component; renaming a slot to its own name is fine.
+    p.set_component_slot(&page, &icon, Some("media"), USER).unwrap();
+    p.set_component_slot(&page, &icon, Some("Media"), USER).unwrap();
+    let extra = run(&mut p, &page, &a, vec![Op::InsertHtml { parent: main.clone(), html: "<div><p>a</p><p>b</p></div>".into(), position: Position::Last }]).created[0].clone();
+    let err = p.set_component_slot(&page, &extra, Some("media"), USER).unwrap_err().to_string();
+    assert!(err.contains("already has a slot named"), "{err}");
+    p.set_component_slot(&page, &extra, Some("actions"), USER).unwrap();
+    assert!(p.set_component_slot(&page, &label, Some("title"), USER).is_err(), "a text layer is not a slot");
+    assert!(p.set_component_slot(&page, &main, Some("root"), USER).is_err(), "the root is not a slot");
+}

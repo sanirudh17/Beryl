@@ -203,6 +203,31 @@ for (const el of list) {
 return { count: list.length, nodes: out };
 "#;
 
+/// The layers a selector matches for `set_styles_matching`: only elements that are layers
+/// themselves (an inline text run or an SVG part is not restyled through its parent layer), inside
+/// `arg.scope` when given. `skipped` counts matches that are not layers.
+pub const MATCH: &str = r#"
+let list;
+try { list = [...d.querySelectorAll(arg.selector)]; } catch (e) { return { error: String(e.message || e) }; }
+const scope = arg.scope ? d.querySelector(`[data-b-id="${CSS.escape(arg.scope)}"]`) : null;
+if (arg.scope && !scope) return { error: `no layer ${arg.scope} in this frame` };
+const ids = [];
+let skipped = 0;
+for (const el of list) {
+  if (scope && !scope.contains(el)) continue;
+  const id = el.getAttribute('data-b-id');
+  if (id) ids.push(id); else skipped++;
+}
+return { ids, skipped };
+"#;
+
+/// The frame's content size, for sizing a generated frame to what it holds.
+pub const CONTENT_SIZE: &str = r#"
+const f = d.body.firstElementChild;
+if (!f) return null;
+return { w: f.scrollWidth, h: f.scrollHeight };
+"#;
+
 /// Problems a person would see: content past the frame, clipped or tiny text, siblings on top of
 /// each other, low contrast. And the design in use: fonts, sizes, colours.
 pub const INSPECT: &str = r#"
@@ -277,21 +302,27 @@ for (const img of frame.querySelectorAll('img')) {
     }
   }
 }
+// Inline SVGs: with the default preserveAspectRatio a box out of proportion with the viewBox does
+// not stretch the drawing, it shrinks it to the short side and leaves empty space beside it (an
+// icon squeezed by flex, drawn small and off-centre). preserveAspectRatio="none" does stretch it:
+// only icon-sized ones are flagged, since stretched sparklines and dividers are drawn that way.
 for (const svg of frame.querySelectorAll('svg')) {
+  if (svg.parentElement && svg.parentElement.closest('svg')) continue;
   const cs = win.getComputedStyle(svg);
   if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-  const par = (svg.getAttribute('preserveAspectRatio') || '').trim().toLowerCase();
-  if (par === 'none') continue;
   const vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
-  if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
-    const r = svg.getBoundingClientRect();
-    if (r.width > 2 && r.height > 2) {
-      const rendered = r.width / r.height, intrinsic = vb[2] / vb[3];
-      const ratio = Math.max(rendered / intrinsic, intrinsic / rendered);
-      if (ratio > 1.18) {
-        problems.push({ kind: 'svg-distorted', id: idOf(layerOf(svg)), detail: `SVG aspect ratio is distorted (${Math.round(r.width)}×${Math.round(r.height)} rendered vs viewBox ${vb[2]}×${vb[3]}): keep width/height proportional to viewBox or add flex-shrink: 0` });
-      }
-    }
+  if (vb.length !== 4 || !(vb[2] > 0) || !(vb[3] > 0)) continue;
+  const r = svg.getBoundingClientRect();
+  if (r.width <= 2 || r.height <= 2) continue;
+  const rendered = r.width / r.height, intrinsic = vb[2] / vb[3];
+  const ratio = Math.max(rendered / intrinsic, intrinsic / rendered);
+  if (ratio <= 1.18) continue;
+  const icon = Math.max(r.width, r.height) <= 64;
+  const stretch = (svg.getAttribute('preserveAspectRatio') || '').trim().toLowerCase() === 'none';
+  if (stretch && icon) {
+    problems.push({ kind: 'svg-distorted', id: idOf(layerOf(svg)), detail: `icon stretched out of shape (${Math.round(r.width)}×${Math.round(r.height)} rendered vs viewBox ${vb[2]}×${vb[3]} with preserveAspectRatio="none"): drop preserveAspectRatio or size it to the viewBox's proportions` });
+  } else if (!stretch && icon) {
+    problems.push({ kind: 'svg-squished', id: idOf(layerOf(svg)), detail: `icon box ${Math.round(r.width)}×${Math.round(r.height)} is out of proportion with its viewBox ${vb[2]}×${vb[3]}, so it draws smaller and off-centre: give it width and height in the viewBox's proportions and flex-shrink: 0` });
   }
 }
 // A heading whose last word sits alone on its line.

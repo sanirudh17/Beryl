@@ -995,6 +995,77 @@ pub fn component_ident(raw: &str) -> String {
     pascal(raw)
 }
 
+/// Names React reserves on every component, and JavaScript's reserved words: a prop, slot or
+/// variant predicate never takes one (a "Style" variant prop would clash with `style`).
+const RESERVED_IDENTS: &[&str] = &[
+    "className", "style", "key", "ref", "break", "case", "catch", "class", "const", "continue", "debugger", "default",
+    "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in",
+    "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void",
+    "while", "with", "yield", "let", "static", "implements", "interface", "package", "private", "protected", "public",
+    "await", "React", "props",
+];
+
+/// The JavaScript names of a component's props, slots and variant predicates, allocated once so
+/// they are unique and valid. The definition and every instance usage build it the same way.
+struct ComponentIdents {
+    props: std::collections::HashMap<String, String>,
+    /// By lowercase slot name: slots that share a name share one prop.
+    slots: std::collections::HashMap<String, String>,
+    used: std::collections::HashSet<String>,
+}
+
+impl ComponentIdents {
+    fn new(c: &crate::components::Component, slots: &[crate::components::SlotInfo]) -> ComponentIdents {
+        let mut ids = ComponentIdents {
+            props: Default::default(),
+            slots: Default::default(),
+            used: RESERVED_IDENTS.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        let mut names: Vec<String> = slots.iter().map(|s| s.name.trim().to_ascii_lowercase()).collect();
+        names.sort();
+        names.dedup();
+        // `children` first: it is the one slot JSX fills between the tags, so it keeps its name.
+        if let Some(i) = names.iter().position(|n| n == "children" || n == "content") {
+            let n = names.remove(i);
+            let id = ids.unique("children");
+            ids.slots.insert(n, id);
+        }
+        for p in &c.props {
+            if !ids.props.contains_key(&p.name) {
+                let id = ids.unique(&prop_ident(&p.name));
+                ids.props.insert(p.name.clone(), id);
+            }
+        }
+        for n in names {
+            if !ids.slots.contains_key(&n) {
+                let id = ids.unique(&prop_ident(&n));
+                ids.slots.insert(n, id);
+            }
+        }
+        ids
+    }
+
+    fn slot(&self, name: &str) -> Option<&str> {
+        let key = name.trim().to_ascii_lowercase();
+        let key = if key == "content" && !self.slots.contains_key("content") { "children".to_owned() } else { key };
+        self.slots.get(&key).map(String::as_str)
+    }
+
+    fn unique(&mut self, base: &str) -> String {
+        let base = if RESERVED_IDENTS.contains(&base) { format!("{base}Value") } else { base.to_owned() };
+        if self.used.insert(base.clone()) {
+            return base;
+        }
+        (2..).map(|n| format!("{base}{n}")).find(|c| self.used.insert(c.clone())).unwrap_or(base)
+    }
+}
+
+/// The code names of a component's props, in order, as its generated code declares them.
+pub fn code_prop_names(c: &crate::components::Component, slots: &[crate::components::SlotInfo]) -> Vec<String> {
+    let ids = ComponentIdents::new(c, slots);
+    c.props.iter().filter_map(|p| ids.props.get(&p.name).cloned()).collect()
+}
+
 /// Generates a real, typed React/TSX component with props, variant branches, boolean toggles,
 /// text interpolation, and named slots (`React.ReactNode`).
 pub fn generate_component(
@@ -1022,30 +1093,15 @@ pub fn generate_component(
     );
     let slots = slots_in(main_nodes);
 
-    // Map prop names to unique JS identifiers.
-    let mut prop_names: HashMap<String, String> = HashMap::new();
-    let mut used_idents: HashSet<String> = HashSet::new();
-    let mut alloc_ident = |raw: &str| -> String {
-        let base = prop_ident(raw);
-        if used_idents.insert(base.clone()) {
-            return base;
-        }
-        let mut n = 2;
-        loop {
-            let cand = format!("{base}{n}");
-            if used_idents.insert(cand.clone()) {
-                return cand;
-            }
-            n += 1;
-        }
-    };
+    // One allocation for the definition and every usage, so names never clash (D-218).
+    let mut ids = ComponentIdents::new(c, &slots);
+    let prop_names = ids.props.clone();
 
     let mut iface_lines: Vec<String> = Vec::new();
     let mut param_lines: Vec<String> = Vec::new();
 
     for p in &c.props {
-        let ident = alloc_ident(&p.name);
-        prop_names.insert(p.name.clone(), ident.clone());
+        let Some(ident) = prop_names.get(&p.name).cloned() else { continue };
         match p.kind {
             PropKind::Variant => {
                 let union = p
@@ -1083,16 +1139,14 @@ pub fn generate_component(
     }
 
     let mut slot_idents: HashMap<String, String> = HashMap::new();
+    let mut declared: HashSet<String> = HashSet::new();
     for s in &slots {
-        let raw_slot = if s.name.eq_ignore_ascii_case("children") || s.name.eq_ignore_ascii_case("content") {
-            "children"
-        } else {
-            s.name.as_str()
-        };
-        let ident = alloc_ident(raw_slot);
+        let Some(ident) = ids.slot(&s.name).map(str::to_owned) else { continue };
         slot_idents.insert(s.id.clone(), ident.clone());
-        iface_lines.push(format!("  {ident}?: React.ReactNode;"));
-        param_lines.push(format!("  {ident},"));
+        if declared.insert(ident.clone()) {
+            iface_lines.push(format!("  {ident}?: React.ReactNode;"));
+            param_lines.push(format!("  {ident},"));
+        }
     }
 
     iface_lines.push("  className?: string;".into());
@@ -1121,11 +1175,7 @@ pub fn generate_component(
             .map(|(_, val)| pascal(val))
             .collect::<Vec<_>>()
             .join("");
-        let var_name = if label.is_empty() {
-            format!("isVariant{}", vi + 1)
-        } else {
-            format!("is{label}")
-        };
+        let var_name = ids.unique(&if label.is_empty() { format!("isVariant{}", vi + 1) } else { format!("is{label}") });
         var_helpers.push((var_name, cond, v));
     }
 
@@ -1413,10 +1463,12 @@ pub fn generate_component(
 
 /// Generates clean JSX usage for a component instance (`<PlantCard variant="tile" title="Mint" />`),
 /// including its prop values, custom slot content, and any inline overrides.
+/// `swap_name` gives a swapped-in component's name from its id (swap values are component ids).
 pub fn generate_instance_usage(
     c: &crate::components::Component,
     inst_nodes: &[crate::model::NodeData],
     format: Format,
+    swap_name: &dyn Fn(&str) -> Option<String>,
 ) -> String {
     use crate::components::{PropKind, instance_values, l, link, overrides};
     let Some(root) = inst_nodes.first() else {
@@ -1434,9 +1486,12 @@ pub fn generate_instance_usage(
             .unwrap_or(&c.name),
     );
     let values = instance_values(root);
+    // The same names the definition uses: slots named in the instance are the main's slots.
+    let slots = crate::components::slots_in(inst_nodes);
+    let ids = ComponentIdents::new(c, &slots);
     let mut props_out: Vec<String> = Vec::new();
     for p in &c.props {
-        let ident = prop_ident(&p.name);
+        let Some(ident) = ids.props.get(&p.name).cloned() else { continue };
         let val = values
             .iter()
             .find(|(k, _)| k == &p.name)
@@ -1454,7 +1509,8 @@ pub fn generate_instance_usage(
             }
             PropKind::Swap => {
                 if !val.is_empty() {
-                    props_out.push(format!("{ident}={{<{0} />}}", component_ident(val)));
+                    let name = swap_name(val).unwrap_or_else(|| val.to_owned());
+                    props_out.push(format!("{ident}={{<{0} />}}", component_ident(&name)));
                 }
             }
         }
@@ -1501,10 +1557,10 @@ pub fn generate_instance_usage(
         for el in &parsed {
             jsx_of(el, 1, format == Format::Tailwind, false, &mut buf);
         }
-        if slot_name.eq_ignore_ascii_case("children") || slot_name.eq_ignore_ascii_case("content") {
+        let ident = ids.slot(slot_name).unwrap_or("children").to_owned();
+        if ident == "children" {
             children_jsx.push_str(&buf);
         } else {
-            let ident = prop_ident(slot_name);
             let compact_slot = buf.trim();
             named_slot_props.push(format!("{ident}={{{compact_slot}}}"));
         }
@@ -1758,7 +1814,7 @@ mod tests {
             ("prop:Show location".into(), "false".into()),
         ];
         let inst_nodes = vec![inst_root];
-        let usage = generate_instance_usage(&comp, &inst_nodes, Format::Tailwind);
+        let usage = generate_instance_usage(&comp, &inst_nodes, Format::Tailwind, &|_| None);
         assert!(usage.contains("import { PlantCard } from \"./src/components/PlantCard\""), "{usage}");
         assert!(usage.contains("<PlantCard"), "{usage}");
         assert!(usage.contains("variant=\"tile\""), "{usage}");
@@ -1767,5 +1823,81 @@ mod tests {
 
         let diff = unified_diff("const a = 1;\nconst b = 2;\n", "const a = 1;\nconst isTile = true;\nconst b = 2;\n", "PlantCard.tsx");
         assert!(diff.contains("+const isTile = true;"), "{diff}");
+    }
+
+    /// Figma-style property names ("Style", "Class name", "default"), two variant props sharing a
+    /// value, and a swap: the code still declares every name once, never shadows `style` or
+    /// `className`, and the instance usage uses the definition's names and the swapped-in name.
+    #[test]
+    fn component_identifiers_never_clash() {
+        use crate::components::{Component, Delta, PropDef, PropKind, Variant};
+        use crate::model::{Kind, NodeData};
+
+        let mut root = NodeData::new("m1", Kind::El, "div");
+        root.style = vec![("display".into(), "flex".into())];
+        let mut slot = NodeData::new("m_kids", Kind::El, "div");
+        slot.parent = Some("m1".into());
+        slot.order = "a".into();
+        slot.link = vec![("slot".into(), "content".into())];
+        let mut icon = NodeData::new("m_icon", Kind::El, "span");
+        icon.parent = Some("m1".into());
+        icon.order = "b".into();
+        let prop = |name: &str, kind, default: &str, options: &[&str], targets: &[&str]| PropDef {
+            name: name.into(),
+            kind,
+            default: default.into(),
+            options: options.iter().map(|s| (*s).to_owned()).collect(),
+            targets: targets.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        let when = |k: &str, v: &str| Variant {
+            when: vec![(k.into(), v.into())],
+            deltas: vec![Delta { node: "m1".into(), styles: vec![("gap".into(), "4px".into())], text: None, hidden: None }],
+        };
+        let comp = Component {
+            id: "c1".into(),
+            name: "Button".into(),
+            page: "p1".into(),
+            main: "m1".into(),
+            description: None,
+            props: vec![
+                prop("Style", PropKind::Variant, "filled", &["filled", "outline"], &[]),
+                prop("Size", PropKind::Variant, "sm", &["sm", "lg"], &[]),
+                prop("Density", PropKind::Variant, "sm", &["sm", "lg"], &[]),
+                prop("Class name", PropKind::Text, "x", &[], &[]),
+                prop("default", PropKind::Boolean, "true", &[], &[]),
+                prop("Is Sm", PropKind::Boolean, "true", &[], &[]),
+                prop("Icon", PropKind::Swap, "", &[], &["m_icon"]),
+            ],
+            variants: vec![when("Size", "sm"), when("Density", "sm")],
+            states: vec![],
+            behaviour: None,
+            code: None,
+            library: None,
+            updated: 0,
+            by: None,
+        };
+        let code = generate_component(&comp, &[root, slot, icon], Format::Jsx);
+        assert!(code.contains("  styleValue?: \"filled\" | \"outline\";"), "{code}");
+        assert!(code.contains("  style?: React.CSSProperties;"), "{code}");
+        assert!(code.contains("  classNameValue?: string;"), "{code}");
+        assert!(code.contains("  defaultValue = true,"), "{code}");
+        assert!(code.contains("  children?: React.ReactNode;"), "content slot is JSX children: {code}");
+        // Every declared name appears once in the props interface.
+        let iface: Vec<&str> = code.lines().take_while(|l| !l.starts_with("export function")).filter_map(|l| l.trim().split(['?', ':']).next()).filter(|n| !n.is_empty() && !n.contains(' ')).collect();
+        let mut seen = std::collections::HashSet::new();
+        assert!(iface.iter().all(|n| seen.insert(*n)), "duplicate prop names: {iface:?}\n{code}");
+        // Two predicates for "sm" on different props, and a boolean prop already named isSm.
+        let preds: Vec<&str> = code.lines().filter_map(|l| l.trim().strip_prefix("const ")).map(|l| l.split(' ').next().unwrap_or("")).collect();
+        assert_eq!(preds.len(), 2, "{code}");
+        assert!(preds.iter().all(|p| *p != "isSm"), "isSm is the boolean prop: {preds:?}");
+        assert_ne!(preds[0], preds[1]);
+
+        let mut inst = NodeData::new("i1", Kind::El, "div");
+        inst.link = vec![("instance".into(), "c1".into()), ("prop:Style".into(), "outline".into()), ("prop:Icon".into(), "c_star".into())];
+        let names = |id: &str| (id == "c_star").then(|| "Star icon".to_owned());
+        let usage = generate_instance_usage(&comp, &[inst], Format::Jsx, &names);
+        assert!(usage.contains("styleValue=\"outline\""), "{usage}");
+        assert!(usage.contains("icon={<StarIcon />}"), "{usage}");
+        assert!(!usage.contains(" style=\"outline\""), "{usage}");
     }
 }

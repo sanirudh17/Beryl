@@ -260,6 +260,10 @@ function SpacingHandles() {
       gaps.push({ x: r.x + pl, y: a.y + a.h, w: r.w - pl - pr, h: b.y - (a.y + a.h) })
   }
 
+  // The band being dragged stays shown; the rest appear only while their handle is hovered.
+  const d = drag.current
+  const active = draft && d ? (d.kind === 'gap' ? 'gap' : d.all ? 'all' : d.side) : null
+
   return (
     <div className="pointer-events-none absolute inset-0" data-spacing-handles>
       {sides.map((side) => {
@@ -270,7 +274,7 @@ function SpacingHandles() {
         const cx = vertical ? b.x + b.w / 2 : b.x + b.w / 2
         const cy = vertical ? b.y + b.h / 2 : b.y + b.h / 2
         return (
-          <div key={side}>
+          <div key={side} className="spacing-zone" data-active={active === side || active === 'all'}>
             {(pad[i] ?? 0) > 0 && (
               <div className="spacing-band absolute" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
             )}
@@ -281,10 +285,10 @@ function SpacingHandles() {
               tabIndex={-1}
               className="spacing-handle pointer-events-auto absolute"
               style={{
-                left: cx - (vertical ? 3 : 10),
-                top: cy - (vertical ? 10 : 3),
-                width: vertical ? 6 : 20,
-                height: vertical ? 20 : 6,
+                left: cx - (vertical ? 2 : 8),
+                top: cy - (vertical ? 8 : 2),
+                width: vertical ? 4 : 16,
+                height: vertical ? 16 : 4,
                 cursor: vertical ? 'ew-resize' : 'ns-resize',
               }}
               onPointerDown={(e) =>
@@ -300,7 +304,7 @@ function SpacingHandles() {
         const b = toScreen(g)
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: gaps are positional
-          <div key={i}>
+          <div key={i} className="spacing-zone" data-active={active === 'gap'}>
             <div className="spacing-band absolute" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
             <div
               role="slider"
@@ -309,10 +313,10 @@ function SpacingHandles() {
               tabIndex={-1}
               className="spacing-handle pointer-events-auto absolute"
               style={{
-                left: b.x + b.w / 2 - (row ? 3 : 10),
-                top: b.y + b.h / 2 - (row ? 10 : 3),
-                width: row ? 6 : 20,
-                height: row ? 20 : 6,
+                left: b.x + b.w / 2 - (row ? 2 : 8),
+                top: b.y + b.h / 2 - (row ? 8 : 2),
+                width: row ? 4 : 16,
+                height: row ? 16 : 4,
                 cursor: row ? 'ew-resize' : 'ns-resize',
               }}
               onPointerDown={(e) => down({ kind: 'gap', x: e.clientX, y: e.clientY, start: gap, row })(e)}

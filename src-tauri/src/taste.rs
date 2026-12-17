@@ -157,29 +157,48 @@ pub fn extract_image(app: &AppHandle, project: &str, path: &str, name: Option<St
     store(app, project, draft, origin)
 }
 
+/// The most screenshots one `extract_taste` call measures.
+const MAX_SHOTS: usize = 12;
+/// Each screenshot's cell in the contact sheet, the size one picture is measured at.
+const CELL: u32 = 220;
+
+/// Lays pictures out as one contact sheet (a grid of `CELL`-sized cells, unused space
+/// transparent), so `taste::palette` samples every picture evenly in both directions: a single
+/// row of pixels would make its sampling step the whole sheet's length / 220, leaving a couple of
+/// hundred samples for all the pictures together.
+fn contact_sheet(images: &[image::RgbaImage]) -> image::RgbaImage {
+    let n = images.len().max(1) as u32;
+    let cols = (f64::from(n).sqrt().ceil() as u32).max(1);
+    let rows = n.div_ceil(cols);
+    let mut sheet = image::RgbaImage::new(cols * CELL, rows * CELL);
+    for (i, img) in images.iter().enumerate() {
+        let (cx, cy) = ((i as u32 % cols) * CELL, (i as u32 / cols) * CELL);
+        image::imageops::overlay(&mut sheet, img, i64::from(cx), i64::from(cy));
+    }
+    sheet
+}
+
 /// Extracts one unified taste palette across multiple reference screenshots of an existing app.
 pub fn extract_images(app: &AppHandle, project: &str, paths: &[String], name: Option<String>, origin: &str) -> Result<Taste, String> {
     if paths.is_empty() {
         return Err("pass at least one image path".into());
     }
+    if paths.len() > MAX_SHOTS {
+        return Err(format!("pass at most {MAX_SHOTS} screenshots ({} given): pick the ones that show every surface", paths.len()));
+    }
     if paths.len() == 1 {
         return extract_image(app, project, &paths[0], name, origin);
     }
-    let mut pixels: Vec<u8> = Vec::new();
-    let mut total_px: u32 = 0;
-    for path in paths.iter().take(12) {
+    let mut shots = Vec::with_capacity(paths.len());
+    for path in paths {
         let bytes = std::fs::read(path).map_err(|e| format!("could not read {}: {e}", file_label(path)))?;
         let img = image::load_from_memory(&bytes)
             .map_err(|e| format!("{} could not be read ({e}); use PNG, JPEG or WebP", file_label(path)))?;
-        let small = if img.width().max(img.height()) > 140 {
-            img.thumbnail(140, 140).to_rgba8()
-        } else {
-            img.to_rgba8()
-        };
-        total_px += small.width() * small.height();
-        pixels.extend_from_slice(small.as_raw());
+        // Only ever smaller: upscaling would blend new colours in at the edges.
+        shots.push(if img.width().max(img.height()) > CELL { img.thumbnail(CELL, CELL).to_rgba8() } else { img.to_rgba8() });
     }
-    let p = taste::palette(&pixels, total_px.max(1), 1);
+    let sheet = contact_sheet(&shots);
+    let p = taste::palette(sheet.as_raw(), sheet.width(), sheet.height());
     if p.colours.is_empty() {
         return Err("the screenshots have no opaque pixels to measure".into());
     }
@@ -444,6 +463,21 @@ pub fn write_design_md(app: &AppHandle, project: &str, path: Option<&str>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Several screenshots are measured as a grid, so every one of them is sampled densely and a
+    /// colour only one screenshot shows still makes the palette (a single 1-pixel row sampled
+    /// only ~220 pixels across all of them).
+    #[test]
+    fn screenshots_are_sampled_evenly_on_a_contact_sheet() {
+        let solid = |c: [u8; 3], w: u32, h: u32| image::RgbaImage::from_pixel(w, h, image::Rgba([c[0], c[1], c[2], 255]));
+        let shots = vec![solid([250, 250, 250], 220, 140), solid([250, 250, 250], 220, 140), solid([20, 90, 220], 220, 140)];
+        let sheet = contact_sheet(&shots);
+        assert_eq!((sheet.width(), sheet.height()), (440, 440), "2×2 grid of 220 px cells");
+        let p = taste::palette(sheet.as_raw(), sheet.width(), sheet.height());
+        let hexes: Vec<String> = p.colours.iter().map(|c| c.hex.to_lowercase()).collect();
+        assert!(hexes.iter().any(|h| h == "#145adc"), "the third screenshot's blue is measured: {hexes:?}");
+        assert!(hexes.iter().any(|h| h == "#fafafa"), "{hexes:?}");
+    }
 
     #[test]
     fn names_and_addresses() {

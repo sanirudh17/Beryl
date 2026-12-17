@@ -68,7 +68,7 @@ export function ComponentSection({ node }: { node: NodeData }) {
   if (cur) return <PartOfInstance project={project} node={node} root={cur} />
   let host = node.parent ? nodes.get(node.parent) : undefined
   while (host && !link(host, 'component')) host = host.parent ? nodes.get(host.parent) : undefined
-  if (host) return <PartOfMain project={project} node={node} main={host} />
+  if (host) return <PartOfMain key={node.id} project={project} node={node} main={host} />
   return (
     <Section title="Component">
       <Button size="sm" icon={I.component} className="w-full" onClick={() => void createComponentFromSelection()}>
@@ -90,7 +90,7 @@ function PartOfMain({ project, node, main }: { project: string; node: NodeData; 
   return (
     <Section title="Component layer">
       <p className="text-[12px] leading-[18px] text-ink-3">
-        Inside main <span className="font-medium text-[#7c3aed] dark:text-[#a78bfa]">{layerName(main)}</span>.
+        Inside main <span className="font-medium text-component">{layerName(main)}</span>.
         {slotName
           ? ` Marked as slot “${slotName}”: instances keep their own content here.`
           : ' Mark as a slot so instances can swap in custom content without detaching.'}
@@ -120,7 +120,7 @@ function PartOfMain({ project, node, main }: { project: string; node: NodeData; 
                 value={draft}
                 placeholder="children, actions, media…"
                 onChange={(e) => setDraft(e.target.value)}
-                className="h-7 min-w-0 flex-1 rounded-control bg-surface-2 px-2 font-mono text-[11.5px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none focus:shadow-[inset_0_0_0_1px_#7c3aed]"
+                className="h-7 min-w-0 flex-1 rounded-control bg-surface-2 px-2 font-mono text-[11.5px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none focus:shadow-[inset_0_0_0_1px_var(--component)]"
               />
               <Button
                 size="sm"
@@ -148,7 +148,7 @@ function PartOfInstance({ project, node, root }: { project: string; node: NodeDa
   return (
     <Section title={slotName ? `Slot · ${slotName}` : 'Instance layer'}>
       <p className="text-[12px] leading-[18px] text-ink-3">
-        Part of <span className="font-medium text-[#7c3aed] dark:text-[#a78bfa]">{layerName(root)}</span>.{' '}
+        Part of <span className="font-medium text-component">{layerName(root)}</span>.{' '}
         {slotName
           ? 'Drop or edit any content inside this slot — it stays preserved when the main updates.'
           : ov.length
@@ -349,7 +349,7 @@ function MainSection({ project, c, node }: { project: string; c: Component; node
                   onClick={() => useSel.getState().set([l.id])}
                   className="flex h-7 w-full items-center gap-2 rounded-control px-1.5 text-left hover:bg-[var(--hover)]"
                 >
-                  <span className="font-mono text-[11px] text-[#7c3aed] dark:text-[#a78bfa]">◇ {link(l, 'slot')}</span>
+                  <span className="font-mono text-[11px] text-component">{link(l, 'slot')}</span>
                   <span className="min-w-0 flex-1 truncate text-[11.5px] text-ink-3">{layerName(l)}</span>
                 </button>
               ))
@@ -376,7 +376,7 @@ function MainSection({ project, c, node }: { project: string; c: Component; node
           </Button>
         )}
       </div>
-      <CodeSyncSection project={project} c={c} onPut={put} />
+      <CodeSyncSection key={c.id} project={project} c={c} onPut={put} />
     </>
   )
 }
@@ -395,28 +395,52 @@ function CodeSyncSection({
   const [showCode, setShowCode] = useState(false)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  // Writing over code Beryl did not generate waits for a second, explicit click.
+  const [confirmReplace, setConfirmReplace] = useState(false)
 
   const refresh = async (fmt = format) => {
-    if (!inTauri) return
+    if (!inTauri) return null
     setBusy(true)
     try {
-      const res = await componentsApi.syncCode(project, c.id, fmt, c.code?.path ?? null, false)
+      const res = await componentsApi.syncCode(project, c.id, fmt, c.code?.path ?? null, false, false)
       setSync(res)
+      return res
     } catch (e) {
       toast(errorText(e))
+      return null
     } finally {
       setBusy(false)
     }
   }
 
-  const writeBack = async () => {
+  // The preview follows the main: edits to it, or another file, show in the code and the diff.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh reads the latest props
+  useEffect(() => {
+    setConfirmReplace(false)
+    if (showCode) void refresh()
+  }, [c.updated, c.code?.path])
+
+  const writeBack = async (overwrite: boolean) => {
     if (!inTauri) return
+    // The first click shows what will change; writing over hand-written code asks again.
+    const preview = showCode && sync ? sync : await refresh()
+    setShowCode(true)
+    if (!preview) return
+    if (preview.inSync) {
+      useDoc.getState().say(`${preview.path} already matches ${c.name}`, 'info')
+      return
+    }
+    if (preview.handWritten && !overwrite) {
+      setConfirmReplace(true)
+      return
+    }
     setBusy(true)
     try {
       const res = await changeDesign(project, () =>
-        componentsApi.syncCode(project, c.id, format, c.code?.path ?? null, true),
+        componentsApi.syncCode(project, c.id, format, c.code?.path ?? null, true, overwrite),
       )
       setSync(res)
+      setConfirmReplace(false)
       useDoc.getState().say(`Synced ${res.export} to ${res.path}`, 'info')
     } catch (e) {
       toast(errorText(e))
@@ -464,9 +488,31 @@ function CodeSyncSection({
             >
               {showCode ? 'Hide code' : 'Preview code'}
             </Button>
-            <Button size="sm" variant="accent" disabled={busy} onClick={() => void writeBack()}>
+            <Button size="sm" variant="accent" disabled={busy} onClick={() => void writeBack(false)}>
               Sync to code
             </Button>
+          </div>
+        )}
+        {confirmReplace && sync && (
+          <div className="space-y-1.5 rounded-[8px] bg-surface-2 p-2 shadow-[inset_0_0_0_1px_var(--hairline)]">
+            <p className="text-[11.5px] leading-[17px] text-ink-2">
+              {sync.path} holds code Beryl did not write. Syncing replaces it with {c.name}'s generated code (undo it in
+              the Code tab).
+            </p>
+            <div className="flex gap-1.5">
+              <Button size="sm" variant="ghost" className="flex-1" onClick={() => setConfirmReplace(false)}>
+                Keep file
+              </Button>
+              <Button
+                size="sm"
+                variant="accent"
+                className="flex-1"
+                disabled={busy}
+                onClick={() => void writeBack(true)}
+              >
+                Replace file
+              </Button>
+            </div>
           </div>
         )}
         {showCode && sync && (
@@ -759,7 +805,7 @@ function InstanceSection({
                   onClick={() => useSel.getState().set([s.id])}
                   className="flex h-7 w-full items-center gap-2 rounded-control bg-surface-2 px-2 text-left text-[11.5px] hover:bg-[var(--hover)]"
                 >
-                  <span className="font-mono text-[#7c3aed] dark:text-[#a78bfa]">◇ {link(s, 'slot')}</span>
+                  <span className="font-mono text-component">{link(s, 'slot')}</span>
                   <span className="min-w-0 flex-1 truncate text-ink-3">Click to edit slot content</span>
                 </button>
               ))}
@@ -768,7 +814,7 @@ function InstanceSection({
         <div
           className={cx(
             'flex items-center gap-2 rounded-control px-2 py-1.5 text-[12px]',
-            ovCount ? 'bg-[#7c3aed]/10 text-ink' : 'text-ink-3',
+            ovCount ? 'bg-component/10 text-ink' : 'text-ink-3',
           )}
           data-overrides={ovCount}
         >
@@ -780,7 +826,7 @@ function InstanceSection({
           {ovCount > 0 && (
             <button
               type="button"
-              className="shrink-0 font-medium text-[#7c3aed] hover:underline dark:text-[#a78bfa]"
+              className="shrink-0 font-medium text-component hover:underline"
               onClick={() => void run(project, () => componentsApi.reset(project, page, node.id))}
             >
               Reset

@@ -467,8 +467,9 @@ export const componentsApi = {
     format: 'tailwind' | 'jsx' | 'html',
     path: string | null,
     write: boolean,
+    overwrite = false,
   ): Promise<ComponentCodeSync> {
-    if (inTauri) return commands.componentCodeSync(project, id, format, path, write)
+    if (inTauri) return commands.componentCodeSync(project, id, format, path, write, overwrite)
     throw new Error('Code sync needs the desktop app.')
   },
   async importFromRepo(project: string, page: string, name: string, frame: string | null = null): Promise<Component> {

@@ -893,7 +893,10 @@ impl Project {
                 let page = self.page(page_id)?;
                 let inst: Vec<NodeData> = page.subtree(id).iter().filter_map(|nid| page.node(nid)).collect();
                 if !inst.is_empty() {
-                    return Ok(crate::codegen::generate_instance_usage(&c, &inst, format));
+                    let names: std::collections::HashMap<String, String> =
+                        self.components().into_iter().map(|x| (x.id, x.name)).collect();
+                    let swap_name = |id: &str| names.get(id).cloned();
+                    return Ok(crate::codegen::generate_instance_usage(&c, &inst, format, &swap_name));
                 }
             }
         }
@@ -1814,6 +1817,11 @@ impl Project {
             Some(raw) if !raw.trim().is_empty() => Some(comp::check_slot_name(raw).map_err(ProjectError::Invalid)?),
             _ => None,
         };
+        if let Some(name) = &clean
+            && let Some(other) = self.component_slots(&cid)?.into_iter().find(|x| x.id != layer_id && x.name.eq_ignore_ascii_case(name))
+        {
+            return Err(ProjectError::Invalid(format!("{} already has a slot named “{name}” ({}); give this one another name", c.name, other.id)));
+        }
         let ((), ch) = self.page(page_id)?.write(origin, |txn, nodes| {
             if let Some(m) = crate::model::node_map(txn, nodes, layer_id) {
                 crate::model::set_link(txn, &m, cl::SLOT, clean.as_deref());
@@ -1857,6 +1865,18 @@ impl Project {
         });
         let main_page = c.page.clone();
         self.after_write(&main_page, &ch_main, origin)?;
+        // A text property's default wins over its layer's text on every instance, so pushed text
+        // on a property's layer becomes that property's default too.
+        let mut with_defaults = c.clone();
+        for d in &deltas {
+            let Some(t) = &d.text else { continue };
+            for p in with_defaults.props.iter_mut().filter(|p| p.kind == comp::PropKind::Text && p.targets.contains(&d.node)) {
+                p.default = t.clone();
+            }
+        }
+        if with_defaults.props != c.props {
+            self.put_component(with_defaults, origin)?;
+        }
 
         // Clear the pushed overrides on the source instance.
         let ids: Vec<String> = inst.iter().map(|n| n.id.clone()).collect();
