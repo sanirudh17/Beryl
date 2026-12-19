@@ -7,14 +7,26 @@
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
-import { type ReactNode, useState } from 'react'
-import { agentName, type FeedItem, markSeen, type Task, unseenCount, usePresence } from '../agents/presence'
-import { ROLES, type RoleId } from '../agents/session'
+import { type ReactNode, useEffect, useState } from 'react'
+import { useAgents as useBridge } from '../agents/bridge'
+import {
+  type AgentPresence,
+  agentName,
+  type FeedItem,
+  markSeen,
+  STALE_MS,
+  type Task,
+  turnOf,
+  unseenCount,
+  usePresence,
+} from '../agents/presence'
+import { ROLES, type RoleId, useAgentSession } from '../agents/session'
 import { queueTasks, removeTask, retryTask, useRunner } from '../agents/taskRunner'
 import { zoomToIds, zoomToRect } from '../canvas/commands'
 import { useSel } from '../canvas/selection'
 import { canEditRole, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
+import { useSettings } from '../state/settings'
 import { I, type IconType } from '../ui/icons'
 import { Button, cx, Empty, IconButton, IconTile, Segmented, Tip } from '../ui/kit'
 import { useAgents } from './agents'
@@ -36,6 +48,7 @@ function Panel({
   icon: Icon,
   badge,
   badgeWord = 'active',
+  live,
   onOpenChange,
   children,
   width = 'w-80',
@@ -43,6 +56,8 @@ function Panel({
   label: string
   icon: IconType
   badge?: number
+  /** Agents at work now: their colours light the button, turning, and the label counts them. */
+  live?: string[]
   /** What the badge counts, for screen readers: "3 active", "2 new". */
   badgeWord?: string
   onOpenChange?: (open: boolean) => void
@@ -55,11 +70,21 @@ function Panel({
         <Popover.Trigger asChild>
           <button
             type="button"
-            aria-label={badge ? `${label}, ${badge} ${badgeWord}` : label}
+            aria-label={[label, live?.length ? `${live.length} working` : null, badge ? `${badge} ${badgeWord}` : null]
+              .filter(Boolean)
+              .join(', ')}
             className="relative inline-flex size-8 items-center justify-center rounded-control text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-accent-subtle data-[state=open]:text-accent"
           >
             <Icon size={16} />
-            {!!badge && (
+            {!!live?.length && (
+              <span
+                aria-hidden
+                className="agent-live absolute"
+                style={{ '--agent': live[0] } as React.CSSProperties}
+                data-many={live.length > 1 || undefined}
+              />
+            )}
+            {!!badge && !live?.length && (
               <span className="absolute top-1 right-1 size-1.5 rounded-full bg-accent shadow-[0_0_0_2px_var(--island)]" />
             )}
           </button>
@@ -398,8 +423,83 @@ export function TaskBoardPanel() {
   )
 }
 
+/** How long after its last call an agent still counts as working (external agents never say they are done). */
+const WORKING_MS = 12_000
+
+/** The agents at work on a project now, newest first; a finished turn shows Done for a moment. */
+function useWorking(project: string | undefined): AgentPresence[] {
+  const agents = usePresence((s) => s.agents)
+  const now = Date.now()
+  return Object.values(agents)
+    .filter(
+      (a) => a.project === project && now - a.at < STALE_MS && (a.doneAt || a.building || now - a.at < WORKING_MS),
+    )
+    .sort((a, b) => b.at - a.at)
+}
+
+/**
+ * One agent at work (after Elyx's agents list): its orb, what it is on, what it is doing now. A
+ * click takes the canvas to where it works and, for a chat of this window, opens that chat.
+ */
+function WorkingRow({ a }: { a: AgentPresence }) {
+  const status = useBridge((s) => s.status[a.client])
+  const turn = turnOf(a.client)
+  const title = turn?.thread.title || a.label
+  const done = !!a.doneAt
+  const line = done ? 'Done' : status || a.doing || 'Thinking…'
+  const open = () => {
+    const ids = a.focus.filter((id) => useDoc.getState().nodes.has(id))
+    if (ids.length && a.page === useDoc.getState().pageId) zoomToIds(ids)
+    if (turn) {
+      useAgentSession.setState({ activeId: turn.thread.id })
+      useSettings.getState().update((s) => ({
+        ...s,
+        panels: {
+          ...s.panels,
+          dock: { ...s.panels.dock, open: true, mode: s.panels.dock.mode === 'bubble' ? 'docked' : s.panels.dock.mode },
+        },
+      }))
+    }
+  }
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={open}
+        data-working={a.client}
+        className="flex w-full items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-left hover:bg-[var(--hover)]"
+        style={{ '--agent': a.colour } as React.CSSProperties}
+      >
+        <span className="agent-orb agent-orb-sm" data-phase={done ? 'done' : 'working'}>
+          {done && <I.check size={10} strokeWidth={2.5} />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[12.5px] leading-snug font-medium text-ink">{title}</span>
+          <span className="block truncate text-[11.5px] leading-snug text-ink-3">
+            {turn ? `${a.label} · ` : ''}
+            {line}
+          </span>
+        </span>
+      </button>
+    </li>
+  )
+}
+
+/** The Activity button: lit in the working agents' colours while any are at work. */
 export function ActivityPanel() {
   const project = useDoc((s) => s.project?.id)
+  const working = useWorking(project)
+  // An agent stops counting as working when its calls stop, with no event to say so: look again.
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (working.length === 0) return
+    const t = setInterval(() => tick((n) => n + 1), 3000)
+    return () => clearInterval(t)
+  }, [working.length])
+  return <ActivityPanelBody project={project} working={working} />
+}
+
+function ActivityPanelBody({ project, working }: { project: string | undefined; working: AgentPresence[] }) {
   const pageId = useDoc((s) => s.pageId)
   const feed = usePresence((s) => (project ? s.feed[project] : undefined)) ?? NO_FEED
   // The dot means "something happened since you last looked", and opening the panel is looking.
@@ -416,13 +516,27 @@ export function ActivityPanel() {
       icon={I.activity}
       badge={unseen}
       badgeWord="new"
+      live={working.filter((a) => !a.doneAt).map((a) => a.colour)}
       onOpenChange={() => {
         // On opening, and again on closing: lines that came in while it was open were seen too.
         if (project) markSeen(project)
       }}
     >
-      <PanelHeader title="Activity" />
-      {feed.length === 0 ? (
+      <PanelHeader title="Activity">
+        {working.length > 0 && (
+          <span className="pr-1.5 text-[12px] text-ink-3 tabular-nums">
+            {working.filter((a) => !a.doneAt).length} working
+          </span>
+        )}
+      </PanelHeader>
+      {working.length > 0 && (
+        <ul aria-label="Working" className="shrink-0 border-b border-hairline p-1.5">
+          {working.map((a) => (
+            <WorkingRow key={a.client} a={a} />
+          ))}
+        </ul>
+      )}
+      {feed.length === 0 && working.length > 0 ? null : feed.length === 0 ? (
         <Empty art={<IconTile icon={I.activity} />} title="Nothing has happened yet">
           What your agents change on this project, and the tasks you queue, show up here.
         </Empty>

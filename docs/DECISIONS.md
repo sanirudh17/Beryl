@@ -1197,6 +1197,11 @@ After Elyx's canvas (studied 2026-12-19): the user disliked frames that just jum
   - The text is its `set_status` line, else one derived from the call: "Editing Pricing", "Looking at Hero", "Checking the design", "Reading the layers". "Thinking…" shows when there is neither.
   - A light turns round the orb while it works. It rests after 12 s without a call ("Waiting"; external agents never say they are done).
   - When the agent's turn in this window ends, a check replaces the arrow and the pill says Done for 2.6 s, then both go.
+- **Who is working, in one list (after Elyx's agents panel).** The Activity panel opens on the agents at work on the project: "2 working" in its header, then a row per agent with its orb, its chat's title (or its own name), and what it is doing.
+  - A finished turn's row says Done until it goes.
+  - A click takes the canvas to where the agent works and opens its chat in the dock.
+  - While any agent works, the Activity button carries a small turning light in its colour, and its label counts them ("Activity, 2 working").
+  - No new button: the feed already lived there.
 - **Fixed on the way.** In the solid look, the agents' status line and the "who's editing" pill had no ground: `.glass-pop` paints only under glass. They now sit on `.canvas-chip`.
 - **Checked in the real app** (hidden test copy, MCP as an agent):
   - `apply_ops` sends a smooth patch and runs one crossfade;

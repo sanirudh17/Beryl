@@ -1902,6 +1902,40 @@ li[data-over] > .home-card:not(.folder-card) .home-thumb {
     transform: scale(0.4);
   }
 }
+/* Agents at work, in the Activity panel and on its button. */
+.agent-orb-sm {
+  width: 18px;
+  height: 18px;
+  box-shadow: 0 2px 6px -2px color-mix(in oklab, var(--agent) 60%, transparent);
+}
+.agent-orb-sm::after {
+  inset: -3.5px;
+}
+.agent-live {
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--agent);
+  box-shadow: 0 0 0 2px var(--island);
+}
+.agent-live::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--aura-a), transparent 0deg 220deg, var(--agent) 360deg);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+  animation: aura-turn 1.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-live::after {
+    animation: none;
+    background: color-mix(in oklab, var(--agent) 40%, transparent);
+  }
+}
+
 /* Small labels on the canvas (agents' names and status, who is editing a frame): solid, so they
    read over any design; glass restyles them with .glass-pop. */
 .canvas-chip {

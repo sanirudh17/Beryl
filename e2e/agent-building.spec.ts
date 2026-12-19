@@ -128,6 +128,25 @@ test('two agents keep their own colours on their own frames', async ({ page }) =
   expect(new Set(colours).size).toBe(2)
 })
 
+test('the Activity panel lists the agents at work, with what each is doing (after Elyx)', async ({ page }) => {
+  await open(page)
+  await turn(page, 'claude-a1b2c3', 'running')
+  await act(page, 'claude-a1b2c3', 'apply_ops', 'Hero', { started: true })
+  await act(page, 'codex-d4e5f6', 'get_screenshot', 'Today — Mobile', { write: false })
+  const button = page.getByRole('button', { name: /^Activity, 2 working/ })
+  await expect(button).toBeVisible()
+  await button.click()
+  const list = page.getByRole('list', { name: 'Working' })
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.locator('[data-working="claude-a1b2c3"]')).toContainText('Editing Home — Desktop')
+  await expect(list.locator('[data-working="codex-d4e5f6"]')).toContainText('Looking at Today — Mobile')
+  await expect(page.getByRole('dialog', { name: 'Activity' })).toContainText('2 working')
+  // The turn ends: its row says Done, and the count drops.
+  await turn(page, 'claude-a1b2c3', 'done')
+  await expect(list.locator('[data-working="claude-a1b2c3"]')).toContainText('Done')
+  await expect(page.getByRole('dialog', { name: 'Activity' })).toContainText('1 working')
+})
+
 test('screens: agents building frames in all four appearances', async ({ page }) => {
   test.skip(!process.env.SCREENS, 'screens only')
   for (const [theme, material] of COMBOS) {
@@ -140,6 +159,10 @@ test('screens: agents building frames in all four appearances', async ({ page })
     await act(page, 'codex-d4e5f6', 'write_html', 'Today — Mobile', { started: true })
     await page.waitForTimeout(900)
     await page.screenshot({ path: `docs/screens/${STEP}/building-${theme}-${material}.png` })
+    await page.getByRole('button', { name: /^Activity/ }).click()
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `docs/screens/${STEP}/working-${theme}-${material}.png` })
+    await page.keyboard.press('Escape')
     await turn(page, 'codex-d4e5f6', 'done')
     await page.waitForTimeout(500)
     await page.screenshot({ path: `docs/screens/${STEP}/done-${theme}-${material}.png` })
