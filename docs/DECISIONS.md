@@ -1146,6 +1146,19 @@ A field report from an agent (Gemini in Antigravity) making a release poster thr
 
   The gain is larger than the number of windows. Why has not been isolated: one window also waits on its own page loads between calls. Release builds have not been measured.
 - **Not a bottleneck.** MCP calls themselves already ran concurrently.
+- **Why it was more than 3× (found 2026-12-19).** A capture (DevTools `Page.captureScreenshot` or CapturePreview, shown or hidden window alike) completes only when the GPU process next runs work. When nothing else in Beryl draws, it looks again only every 0.7–1.5 s. Every screenshot waited for that: about 1.5 s each with Home open or the window hidden, and two calls in six on a canvas (the canvas's own drawing woke it the rest of the time). One window queued every caller behind those waits; three windows overlapped them.
+  - Ruled out with timings per phase (now `RUST_LOG=beryl_lib::render=debug`): page load (60–90 ms), fonts (cached), long tasks, IPC, Beryl's main thread (the call is dispatched at once), the memory target, window visibility, `captureBeyondViewport`, and frame-rate flags.
+  - **Fix.** While renders come in, `render.html` keeps a 1-pixel `OffscreenCanvas` WebGL clear running each frame. It stops 3 s after the last render or capture; `capture` and `capture_clip` call `__wake()` first.
+  - **Measured, debug build, one agent, same frame six times:** 1.4–1.6 s → 90–125 ms on Home; on a canvas, a mix of 0.1 s and 1.5 s → 90–150 ms. A window reopened after idling: 0.29 s.
+  - **Six agents in parallel, after the fix:**
+
+    | Work | 1 window | 3 windows |
+    |---|---|---|
+    | Screenshots (median round) | 0.72 s | 0.39 s |
+    | Edit with `look` | 1.0 s | 0.49 s |
+
+    One window is now 3–4× faster than before, and three windows give about 2×, as queueing predicts.
+  - `render.html` also lays the document out before it waits on `fonts.ready`. Read earlier, `fonts.ready` can resolve before any font has begun to load.
 
 ## D-224 — Review and Home, second pass: quieter composer, drawn marks, one tool pill, Home in one row (2026-12-18)
 

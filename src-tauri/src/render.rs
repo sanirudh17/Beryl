@@ -101,9 +101,19 @@ pub struct Loaded {
 }
 
 impl Loaded {
+    /// Keeps the GPU process busy for the next few seconds, so the capture after this is not left
+    /// waiting for it to wake (see `render.html`, D-223).
+    fn wake(&self) {
+        let _ = self.w.eval("window.__wake?.()");
+    }
+
     /// The loaded document as a PNG.
     pub async fn capture(&self) -> Result<Vec<u8>, String> {
-        platform::capture(&self.w).await
+        let t0 = Instant::now();
+        self.wake();
+        let png = platform::capture(&self.w).await;
+        tracing::debug!(capture = t0.elapsed().as_millis() as u64, "render captured");
+        png
     }
 
     /// Captures only the box `x, y, w, h` (CSS pixels) at `scale`, without resizing the surface:
@@ -111,6 +121,8 @@ impl Loaded {
     /// layer in a large frame.
     pub async fn capture_clip(&self, x: f64, y: f64, w: f64, h: f64, scale: f64) -> Result<Vec<u8>, String> {
         use base64::Engine as _;
+        let t0 = Instant::now();
+        self.wake();
         let params = serde_json::json!({
             "format": "png",
             "fromSurface": true,
@@ -120,6 +132,7 @@ impl Loaded {
         let out = platform::devtools(&self.w, "Page.captureScreenshot", &params.to_string()).await?;
         let v: serde_json::Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
         let data = v["data"].as_str().ok_or("no image in the capture")?;
+        tracing::debug!(capture = t0.elapsed().as_millis() as u64, "render clip captured");
         base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())
     }
 
@@ -163,12 +176,16 @@ pub async fn load(app: &AppHandle, html: &str, width: f64, height: f64, scale: f
         return Err("nothing to render: the frame has no size".into());
     }
     let scale = scale.clamp(0.1, 4.0).min(MAX_SIDE / width.max(height));
+    let t0 = Instant::now();
     let (permit, slot, guard) = take_slot().await?;
+    let queued = t0.elapsed();
     close_when_idle(app, slot);
     let w = window(app, slot)?;
     wait_until(&w, "document.readyState === 'complete' && typeof window.__render === 'function'", Duration::from_secs(10))
         .await?;
+    let opened = t0.elapsed();
     platform::prepare(&w, width, height, scale)?;
+    let sized = t0.elapsed();
     let call = format!(
         "window.__render({}, {}, {})",
         serde_json::to_string(html).map_err(|e| e.to_string())?,
@@ -177,6 +194,15 @@ pub async fn load(app: &AppHandle, html: &str, width: f64, height: f64, scale: f
     );
     w.eval(&call).map_err(|e| e.to_string())?;
     wait_until(&w, "window.__ready === true", Duration::from_secs(15)).await?;
+    // RUST_LOG=beryl_lib::render=debug: where a render's time goes (D-223).
+    tracing::debug!(
+        slot,
+        queued = queued.as_millis() as u64,
+        open = (opened - queued).as_millis() as u64,
+        size = (sized - opened).as_millis() as u64,
+        load = (t0.elapsed() - sized).as_millis() as u64,
+        "render loaded"
+    );
     Ok(Loaded { _guard: guard, _permit: permit, w })
 }
 
@@ -294,13 +320,17 @@ pub(crate) mod platform {
     /// Calls a DevTools protocol method on the window's page and returns its JSON result.
     pub async fn devtools(w: &tauri::WebviewWindow, method: &str, params: &str) -> Result<String, String> {
         let (tx, mut rx) = channel::<Result<String, String>>(1);
+        let name = method.to_owned();
         let method = HSTRING::from(method);
         let params = HSTRING::from(params);
+        let t0 = std::time::Instant::now();
         w.with_webview(move |pw| {
             let tx2 = tx.clone();
+            let started = t0.elapsed();
             let r = (|| -> windows062::core::Result<()> {
                 let core = unsafe { pw.controller().CoreWebView2()? };
                 let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |res, out: String| {
+                    tracing::debug!(method = %name, dispatch = started.as_millis() as u64, done = t0.elapsed().as_millis() as u64, "devtools call");
                     let _ = tx2.try_send(res.map(|_| out).map_err(|e| e.to_string()));
                     Ok(())
                 }));

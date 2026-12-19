@@ -16,9 +16,31 @@
   <body>
     <script>
       window.__ready = false
+      // A capture completes when the GPU process next runs work; idle, it looks only every
+      // 0.7-1.5 s, so a screenshot waited that long whenever nothing else in Beryl was drawing.
+      // While renders come in, a 1-pixel WebGL clear each frame keeps it awake: captures take
+      // ~55 ms instead. It stops 3 s after the last render or capture (D-223).
+      let awakeUntil = 0
+      let gl = null
+      window.__wake = () => {
+        const idle = performance.now() >= awakeUntil
+        awakeUntil = performance.now() + 3000
+        if (!idle) return
+        try {
+          gl ??= new OffscreenCanvas(1, 1).getContext('webgl')
+        } catch {}
+        if (!gl) return
+        const tick = () => {
+          gl.clear(gl.COLOR_BUFFER_BIT)
+          gl.flush()
+          if (performance.now() < awakeUntil) requestAnimationFrame(tick)
+        }
+        tick()
+      }
       window.__doc = () => document.querySelector('iframe')?.contentDocument
       window.__render = (html, w, h) => {
         window.__ready = false
+        window.__wake()
         document.body.replaceChildren()
         const f = document.createElement('iframe')
         f.setAttribute('sandbox', 'allow-same-origin')
@@ -27,6 +49,9 @@
         f.onload = async () => {
           try {
             const d = f.contentDocument
+            // Lay out first: fonts start loading only once a style uses them, and fonts.ready
+            // read before that resolves at once, with the fallback face on screen.
+            void d.body?.offsetHeight
             await d.fonts.ready
             await Promise.all([...d.images].map((i) => (i.complete ? 0 : new Promise((r) => (i.onload = i.onerror = r)))))
           } catch {}

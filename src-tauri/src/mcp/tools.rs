@@ -3989,7 +3989,9 @@ async fn look(ctx: &Ctx, project: &str, page: &str, f: &str, mut out: Value) -> 
 }
 
 async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, scale: Option<f64>, export: bool) -> Result<Out, String> {
+    let t0 = std::time::Instant::now();
     let doc = frame::document(&ctx.app, project, page, f)?;
+    tracing::debug!(target: "beryl_lib::render", document = t0.elapsed().as_millis() as u64, bytes = doc.html.len(), "frame document built");
     let long = doc.w.max(doc.h);
     if id == f {
         let scale = scale.unwrap_or(if export { 2.0 } else { (SHOT_EDGE / long).min(2.0) });
