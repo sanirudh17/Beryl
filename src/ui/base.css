@@ -2799,7 +2799,7 @@ input.review-field:focus {
   width: 208px;
   flex-shrink: 0;
   overflow: hidden;
-  border-right: 1px solid var(--hairline);
+  box-shadow: inset -1px 0 0 var(--hairline);
   background: color-mix(in oklab, var(--text) 1.5%, var(--surface));
   transition: width 260ms var(--ease-slide);
 }
@@ -2834,6 +2834,17 @@ input.review-field:focus {
 }
 .home-side[data-collapsed] .home-side-empty {
   visibility: hidden;
+}
+/* On the rail each icon sits in the exact middle of its box (padding relative to the box width;
+   the 1px edge is drawn inside, so the boxes are a whole 32px). */
+.home-side[data-collapsed] .home-side-row {
+  padding-left: calc((100% - 15px) / 2);
+}
+.home-side[data-collapsed] .home-side-new {
+  padding-left: calc((100% - 14px) / 2);
+}
+.home-side[data-collapsed] .home-side-search {
+  padding-left: calc((100% - 13px) / 2);
 }
 .home-side-toggle {
   display: grid;

@@ -1360,3 +1360,10 @@ From the Monocode prototype video and Prototyper Desktop (ideas only, no code):
 - **Frames name their maker:** `create_frame` records the client (`link.by`); the label shows the
   agent's name and colour.
 
+## D-231 A calmer Home
+
+After the user's references (a translucent-folder dashboard, the Voxwell and Quire sidebars):
+dark surfaces go near-black (`--surface` #0f0f12); the Home sidebar takes the Settings nav's
+scale and sliding highlight, leads with New project (Ctrl+N) and search, and folds to a 52px rail
+of its icons (Ctrl+B, remembered). At Home the title bar's command search is hidden; the card
+menu drops "Out of this folder".

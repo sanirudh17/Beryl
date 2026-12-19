@@ -2,6 +2,35 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.3.0 (2026-12-19)
+
+A calmer Home in a deeper dark, and agents you can see, point at and stop where they work.
+
+### Home
+
+- Dark mode is near-black, with a faint cool light over Home.
+- A new sidebar: New project (Ctrl+N) and search at the top, then the views and your folders.
+  Its highlight slides between rows, and Ctrl+B (or its button) folds it to a rail of icons.
+- Folders are frosted glass. The title bar's search steps aside on Home, where the sidebar has
+  its own.
+
+### Agents on the canvas
+
+- An agent's pill sits under the frame it works on: a spinner in its colour, its name, what it
+  is doing, a stop button and a check when it is done. Its pointer glides to each layer it
+  touches. A comment it is working on has a light turning round its pin.
+- "What should change?" under the selection asks an agent right there, with your agents as chips.
+- Alt-click a layer to point at it for the request; Esc twice stops every agent in the window.
+- Frames name the agent that made them.
+
+### For agents
+
+- `pick_skills` matches products by whole words (no more IoT palettes for a clipboard manager).
+- `get_html` shortens inline images to stubs, and writing a stub back keeps the picture.
+- Frame names work wherever a frame id goes; `get_node_info` says which layers it did not find.
+- Styled `<b>` and `<i>` keep their colour; `width`/`height` are taken as `w`/`h`.
+- The Claude Code plugin is its own 9 KB folder.
+
 ## 0.2.3 (2026-12-15)
 
 Agents work with Beryl without putting it in front of you, and connections keep working across
