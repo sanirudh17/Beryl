@@ -143,7 +143,7 @@ pairings, palette and type, backgrounds and materials that fit. Choose the core 
 **[MCP setup for every app](docs/SETUP.md#5-connect-your-own-ai-apps-mcp)** covers the one-click
 setup, [manual settings](docs/SETUP.md#6-manual-mcp-setup), and the
 [command line](docs/SETUP.md#7-the-command-line). Agents new to Beryl can read
-[`llms.txt`](llms.txt) and the [agent skill](skills/beryl/SKILL.md).
+[`llms.txt`](llms.txt) and the [agent skill](plugin/skills/beryl/SKILL.md).
 
 ## Updating
 
@@ -197,7 +197,7 @@ src-tauri/src/       the app: MCP server, agent harness, export, Figma, Connect 
 src-tauri/crates/    core (document engine, ops, components), fig (decoder), sync
 e2e/                 Playwright tests
 evals/               agent task evals and the Figma fidelity corpus
-skills/beryl/        the agent skill
+plugin/              the Claude Code plugin: the agent skill (skills/beryl) and the MCP server
 docs/                setup guide, build spec, plan, decisions and screenshots
 ```
 

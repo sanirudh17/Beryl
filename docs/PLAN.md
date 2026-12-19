@@ -144,7 +144,7 @@ Source: `docs/BUILD.md` §14, copied as a checklist, with Beryl-specific notes. 
 - [x] **Onboarding** (D-182): a three-step welcome. It shows the look, then the detected agents with sign-in state, Sign in and the default choice, then connecting apps.
 - [x] **`beryl` CLI** (D-183): `tree|find|query|lint|export`, offline on project folders and with `--app` against the running app, all with `--json`. Verified on a real project both ways.
 - [x] **For outside agents** (D-183):
-  - The agent skill: `skills/beryl/SKILL.md`.
+  - The agent skill: `plugin/skills/beryl/SKILL.md`.
   - `llms.txt`, also served by the app.
   - The MCP Registry manifest, `server.json`. Its package hash and the registry publish are done with the release in step 15, because they need the built bundle and the owner's GitHub login.
 

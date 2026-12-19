@@ -29,6 +29,6 @@
 
 ## Docs
 
-- [Agent skill](skills/beryl/SKILL.md): how an agent connects and works on the canvas.
+- [Agent skill](plugin/skills/beryl/SKILL.md): how an agent connects and works on the canvas.
 - [Build spec](docs/BUILD.md): the product, its architecture and the MCP tool list.
 - [Decisions](docs/DECISIONS.md): why things are the way they are.

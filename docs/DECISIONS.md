@@ -1325,6 +1325,10 @@ user's own Beryl, turned up these. Fixed:
 - **`get_node_info` told the truth.** A missing id came back as `null` in a successful reply, and a
   `fields` name that is not a field emptied the answer. A missing layer is now an error (with
   nothing found) or listed as `missing`; unknown fields are named with the real ones.
+- **A slim plugin.** The marketplace's plugin was the whole repo (`source: "./"`), so an install
+  copied 65 MB, and adding it from a working copy failed on `node_modules` links. The plugin now
+  lives in `plugin/` (its manifest and `skills/beryl`), and `.claude-plugin/marketplace.json` at
+  the root points there.
 
 Seen and left: `box-shadow: none` was refused by 0.2.3 but is already accepted on this branch. The
 core guides carry their full licence texts (a choice made when they were bundled); `pick_skills`

@@ -1,10 +1,11 @@
 {
   "name": "beryl",
   "owner": { "name": "Beryl" },
+  "metadata": { "description": "Beryl, the design canvas agents work on: its skill and MCP server for Claude Code." },
   "plugins": [
     {
       "name": "beryl",
-      "source": "./",
+      "source": "./plugin",
       "description": "Design on the Beryl canvas: the beryl skill and Beryl's MCP server (the desktop app must be installed)."
     }
   ]

@@ -124,7 +124,7 @@ closed, Beryl opens and the call goes through once it is ready. If Beryl is clos
 in the middle of a session, the agent reconnects on its next call.
 
 Agents new to Beryl can read [`llms.txt`](../llms.txt) and the
-[agent skill](../skills/beryl/SKILL.md). From a connected app, ask the agent to call
+[agent skill](../plugin/skills/beryl/SKILL.md). From a connected app, ask the agent to call
 `canvas_guide` first.
 
 ## 6. Manual MCP setup

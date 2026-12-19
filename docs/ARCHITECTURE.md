@@ -232,7 +232,7 @@ annotations: YMap<AnnotationId, YMap { kind: pen|arrow|box|marker|callout, pageI
   - `--app` makes it an MCP client of the running app with its own saved token (`beryl-cli`, made at start): `get_tree_summary`, `find_nodes`, `query_nodes`, `lint`, `export`.
   - A release build attaches to the parent console so output shows in a terminal.
 - **For outside agents:**
-  - `skills/beryl/SKILL.md`, the published agent skill.
+  - `plugin/skills/beryl/SKILL.md`, the published agent skill (inside the Claude Code plugin).
   - `llms.txt`, also served keyless at `http://127.0.0.1:<port>/llms.txt`.
   - `server.json`, the MCP Registry manifest (an `mcpb` package; its hash and the publish are done at release).
 
