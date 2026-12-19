@@ -140,14 +140,22 @@ impl Builder<'_> {
                 Frag::El(e) if e.tag == "br" => out.push(Run { text: String::new(), br: true, marks: marks.clone() }),
                 Frag::El(e) => {
                     let mut m = marks.clone();
-                    let value = if e.tag == "span" { crate::css::to_style_attr(&e.style) } else { String::new() };
-                    if e.tag != "span" && !e.style.is_empty() {
-                        self.inline_attrs.insert(format!("style on <{}> (use a <span style> run)", e.tag));
+                    let own = crate::css::to_style_attr(&e.style);
+                    if e.tag == "span" {
+                        m.insert("span".into(), own);
+                    } else {
+                        m.insert(e.tag.clone(), String::new());
+                        // `<b style="color: …">`: the mark stays, its style joins the run's span
+                        // style (after any it is inside, so the inner one wins as in the browser).
+                        if !own.is_empty() {
+                            let outer = m.get("span").cloned().unwrap_or_default();
+                            let joined = if outer.trim().is_empty() { own } else { format!("{}; {own}", outer.trim_end().trim_end_matches(';')) };
+                            m.insert("span".into(), joined);
+                        }
                     }
                     for (k, _) in &e.attrs {
                         self.inline_attrs.insert(format!("{k} on <{}>", e.tag));
                     }
-                    m.insert(e.tag.clone(), value);
                     self.runs(&e.children, &m, out);
                 }
             }
@@ -514,6 +522,15 @@ mod tests {
         let (a, _) = html_of(src);
         let (b, _) = html_of(&a);
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn a_styled_inline_tag_keeps_its_style() {
+        let (h, dropped) = html_of(r#"<p>a <b style="color: #ff0000">b</b> <span style="font-size: 20px"><em style="color: #00ff00">c</em></span></p>"#);
+        assert!(dropped.is_empty(), "{dropped:?}");
+        // The bold run is still bold and red; the italic run keeps its size and its own colour.
+        assert!(h.contains("color: #ff0000") && h.contains("<b>") && h.contains(">b<"), "{h}");
+        assert!(h.contains("font-size: 20px; color: #00ff00") && h.contains("<em>"), "{h}");
     }
 
     #[test]

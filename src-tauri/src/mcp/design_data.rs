@@ -100,6 +100,14 @@ fn words(q: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `w` is one of the words of `text`, or the stem of one ("dashboard" in "dashboards"),
+/// never a piece of a longer word ("app" is not in "apparel", "home" not in "homepage").
+fn has_word(text: &str, w: &str) -> bool {
+    let w = w.strip_suffix('s').filter(|s| s.len() >= 3).unwrap_or(w);
+    text.split(|c: char| !c.is_alphanumeric() && c != '#')
+        .any(|t| t == w || t.strip_suffix('s') == Some(w) || t.strip_suffix("es") == Some(w) || (w.len() >= 5 && t.starts_with(w) && t.len() <= w.len() + 3))
+}
+
 /// The best rows of a table for `q`: a word in the first columns (name, keywords) counts most.
 fn best(t: &Table, q: &[String], limit: usize) -> Vec<usize> {
     let lead: Vec<String> = t.rows.iter().map(|r| r.iter().take(4).cloned().collect::<Vec<_>>().join(" ").to_lowercase()).collect();
@@ -108,12 +116,33 @@ fn best(t: &Table, q: &[String], limit: usize) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter_map(|(i, h)| {
-            let s: usize = q.iter().map(|w| if lead[i].contains(w.as_str()) { 3 } else if h.contains(w.as_str()) { 1 } else { 0 }).sum();
+            let s: usize = q.iter().map(|w| if has_word(&lead[i], w) { 3 } else if has_word(h, w) { 1 } else { 0 }).sum();
             (s > 0).then_some((s, i))
         })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     scored.into_iter().take(limit).map(|(_, i)| i).collect()
+}
+
+/// The product type a brief names: scored on the type's own name and keywords only (its style
+/// columns say how to design it, not what it is), and none unless two words of the brief agree. A stray word ("dark", "window") no longer hands a brief another product's palette.
+fn best_product(t: &Table, q: &[String]) -> Option<usize> {
+    let (name, keys) = (t.header.iter().position(|h| h.eq_ignore_ascii_case("Product Type"))?, t.header.iter().position(|h| h.eq_ignore_ascii_case("Keywords"))?);
+    // "window" and "windows" are one word of the brief, not two that agree.
+    let mut stems: Vec<String> = q.iter().map(|w| w.strip_suffix('s').filter(|s| s.len() >= 3).unwrap_or(w).to_owned()).collect();
+    stems.sort();
+    stems.dedup();
+    let q = &stems;
+    let mut top: Option<(usize, usize)> = None;
+    for (i, r) in t.rows.iter().enumerate() {
+        let (n, k) = (r.get(name).map_or(String::new(), |v| v.to_lowercase()), r.get(keys).map_or(String::new(), |v| v.to_lowercase()));
+        let hits: Vec<usize> = q.iter().map(|w| if has_word(&n, w) { 4 } else if has_word(&k, w) { 2 } else { 0 }).filter(|s| *s > 0).collect();
+        let s: usize = hits.iter().sum();
+        if hits.len() >= 2 && top.is_none_or(|(b, _)| s > b) {
+            top = Some((s, i));
+        }
+    }
+    top.map(|(_, i)| i)
 }
 
 /// One row as markdown: its name as a heading, then every non-empty column.
@@ -185,8 +214,8 @@ fn design_system(query: &str, q: &[String]) -> String {
 Verify each part against the brief; replace any that does not fit.
 
 ");
-    let Some(p) = best(product, q, 1).first().copied() else {
-        out.push_str("No product type matches. Retry with the product and industry in a few words.
+    let Some(p) = best_product(product, q) else {
+        out.push_str("No product type in the database fits this brief closely, so no palette or style is suggested from it. Choose the direction from the brief (canvas_guide(\"direction\")), or search one domain: search_design_data(\"style\" or \"color\", \"<mood words>\").
 ");
         return out;
     };
@@ -275,5 +304,17 @@ mod tests {
         assert!(!p.contains("Financial Dashboard"), "{p}");
         assert!(p.contains("Storytelling"), "the portfolio's own landing pattern: {p}");
         assert!(search("nope", "x y", 1).is_err());
+        // Products that do match still come through.
+        assert!(search("design-system", "pomodoro focus timer", 1).unwrap().contains("### Timer & Pomodoro"));
+        assert!(search("design-system", "developer tool ide", 1).unwrap().contains("### Developer Tool / IDE"));
+    }
+
+    #[test]
+    fn words_match_whole_not_inside_others() {
+        assert!(has_word("smart home iot", "home") && !has_word("homepage builder", "home"));
+        assert!(!has_word("apparel fashion", "app") && has_word("dashboards admin", "dashboard"));
+        // A clipboard manager is a tool, not a smart-home dashboard (seen on a real job).
+        let d = search("design-system", "redesign screen windows clipboard manager desktop main window quick overlay snippets locked collection settings realistic dark glass mockups plus monochrome logo", 1).unwrap();
+        assert!(!d.contains("Smart Home") && !d.contains("Fasting"), "{}", d.lines().take(6).collect::<Vec<_>>().join("\n"));
     }
 }

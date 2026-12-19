@@ -161,7 +161,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"id": s("Layer id"), "props": ids("CSS properties")}), &["id"], true)),
         d("get_html", "reading", true, true,
           "A layer's HTML with its data-b-id attributes. Prefer summaries and find_nodes; read HTML only for the part you will rewrite.",
-          schema(json!({"id": s("Layer id")}), &["id"], true)),
+          schema(json!({"id": s("Layer id"), "images": json!({"type": "boolean", "description": "Include inline data: images whole (default: shortened to a stub)"})}), &["id"], true)),
         d("query_nodes", "querying", true, true,
           "Find layers with a CSS selector, run on the rendered frame (e.g. \"h1, h2\", \"button:not([disabled])\", \"[style*=absolute]\").",
           schema(json!({"selector": s("CSS selector"), "frame": s("Frame id (default: every frame on the page, up to 10)"), "limit": n("Max results (default 50)")}), &["selector"], true)),
@@ -874,6 +874,11 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     let named = if name == "call_tool" { opt(&a, "name").unwrap_or_default() } else { name.to_owned() };
     if let Some(args) = if name == "call_tool" { a.get_mut("arguments") } else { Some(&mut a) } {
         resolve_frame_names(ctx, &named, args)?;
+        size_aliases(&named, args);
+        // A layer read with get_html and written back keeps its pictures.
+        if all().iter().any(|d| d.name == named && !d.read_only) {
+            expand_stubs(args)?;
+        }
     }
     // What the presence layer needs, taken before the arguments move (`call_tool` unwraps).
     let (tool, inner) = match name {
@@ -1009,6 +1014,107 @@ fn resolve_frame_names(ctx: &Ctx, tool: &str, args: &mut Value) -> Result<(), St
         }
     }
     Ok(())
+}
+
+/// The pictures behind `get_html`'s stubs, so a write that sends a stub back keeps the picture.
+/// Bounded: past 64 MB the oldest go (a write with one of those is refused, not broken).
+struct Stubs {
+    order: std::collections::VecDeque<String>,
+    urls: std::collections::HashMap<String, String>,
+    bytes: usize,
+}
+
+fn stubs() -> &'static std::sync::Mutex<Stubs> {
+    static S: std::sync::OnceLock<std::sync::Mutex<Stubs>> = std::sync::OnceLock::new();
+    S.get_or_init(|| std::sync::Mutex::new(Stubs { order: Default::default(), urls: Default::default(), bytes: 0 }))
+}
+
+fn stub_key(url: &str) -> String {
+    // FNV-1a, 32 bits: a short key per picture.
+    let h = url.bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    format!("{h:08x}")
+}
+
+fn remember_stub(key: &str, url: &str) {
+    let mut s = stubs().lock().unwrap_or_else(|e| e.into_inner());
+    if s.urls.contains_key(key) {
+        return;
+    }
+    s.urls.insert(key.to_owned(), url.to_owned());
+    s.order.push_back(key.to_owned());
+    s.bytes += url.len();
+    while s.bytes > 64 << 20 {
+        let Some(old) = s.order.pop_front() else { break };
+        if let Some(u) = s.urls.remove(&old) {
+            s.bytes -= u.len();
+        }
+    }
+}
+
+fn stub_pattern() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"data:[a-zA-Z0-9.+/-]*;…\(\d+ KB, ([0-9a-f]{8})\)").expect("pattern"))
+}
+
+/// A write's strings with `get_html` stubs turned back into their pictures.
+fn expand_stubs(v: &mut Value) -> Result<(), String> {
+    match v {
+        Value::String(t) if t.contains(";…(") => {
+            let s = stubs().lock().unwrap_or_else(|e| e.into_inner());
+            let mut missing = None;
+            let out = stub_pattern().replace_all(t, |c: &regex::Captures| match s.urls.get(&c[1]) {
+                Some(u) => u.clone(),
+                None => {
+                    missing = Some(c[0].to_owned());
+                    c[0].to_owned()
+                }
+            });
+            if let Some(m) = missing {
+                return Err(format!("{m} is a get_html image stub Beryl no longer holds: read the layer again (get_html, or images: true) and write that."));
+            }
+            *t = out.into_owned();
+            Ok(())
+        }
+        Value::Array(a) => a.iter_mut().try_for_each(expand_stubs),
+        Value::Object(o) => o.values_mut().try_for_each(expand_stubs),
+        _ => Ok(()),
+    }
+}
+
+/// Inline `data:` URLs over 200 bytes as `data:<type>;…(<size>, <key>)`, and how many were
+/// shortened. The key brings the picture back on a write.
+fn stub_data_urls(html: &str) -> (String, usize) {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r#"data:([a-zA-Z0-9.+/-]+)?(;[a-zA-Z0-9=;-]*)?,[^"')\s]+"#).expect("pattern"));
+    let mut n = 0;
+    let out = re.replace_all(html, |c: &regex::Captures| {
+        let whole = &c[0];
+        if whole.len() <= 200 {
+            return whole.to_owned();
+        }
+        n += 1;
+        let kind = c.get(1).map_or("", |m| m.as_str());
+        let key = stub_key(whole);
+        remember_stub(&key, whole);
+        format!("data:{kind};…({} KB, {key})", whole.len().div_ceil(1024))
+    });
+    (out.into_owned(), n)
+}
+
+/// `width`/`height`/`left`/`top` for a tool that takes `w`/`h`/`x`/`y`: agents write the long
+/// names by habit. The short name wins when both are given.
+fn size_aliases(tool: &str, args: &mut Value) {
+    let Some(props) = all().iter().find(|d| d.name == tool).and_then(|d| d.schema.get("properties")).and_then(Value::as_object) else { return };
+    let Some(o) = args.as_object_mut() else { return };
+    for (long, short) in [("width", "w"), ("height", "h"), ("left", "x"), ("top", "y")] {
+        if props.contains_key(short)
+            && !props.contains_key(long)
+            && !o.contains_key(short)
+            && let Some(v) = o.remove(long)
+        {
+            o.insert(short.into(), v);
+        }
+    }
 }
 
 /// "x,y", "x y" or [x, y] as a point.
@@ -1951,6 +2057,14 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 return Err(ctx.missing_error(&id, "layer"));
             }
             let html = ws.with(&project, |p| p.html(&page, &id, true))?;
+            // Inline pictures are most of a frame's bytes and none of what an agent rewrites: they
+            // come back as a short stub unless asked for, so the cap holds the markup.
+            let (html, stubbed) = if a.get("images").and_then(Value::as_bool).unwrap_or(false) { (html, 0) } else { stub_data_urls(&html) };
+            let html = if stubbed > 0 {
+                format!("{html}\n<!-- {stubbed} inline image{} shortened to data:…; pass images: true for the bytes. Leave a stub as it is: writes keep the picture it stands for. -->", if stubbed == 1 { "" } else { "s" })
+            } else {
+                html
+            };
             const CAP: usize = 60_000;
             Ok(Out::Text(if html.len() > CAP {
                 let mut end = CAP;
@@ -2028,7 +2142,8 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if moved {
                 out["placed"] = json!(PLACED_NOTE);
             }
-            let mut link: Vec<(String, Option<String>)> = Vec::new();
+            // Who made it: the canvas names the agent on the frame's label.
+            let mut link: Vec<(String, Option<String>)> = vec![("by".into(), Some(ctx.client.clone()))];
             if let Some(s) = &screen {
                 link.push(("screen".into(), Some(s.id.clone())));
                 out["screen"] = json!(s.name);
@@ -2037,7 +2152,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 link.push(("theme".into(), Some(t.clone())));
                 out["theme"] = json!(t);
             }
-            if !link.is_empty() {
+            {
                 apply(ctx, &project, &page, &id, None, vec![Op::SetLink { ids: vec![id.clone()], link: beryl_core::ops::Entries(link) }], None)?;
             }
             if let Some(html) = opt(a, "html") {
@@ -4351,6 +4466,19 @@ mod registry_tests {
         assert_eq!(super::point_of(&serde_json::json!("120, 40")), Some((120.0, 40.0)));
         assert_eq!(super::point_of(&serde_json::json!([3, 4.5])), Some((3.0, 4.5)));
         assert_eq!(super::point_of(&serde_json::json!("12")), None);
+        let mut a = serde_json::json!({"name": "Home", "width": 1440, "height": 900, "w": 800});
+        super::size_aliases("create_frame", &mut a);
+        assert_eq!((a["w"].as_i64(), a["h"].as_i64(), a.get("height").is_none()), (Some(800), Some(900), true));
+        let big = format!("<img src=\"data:image/webp;base64,{}\"><div style=\"background:url(data:image/png;base64,{})\"></div><img src=\"data:image/gif;base64,R0lGOD\">", "A".repeat(3000), "B".repeat(500));
+        let (out, n) = super::stub_data_urls(&big);
+        assert_eq!(n, 2, "{out}");
+        assert!(out.contains("data:image/webp;…(3 KB, ") && out.contains("url(data:image/png;…(1 KB, ") && out.contains("R0lGOD"), "{out}");
+        // Written back, the stubs are the pictures again; an unknown one is refused.
+        let mut w = serde_json::json!({"html": out});
+        super::expand_stubs(&mut w).unwrap();
+        assert_eq!(w["html"], big);
+        let mut bad = serde_json::json!({"html": "<img src=\"data:image/png;…(2 KB, deadbeef)\">"});
+        assert!(super::expand_stubs(&mut bad).is_err());
         assert!(!got.iter().any(|g| g.starts_with("name") || g.starts_with("verdict")), "{got:?}");
         // A tool's own arguments are never reported.
         for d in super::all() {

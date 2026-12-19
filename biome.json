@@ -10,7 +10,7 @@
       "!src/bindings.ts",
       "!src-tauri/gen",
       "!docs",
-      "!skills",
+      "!plugin/skills",
       "!src-tauri/src/mcp/guides",
       "!README.md",
       "!test-results",
