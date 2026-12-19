@@ -2798,11 +2798,45 @@ input.review-field:focus {
   flex-direction: column;
   width: 208px;
   flex-shrink: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--hairline);
+  background: color-mix(in oklab, var(--text) 1.5%, var(--surface));
+  transition:
+    width 280ms var(--ease-slide),
+    border-color 280ms var(--ease);
+}
+/* Its contents keep their width while it folds, so nothing reflows; they fade as it closes. */
+.home-side-inner {
+  display: flex;
+  flex-direction: column;
+  width: 208px;
+  height: 100%;
   overflow-y: auto;
   scrollbar-width: none;
   padding: 16px 10px 20px;
-  border-right: 1px solid var(--hairline);
-  background: color-mix(in oklab, var(--text) 1.5%, var(--surface));
+  transition:
+    opacity 200ms var(--ease),
+    transform 280ms var(--ease-slide);
+}
+.home-side[data-collapsed] {
+  width: 0;
+  border-right-color: transparent;
+}
+.home-side[data-collapsed] .home-side-inner {
+  opacity: 0;
+  transform: translateX(-12px);
+  /* Out of reach (focus, screen readers) once it has folded. */
+  visibility: hidden;
+  transition:
+    opacity 200ms var(--ease),
+    transform 280ms var(--ease-slide),
+    visibility 0s 280ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-side,
+  .home-side-inner {
+    transition: none;
+  }
 }
 /* The one primary action, at the top (after Voxwell and Quire): ink on paper, its shortcut on the right. */
 .home-side-new {
@@ -2852,6 +2886,8 @@ input.review-field:focus {
   font-size: 10px;
   font-weight: 500;
   line-height: 1;
+  /* Trim the font's ascent and descent so the letters sit in the true middle of the key. */
+  text-box: trim-both cap alphabetic;
   color: color-mix(in oklab, var(--on-primary) 60%, transparent);
   background: color-mix(in oklab, var(--on-primary) 7%, transparent);
   box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--on-primary) 12%, transparent);

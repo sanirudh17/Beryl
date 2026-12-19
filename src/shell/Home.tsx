@@ -582,6 +582,20 @@ function SideRow({
   )
 }
 
+const SIDE_KEY = 'beryl.homeSidebar'
+function readSide(): boolean {
+  try {
+    return localStorage.getItem(SIDE_KEY) !== 'closed'
+  } catch {
+    return true
+  }
+}
+function writeSide(open: boolean) {
+  try {
+    localStorage.setItem(SIDE_KEY, open ? 'open' : 'closed')
+  } catch {}
+}
+
 export function Home() {
   const recent = useWorkspace((s) => s.recent)
   const folders = useWorkspace((s) => s.folders)
@@ -650,6 +664,29 @@ export function Home() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [inside, renaming])
+
+  // The sidebar folds away (Ctrl+B or the button by the title), remembered between visits.
+  const hasSide = recent.length + folders.length > 0
+  const [sideOpen, setSideOpen] = useState(() => readSide())
+  const toggleSide = () =>
+    setSideOpen((o) => {
+      writeSide(!o)
+      return !o
+    })
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'b') return
+      const t = e.target as HTMLElement | null
+      if (t?.closest('input, textarea, [contenteditable="true"]')) return
+      e.preventDefault()
+      setSideOpen((o) => {
+        writeSide(!o)
+        return !o
+      })
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
 
   // The sidebar's highlight slides to the chosen row, as in Settings.
   const sideList = useRef<HTMLDivElement>(null)
@@ -723,95 +760,104 @@ export function Home() {
       <div
         className="home absolute inset-0 flex"
         data-dragging={drag ? '' : undefined}
-        data-side={recent.length + folders.length > 0 || undefined}
+        data-side={(hasSide && sideOpen) || undefined}
       >
-        {recent.length + folders.length > 0 && (
-          <aside className="home-side" aria-label="Project views">
-            <button
-              type="button"
-              className="home-side-new"
-              aria-keyshortcuts="Control+N"
-              onClick={() => void newProject(folder?.id ?? null)}
-            >
-              <I.plus size={14} />
-              <span className="flex-1 text-left">New project</span>
-              <span className="flex items-center gap-0.5" aria-hidden>
-                <kbd className="home-side-key">Ctrl</kbd>
-                <kbd className="home-side-key">N</kbd>
-              </span>
-            </button>
-            <label className="home-side-search">
-              <I.search size={13} />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search"
-                aria-label="Search projects"
-                className="w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
-              />
-            </label>
-            <div
-              ref={sideList}
-              role="tablist"
-              aria-orientation="vertical"
-              aria-label="Views"
-              className="relative flex flex-col gap-0.5"
-            >
-              {sideThumb && (
-                <span
-                  aria-hidden
-                  className="nav-on nav-thumb pointer-events-none absolute right-0 left-0 rounded-[7px]"
-                  data-still={!sideThumb.slide || undefined}
-                  style={{ transform: `translateY(${sideThumb.y}px)`, top: 0, height: sideThumb.h }}
+        {hasSide && (
+          <aside
+            className="home-side"
+            aria-label="Project views"
+            data-collapsed={!sideOpen || undefined}
+            inert={!sideOpen || undefined}
+          >
+            <div className="home-side-inner">
+              <button
+                type="button"
+                className="home-side-new"
+                aria-keyshortcuts="Control+N"
+                onClick={() => void newProject(folder?.id ?? null)}
+              >
+                <I.plus size={14} />
+                <span className="flex-1 text-left">New project</span>
+                <span className="flex items-center gap-0.5" aria-hidden>
+                  <kbd className="home-side-key">Ctrl</kbd>
+                  <kbd className="home-side-key">N</kbd>
+                </span>
+              </button>
+              <label className="home-side-search">
+                <I.search size={13} />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Search"
+                  aria-label="Search projects"
+                  className="w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
                 />
-              )}
-              {VIEWS.map((v) => (
-                <SideRow
-                  key={v.id}
-                  icon={v.icon}
-                  label={v.label}
-                  count={
-                    v.id === 'all'
-                      ? live.length
-                      : v.id === 'recent'
-                        ? fresh.length
-                        : v.id === 'pinned'
-                          ? pinned.length
-                          : archived.length
-                  }
-                  selected={!folder && !searching && view === v.id}
-                  onSelect={() => go(v.id)}
-                />
-              ))}
-              <div className="home-side-label">
-                <span>Folders</span>
-                <Tip label="New folder">
-                  <button
-                    type="button"
-                    aria-label="Create folder"
-                    className="home-side-add"
-                    onClick={() => {
-                      setView('all')
-                      void newFolder()
-                    }}
-                  >
-                    <I.plus size={14} />
-                  </button>
-                </Tip>
+              </label>
+              <div
+                ref={sideList}
+                role="tablist"
+                aria-orientation="vertical"
+                aria-label="Views"
+                className="relative flex flex-col gap-0.5"
+              >
+                {sideThumb && (
+                  <span
+                    aria-hidden
+                    className="nav-on nav-thumb pointer-events-none absolute right-0 left-0 rounded-[7px]"
+                    data-still={!sideThumb.slide || undefined}
+                    style={{ transform: `translateY(${sideThumb.y}px)`, top: 0, height: sideThumb.h }}
+                  />
+                )}
+                {VIEWS.map((v) => (
+                  <SideRow
+                    key={v.id}
+                    icon={v.icon}
+                    label={v.label}
+                    count={
+                      v.id === 'all'
+                        ? live.length
+                        : v.id === 'recent'
+                          ? fresh.length
+                          : v.id === 'pinned'
+                            ? pinned.length
+                            : archived.length
+                    }
+                    selected={!folder && !searching && view === v.id}
+                    onSelect={() => go(v.id)}
+                  />
+                ))}
+                <div className="home-side-label">
+                  <span>Folders</span>
+                  <Tip label="New folder">
+                    <button
+                      type="button"
+                      aria-label="Create folder"
+                      className="home-side-add"
+                      onClick={() => {
+                        setView('all')
+                        void newFolder()
+                      }}
+                    >
+                      <I.plus size={14} />
+                    </button>
+                  </Tip>
+                </div>
+                {folders.map((f) => (
+                  <SideRow
+                    key={f.id}
+                    icon={I.folder}
+                    label={f.name}
+                    count={inFolder.get(f.id)?.length ?? 0}
+                    selected={folder?.id === f.id && !searching}
+                    onSelect={() => ctx.openFolder(f.id)}
+                    drop={`folder:${f.id}`}
+                    over={drag?.over?.kind === 'folder' && drag.over.id === f.id}
+                  />
+                ))}
+                {folders.length === 0 && (
+                  <p className="home-side-empty">Group projects by dragging one onto another.</p>
+                )}
               </div>
-              {folders.map((f) => (
-                <SideRow
-                  key={f.id}
-                  icon={I.folder}
-                  label={f.name}
-                  count={inFolder.get(f.id)?.length ?? 0}
-                  selected={folder?.id === f.id && !searching}
-                  onSelect={() => ctx.openFolder(f.id)}
-                  drop={`folder:${f.id}`}
-                  over={drag?.over?.kind === 'folder' && drag.over.id === f.id}
-                />
-              ))}
-              {folders.length === 0 && <p className="home-side-empty">Group projects by dragging one onto another.</p>}
             </div>
           </aside>
         )}
@@ -820,6 +866,15 @@ export function Home() {
             {/* One row (D-221, after the reference the user chose): the title and what it holds on the
               left; search, the quieter actions and New project on the right, ending on the grid's edge. */}
             <header className="flex min-w-0 items-center gap-2">
+              {hasSide && (
+                <IconButton
+                  icon={I.panels}
+                  label={sideOpen ? 'Hide sidebar' : 'Show sidebar'}
+                  keys="Ctrl B"
+                  className="home-side-toggle -ml-2 self-start"
+                  onClick={toggleSide}
+                />
+              )}
               <div className="min-w-0 flex-1">
                 {folder ? (
                   <nav aria-label="Breadcrumb" className="-ml-1.5 flex min-w-0 items-center gap-1">
