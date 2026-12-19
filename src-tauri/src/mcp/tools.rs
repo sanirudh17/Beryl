@@ -324,10 +324,10 @@ fn defs() -> Vec<Def> {
           schema(json!({"id": s("The layer"), "name": s("Component name")}), &["id"], true)),
         d("set_component_props", "system", true, false,
           "Change a component: props [{name, kind: variant|boolean|text|swap, default, options?, targets?}], variants [{when: [[prop, value]], deltas: [{node, styles: [[k, v]], text?, hidden?}]}], states [{state: hover|focus|pressed|disabled|…, deltas}], behaviour (button, switch, tabs, dialog… or null), description, code {path, export, props}. Omitted fields stay; see canvas_guide(\"components\").",
-          schema(json!({"id": s("Component id or name"), "props": json!({"type": "array"}), "variants": json!({"type": "array"}), "states": json!({"type": "array"}), "behaviour": s("A behaviour or null"), "description": s("What it is for"), "code": json!({"type": "object"}), "name": s("New name")}), &["id"], true)),
+          schema(json!({"id": s("Component id or name"), "props": json!({"type": "array", "items": {"type": "object"}, "description": "Props: {name, kind: variant|boolean|text|swap, default, options?, targets?}"}), "variants": json!({"type": "array", "items": {"type": "object"}, "description": "Variants: {when: [[prop, value]], deltas: [{node, styles: [[k, v]], text?, hidden?}]}"}), "states": json!({"type": "array", "items": {"type": "object"}, "description": "States: {state: hover|focus|pressed|disabled|…, deltas}"}), "behaviour": s("A behaviour or null"), "description": s("What it is for"), "code": json!({"type": "object"}), "name": s("New name")}), &["id"], true)),
         d("add_variant", "system", false, false,
           "Add what a combination of variant values changes: when [[prop, value]], deltas [{node, styles: [[k, v]], text?, hidden?}] on the main's layers.",
-          schema(json!({"id": s("Component id or name"), "when": json!({"type": "array"}), "deltas": json!({"type": "array"})}), &["id", "when", "deltas"], true)),
+          schema(json!({"id": s("Component id or name"), "when": json!({"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "[[prop, value]]"}), "deltas": json!({"type": "array", "items": {"type": "object"}, "description": "[{node, styles: [[k, v]], text?, hidden?}]"})}), &["id", "when", "deltas"], true)),
         d("create_instance", "system", true, false,
           "Place an instance of a component in a layer or frame. Prefer this over writing the same markup again.",
           schema(json!({"component": s("Component id or name"), "parent": s("Layer or frame to put it in"), "index": json!({"type": "integer", "description": "Position among the parent's children (default last)"}), "values": json!({"type": "object", "description": "Property values, e.g. {\"Size\": \"lg\"}"})}), &["component", "parent"], true)),
@@ -4598,5 +4598,34 @@ mod registry_tests {
             let text = super::guide::topic_with_detail(Some(t), false).unwrap();
             assert_eq!(text, super::guide::topic(Some(t)).unwrap(), "{t} is cut short");
         }
+    }
+
+    /// Gemini rejects a function declaration whose array schema has no `items` (HTTP 400
+    /// INVALID_ARGUMENT), so every array in every tool schema must say what it holds.
+    #[test]
+    fn every_array_schema_declares_items() {
+        fn check(v: &serde_json::Value, path: &str, bad: &mut Vec<String>) {
+            match v {
+                serde_json::Value::Object(o) => {
+                    if o.get("type").and_then(|t| t.as_str()) == Some("array") && !o.contains_key("items") {
+                        bad.push(path.to_owned());
+                    }
+                    for (k, child) in o {
+                        check(child, &format!("{path}.{k}"), bad);
+                    }
+                }
+                serde_json::Value::Array(a) => {
+                    for (i, child) in a.iter().enumerate() {
+                        check(child, &format!("{path}[{i}]"), bad);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut bad = Vec::new();
+        for d in super::all() {
+            check(&d.schema, d.name, &mut bad);
+        }
+        assert!(bad.is_empty(), "array schemas without items: {bad:?}");
     }
 }
