@@ -55,6 +55,9 @@ pub struct AgentActivity {
     /// A frame or task name, when the call had one.
     pub name: Option<String>,
     pub at: f64,
+    /// Sent as a design write begins, before its result: the canvas lights the frame while the
+    /// agent builds it (D-225). The call's own event follows with `started: false`.
+    pub started: bool,
 }
 
 pub enum Out {
@@ -934,6 +937,9 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
             crate::shader::check(&ctx.app, &glsl).await?;
         }
     }
+    if DESIGN_WRITES.contains(&tool.as_str()) {
+        started(ctx, &tool, &probe, args);
+    }
     let out = dispatch(ctx, name, a.clone()).await;
     let out = apply_verdict_gate(ctx, &tool, args, has_verdict, out);
     let out = attach_other_agent_claims(ctx, &probe, out);
@@ -1086,7 +1092,49 @@ fn activity(ctx: &Ctx, tool: &str, probe: &Value, out: &Result<Out, String>) {
         changed: t.changed,
         deleted: t.deleted,
         name: probe.get("name").and_then(|v| v.as_str()).map(|s| s.chars().take(80).collect()),
-        at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0),
+        at: now_ms(),
+        started: false,
+    });
+}
+
+fn now_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
+}
+
+/// A design write is about to run: where it lands, so the canvas can show the frame building.
+fn started(ctx: &Ctx, tool: &str, probe: &Value, args: &Value) {
+    if ctx.client == super::IN_APP {
+        return;
+    }
+    let Ok((project, page)) = ctx.target(probe) else { return };
+    // Where it lands: the call's own target, or each op's (apply_ops).
+    let mut ids: Vec<String> = Vec::new();
+    let ops = args.get("ops").and_then(|v| v.as_array()).into_iter().flatten();
+    for v in std::iter::once(args).chain(ops) {
+        for k in ["id", "frame", "parent", "scope", "ids"] {
+            let v = v.get(k);
+            if let Some(id) = v.and_then(|v| v.as_str().or_else(|| v.get(0).and_then(Value::as_str)))
+                && !ids.iter().any(|x| x == id)
+                && ids.len() < 24
+            {
+                ids.push(id.to_owned());
+            }
+        }
+    }
+    let _ = ctx.app.emit_to("main", "agent-activity", AgentActivity {
+        client: ctx.client.clone(),
+        project,
+        page,
+        tool: tool.to_owned(),
+        write: true,
+        ok: true,
+        ids,
+        created: vec![],
+        changed: vec![],
+        deleted: vec![],
+        name: probe.get("name").and_then(|v| v.as_str()).map(|s| s.chars().take(80).collect()),
+        at: now_ms(),
+        started: true,
     });
 }
 

@@ -9,7 +9,7 @@
 import { listen } from '@tauri-apps/api/event'
 import { create } from 'zustand'
 import { type Claim, commands, type Task_Deserialize, type Task_Serialize } from '../bindings'
-import { useDoc } from '../doc/store'
+import { frameOf, useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { type DockMessage, type Thread, useAgentSession } from './session'
 
@@ -31,6 +31,16 @@ export interface AgentPresence {
   /** The layers its latest call touched or looked at: where its cursor goes. */
   focus: string[]
   at: number
+  /** What it is doing, from its latest call ("Editing Pricing"), when its own status says nothing. */
+  doing?: string
+  /** A design write in flight (D-225): the layers it targets, since when. */
+  building?: { ids: string[]; tool: string; since: number; frames?: string[] } | null
+  /** When its last design write landed: the frame keeps its glow a moment after. */
+  wrote?: number
+  /** When its turn in this window ended: its orb shows Done, then goes. */
+  doneAt?: number
+  /** Frames its last create_frame made, and when: a frame that loads just after still arrives softly. */
+  made?: { ids: string[]; at: number }
 }
 
 export interface FeedItem {
@@ -59,6 +69,8 @@ export interface AgentActivity {
   deleted: string[]
   name: string | null
   at: number
+  /** Sent as a design write begins; the call's own event follows (D-225). */
+  started?: boolean
 }
 
 interface PresenceState {
@@ -194,6 +206,62 @@ export function feedLine(a: AgentActivity): string | null {
   return `${parts.join(', ')}${where ? ` in ${where}` : ''}`
 }
 
+/** What an agent is doing, from one call, in a few words; null keeps the last line. */
+export function doingLine(a: AgentActivity): string | null {
+  if (!a.ok) return null
+  const where = frameName(a.created[0] ?? a.changed[0] ?? a.ids[0])
+  switch (a.tool) {
+    case 'create_frame':
+      return a.name ? `Building ${a.name}` : 'Building a frame'
+    case 'get_screenshot':
+    case 'inspect_frame':
+      return where ? `Looking at ${where}` : 'Looking at the frame'
+    case 'lint':
+    case 'fix_lint':
+    case 'analyze':
+      return where ? `Checking ${where}` : 'Checking the design'
+    case 'get_tree_summary':
+    case 'get_html':
+    case 'get_node_info':
+    case 'find_nodes':
+    case 'query_nodes':
+      return 'Reading the layers'
+  }
+  if (a.write && (a.started || a.created.length > 0 || a.changed.length > 0))
+    return where ? `Editing ${where}` : 'Editing'
+  return null
+}
+
+/** The frames an agent is building right now, or wrote to in the last `GLOW_MS`. */
+export const GLOW_MS = 2500
+export function buildingFrames(a: AgentPresence, now = Date.now()): string[] {
+  const ids = [...(a.building?.ids ?? []), ...(a.wrote && now - a.wrote < GLOW_MS ? a.focus : [])]
+  const { nodes } = useDoc.getState()
+  const out = new Set<string>()
+  for (const id of ids) {
+    const f = frameOf(nodes, id)
+    if (f) out.add(f)
+  }
+  return [...out]
+}
+
+/** Whether an agent is building this frame now: its changes crossfade in (D-225). */
+export function frameBuilding(frameId: string, now = Date.now()): boolean {
+  return Object.values(usePresence.getState().agents).some((a) => !a.doneAt && buildingFrames(a, now).includes(frameId))
+}
+
+/** Whether this frame is one an agent is making right now: it arrives softly. */
+export function agentMade(frameId: string): boolean {
+  const now = Date.now()
+  return Object.values(usePresence.getState().agents).some(
+    (a) =>
+      (a.made && now - a.made.at < 3000 && a.made.ids.includes(frameId)) ||
+      (a.building?.tool === 'create_frame' &&
+        now - a.building.since < 30_000 &&
+        !(a.building.frames ?? []).includes(frameId)),
+  )
+}
+
 /** Adds a line to a project's feed, folding it into the agent's previous line on the same frame. */
 export function addFeed(project: string, item: Omit<FeedItem, 'id'>) {
   usePresence.setState((s) => {
@@ -209,6 +277,7 @@ export function applyActivity(a: AgentActivity) {
   const label = turn?.message.modelLabel ?? agentName(agentId)
   const colour = pickColour(a.client)
   const focus = [...a.created, ...a.changed, ...a.ids].filter((id) => !a.deleted.includes(id)).slice(0, 24)
+  const now = Date.now()
   usePresence.setState((s) => {
     const prev = s.agents[a.client]
     return {
@@ -223,11 +292,25 @@ export function applyActivity(a: AgentActivity) {
           project: a.project,
           page: a.page,
           focus: focus.length > 0 ? focus : (prev?.focus ?? []),
-          at: a.at || Date.now(),
+          at: a.at || now,
+          doing: doingLine(a) ?? prev?.doing,
+          building: a.started
+            ? {
+                ids: a.ids,
+                tool: a.tool,
+                since: now,
+                // The frames there before: a new one among them is the agent's.
+                frames: a.tool === 'create_frame' ? [...(useDoc.getState().children.get('') ?? [])] : undefined,
+              }
+            : null,
+          wrote: !a.started && a.write && a.ok ? now : prev?.wrote,
+          doneAt: undefined,
+          made: !a.started && a.tool === 'create_frame' && a.ok ? { ids: a.created, at: now } : prev?.made,
         },
       },
     }
   })
+  if (a.started) return
   const text = feedLine(a)
   if (text)
     addFeed(a.project, {
@@ -239,6 +322,32 @@ export function applyActivity(a: AgentActivity) {
       page: a.page,
       at: a.at || Date.now(),
     })
+}
+
+/** How long a finished turn's orb stays, showing Done. */
+export const DONE_MS = 2600
+
+/** Marks agents whose turn in this window has ended, and drops them once Done has shown. */
+export function markDone(now = Date.now()) {
+  const agents = usePresence.getState().agents
+  const ended = Object.values(agents).filter((a) => {
+    if (a.doneAt) return false
+    const t = turnOf(a.client)
+    return !!t && t.message.state !== 'running' && t.message.state !== 'queued'
+  })
+  if (ended.length === 0) return
+  usePresence.setState((s) => {
+    const next = { ...s.agents }
+    for (const a of ended) {
+      const cur = next[a.client]
+      if (cur) next[a.client] = { ...cur, building: null, doneAt: now }
+    }
+    return { agents: next }
+  })
+  for (const a of ended)
+    setTimeout(() => {
+      if (usePresence.getState().agents[a.client]?.doneAt === now) forget(a.client)
+    }, DONE_MS)
 }
 
 /** An agent's turn ended: its cursor goes, its colour frees up. */
@@ -333,6 +442,8 @@ export function ensurePresence() {
     const id = project()
     if (id && (usePresence.getState().claims[id]?.length ?? 0) > 0) void refreshBoard(id)
   }, 15_000)
+  // A turn of this window that ended: its orb says Done for a moment, then goes.
+  useAgentSession.subscribe(() => markDone())
   if (!inTauri) return
   void listen<AgentActivity>('agent-activity', (e) => applyActivity(e.payload))
   void listen<{ project: string }>('board-changed', (e) => void refreshBoard(e.payload.project))

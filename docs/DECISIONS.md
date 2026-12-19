@@ -1176,3 +1176,31 @@ The user's feedback on D-220 and D-221, worked with impeccable, taste and UI UX 
   - Pinned, Folders and Projects are sections whose titles fold them.
   - A denser grid (208 px minimum), smaller card titles, and card metadata in the UI face instead of monospace.
   - The sidebar's views sit on small coloured tiles (blue, orange, pink, grey); folders are plain glyphs.
+
+## D-225 — Agents build frames in the open: a light while they write, changes that fade in, an orb that says Done (2026-12-19)
+
+After Elyx's canvas (studied 2026-12-19): the user disliked frames that just jump when an agent writes. Worked with impeccable (animate), taste and UI UX Pro Max.
+
+- **Rust says when a write begins.** Before a design write (`create_frame`, `write_html`, `stream_html`, `apply_ops`) runs, `agent-activity` goes out with `started: true` and the layers it targets: the call's `id`, `frame`, `parent` or `scope`, and each op's for `apply_ops`. The call's own event follows as before.
+- **A light on the frame being built.** From the start of a write until 2.5 s after it lands, the frame gets:
+  - a 1 px ring in the agent's colour with a soft, offset glow;
+  - a highlight running round the edge (a conic gradient turned through a registered `--aura-a`, masked to the border);
+  - a faint sheen crossing the frame.
+  - It fades out over 420 ms. Two agents keep their own colours. Under reduced motion, only the still ring shows.
+- **Changes fade in.** A patch to a frame an agent is building crossfades in the live frame through a view transition: the old picture fades with a 3 px blur, the new one sharpens in over 460 ms.
+  - Patches that arrive during a crossfade wait and land together with the next, so a stream of writes reads as the frame building.
+  - Your own edits (`pending > 0`) and text editing land at once.
+  - A frame the agent has just made arrives from a 10 px blur and 98.5 % scale.
+  - This CSS lives only in the live frame's document: renders and exports never see it.
+  - Reduced motion: a 180 ms fade.
+- **The orb.** The arrow-and-name cursor is now a round orb in the agent's colour with the canvas's arrow inside, beside a pill with the agent's name and what it is doing.
+  - The text is its `set_status` line, else one derived from the call: "Editing Pricing", "Looking at Hero", "Checking the design", "Reading the layers". "Thinking…" shows when there is neither.
+  - A light turns round the orb while it works. It rests after 12 s without a call ("Waiting"; external agents never say they are done).
+  - When the agent's turn in this window ends, a check replaces the arrow and the pill says Done for 2.6 s, then both go.
+- **Fixed on the way.** In the solid look, the agents' status line and the "who's editing" pill had no ground: `.glass-pop` paints only under glass. They now sit on `.canvas-chip`.
+- **Checked in the real app** (hidden test copy, MCP as an agent):
+  - `apply_ops` sends a smooth patch and runs one crossfade;
+  - the light shows during the write and is gone 3.5 s later;
+  - eight `stream_html` chunks all land, with no animation left running;
+  - a new frame runs its entrance.
+  - `e2e/agent-building.spec.ts` covers the light, the orb's phases, Done and two agents' colours. Screens: `docs/screens/24-building/`.

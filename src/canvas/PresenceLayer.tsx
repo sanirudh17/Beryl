@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * People and agents on the canvas (BUILD §9), drawn over the frames in screen space:
- * - each working agent's named cursor beside the layers it last touched, with its status line
- *   (owner-labelled `"Claude Code · Alice"` inside a shared room)
+ * - each working agent's orb beside the layers it last touched, with its name and what it is doing
+ *   (owner-labelled `"Claude Code · Alice"` inside a shared room); Done when its turn ends
+ * - a light around every frame an agent is building (D-225)
  * - outlines around layers agents have claimed, in their colour
  * - ghost frames where task-board cards will land
  * - remote peers' live cursors, selections, and per-frame "who's editing" indicators
@@ -11,12 +12,13 @@
 
 import { useEffect, useState } from 'react'
 import { useAgents as useBridge } from '../agents/bridge'
-import { type AgentPresence, STALE_MS, type Task, usePresence } from '../agents/presence'
+import { type AgentPresence, buildingFrames, STALE_MS, type Task, usePresence } from '../agents/presence'
 import type { AgentAwareness } from '../bindings'
 import { type PeerAwareness, useCollab } from '../collab/store'
 import { frameOf, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { inkOn } from '../ui/color'
+import { I } from '../ui/icons'
 import { type Rect, union } from './geometry'
 import { useMeasure } from './measure'
 import { worldRect } from './selection'
@@ -194,7 +196,7 @@ export function PresenceLayer() {
             key={`editors:${frameId}`}
             data-frame-editors={frameId}
             data-placement={wide ? 'above' : 'below'}
-            className="glass-pop absolute flex h-5 items-center gap-1.5 rounded-full px-2 text-[10.5px] font-medium whitespace-nowrap text-ink-2 shadow-sm"
+            className="canvas-chip glass-pop absolute flex h-5 items-center gap-1.5 rounded-full px-2 text-[10.5px] font-medium whitespace-nowrap text-ink-2 shadow-sm"
             style={
               wide
                 ? { left: Math.round(r.x + r.w), top: Math.round(r.y - 24), transform: 'translateX(-100%)' }
@@ -234,12 +236,14 @@ export function PresenceLayer() {
           )
         })}
 
+      <AgentAuras agents={here} toScreen={toScreen} />
+
       {here.map((a) => (
         <AgentCursor
           key={a.client}
           agent={a}
           badge={room ? `${a.label} · ${room.localName}` : a.label}
-          line={status[a.client] ?? ''}
+          line={status[a.client] || a.doing || ''}
           toScreen={toScreen}
         />
       ))}
@@ -292,6 +296,57 @@ function PeerCursor({ peer, x, y }: { peer: PeerAwareness; x: number; y: number 
   )
 }
 
+/**
+ * A light around each frame an agent is building (D-225): a ring in its colour with a highlight
+ * running round the edge and a soft sheen crossing the frame, from the write's start until a
+ * moment after it lands. A frame that stops building fades out instead of vanishing.
+ */
+function AgentAuras({ agents, toScreen }: { agents: AgentPresence[]; toScreen: (r: Rect) => Rect }) {
+  const now = Date.now()
+  const lit = new Map<string, string>()
+  for (const a of agents) if (!a.doneAt) for (const f of buildingFrames(a, now)) if (!lit.has(f)) lit.set(f, a.colour)
+  const [leaving, setLeaving] = useState<Map<string, { colour: string; until: number }>>(new Map())
+  const [prev, setPrev] = useState(lit)
+  // A frame that was lit and is not now leaves with a fade.
+  const key = [...lit.keys()].sort().join(',')
+  const prevKey = [...prev.keys()].sort().join(',')
+  if (key !== prevKey) {
+    const next = new Map([...leaving].filter(([id, l]) => l.until > now && !lit.has(id)))
+    for (const [id, colour] of prev) if (!lit.has(id)) next.set(id, { colour, until: now + 420 })
+    setPrev(lit)
+    setLeaving(next)
+  }
+  // Look again while anything glows: the glow ends GLOW_MS after a write, with no event to say so.
+  useTicker(lit.size > 0 || leaving.size > 0 ? 400 : 0)
+  const shown: [string, string, boolean][] = [
+    ...[...lit].map(([id, c]): [string, string, boolean] => [id, c, false]),
+    ...[...leaving].filter(([, l]) => l.until > now).map(([id, l]): [string, string, boolean] => [id, l.colour, true]),
+  ]
+  return (
+    <>
+      {shown.map(([id, colour, out]) => {
+        const rect = worldRect(id)
+        if (!rect) return null
+        const r = toScreen(rect)
+        return (
+          <div
+            key={`aura:${id}`}
+            data-agent-aura={id}
+            data-leaving={out || undefined}
+            className="agent-aura absolute"
+            style={{ left: r.x, top: r.y, width: r.w, height: r.h, '--agent': colour } as React.CSSProperties}
+          >
+            <div className="agent-aura-sheen" />
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+/** How long after its last call an agent's orb stops turning (external agents never say they are done). */
+const IDLE_MS = 12_000
+
 function AgentCursor({
   agent,
   badge,
@@ -306,30 +361,51 @@ function AgentCursor({
   const rect = union(agent.focus.map((id) => worldRect(id)).filter((r): r is Rect => !!r))
   if (!rect) return null
   const r = toScreen(rect)
-  // The tip rests just inside the bottom-right of what it is working on.
-  const x = r.x + Math.max(0, r.w - 10)
-  const y = r.y + Math.max(0, r.h - 10)
+  const now = Date.now()
+  const done = !!agent.doneAt
+  const phase = done ? 'done' : agent.building || now - agent.at < IDLE_MS ? 'working' : 'idle'
+  // The orb sits on the bottom-right corner of what it is working on, its name and status beside it.
+  const x = r.x + r.w
+  const y = r.y + r.h
   return (
     <div
       data-agent-cursor={agent.client}
+      data-phase={phase}
       className="agent-cursor absolute top-0 left-0"
-      style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)` }}
+      style={
+        {
+          transform: `translate(${Math.round(x - 11)}px, ${Math.round(y - 11)}px)`,
+          '--agent': agent.colour,
+        } as React.CSSProperties
+      }
     >
-      <CursorArrow colour={agent.colour} />
-      <div className="mt-0.5 ml-3 flex max-w-[240px] flex-col items-start gap-0.5">
-        <span
-          className="rounded-full px-2 py-[3px] text-[11px] leading-none font-medium whitespace-nowrap shadow-sm"
-          style={{ background: agent.colour, color: inkOn(agent.colour) }}
-        >
-          {badge}
+      <div className="flex items-center gap-1.5">
+        <span className="agent-orb" data-phase={phase}>
+          {done ? <I.check size={12} strokeWidth={2.5} /> : <OrbMark />}
         </span>
-        {line && (
-          <span className="glass-pop max-w-[240px] truncate rounded-[6px] px-2 py-1 text-[11px] leading-tight text-ink-2 shadow-sm">
-            {line}
+        <span
+          className="agent-pill canvas-chip glass-pop flex h-6 max-w-[280px] items-center gap-1.5 rounded-full pr-2.5 pl-2 text-[11.5px] leading-none whitespace-nowrap shadow-sm"
+          data-done={done || undefined}
+        >
+          <span className="shrink-0 font-medium text-ink">{badge}</span>
+          <span className="min-w-0 truncate text-ink-2">
+            {done ? 'Done' : line || (phase === 'idle' ? 'Waiting' : 'Thinking…')}
           </span>
-        )}
+        </span>
       </div>
     </div>
+  )
+}
+
+/** The pointer inside an agent's orb: the canvas's own Move arrow, small and white. */
+function OrbMark() {
+  return (
+    <svg width="11" height="11" viewBox="2.5 2.5 19.2 19.2" aria-hidden className="block">
+      <path
+        d="M9.80282 4.62973L15.8364 6.99069C19.3164 8.35243 21.0564 9.03329 20.9987 10.1133C20.941 11.1934 19.1251 11.6886 15.4933 12.6791C14.412 12.974 13.8713 13.1215 13.4964 13.4963C13.1215 13.8712 12.9741 14.4119 12.6791 15.4933C11.6887 19.125 11.1934 20.9409 10.1134 20.9986C9.03335 21.0563 8.35249 19.3163 6.99075 15.8363L4.62979 9.80276C3.20411 6.15934 2.49127 4.33764 3.41448 3.41442C4.3377 2.49121 6.15941 3.20405 9.80282 4.62973Z"
+        fill="currentColor"
+      />
+    </svg>
   )
 }
 
@@ -363,7 +439,7 @@ function RemoteAgentCursor({
           {badge}
         </span>
         {agent.status && (
-          <span className="glass-pop max-w-[240px] truncate rounded-[6px] px-2 py-1 text-[11px] leading-tight text-ink-2 shadow-sm">
+          <span className="canvas-chip glass-pop max-w-[240px] truncate rounded-[6px] px-2 py-1 text-[11px] leading-tight text-ink-2 shadow-sm">
             {agent.status}
           </span>
         )}

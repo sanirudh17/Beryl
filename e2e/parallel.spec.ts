@@ -149,7 +149,7 @@ test('the board queues variants; in the preview they fail with a reason and can 
   await expect(page.getByRole('list', { name: 'Activity' })).toContainText('You queued 3 variants of “Hero section”')
 })
 
-test('agents show as named cursors in their own colours, with claims, ghost frames and feed lines', async ({
+test('agents show as named orbs in their own colours, with claims, ghost frames and feed lines', async ({
   page,
 }) => {
   await open(page)
@@ -159,7 +159,7 @@ test('agents show as named cursors in their own colours, with claims, ghost fram
   await expect(claude).toBeVisible()
   await expect(codex).toBeVisible()
   const colours = await page.evaluate(() =>
-    [...document.querySelectorAll('[data-agent-cursor] path')].map((p) => p.getAttribute('fill')),
+    [...document.querySelectorAll<HTMLElement>('[data-agent-cursor]')].map((e) => e.style.getPropertyValue('--agent')),
   )
   expect(new Set(colours).size).toBe(2)
   await expect(page.locator('[data-claim]')).toHaveCount(1)

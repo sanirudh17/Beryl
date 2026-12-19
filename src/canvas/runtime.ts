@@ -13,8 +13,10 @@ export type RectEntry = [id: string, x: number, y: number, w: number, h: number]
 
 /** Messages from the canvas into a frame. */
 export type ToFrame =
-  | { t: 'init'; frame: string; nodes: unknown[] }
-  | { t: 'patch'; put: unknown[]; del: string[] }
+  /** `enter`: an agent just made this frame, so it arrives softly (D-225). */
+  | { t: 'init'; frame: string; nodes: unknown[]; enter?: boolean }
+  /** `smooth`: an agent's change, which crossfades in instead of jumping (D-225). */
+  | { t: 'patch'; put: unknown[]; del: string[]; smooth?: boolean }
   | { t: 'preview'; id: string; style: [string, string][] | null }
   | { t: 'edit'; id: string }
   | { t: 'endEdit' }
@@ -612,12 +614,30 @@ export function frameRuntime(): void {
     const m = e.data as { t: string; [k: string]: unknown }
     if (m.t === 'init') {
       frameId = m.frame as string
+      waiting = null
       for (const id of [...els.keys()]) drop(id)
       apply(m.nodes as N[], [])
+      const root = els.get(frameId)
+      if (m.enter && root && !still())
+        root.animate(
+          [
+            { opacity: 0, filter: 'blur(10px)', transform: 'scale(0.985)' },
+            { opacity: 1, filter: 'blur(0)', transform: 'none' },
+          ],
+          { duration: 560, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+        )
       hold()
     } else if (m.t === 'patch') {
-      apply(m.put as N[], m.del as string[])
-      hold()
+      if (m.smooth && typeof document.startViewTransition === 'function' && editing === null) {
+        waiting = [...(waiting ?? []), [m.put as N[], m.del as string[]]]
+        if (!crossing) crossfade()
+      } else {
+        // Anything still waiting for a crossfade lands first, so changes keep their order.
+        for (const [put, del] of waiting ?? []) apply(put, del)
+        waiting = null
+        apply(m.put as N[], m.del as string[])
+        hold()
+      }
     } else if (m.t === 'play') {
       playing = !!m.on
       if (playing) {
@@ -733,18 +753,48 @@ export function frameRuntime(): void {
   // Still frames (D-160): unselected frames let motion settle for a second, then hold it, so a
   // canvas full of animated frames costs nothing while idle. Selecting a frame plays it.
   let playing = false
+  // An agent's changes crossfade in (D-225): one view transition at a time; what arrives during
+  // one waits and lands with the next, so a stream of writes reads as the frame building.
+  let crossing = false
+  let waiting: [N[], string[]][] | null = null
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+  function crossfade() {
+    const batch = waiting
+    waiting = null
+    if (!batch) return
+    crossing = true
+    const vt = document.startViewTransition(() => {
+      for (const [put, del] of batch) apply(put, del)
+    })
+    vt.finished.finally(() => {
+      crossing = false
+      if (waiting) crossfade()
+      else hold()
+    })
+  }
+
   let holdTimer = 0
   function hold() {
     clearTimeout(holdTimer)
     if (playing) return
     holdTimer = window.setTimeout(() => {
-      if (playing) return
+      if (playing || crossing) return
       for (const a of document.getAnimations()) a.pause()
       for (const v of document.querySelectorAll('video,audio')) (v as HTMLMediaElement).pause()
     }, 1000)
   }
   post({ t: 'ready' })
 }
+
+/** The live frame only: how an agent's change crossfades in (D-225). Not in renders or exports. */
+const LIVE_CSS = [
+  '::view-transition-old(root){animation:b-out 300ms cubic-bezier(0.4,0,1,1) both}',
+  '::view-transition-new(root){animation:b-in 460ms cubic-bezier(0.16,1,0.3,1) both}',
+  '@keyframes b-out{to{opacity:0;filter:blur(3px)}}',
+  '@keyframes b-in{from{opacity:0;filter:blur(6px)}}',
+  '@keyframes b-fade{from{opacity:0}}',
+  '@media (prefers-reduced-motion:reduce){::view-transition-old(root){animation:none}::view-transition-new(root){animation:b-fade 180ms ease-out both}}',
+].join('')
 
 export const BASE_CSS = [
   'html,body{margin:0;padding:0;height:100%;overflow:hidden;-webkit-font-smoothing:antialiased}',
@@ -765,5 +815,5 @@ export const BASE_CSS = [
 export function frameSrcdoc(): string {
   const csp =
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: beryl-asset:; font-src data: beryl-asset:; media-src data: beryl-asset:"
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${BASE_CSS}</style></head><body><script>(${frameRuntime.toString()})()</script></body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${BASE_CSS}${LIVE_CSS}</style></head><body><script>(${frameRuntime.toString()})()</script></body></html>`
 }

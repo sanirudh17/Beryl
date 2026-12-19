@@ -6,6 +6,7 @@
  */
 
 import { memo, useEffect, useRef, useState } from 'react'
+import { agentMade, frameBuilding } from '../agents/presence'
 import { commands } from '../bindings'
 import { materialsFor, type PlayingShader, playingShaders } from '../design/materials'
 import { renderShaderBitmap } from '../design/shaders'
@@ -187,7 +188,8 @@ export const FrameView = memo(function FrameView({
       for (const n of nodes) known.add(n.id)
       sentFonts.clear()
       void resolveNodeAssets(nodes).then((resolved) => {
-        windows.get(wkey)?.postMessage({ t: 'init', frame: id, nodes: resolved } satisfies ToFrame, '*')
+        const enter = agentMade(id)
+        windows.get(wkey)?.postMessage({ t: 'init', frame: id, nodes: resolved, enter } satisfies ToFrame, '*')
       })
       void sendFonts(nodes)
       sendTokens()
@@ -238,8 +240,10 @@ export const FrameView = memo(function FrameView({
         if (known.delete(d)) del.push(d)
       }
       if (put.length || del.length) {
+        // An agent's change crossfades in; your own lands at once.
+        const smooth = useDoc.getState().pending === 0 && frameBuilding(id)
         void resolveNodeAssets(put).then((resolved) => {
-          windows.get(wkey)?.postMessage({ t: 'patch', put: resolved, del } satisfies ToFrame, '*')
+          windows.get(wkey)?.postMessage({ t: 'patch', put: resolved, del, smooth } satisfies ToFrame, '*')
         })
       }
       if (put.length) void sendFonts(put)
