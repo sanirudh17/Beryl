@@ -241,7 +241,37 @@ const bump = (m, k) => { if (k) m[k] = (m[k] || 0) + 1; };
 const idOf = (el) => el.getAttribute('data-b-id');
 const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
 const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
-const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = parse(win.getComputedStyle(e).backgroundColor); if (c && c.a > 0.5) return c; if (win.getComputedStyle(e).backgroundImage !== 'none') return null; } return { r: 255, g: 255, b: 255, a: 1 }; };
+// The colour behind a layer: translucent fills (glass) laid over the first opaque one below them;
+// unknown (null) when a picture or gradient is in the way.
+const bgOf = (el) => {
+  const layers = [];
+  let base = { r: 255, g: 255, b: 255, a: 1 };
+  for (let e = el; e; e = e.parentElement) {
+    const st = win.getComputedStyle(e);
+    const c = parse(st.backgroundColor);
+    if (c && c.a >= 0.99) { base = c; break; }
+    if (st.backgroundImage !== 'none') return null;
+    if (c && c.a > 0) layers.push(c);
+  }
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const c = layers[i];
+    base = { r: c.r * c.a + base.r * (1 - c.a), g: c.g * c.a + base.g * (1 - c.a), b: c.b * c.a + base.b * (1 - c.a), a: 1 };
+  }
+  return base;
+};
+// Whether a parent between the layer and the frame clips it inside the frame: what spills past
+// such a parent is never seen. Decoration cropped that way (a wallpaper band, a glow) is meant;
+// a layer with text cropped that way is still reported, since words are lost.
+const clippedInside = (el) => {
+  for (let e = el.parentElement; e && e !== frame; e = e.parentElement) {
+    const st = win.getComputedStyle(e);
+    if (st.overflowX !== 'visible' || st.overflowY !== 'visible') {
+      const p = e.getBoundingClientRect();
+      if (p.left >= fr.left - 1 && p.top >= fr.top - 1 && p.right <= fr.right + 1 && p.bottom <= fr.bottom + 1) return true;
+    }
+  }
+  return false;
+};
 // Text a layer owns: its text nodes and those in inline runs (spans, links), not in child layers.
 const ownText = (el) => [...el.childNodes].some((n) => (n.nodeType === 3 && n.textContent.trim()) || (n.nodeType === 1 && !n.getAttribute('data-b-id') && ownText(n)));
 const els = [...frame.querySelectorAll('[data-b-id]')];
@@ -250,7 +280,7 @@ for (const el of els) {
   if (cs.display === 'none' || cs.visibility === 'hidden') continue;
   const r = el.getBoundingClientRect();
   const id = idOf(el);
-  if (r.width > 0 && r.height > 0 && (r.right > fr.right + 1 || r.bottom > fr.bottom + 1 || r.left < fr.left - 1 || r.top < fr.top - 1)) {
+  if (r.width > 0 && r.height > 0 && (r.right > fr.right + 1 || r.bottom > fr.bottom + 1 || r.left < fr.left - 1 || r.top < fr.top - 1) && !(clippedInside(el) && !el.textContent.trim())) {
     problems.push({ kind: 'overflow', id, detail: `extends past the frame (${Math.round(r.x - fr.x)},${Math.round(r.y - fr.y)} ${Math.round(r.width)}×${Math.round(r.height)} in a ${Math.round(fr.width)}×${Math.round(fr.height)} frame)` });
   }
   const hasText = ownText(el);
@@ -258,7 +288,9 @@ for (const el of els) {
     bump(fonts, cs.fontFamily.split(',')[0].replace(/["']/g, '').trim());
     bump(sizes, `${cs.fontSize}/${cs.lineHeight} ${cs.fontWeight}`);
     bump(colors, cs.color);
-    if ((el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) && cs.overflow !== 'visible') {
+    // Cut short on purpose: one line ending in an ellipsis, or a line clamp.
+    const meant = (cs.textOverflow === 'ellipsis' && el.scrollHeight <= el.clientHeight + 1) || (cs.webkitLineClamp && cs.webkitLineClamp !== 'none');
+    if ((el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) && cs.overflow !== 'visible' && !meant) {
       problems.push({ kind: 'clipped-text', id, detail: `text is cut off (${el.scrollWidth}×${el.scrollHeight} of content in ${el.clientWidth}×${el.clientHeight})` });
     }
     if (parseFloat(cs.fontSize) < 11) problems.push({ kind: 'tiny-text', id, detail: `font-size ${cs.fontSize}` });

@@ -309,8 +309,8 @@ impl Walker {
                         .iter()
                         .map(|a| {
                             let n = match &a.name.prefix {
-                                Some(p) => format!("{}:{}", &**p, &*a.name.local),
-                                None => a.name.local.to_string(),
+                                Some(p) if !p.is_empty() => format!("{}:{}", &**p, &*a.name.local),
+                                _ => a.name.local.to_string(),
                             };
                             (n, a.value.to_string())
                         })
@@ -471,8 +471,8 @@ impl Walker {
                         .iter()
                         .map(|a| {
                             let n = match &a.name.prefix {
-                                Some(p) => format!("{}:{}", &**p, &*a.name.local),
-                                None => a.name.local.to_string(),
+                                Some(p) if !p.is_empty() => format!("{}:{}", &**p, &*a.name.local),
+                                _ => a.name.local.to_string(),
                             };
                             (n, a.value.to_string())
                         })

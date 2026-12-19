@@ -273,6 +273,7 @@ const UNPARSED_KNOWN: &[&str] = &[
     "white-space-collapse",
     "isolation",
     "object-fit",
+    "object-position",
     "scrollbar-width",
     "line-clamp",
     "-webkit-line-clamp",
@@ -337,6 +338,7 @@ mod tests {
         assert_eq!(validate("width", "calc(100% - 4px)").unwrap().1, "calc(100% - 4px)");
         assert_eq!(validate("color", "red !important").unwrap().1, "red");
         assert_eq!(validate("box-shadow", "none").unwrap().1, "none");
+        assert_eq!(validate("object-position", "45% 40%").unwrap().1, "45% 40%");
         assert_eq!(validate("text-shadow", "none").unwrap().1, "none");
         assert_eq!(validate("backdrop-filter", "none").unwrap().1, "none");
         assert_eq!(validate("filter", "none").unwrap().1, "none");

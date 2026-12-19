@@ -46,6 +46,10 @@
         f.setAttribute('sandbox', 'allow-same-origin')
         f.style.width = `${w}px`
         f.style.height = `${h}px`
+        // Greyscale text smoothing: ClearType's coloured fringes turn dark text blue or orange
+        // once a picture is scaled down, and pictures are what agents judge a design by.
+        // will-change on the iframe only, so nothing inside the design lays out differently.
+        f.style.willChange = 'transform'
         f.onload = async () => {
           try {
             const d = f.contentDocument

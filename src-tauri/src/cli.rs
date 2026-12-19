@@ -39,7 +39,8 @@ Usage:
 instead: <project> is then a project's name or id, or left out for the project in front, and
 export takes every format (png, jpg, webp, avif, svg, pdf, fig, pptx, html, jsx, tailwind…).
 call and render always run in the open Beryl. call takes the tool's arguments as one JSON object
-or as --name value pairs (a value that reads as JSON is JSON); pictures the tool returns are saved
+or as --name value pairs (a value that reads as JSON is JSON); @file reads an argument from a file
+and - from stdin (--html @page.html, or the whole object as @args.json); pictures the tool returns are saved
 to --out, or to the temp folder, and their paths printed.
 
 Options:
@@ -778,7 +779,7 @@ mod app {
             "call" => {
                 let name = a.pos.first().ok_or("name a tool: beryl tools lists them")?;
                 let mut args = match a.pos.get(1) {
-                    Some(j) => serde_json::from_str::<Value>(j).map_err(|e| format!("the arguments are not a JSON object: {e}"))?,
+                    Some(j) => serde_json::from_str::<Value>(&arg_text(j)?).map_err(|e| format!("the arguments are not a JSON object: {e}"))?,
                     None => json!({}),
                 };
                 if !args.is_object() {
@@ -788,7 +789,8 @@ mod app {
                     if matches!(k.as_str(), "out" | "config-dir") {
                         continue;
                     }
-                    args[k] = serde_json::from_str(v).unwrap_or_else(|_| json!(v));
+                    // `--html @page.html` is the file's text, whole: a page is longer than a command line may be.
+                    args[k] = if v.starts_with('@') || v == "-" { json!(arg_text(v)?) } else { serde_json::from_str(v).unwrap_or_else(|_| json!(v)) };
                 }
                 let r = c.call(name, args)?;
                 let (text, files) = save_pictures(&r, a.opt("out"), name)?;
@@ -833,6 +835,20 @@ mod app {
                 Ok((json!({ "frame": id, "name": name, "file": file, "width": pw, "height": ph, "scale": scale }), format!("{name} #{id} → {file} ({pw}×{ph})"), 0))
             }
             other => Err(format!("unknown command {other:?}; beryl --help lists them")),
+        }
+    }
+
+    /// An argument as given, or read from where it points: `@file` is the file's text, `-` is stdin.
+    /// Windows caps a command line at 32 K characters, and a frame's HTML is often longer.
+    fn arg_text(v: &str) -> Result<String, String> {
+        if v == "-" {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).map_err(|e| format!("cannot read stdin: {e}"))?;
+            return Ok(s);
+        }
+        match v.strip_prefix('@') {
+            Some(path) => std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}")),
+            None => Ok(v.to_owned()),
         }
     }
 

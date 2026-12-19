@@ -204,6 +204,7 @@ beryl tools                      # every tool, one line each; beryl tools <name>
 beryl tools screenshot           # tools whose name or description matches
 beryl call get_tree_summary '{"depth": 1}'
 beryl call apply_ops --ops '[{"op": "set_styles", "id": "abc", "styles": {"color": "#111"}}]'
+beryl call create_frame --name Home --w 1440 --h 900 --html @home.html   # @file reads an argument from a file
 beryl render --frame Home --out Home.png --max-size 1200
 beryl man polish                 # the design guides agents read (beryl man lists them)
 ```

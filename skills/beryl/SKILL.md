@@ -73,6 +73,7 @@ The `beryl` executable works from any terminal, with or without MCP; every comma
 ```
 beryl tools  [<query>|<tool>]                  # every tool; a tool's name prints its arguments
 beryl call   <tool> '{"arg": …}' | --arg value  # run any tool in the open app; pictures go to --out
+                                               # --html @page.html (or @args.json, or - for stdin): long pages
 beryl render [<project>] --frame <name|id> --out shot.png [--max-size 1200]
 beryl man    [<topic>]                         # the design guides: workflow, direction, polish…
 beryl tree   <Project.beryl> [--page <name>] [--depth <n>]

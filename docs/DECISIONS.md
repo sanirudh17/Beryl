@@ -1280,3 +1280,30 @@ Gates: typecheck, Biome, Vitest 86/86, SPDX, no API keys, Playwright 173 passed 
 skipped), `cargo test -p beryl` 159 passed, clippy clean. In the real app (hidden test copy): an
 agent's `apply_ops` crossfades, eight `stream_html` rows all land in order with no animation left
 running, a new frame arrives with its entrance.
+
+## D-229 — What a real design job showed (2026-12-19)
+
+Eighteen Carbon screens and a logo board, built by an agent through the CLI and MCP into the
+user's own Beryl, turned up these. Fixed:
+
+- **`white-space` in pasted HTML.** Only `<pre>` and `<textarea>` kept their spaces, so a code
+  preview (highlighted tokens in a `white-space: pre` span) lost its indentation. An element's own
+  `white-space` (`pre`, `pre-wrap`, `break-spaces`, or `white-space-collapse: preserve`) now keeps
+  them, inherited until a child collapses again.
+- **Coloured text in screenshots.** The render window drew text with ClearType, whose red and blue
+  fringes turn dark text blue once the picture is scaled down: an agent saw blue body copy that was
+  black. The design's iframe now has `will-change: transform`, which makes Chromium smooth its text
+  in greyscale; nothing inside the design lays out differently. Exports gain the same.
+- **Checks that cried wolf.** `inspect_frame` (and every write's reply) reported text cut short on
+  purpose with an ellipsis or a line clamp, decoration a parent crops on purpose (a wallpaper band)
+  as past the frame, and light text on glass as low contrast (it measured against white). Now:
+  ellipsis and clamps pass; a layer cropped by a clipping parent inside the frame is reported only
+  when it holds text; translucent fills are laid over the first opaque one below them.
+  On one screen this took the list from ten problems, nine false, to the one real one.
+- **`object-position`** was refused as not a CSS property.
+- **`xmlns` written as `:xmlns`** on inline SVG, so exported HTML carried an invalid attribute.
+- **`beryl call --html @page.html`.** A frame's HTML is often longer than a Windows command line
+  (32 K characters); `@file` reads an argument (or the whole argument object) from a file, `-` from
+  stdin.
+
+Seen and left: `box-shadow: none` was refused by 0.2.3 but is already accepted on this branch.

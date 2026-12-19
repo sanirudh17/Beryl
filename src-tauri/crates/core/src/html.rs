@@ -108,6 +108,18 @@ fn separate_items(e: &FragEl) -> bool {
     lays_out && items >= 2 && !prose
 }
 
+/// Whether white space inside `e` is kept as written: `<pre>` and `<textarea>`, an element whose
+/// own `white-space` keeps it (`pre`, `pre-wrap`, `break-spaces`), or one inside such an element
+/// unless its own `white-space` collapses again. Code previews set `white-space: pre` on a span.
+fn keeps_spaces(e: &FragEl, pre_in: bool) -> bool {
+    let own = e.style.iter().rev().find(|(k, _)| k == "white-space" || k == "white-space-collapse").map(|(k, v)| (k.as_str(), v.trim()));
+    match own {
+        Some(("white-space", v)) => matches!(v, "pre" | "pre-wrap" | "break-spaces"),
+        Some((_, v)) => matches!(v, "preserve" | "preserve-spaces" | "break-spaces"),
+        None => pre_in || matches!(e.tag.as_str(), "pre" | "textarea"),
+    }
+}
+
 fn has_content(children: &[Frag]) -> bool {
     children.iter().any(|c| match c {
         Frag::Text(t) => !is_blank(t),
@@ -169,7 +181,7 @@ impl Builder<'_> {
         normalize_runs(runs)
     }
 
-    fn node(&mut self, e: &FragEl) -> NodeTree {
+    fn node(&mut self, e: &FragEl, pre_in: bool) -> NodeTree {
         let id = (self.ids)(e.bid.as_deref());
         let mut d = NodeData::new(id, Kind::El, e.tag.clone());
         d.attrs = e.attrs.clone();
@@ -185,7 +197,7 @@ impl Builder<'_> {
         if VOID_TAGS.contains(&e.tag.as_str()) {
             return NodeTree { data: d, children: vec![] };
         }
-        let pre = matches!(e.tag.as_str(), "pre" | "textarea");
+        let pre = keeps_spaces(e, pre_in);
         if !e.children.is_empty() && inline_only(&e.children) && has_content(&e.children) && !separate_items(e) {
             d.kind = Kind::Text;
             d.text = self.text_runs(&e.children, pre);
@@ -199,7 +211,7 @@ impl Builder<'_> {
         let mut out = Vec::new();
         for f in items {
             match f {
-                Frag::El(e) => out.push(self.node(e)),
+                Frag::El(e) => out.push(self.node(e, pre)),
                 Frag::Text(t) if !is_blank(t) => {
                     let text = if pre { t.clone() } else { collapse(t) };
                     let mut d = NodeData::new((self.ids)(None), Kind::Text, TEXT_RUN_TAG);
@@ -475,6 +487,25 @@ mod tests {
         // Prose in a flex box stays rich text.
         let (p, _) = html_of("<p style=\"display:flex\">Hello <b>world</b></p>");
         assert!(p.contains("Hello <b>world</b>"), "{p}");
+    }
+
+    #[test]
+    fn svg_namespace_keeps_its_name() {
+        let (h, _) = html_of("<div><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\"><rect width=\"4\" height=\"4\"/></svg></div>");
+        assert!(!h.contains(":xmlns"), "{h}");
+    }
+
+    #[test]
+    fn white_space_pre_keeps_spaces() {
+        // A code line: highlighted tokens in a span that keeps its spaces.
+        let (h, _) = html_of("<span style=\"white-space:pre\">    <b>let</b>  x = <i>1</i>;</span>");
+        assert!(h.contains(">    <b>let</b>  x = <i>1</i>;</span>"), "{h}");
+        // Inherited by a child, and undone by a child that collapses again.
+        let (h, _) = html_of("<div style=\"white-space:pre-wrap\"><p>a   b</p><p style=\"white-space:normal\">c   d</p></div>");
+        assert!(h.contains(">a   b</p>") && h.contains(">c d</p>"), "{h}");
+        // Ordinary text still collapses.
+        let (h, _) = html_of("<p>a   b</p>");
+        assert!(h.contains(">a b</p>"), "{h}");
     }
 
     #[test]
