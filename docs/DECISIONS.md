@@ -1315,6 +1315,11 @@ user's own Beryl, turned up these. Fixed:
 - **`search_icons` names.** Thirty known icons took thirty fuzzy searches. `names` with `set` returns
   them all in one call, from a bundled or library set or one Iconify request, unknown ones listed
   as `missing`.
+- **What is at x,y.** An agent that sees a fault in a screenshot had no way from the point to the
+  layer short of reading the tree. `find_nodes(frame, at: "x,y")` lists the layers under that
+  point, deepest first, with their boxes in frame pixels (`beryl call find_nodes --frame Home
+  --at 420,180`); the frame may be named. Diagnostics needed nothing new: `inspect_frame`, `lint`
+  and `beryl lint` (exit code 2 on errors) already cover them.
 
 Seen and left: `box-shadow: none` was refused by 0.2.3 but is already accepted on this branch. The
 core guides carry their full licence texts (a choice made when they were bundled); `pick_skills`

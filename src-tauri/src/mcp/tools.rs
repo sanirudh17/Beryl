@@ -151,8 +151,8 @@ fn defs() -> Vec<Def> {
           "One line per layer: `tag name #id W×H \"text…\"`, with `+N children` past the depth. No id: the page's frames. Use before any write.",
           schema(json!({"id": s("A frame or layer id"), "depth": n("Levels below id (default 3)"), "limit": n("Max lines (default 300)")}), &[], true)),
         d("find_nodes", "reading", true, true,
-          "Find layers by text, name, role, tag or style (substring; style as \"prop\" or \"prop:value\"). Returns summary lines with ids.",
-          schema(json!({"text": s("Text contained"), "name": s("Layer name contains"), "role": s("Role"), "tag": s("HTML tag"), "style": s("Style property or property:value"), "frame": s("Only inside this frame"), "limit": n("Max results (default 50)")}), &[], true)),
+          "Find layers by text, name, role, tag or style (substring; style as \"prop\" or \"prop:value\"). Returns summary lines with ids. With at and frame: the layers under that point of the frame, deepest first (what is at x,y in a screenshot).",
+          schema(json!({"text": s("Text contained"), "name": s("Layer name contains"), "role": s("Role"), "tag": s("HTML tag"), "style": s("Style property or property:value"), "at": s("A point of the frame, \"x,y\" in frame pixels (needs frame)"), "frame": s("Only inside this frame"), "limit": n("Max results (default 50)")}), &[], true)),
         d("get_node_info", "reading", true, true,
           "Exact data for layers: tag, name, role, attributes, inline styles, text runs, flags, frame box, material. Accepts id or ids.",
           schema(json!({"id": s("Single layer id"), "ids": ids("Layer ids"), "fields": ids("Only these fields")}), &[], true)),
@@ -947,6 +947,17 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     tracing::debug!(tool = name, client = %ctx.client, ms = start.elapsed().as_secs_f64() * 1000.0, ok = out.is_ok(), "tool call");
     activity(ctx, &tool, &probe, &out);
     out
+}
+
+/// "x,y", "x y" or [x, y] as a point.
+fn point_of(v: &Value) -> Option<(f64, f64)> {
+    let nums: Vec<f64> = match v {
+        Value::Array(a) => a.iter().filter_map(Value::as_f64).collect(),
+        Value::String(t) => t.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty()).filter_map(|p| p.trim().parse().ok()).collect(),
+        Value::Object(o) => [o.get("x"), o.get("y")].into_iter().flatten().filter_map(Value::as_f64).collect(),
+        _ => vec![],
+    };
+    (nums.len() == 2 && nums.iter().all(|n| n.is_finite())).then(|| (nums[0], nums[1]))
 }
 
 /// Arguments a tool does not take are dropped without a word by most servers; an agent then
@@ -1766,6 +1777,22 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         "find_nodes" => {
             let (project, page) = ctx.target(a)?;
             let limit = num(a, "limit").unwrap_or(50.0).clamp(1.0, 500.0) as usize;
+            if let Some(at) = a.get("at").filter(|v| !v.is_null()) {
+                let (x, y) = point_of(at).ok_or("at is a point of the frame: \"x,y\" (or [x, y]), in frame pixels")?;
+                let f = opt(a, "frame").ok_or("at needs frame: the frame the point is in")?;
+                // A frame's id, a layer's id, or a frame's name as a screenshot's file would carry it.
+                let by_name = ws.with(&project, |p| {
+                    let pg = p.page(&page)?;
+                    Ok(pg.frames().into_iter().find(|id| pg.node(id).and_then(|n| n.name).is_some_and(|n| n == f)))
+                })?;
+                let f = match by_name {
+                    Some(id) => id,
+                    None => ctx.frame_of(&project, &page, &f)?,
+                };
+                let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 1.0).await?;
+                let v = frame::eval(&loaded, frame::AT, &json!({"x": x, "y": y, "limit": limit.min(12)})).await?;
+                return Ok(Out::Json(v));
+            }
             let (text, nm, role, tag, style) = (
                 opt(a, "text").map(|s| s.to_lowercase()),
                 opt(a, "name").map(|s| s.to_lowercase()),
@@ -4252,6 +4279,9 @@ mod registry_tests {
         let got = super::unknown_args("create_frame", &a);
         assert!(got.contains(&"width (did you mean w?)".to_owned()), "{got:?}");
         assert!(got.iter().any(|g| g.starts_with("heigth")), "{got:?}");
+        assert_eq!(super::point_of(&serde_json::json!("120, 40")), Some((120.0, 40.0)));
+        assert_eq!(super::point_of(&serde_json::json!([3, 4.5])), Some((3.0, 4.5)));
+        assert_eq!(super::point_of(&serde_json::json!("12")), None);
         assert!(!got.iter().any(|g| g.starts_with("name") || g.starts_with("verdict")), "{got:?}");
         // A tool's own arguments are never reported.
         for d in super::all() {

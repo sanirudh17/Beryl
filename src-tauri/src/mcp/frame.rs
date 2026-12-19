@@ -221,6 +221,28 @@ for (const el of list) {
 return { ids, skipped };
 "#;
 
+/// The layers under a point of the frame (frame pixels), deepest first: what an agent sees at
+/// x,y in a screenshot. Clicks pass through `pointer-events: none` in the page, not here.
+pub const AT: &str = r#"
+const f = d.body.firstElementChild;
+if (!f) return { at: [arg.x, arg.y], layers: [] };
+const fr = f.getBoundingClientRect();
+const px = fr.left + arg.x, py = fr.top + arg.y;
+if (arg.x < 0 || arg.y < 0 || arg.x > fr.width || arg.y > fr.height) return { at: [arg.x, arg.y], layers: [], note: `outside the frame (${Math.round(fr.width)}×${Math.round(fr.height)})` };
+const layers = [];
+for (const el of d.elementsFromPoint(px, py)) {
+  const l = el.closest('[data-b-id]');
+  if (!l || !f.contains(l) && l !== f) continue;
+  const id = l.getAttribute('data-b-id');
+  if (layers.some((o) => o.id === id)) continue;
+  const r = l.getBoundingClientRect();
+  const text = (l.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60) || undefined;
+  layers.push({ id, tag: l.tagName.toLowerCase(), name: l.getAttribute('data-b-name') || undefined, box: `${Math.round(r.left - fr.left)},${Math.round(r.top - fr.top)} ${Math.round(r.width)}×${Math.round(r.height)}`, text });
+  if (layers.length >= arg.limit) break;
+}
+return { at: [arg.x, arg.y], layers };
+"#;
+
 /// The frame's content size, for sizing a generated frame to what it holds.
 pub const CONTENT_SIZE: &str = r#"
 const f = d.body.firstElementChild;
