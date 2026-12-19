@@ -533,6 +533,7 @@ export function TitleBar() {
 
   const win = inTauri ? getCurrentWindow() : null
 
+  const atHome = useWorkspace((s) => s.activeId === null)
   return (
     <header data-tauri-drag-region className="flex h-11 shrink-0 items-center gap-1 bg-window pl-2">
       <ProjectSwitcher />
@@ -543,17 +544,20 @@ export function TitleBar() {
 
       <RoomPeers />
 
-      <button
-        type="button"
-        onClick={() => setPaletteOpen(true)}
-        aria-label="Search and run commands"
-        aria-keyshortcuts="Control+K"
-        className="field-search flex h-7 w-[240px] min-w-[96px] shrink items-center gap-2 rounded-control pr-2 pl-2.5 text-ink-3 hover:text-ink-2"
-      >
-        <I.search size={14} />
-        <span className="t-secondary flex-1 truncate text-left">Search</span>
-        <span className="t-secondary text-ink-3 @max-[900px]:hidden">Ctrl K</span>
-      </button>
+      {/* Home has its own search in the sidebar; the command search belongs to a project. */}
+      {atHome ? null : (
+        <button
+          type="button"
+          onClick={() => setPaletteOpen(true)}
+          aria-label="Search and run commands"
+          aria-keyshortcuts="Control+K"
+          className="field-search flex h-7 w-[240px] min-w-[96px] shrink items-center gap-2 rounded-control pr-2 pl-2.5 text-ink-3 hover:text-ink-2"
+        >
+          <I.search size={14} />
+          <span className="t-secondary flex-1 truncate text-left">Search</span>
+          <span className="t-secondary text-ink-3 @max-[900px]:hidden">Ctrl K</span>
+        </button>
+      )}
 
       <div className="h-full w-3" data-tauri-drag-region />
 

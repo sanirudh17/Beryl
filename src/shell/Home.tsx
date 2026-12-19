@@ -21,7 +21,7 @@ import { useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
-import { Button, cx, IconButton, Tip } from '../ui/kit'
+import { Button, cx, IconButton, Tip, useThumb } from '../ui/kit'
 import { bytes, DeleteProjectDialog, useBackups } from './Backups'
 import { type DropTarget, type ProjectDrag, useProjectDrag } from './homeDrag'
 
@@ -277,11 +277,6 @@ function ProjectMenuItems({ p }: { p: RecentItem }) {
           >
             New folder
           </MenuRow>
-          {p.folder && (
-            <MenuRow icon={I.back} onSelect={() => void fileProjects([p.path], null)}>
-              Out of this folder
-            </MenuRow>
-          )}
         </>
       )}
       {p.exists && (
@@ -580,7 +575,7 @@ function SideRow({
       onClick={onSelect}
       className="home-side-row"
     >
-      <Icon size={17} className="home-side-glyph" />
+      <Icon size={15} className="home-side-glyph" />
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       {count > 0 && <span className="home-side-count">{count}</span>}
     </button>
@@ -656,6 +651,14 @@ export function Home() {
     return () => window.removeEventListener('keydown', key)
   }, [inside, renaming])
 
+  // The sidebar's highlight slides to the chosen row, as in Settings.
+  const sideList = useRef<HTMLDivElement>(null)
+  const sideThumb = useThumb(
+    sideList,
+    '[aria-selected="true"]',
+    `${view}:${inside ?? ''}:${q.trim() !== ''}:${folders.length}`,
+  )
+
   // Ctrl+N: a new project, into the folder in view.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -725,12 +728,12 @@ export function Home() {
         {recent.length + folders.length > 0 && (
           <aside className="home-side" aria-label="Project views">
             <button type="button" className="home-side-new" onClick={() => void newProject(folder?.id ?? null)}>
-              <I.plus size={16} />
+              <I.plus size={14} />
               <span className="flex-1 text-left">New project</span>
               <span className="home-side-kbd">Ctrl N</span>
             </button>
             <label className="home-side-search">
-              <I.search size={15} />
+              <I.search size={13} />
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -739,7 +742,21 @@ export function Home() {
                 className="w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
               />
             </label>
-            <div role="tablist" aria-orientation="vertical" aria-label="Views" className="flex flex-col gap-0.5">
+            <div
+              ref={sideList}
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="Views"
+              className="relative flex flex-col gap-0.5"
+            >
+              {sideThumb && (
+                <span
+                  aria-hidden
+                  className="nav-on nav-thumb pointer-events-none absolute right-0 left-0 rounded-[7px]"
+                  data-still={!sideThumb.slide || undefined}
+                  style={{ transform: `translateY(${sideThumb.y}px)`, top: 0, height: sideThumb.h }}
+                />
+              )}
               {VIEWS.map((v) => (
                 <SideRow
                   key={v.id}
