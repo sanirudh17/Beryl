@@ -734,6 +734,34 @@ pub fn search_iconify(query: &str, prefix: Option<&str>, limit: usize, size: u32
     }))
 }
 
+/// Icons by exact name from one Iconify set, in a single request (`/<prefix>.json?icons=a,b`).
+pub fn iconify_by_name(prefix: &str, names: &[String], size: u32) -> Result<Value, String> {
+    let list: Vec<String> = names.iter().map(|n| url_encode(n)).collect();
+    let url = format!("https://api.iconify.design/{}.json?icons={}", url_encode(prefix), list.join(","));
+    let data = fetch_json(&url)?;
+    let icons = data.get("icons").and_then(Value::as_object).cloned().unwrap_or_default();
+    let aliases = data.get("aliases").and_then(Value::as_object).cloned().unwrap_or_default();
+    let (w0, h0) = (data.get("width").and_then(Value::as_f64).unwrap_or(16.0), data.get("height").and_then(Value::as_f64).unwrap_or(16.0));
+    let mut results = Vec::new();
+    let mut missing = Vec::new();
+    for n in names {
+        let key = aliases.get(n).and_then(|a| a.get("parent")).and_then(Value::as_str).unwrap_or(n);
+        let Some(icon) = icons.get(key) else {
+            missing.push(n.clone());
+            continue;
+        };
+        let body = icon.get("body").and_then(Value::as_str).unwrap_or("");
+        let w = icon.get("width").and_then(Value::as_f64).unwrap_or(w0);
+        let h = icon.get("height").and_then(Value::as_f64).unwrap_or(h0);
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {w} {h}\">{body}</svg>"
+        );
+        results.push(json!({ "id": format!("{prefix}:{n}"), "source": "iconify", "svg": svg }));
+    }
+    let license = data.get("info").and_then(|i| i.get("license")).and_then(|l| l.get("spdx").or_else(|| l.get("title"))).and_then(Value::as_str).unwrap_or("open-source");
+    Ok(json!({ "source": "iconify (online, keyless)", "license": license, "count": results.len(), "results": results, "missing": missing }))
+}
+
 /// Online keyless brand logo search via svgl's public API.
 pub fn search_svgl(query: &str, limit: usize) -> Result<Value, String> {
     let url = format!("https://api.svgl.app/?search={}", url_encode(query));

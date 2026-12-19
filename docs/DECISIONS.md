@@ -1306,4 +1306,17 @@ user's own Beryl, turned up these. Fixed:
   (32 K characters); `@file` reads an argument (or the whole argument object) from a file, `-` from
   stdin.
 
-Seen and left: `box-shadow: none` was refused by 0.2.3 but is already accepted on this branch.
+- **Arguments a tool does not take** were dropped in silence (`width` on `create_frame`, which
+  takes `w`). The reply now ends with "Ignored, not arguments of create_frame: width (did you mean
+  w?)", from each tool's own schema, with common aliases and near spellings.
+- **`find_tools`** returned every match with its full schema (about 30 for one specific query). The
+  best eight carry schemas, the next 24 come by name with one sentence; a tool's exact name finds it
+  first; an empty query lists names only.
+- **`search_icons` names.** Thirty known icons took thirty fuzzy searches. `names` with `set` returns
+  them all in one call, from a bundled or library set or one Iconify request, unknown ones listed
+  as `missing`.
+
+Seen and left: `box-shadow: none` was refused by 0.2.3 but is already accepted on this branch. The
+core guides carry their full licence texts (a choice made when they were bundled); `pick_skills`
+chose an IoT dashboard palette for a clipboard manager (its product match is word overlap).
+

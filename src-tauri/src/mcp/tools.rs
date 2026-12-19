@@ -205,8 +205,8 @@ fn defs() -> Vec<Def> {
           "Place an asset from search_assets on the canvas: a pattern (into a frame, or as a new frame), a component instance, an icon or logo (as SVG), a background (on a frame), a material (on layers), or a photo URL (imported first, asks the user).",
           schema(json!({"id": s("An id from search_assets (pattern:…, component:…, icon:…, logo:…, background:…, material:…) or an image URL"), "frame": s("Frame to put it in (patterns, backgrounds)"), "parent": s("Layer to put it in (default: the frame)"), "ids": json!({"type": "array", "items": {"type": "string"}, "description": "Layers to give a material"}), "theme": s("light (default) or dark, for patterns"), "size": n("Icon or logo size in px (default 24)"), "x": n("Canvas x for a new frame"), "y": n("Canvas y for a new frame"), "values": json!({"type": "object", "description": "Component property values"}), "verdict": s("One-line review verdict after your last screenshot")}), &["id"], true)),
         d("search_icons", "assets", false, true,
-          "Bundled icons (Lucide, Tabler, Phosphor; 9,500+) and sets in the user's library, by name or meaning, as SVG ready for write_html. Pass online: true or an Iconify prefix (e.g. material-symbols) for online lookup. Keep one set per design.",
-          schema(json!({"query": s("What the icon shows, e.g. \"shopping cart\""), "set": s("lucide, tabler, phosphor, or an Iconify prefix such as material-symbols"), "online": json!({"type": "boolean", "description": "Search Iconify online (requires Online asset search)"}), "limit": n("Max results (default 12)"), "size": n("Pixels (default 24)"), "stroke": n("Stroke width for line sets")}), &[], false)),
+          "Bundled icons (Lucide, Tabler, Phosphor; 9,500+) and sets in the user's library, by name or meaning, as SVG ready for write_html. Pass online: true or an Iconify prefix (e.g. material-symbols) for online lookup. Knowing the names, pass names with a set to get them all in one call. Keep one set per design.",
+          schema(json!({"query": s("What the icon shows, e.g. \"shopping cart\""), "names": json!({"type": "array", "items": {"type": "string"}, "description": "Exact icon names from one set (with set), e.g. [\"search-01\", \"copy-01\"]: all in one call, unknown ones listed as missing"}), "set": s("lucide, tabler, phosphor, or an Iconify prefix such as material-symbols"), "online": json!({"type": "boolean", "description": "Search Iconify online (requires Online asset search)"}), "limit": n("Max results (default 12)"), "size": n("Pixels (default 24)"), "stroke": n("Stroke width for line sets")}), &[], false)),
         d("search_logos", "assets", false, true,
           "Brand logos (Simple Icons 3,400+ offline, or svgl with online: true) as SVG. For referring to a brand (integrations, sign-in), never as the product's own mark.",
           schema(json!({"query": s("Brand name"), "online": json!({"type": "boolean", "description": "Search svgl online for full-colour brand marks"}), "limit": n("Max results (default 6)"), "size": n("Pixels (default 24)"), "mono": json!({"type": "boolean"})}), &["query"], false)),
@@ -569,7 +569,7 @@ pub fn listed() -> Vec<Tool> {
     let mut out: Vec<Tool> = all().iter().filter(|d| d.core).map(tool_of).collect();
     out.push(Tool::new(
         "find_tools",
-        "Search Beryl's other tools by keyword or group (design system, assets, quality, prototype, review…). Returns names, descriptions and schemas to use with call_tool.",
+        "Search Beryl's other tools by keyword, group (design system, assets, quality, prototype, review…) or exact name. Returns the best matches with their schemas for call_tool, and the rest by name.",
         schema(json!({"query": s("Keywords or a group")}), &[], false).as_object().cloned().unwrap_or_default(),
     ));
     out.push(Tool::new(
@@ -941,11 +941,89 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
         started(ctx, &tool, &probe, args);
     }
     let out = dispatch(ctx, name, a.clone()).await;
+    let out = note_unknown_args(&tool, args, out);
     let out = apply_verdict_gate(ctx, &tool, args, has_verdict, out);
     let out = attach_other_agent_claims(ctx, &probe, out);
     tracing::debug!(tool = name, client = %ctx.client, ms = start.elapsed().as_secs_f64() * 1000.0, ok = out.is_ok(), "tool call");
     activity(ctx, &tool, &probe, &out);
     out
+}
+
+/// Arguments a tool does not take are dropped without a word by most servers; an agent then
+/// wonders why `width` did nothing. The reply names them, with the argument meant when it is
+/// close (`width` → `w`).
+fn unknown_args(tool: &str, args: &Value) -> Vec<String> {
+    let Some(def) = all().iter().find(|d| d.name == tool) else { return vec![] };
+    let Some(props) = def.schema.get("properties").and_then(Value::as_object) else { return vec![] };
+    if def.schema.get("additionalProperties").is_some_and(|v| v != &Value::Bool(false)) {
+        return vec![];
+    }
+    let Some(given) = args.as_object() else { return vec![] };
+    given
+        .keys()
+        .filter(|k| !props.contains_key(k.as_str()) && !matches!(k.as_str(), "project" | "page" | "verdict"))
+        .map(|k| match closest_arg(k, props.keys().map(String::as_str)) {
+            Some(m) => format!("{k} (did you mean {m}?)"),
+            None => k.clone(),
+        })
+        .collect()
+}
+
+fn closest_arg<'a>(k: &str, names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let alias = match k {
+        "width" => Some("w"),
+        "height" => Some("h"),
+        "left" => Some("x"),
+        "top" => Some("y"),
+        "nodeId" | "node_id" | "node" | "layer" => Some("id"),
+        "nodeIds" | "node_ids" | "nodes" | "layers" => Some("ids"),
+        _ => None,
+    };
+    let names: Vec<&str> = names.collect();
+    if let Some(a) = alias.filter(|a| names.contains(a)) {
+        return Some(a);
+    }
+    let lower = k.to_ascii_lowercase();
+    names
+        .into_iter()
+        .map(|n| (edit_distance(&lower, &n.to_ascii_lowercase()), n))
+        .filter(|(d, n)| *d <= 2 && *d < n.len())
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, n)| n)
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for j in 0..b.len() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != b[j])).min(row[j] + 1).min(row[j + 1] + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+fn note_unknown_args(tool: &str, args: &Value, out: Result<Out, String>) -> Result<Out, String> {
+    let unknown = unknown_args(tool, args);
+    if unknown.is_empty() {
+        return out;
+    }
+    let line = format!("Ignored, not arguments of {tool}: {}.", unknown.join(", "));
+    match out {
+        Ok(Out::Json(Value::Object(mut m))) => {
+            m.insert("ignored".into(), Value::String(line));
+            Ok(Out::Json(Value::Object(m)))
+        }
+        Ok(Out::Text(t)) => Ok(Out::Text(format!("{t}\n{line}"))),
+        Ok(Out::Image { png, note }) => Ok(Out::Image { png, note: format!("{note}\n{line}") }),
+        Ok(Out::Images { pngs, note }) => Ok(Out::Images { pngs, note: format!("{note}\n{line}") }),
+        Err(e) => Err(format!("{e}\n{line}")),
+        other => other,
+    }
 }
 
 /// Sheet-inspired multi-agent awareness note (RESEARCH.md): when another agent currently holds
@@ -1362,9 +1440,37 @@ fn find_tools(a: &Value) -> Out {
         })
         .filter(|(score, _)| words.is_empty() || *score > 0)
         .collect();
+    // A query that names a tool finds that tool first, whatever else its words match.
+    let exact = q.trim().replace([' ', '-'], "_");
+    for (score, d) in &mut scored {
+        if d.name == exact {
+            *score += 100;
+        }
+    }
     scored.sort_by_key(|x| std::cmp::Reverse(x.0));
-    let hits: Vec<Value> = scored.into_iter().map(|(_, d)| json!({"name": d.name, "group": d.group, "description": d.desc, "inputSchema": d.schema})).collect();
-    Out::Json(json!({ "tools": hits }))
+    // Schemas are long: the best few carry theirs, the rest are listed by name to ask for next.
+    // An empty query lists every tool by name and group only.
+    const WITH_SCHEMA: usize = 8;
+    const LISTED: usize = 24;
+    let first_sentence = |t: &str| t.split_once(". ").map_or(t, |(a, _)| a).to_owned();
+    let with_schema = if words.is_empty() { 0 } else { WITH_SCHEMA };
+    let hits: Vec<Value> = scored
+        .iter()
+        .take(with_schema)
+        .map(|(_, d)| json!({"name": d.name, "group": d.group, "description": d.desc, "inputSchema": d.schema}))
+        .collect();
+    let rest: Vec<Value> = scored
+        .iter()
+        .skip(with_schema)
+        .take(if words.is_empty() { usize::MAX } else { LISTED })
+        .map(|(_, d)| json!({"name": d.name, "group": d.group, "description": first_sentence(d.desc)}))
+        .collect();
+    let mut out = json!({ "tools": hits });
+    if !rest.is_empty() {
+        out["more"] = Value::Array(rest);
+        out["next"] = json!("find_tools(\"<a name from more>\") returns its schema");
+    }
+    Out::Json(out)
 }
 
 async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
@@ -2200,6 +2306,18 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let size = num(a, "size").unwrap_or(24.0).clamp(8.0, 512.0) as u32;
             let q = opt(a, "query").unwrap_or_default();
             let set = opt(a, "set");
+            let names: Vec<String> = list(a, "names").into_iter().take(120).collect();
+            if !names.is_empty() {
+                let set = set.ok_or("names come from one set: pass set too (lucide, tabler, phosphor, a library set, or an Iconify prefix such as hugeicons)")?;
+                if let Some(out) = icons::icons_by_name(&set, &names, size, num(a, "stroke").map(|w| w.clamp(0.5, 4.0))) {
+                    return Ok(Out::Json(out));
+                }
+                if !ctx.online_assets() {
+                    return Err(format!("{set} is not bundled and Online asset search is turned off in Settings."));
+                }
+                let out = tokio::task::spawn_blocking(move || assets::iconify_by_name(&set, &names, size)).await.map_err(|e| e.to_string())??;
+                return Ok(Out::Json(out));
+            }
             let online = a.get("online").and_then(Value::as_bool).unwrap_or(false)
                 || set.as_deref().is_some_and(|s| !icons::is_local_set(s));
             if online && !q.is_empty() {
@@ -4128,6 +4246,23 @@ mod placement_tests {
 
 #[cfg(test)]
 mod registry_tests {
+    #[test]
+    fn unknown_arguments_are_named() {
+        let a = serde_json::json!({"name": "Home", "width": 1440, "heigth": 900, "colour": "red", "verdict": "ok"});
+        let got = super::unknown_args("create_frame", &a);
+        assert!(got.contains(&"width (did you mean w?)".to_owned()), "{got:?}");
+        assert!(got.iter().any(|g| g.starts_with("heigth")), "{got:?}");
+        assert!(!got.iter().any(|g| g.starts_with("name") || g.starts_with("verdict")), "{got:?}");
+        // A tool's own arguments are never reported.
+        for d in super::all() {
+            let own: serde_json::Map<String, serde_json::Value> = d.schema["properties"]
+                .as_object()
+                .map(|p| p.keys().map(|k| (k.clone(), serde_json::Value::Null)).collect())
+                .unwrap_or_default();
+            assert!(super::unknown_args(d.name, &serde_json::Value::Object(own)).is_empty(), "{}", d.name);
+        }
+    }
+
     fn first_found(q: &str) -> String {
         match super::find_tools(&serde_json::json!({ "query": q })) {
             super::Out::Json(v) => v["tools"][0]["name"].as_str().unwrap_or_default().to_owned(),
@@ -4141,6 +4276,12 @@ mod registry_tests {
         assert_eq!(first_found("back up this project"), "backup_project");
         assert_eq!(first_found("backups"), "list_backups");
         assert_eq!(first_found("search icons"), "search_icons");
+        assert_eq!(first_found("set_tokens"), "set_tokens");
+        // Long schemas only for the best few; an empty query lists names alone.
+        let super::Out::Json(v) = super::find_tools(&serde_json::json!({ "query": "frame" })) else { panic!() };
+        assert!(v["tools"].as_array().unwrap().len() <= 8 && v["more"].as_array().is_some_and(|m| !m.is_empty()));
+        let super::Out::Json(v) = super::find_tools(&serde_json::json!({})) else { panic!() };
+        assert!(v["tools"].as_array().unwrap().is_empty() && v["more"].as_array().unwrap().len() == super::all().len());
         assert_eq!(first_found("generate an image"), "generate_image");
     }
 

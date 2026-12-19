@@ -169,6 +169,26 @@ pub fn search_icons(query: &str, set: Option<&str>, limit: usize, size: u32, str
     json!({ "count": hits.len(), "results": results, "note": "Insert the svg with write_html. Keep one set per design; color follows currentColor." })
 }
 
+/// Icons by exact name from one bundled or library set: one call for a whole design's icons.
+/// `None` when the set is not local (look it up online).
+pub fn icons_by_name(set: &str, names: &[String], size: u32, stroke: Option<f64>) -> Option<Value> {
+    let lib = library_sets();
+    let s = icon_sets().iter().chain(lib.iter().map(|s| s.as_ref())).find(|s| s.id == set)?;
+    let mut attrs = s.attrs.clone();
+    if let (Some(w), true) = (stroke, attrs.contains_key("stroke-width")) {
+        attrs.insert("stroke-width".into(), json!(w.to_string()));
+    }
+    let mut results = Vec::new();
+    let mut missing = Vec::new();
+    for n in names {
+        match s.icons.iter().find(|i| i[0] == *n) {
+            Some(i) => results.push(json!({ "id": format!("{}:{}", s.id, i[0]), "svg": svg(s, &i[2], size, &attrs) })),
+            None => missing.push(n.clone()),
+        }
+    }
+    Some(json!({ "count": results.len(), "results": results, "missing": missing }))
+}
+
 /// `search_logos`: brand marks by name, in the brand colour or in currentColor.
 pub fn search_logos(query: &str, limit: usize, size: u32, mono: bool) -> Value {
     let ws = words(query);
