@@ -2801,50 +2801,69 @@ input.review-field:focus {
   overflow: hidden;
   border-right: 1px solid var(--hairline);
   background: color-mix(in oklab, var(--text) 1.5%, var(--surface));
-  transition:
-    width 280ms var(--ease-slide),
-    border-color 280ms var(--ease);
+  transition: width 260ms var(--ease-slide);
 }
-/* Its contents keep their width while it folds, so nothing reflows; they fade as it closes. */
+/* Folded, it is a rail of its icons (52px): the words clip and fade as it narrows, the icons stay
+   where they were, so nothing jumps. */
+.home-side[data-collapsed] {
+  width: 52px;
+}
 .home-side-inner {
   display: flex;
   flex-direction: column;
-  width: 208px;
+  width: 100%;
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden auto;
   scrollbar-width: none;
-  padding: 16px 10px 20px;
-  transition:
-    opacity 200ms var(--ease),
-    transform 280ms var(--ease-slide);
+  padding: 10px 10px 20px;
 }
-.home-side[data-collapsed] {
-  width: 0;
-  border-right-color: transparent;
+.home-side-text,
+.home-side-keys,
+.home-side-count,
+.home-side-label > button,
+.home-side-empty,
+.home-side-search input {
+  white-space: nowrap;
+  transition: opacity 180ms var(--ease);
 }
-.home-side[data-collapsed] .home-side-inner {
+.home-side[data-collapsed]
+  :is(.home-side-text, .home-side-keys, .home-side-count, .home-side-empty, .home-side-search input),
+.home-side[data-collapsed] .home-side-label > button {
   opacity: 0;
-  transform: translateX(-12px);
-  /* Out of reach (focus, screen readers) once it has folded. */
+  pointer-events: none;
+}
+.home-side[data-collapsed] .home-side-empty {
   visibility: hidden;
+}
+.home-side-toggle {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  margin: 0 0 6px;
+  border-radius: 7px;
+  color: var(--text-3);
   transition:
-    opacity 200ms var(--ease),
-    transform 280ms var(--ease-slide),
-    visibility 0s 280ms;
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.home-side-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-side,
-  .home-side-inner {
+  .home-side {
     transition: none;
   }
 }
-/* The one primary action, at the top (after Voxwell and Quire): ink on paper, its shortcut on the right. */
 .home-side-new {
   display: flex;
   align-items: center;
   gap: 8px;
   height: 30px;
-  padding: 0 6px 0 10px;
+  min-width: 32px;
+  padding: 0 6px 0 9px;
+  overflow: hidden;
   border-radius: 8px;
   font-size: 12.5px;
   font-weight: 500;
@@ -2876,18 +2895,18 @@ input.review-field:focus {
 }
 /* The shortcut as two small keycaps, on the label's line. */
 .home-side-key {
-  display: inline-grid;
-  place-items: center;
-  min-width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 17px;
   padding: 0 4px;
   border-radius: 4px;
   font-family: var(--font-sans);
   font-size: 10px;
   font-weight: 500;
-  line-height: 1;
-  /* Trim the font's ascent and descent so the letters sit in the true middle of the key. */
-  text-box: trim-both cap alphabetic;
+  /* A full line box centres "Ctrl" by its letters' mass, as the app's other keycaps do. */
+  line-height: 17px;
+  white-space: nowrap;
   color: color-mix(in oklab, var(--on-primary) 60%, transparent);
   background: color-mix(in oklab, var(--on-primary) 7%, transparent);
   box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--on-primary) 12%, transparent);
@@ -2898,7 +2917,8 @@ input.review-field:focus {
   gap: 7px;
   height: 28px;
   margin: 8px 0 10px;
-  padding: 0 8px;
+  padding: 0 9px 0 10px;
+  overflow: hidden;
   border-radius: 7px;
   font-size: 12px;
   color: var(--text-3);
@@ -2926,7 +2946,7 @@ input.review-field:focus {
   z-index: 1;
   gap: 9px;
   height: 30px;
-  padding: 0 8px 0 10px;
+  padding: 0 8px 0 9px;
   border-radius: 7px;
   font-size: 12.5px;
   color: var(--text-2);

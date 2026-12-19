@@ -556,8 +556,10 @@ function SideRow({
   onSelect,
   drop,
   over,
+  rail,
 }: {
   icon: IconType
+  rail?: boolean
   label: string
   count: number
   selected: boolean
@@ -573,10 +575,11 @@ function SideRow({
       data-drop={drop}
       data-over={over || undefined}
       onClick={onSelect}
+      title={rail ? label : undefined}
       className="home-side-row"
     >
-      <Icon size={15} className="home-side-glyph" />
-      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      <Icon size={15} className="home-side-glyph shrink-0" />
+      <span className="home-side-text min-w-0 flex-1 truncate text-left">{label}</span>
       {count > 0 && <span className="home-side-count">{count}</span>}
     </button>
   )
@@ -760,31 +763,44 @@ export function Home() {
       <div
         className="home absolute inset-0 flex"
         data-dragging={drag ? '' : undefined}
-        data-side={(hasSide && sideOpen) || undefined}
+        data-side={hasSide || undefined}
       >
         {hasSide && (
-          <aside
-            className="home-side"
-            aria-label="Project views"
-            data-collapsed={!sideOpen || undefined}
-            inert={!sideOpen || undefined}
-          >
+          <aside className="home-side" aria-label="Project views" data-collapsed={!sideOpen || undefined}>
             <div className="home-side-inner">
+              <Tip label={sideOpen ? 'Collapse sidebar' : 'Expand sidebar'} keys="Ctrl B" side="right">
+                <button
+                  type="button"
+                  aria-label={sideOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+                  aria-expanded={sideOpen}
+                  className="home-side-toggle"
+                  onClick={toggleSide}
+                >
+                  <I.panels size={15} />
+                </button>
+              </Tip>
               <button
                 type="button"
                 className="home-side-new"
                 aria-keyshortcuts="Control+N"
+                title={sideOpen ? undefined : 'New project'}
                 onClick={() => void newProject(folder?.id ?? null)}
               >
-                <I.plus size={14} />
-                <span className="flex-1 text-left">New project</span>
-                <span className="flex items-center gap-0.5" aria-hidden>
+                <I.plus size={14} className="shrink-0" />
+                <span className="home-side-text flex-1 text-left">New project</span>
+                <span className="home-side-keys flex items-center gap-0.5" aria-hidden>
                   <kbd className="home-side-key">Ctrl</kbd>
                   <kbd className="home-side-key">N</kbd>
                 </span>
               </button>
-              <label className="home-side-search">
-                <I.search size={13} />
+              <label
+                className="home-side-search"
+                title={sideOpen ? undefined : 'Search'}
+                onPointerDown={() => {
+                  if (!sideOpen) toggleSide()
+                }}
+              >
+                <I.search size={13} className="shrink-0" />
                 <input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
@@ -810,6 +826,7 @@ export function Home() {
                 )}
                 {VIEWS.map((v) => (
                   <SideRow
+                    rail={!sideOpen}
                     key={v.id}
                     icon={v.icon}
                     label={v.label}
@@ -827,7 +844,7 @@ export function Home() {
                   />
                 ))}
                 <div className="home-side-label">
-                  <span>Folders</span>
+                  <span className="home-side-text">Folders</span>
                   <Tip label="New folder">
                     <button
                       type="button"
@@ -844,6 +861,7 @@ export function Home() {
                 </div>
                 {folders.map((f) => (
                   <SideRow
+                    rail={!sideOpen}
                     key={f.id}
                     icon={I.folder}
                     label={f.name}
@@ -866,15 +884,6 @@ export function Home() {
             {/* One row (D-221, after the reference the user chose): the title and what it holds on the
               left; search, the quieter actions and New project on the right, ending on the grid's edge. */}
             <header className="flex min-w-0 items-center gap-2">
-              {hasSide && (
-                <IconButton
-                  icon={I.panels}
-                  label={sideOpen ? 'Hide sidebar' : 'Show sidebar'}
-                  keys="Ctrl B"
-                  className="home-side-toggle -ml-2 self-start"
-                  onClick={toggleSide}
-                />
-              )}
               <div className="min-w-0 flex-1">
                 {folder ? (
                   <nav aria-label="Breadcrumb" className="-ml-1.5 flex min-w-0 items-center gap-1">
