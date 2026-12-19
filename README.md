@@ -126,6 +126,16 @@ itself; nothing needs setting up.
 Antigravity, Cursor and any other MCP client. Add `beryl mcp` as a stdio server, or let
 **Settings › Connect AI** set it up in one click.
 
+**Claude Code plugin:** the skill and the MCP server in one step.
+
+```
+/plugin install beryl --marketplace sanirudh17/Beryl
+```
+
+**No MCP?** The `beryl` command line runs every tool too: `beryl tools` lists them,
+`beryl call <tool> '{…}'` runs one, `beryl render --frame <name> --out shot.png` draws a frame,
+and `beryl man <topic>` prints the design guides.
+
 Before an agent designs, it reads your core skills and gets a kit for its task: the skills, font
 pairings, palette and type, backgrounds and materials that fit. Choose the core skills in
 **Settings › Library**.

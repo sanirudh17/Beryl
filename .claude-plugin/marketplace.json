@@ -1,0 +1,11 @@
+{
+  "name": "beryl",
+  "owner": { "name": "Beryl" },
+  "plugins": [
+    {
+      "name": "beryl",
+      "source": "./",
+      "description": "Design on the Beryl canvas: the beryl skill and Beryl's MCP server (the desktop app must be installed)."
+    }
+  ]
+}

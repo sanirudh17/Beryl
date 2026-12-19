@@ -59,6 +59,12 @@ pub const CLIENT_HEADER: &str = "x-beryl-client";
 
 /// An agent's own name as Beryl shows it: lowercase letters, digits and dashes, at most 32. A name
 /// that is empty or Beryl's own (which skips some prompts) becomes "agent".
+/// Every tool the server offers, for the command line's `beryl tools` (no app needed):
+/// name, group, whether it only reads, its description and its argument schema.
+pub fn catalogue() -> Vec<(&'static str, &'static str, bool, &'static str, &'static serde_json::Value)> {
+    tools::all().iter().map(|d| (d.name, d.group, d.read_only, d.desc, &d.schema)).collect()
+}
+
 pub fn client_name(raw: &str) -> String {
     let mut s: String = raw
         .trim()

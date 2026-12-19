@@ -21,6 +21,9 @@
 ## Command line
 
 - `beryl tree|find|query|lint|export <Project.beryl> [--json]` reads a project folder without the app.
+- `beryl tokens <Project.beryl>` prints the design tokens as CSS custom properties.
+- Without MCP: `beryl tools [<name>]` lists every tool and its arguments, `beryl call <tool> '{json}'` runs one in the open app (pictures saved to files), `beryl render --frame <name> --out shot.png` draws a frame, `beryl man <topic>` prints a design guide.
+- Claude Code plugin (skill and MCP server): `/plugin install beryl --marketplace sanirudh17/Beryl`.
 - Add `--app` to run the same commands in the open app, with full CSS selectors, rendered lint and every export format.
 - `beryl --help` lists the options.
 

@@ -191,8 +191,26 @@ beryl lint   "Documents\Beryl\Home.beryl"            # exit code 2 when it finds
 beryl export "Documents\Beryl\Home.beryl" --frame Home --format jsx --out Home.jsx
 ```
 
+beryl tokens "Documents\Beryl\Home.beryl" --prefix ds   # the design tokens as CSS custom properties
+```
+
 Add `--app` to run a command in the open app instead, with full CSS selectors, rendered lint and
 every export format. `beryl --help` lists all options.
+
+For agents without MCP, the command line reaches every tool of the open app:
+
+```
+beryl tools                      # every tool, one line each; beryl tools <name> shows its arguments
+beryl tools screenshot           # tools whose name or description matches
+beryl call get_tree_summary '{"depth": 1}'
+beryl call apply_ops --ops '[{"op": "set_styles", "id": "abc", "styles": {"color": "#111"}}]'
+beryl render --frame Home --out Home.png --max-size 1200
+beryl man polish                 # the design guides agents read (beryl man lists them)
+```
+
+`call` takes the arguments as one JSON object, as `--name value` pairs, or both. Pictures a tool
+returns are saved to `--out` (or the temp folder) and their paths printed. A tool that fails exits
+with code 1 and prints why.
 
 ## 8. Updating
 

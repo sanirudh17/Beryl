@@ -39,7 +39,7 @@ node scripts/release-mcpb.mjs
 ```
 
 This writes `target/release/bundle/mcpb/beryl.mcpb` and puts its version and SHA-256 into
-`server.json`. Commit `server.json`.
+`server.json`, and the version into `.claude-plugin/plugin.json` (the Claude Code plugin). Commit both.
 
 ## 4. Write `latest.json`
 

@@ -1227,3 +1227,34 @@ The user asked that the embedded agents (ACP and Direct) get the right context w
   - `e2e/review.spec.ts` checks a marked comment sent to the agent. The turn holds its words, its layer and its path, the marks in words, the claim and the `reply_comment` instructions. The open comment shows in the context.
   - A Rust test writes a picture to its file and reads it back.
   - No real agent turn was run: that would spend the user's own agent quota while they are away.
+
+## D-227 — The command line reaches every tool, so an agent needs no MCP (after Elyx's CLI) (2026-12-19)
+
+Elyx ships a CLI beside its MCP server, so any agent that can run a shell can design. Beryl's
+command line read projects, but an agent without MCP could not write, look or learn the rules.
+
+- **`beryl tools [<query>|<tool>]`** lists every tool the server has, one line each, read from the
+  same registry the server uses, so the two never drift. A tool's exact name prints what it does
+  and every argument, with the required ones marked. Needs no app.
+- **`beryl call <tool> '{json}' [--arg value…]`** runs any tool in the open app, through the
+  command line's own MCP key. Arguments come as one JSON object, as `--name value` pairs (a value
+  that reads as JSON is JSON), or both. Pictures in the reply are written to `--out` (else the
+  temp folder) and their paths printed, never base64 on the terminal. A tool that fails exits 1
+  with its message, so scripts can tell.
+- **`beryl render [<project>] --frame <name|id> --out <file> [--max-size <px>] [--scale <n>]`** is
+  `get_screenshot` with a file at the end: the frame by name, sized to fit.
+- **`beryl man [<topic>]`** prints the design guides agents read with `canvas_guide`, whole. Needs
+  no app.
+- **`beryl tokens <project> [--prefix <p>]`** prints the tokens as CSS custom properties (dark
+  values under `[data-theme="dark"]`); `--json` adds `var(--name, fallback)` for each, ready to
+  paste into code.
+- **A Claude Code plugin.** `.claude-plugin/` holds a marketplace and a plugin carrying the
+  `beryl` skill and the `beryl mcp` server; `claude plugin validate .` passes. The release script
+  stamps its version beside `server.json`'s.
+- **The skill, README, SETUP and llms.txt** name the CLI route: create, render, look, fix, with
+  the same rules as over MCP.
+- **Checked as an agent would** on a hidden test copy: `create_frame` and `apply_ops --look true`
+  through `call`, `render --max-size 800` (a 800×569 PNG of the edit), `set_tokens` through `call`,
+  then `tokens` offline. A Rust test covers `tools` and `man`.
+- **Not done:** `find --at x,y` and a `diagnostics` command from the plan. `call lint` and
+  `call analyze` already give both, with exit codes.

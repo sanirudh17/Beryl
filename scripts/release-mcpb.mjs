@@ -69,6 +69,10 @@ for (const p of server.packages) {
   p.fileSha256 = sha
 }
 writeFileSync('server.json', `${JSON.stringify(server, null, 2)}\n`)
+// The Claude Code plugin (skill and MCP server) carries the same version.
+const plugin = JSON.parse(readFileSync('.claude-plugin/plugin.json', 'utf8'))
+plugin.version = version
+writeFileSync('.claude-plugin/plugin.json', `${JSON.stringify(plugin, null, 2)}\n`)
 console.log(
-  `${bundle}\nsha256 ${sha}\nserver.json updated for ${version}. Attach beryl.mcpb to the v${version} release, then publish.`,
+  `${bundle}\nsha256 ${sha}\nserver.json and .claude-plugin/plugin.json updated for ${version}. Attach beryl.mcpb to the v${version} release, then publish.`,
 )

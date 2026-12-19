@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub const COMMANDS: &[&str] = &["tree", "find", "query", "lint", "export", "help", "--help", "-h", "--version", "-V"];
+pub const COMMANDS: &[&str] = &[
+    "tree", "find", "query", "lint", "export", "tokens", "tools", "man", "call", "render", "help", "--help", "-h", "--version", "-V",
+];
 
 const HELP: &str = "beryl — Beryl's command line
 
@@ -26,11 +28,19 @@ Usage:
   beryl query  <project> <selector>
   beryl lint   <project> [--preset recommended|strict|accessibility]   (exit code 2 on errors)
   beryl export <project> [--frame <name|id>] [--format html|jsx|tailwind] [--out <file>]
+  beryl tokens <project> [--prefix <p>]          design tokens as CSS custom properties (--json: the list)
+  beryl tools  [<query>|<tool>]                  every tool Beryl's server has; a tool's name shows its arguments
+  beryl man    [<topic>]                         Beryl's design guides (workflow, direction, layout, type, polish…)
+  beryl call   <tool> ['{json}'] [--<arg> <value>…] [--out <file>]   any tool, in the running app
+  beryl render [<project>] [--frame <name|id>] [--out <file.png>] [--max-size <px>] [--scale <n>]
   beryl mcp    --client <id>          stdio bridge for MCP clients (see Settings › Connect AI)
 
 <project> is a project folder (…/Name.beryl). With --app, the command runs in the open Beryl
 instead: <project> is then a project's name or id, or left out for the project in front, and
 export takes every format (png, jpg, webp, avif, svg, pdf, fig, pptx, html, jsx, tailwind…).
+call and render always run in the open Beryl. call takes the tool's arguments as one JSON object
+or as --name value pairs (a value that reads as JSON is JSON); pictures the tool returns are saved
+to --out, or to the temp folder, and their paths printed.
 
 Options:
   --page <name|id>   the page (default: the first)
@@ -85,7 +95,14 @@ pub fn run(argv: &[String]) -> i32 {
         return 0;
     }
     let json_out = a.flag("json");
-    let result = if a.flag("app") { app::run(&a) } else { offline(&a) };
+    // tools and man read what is built in; call and render need the app; the rest go either way.
+    let result = if matches!(a.cmd.as_str(), "tools" | "man") {
+        offline(&a)
+    } else if a.flag("app") || matches!(a.cmd.as_str(), "call" | "render") {
+        app::run(&a)
+    } else {
+        offline(&a)
+    };
     match result {
         Ok((v, text, code)) => {
             if json_out {
@@ -227,6 +244,74 @@ fn offline(a: &Args) -> Outcome {
                 None => Ok((json!({ "frame": frame, "format": fmt_name, "code": code }), code, 0)),
             }
         }
+        "tokens" => {
+            let (p, _, _) = open(a)?;
+            let prefix = a.opt("prefix").map(|x| format!("{}-", x.trim_end_matches('-'))).unwrap_or_default();
+            let tokens = p.tokens();
+            let mut light = String::new();
+            let mut dark = String::new();
+            let mut sorted: Vec<_> = tokens.iter().collect();
+            sorted.sort_by(|x, y| x.name.cmp(&y.name));
+            for t in &sorted {
+                light.push_str(&format!("  --{prefix}{}: {};\n", t.name, t.light));
+                if let Some(d) = &t.dark {
+                    dark.push_str(&format!("  --{prefix}{}: {d};\n", t.name));
+                }
+            }
+            let mut css = if light.is_empty() { String::from("/* This project has no tokens yet. */\n") } else { format!(":root {{\n{light}}}\n") };
+            if !dark.is_empty() {
+                css.push_str(&format!("\n[data-theme=\"dark\"] {{\n{dark}}}\n"));
+            }
+            let list: Vec<Value> = sorted
+                .iter()
+                .map(|t| json!({ "name": format!("{prefix}{}", t.name), "light": t.light, "dark": t.dark, "group": t.group, "use": format!("var(--{prefix}{}, {})", t.name, t.light) }))
+                .collect();
+            Ok((json!({ "tokens": list, "css": css }), css, 0))
+        }
+        "tools" => {
+            let all = crate::mcp::catalogue();
+            let q = a.pos.first().map(|q| q.to_ascii_lowercase());
+            // A tool's exact name: what it does and every argument.
+            if let Some(q) = &q
+                && let Some((name, group, read_only, desc, schema)) = all.iter().find(|t| t.0 == q)
+            {
+                let required: Vec<&str> = schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                let mut lines = vec![format!("{name}  ({group}, {})", if *read_only { "reads" } else { "writes" }), String::new(), (*desc).to_owned(), String::new(), "Arguments:".into()];
+                for (k, v) in schema["properties"].as_object().into_iter().flatten() {
+                    let ty = v["type"].as_str().unwrap_or("any");
+                    let req = if required.contains(&k.as_str()) { " (required)" } else { "" };
+                    lines.push(format!("  {k:<14} {ty:<8}{req} {}", v["description"].as_str().unwrap_or("")));
+                }
+                lines.push(String::new());
+                lines.push(format!("Run it: beryl call {name} '{{…}}'"));
+                return Ok((json!({ "name": name, "group": group, "readOnly": read_only, "description": desc, "schema": schema }), lines.join("\n"), 0));
+            }
+            let hits: Vec<_> = all
+                .iter()
+                .filter(|t| q.as_deref().is_none_or(|q| t.0.contains(q) || t.1.contains(q) || t.3.to_ascii_lowercase().contains(q)))
+                .collect();
+            if hits.is_empty() {
+                return Err(format!("no tool matches {:?}; beryl tools lists them all", q.unwrap_or_default()));
+            }
+            let first = |d: &str| d.split(". ").next().unwrap_or(d).trim_end_matches('.').chars().take(96).collect::<String>();
+            let text = hits.iter().map(|t| format!("{:<22} {:<10} {}", t.0, t.1, first(t.3))).collect::<Vec<_>>().join("\n");
+            let v: Vec<Value> = hits.iter().map(|t| json!({ "name": t.0, "group": t.1, "readOnly": t.2, "description": t.3 })).collect();
+            Ok((json!({ "tools": v }), format!("{text}\n\n{} tools. `beryl tools <name>` shows a tool's arguments.", hits.len()), 0))
+        }
+        "man" => match a.pos.first() {
+            Some(topic) => {
+                let text = crate::mcp::guide::topic_with_detail(Some(topic), true)?;
+                Ok((json!({ "topic": topic, "text": text }), text, 0))
+            }
+            None => {
+                let names: Vec<&str> = crate::mcp::guide::TOPICS.iter().map(|(n, _)| *n).filter(|n| !n.contains('/')).collect();
+                let text = format!(
+                    "Beryl's design guides (the ones agents read with canvas_guide). Start with workflow, then direction.\n\n{}\n\nberyl man <topic> prints one; sub-topics read as parent/child (impeccable/polish).",
+                    names.join("  ")
+                );
+                Ok((json!({ "topics": names }), text, 0))
+            }
+        },
         other => Err(format!("unknown command {other:?}; beryl --help lists them")),
     }
 }
@@ -577,6 +662,11 @@ mod app {
             Ok(())
         }
 
+        /// Calls a tool; returns its whole reply (text and pictures), errors included.
+        fn call(&mut self, name: &str, args: Value) -> Result<Value, String> {
+            self.rpc("tools/call", json!({ "name": name, "arguments": args }))
+        }
+
         /// Calls a tool; returns its text, or an error when the tool failed.
         fn tool(&mut self, name: &str, args: Value) -> Result<String, String> {
             let r = self.rpc("tools/call", json!({ "name": name, "arguments": args }))?;
@@ -595,7 +685,8 @@ mod app {
     pub fn run(a: &Args) -> Outcome {
         let mut c = Client::connect(a)?;
         let mut target = serde_json::Map::new();
-        if let Some(p) = a.pos.first().filter(|_| a.cmd != "query" || a.pos.len() > 1) {
+        // `call` takes its tool's own arguments (a project among them); the others name the project first.
+        if let Some(p) = a.pos.first().filter(|_| a.cmd != "call" && (a.cmd != "query" || a.pos.len() > 1)) {
             target.insert("project".into(), json!(p));
         }
         if let Some(p) = a.opt("page") {
@@ -684,8 +775,93 @@ mod app {
                 let v = as_value(&t);
                 Ok((v, t, 0))
             }
+            "call" => {
+                let name = a.pos.first().ok_or("name a tool: beryl tools lists them")?;
+                let mut args = match a.pos.get(1) {
+                    Some(j) => serde_json::from_str::<Value>(j).map_err(|e| format!("the arguments are not a JSON object: {e}"))?,
+                    None => json!({}),
+                };
+                if !args.is_object() {
+                    return Err("the arguments must be a JSON object".into());
+                }
+                for (k, v) in &a.opts {
+                    if matches!(k.as_str(), "out" | "config-dir") {
+                        continue;
+                    }
+                    args[k] = serde_json::from_str(v).unwrap_or_else(|_| json!(v));
+                }
+                let r = c.call(name, args)?;
+                let (text, files) = save_pictures(&r, a.opt("out"), name)?;
+                let failed = r["isError"].as_bool() == Some(true);
+                let shown = [text.clone(), files.iter().map(|f| format!("Saved {f}")).collect::<Vec<_>>().join("\n")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("\n");
+                if failed {
+                    return Err(shown);
+                }
+                Ok((json!({ "result": as_value(&text), "files": files }), shown, 0))
+            }
+            "render" => {
+                let t = c.tool("get_tree_summary", with(json!({ "depth": 0 })))?;
+                // `frame <name> #<id> <w>×<h> at x,y rev n`
+                let fs: Vec<(String, String, f64, f64)> = t
+                    .lines()
+                    .filter_map(|l| {
+                        let l = l.trim().strip_prefix("frame ")?;
+                        let (name, rest) = l.split_once(" #")?;
+                        let mut it = rest.split_whitespace();
+                        let id = it.next()?.to_owned();
+                        let (w, h) = it.next()?.split_once('×')?;
+                        Some((id, name.trim().to_owned(), w.parse().ok()?, h.parse().ok()?))
+                    })
+                    .collect();
+                let (id, name, w, h) = match a.opt("frame") {
+                    Some(want) => fs.iter().find(|f| f.0 == want || f.1.eq_ignore_ascii_case(want)).cloned().ok_or_else(|| format!("no frame {want:?} (frames: {})", fs.iter().map(|f| f.1.as_str()).collect::<Vec<_>>().join(", ")))?,
+                    None => fs.first().cloned().ok_or("the page has no frames")?,
+                };
+                let scale = match (a.opt("scale"), a.opt("max-size")) {
+                    (Some(s), _) => s.parse::<f64>().map_err(|_| "--scale takes a number")?,
+                    (None, Some(m)) => (m.parse::<f64>().map_err(|_| "--max-size takes pixels")? / w.max(h)).min(4.0),
+                    (None, None) => 1.0,
+                };
+                let r = c.call("get_screenshot", with(json!({ "id": id, "scale": scale })))?;
+                if r["isError"].as_bool() == Some(true) {
+                    return Err(save_pictures(&r, None, "render")?.0);
+                }
+                let fallback = format!("{}.png", name.chars().map(|ch| if ch.is_alphanumeric() || ch == '-' { ch } else { '-' }).collect::<String>());
+                let (_, files) = save_pictures(&r, Some(a.opt("out").unwrap_or(&fallback)), "render")?;
+                let file = files.first().ok_or("Beryl sent no picture")?;
+                let (pw, ph) = ((w * scale).round(), (h * scale).round());
+                Ok((json!({ "frame": id, "name": name, "file": file, "width": pw, "height": ph, "scale": scale }), format!("{name} #{id} → {file} ({pw}×{ph})"), 0))
+            }
             other => Err(format!("unknown command {other:?}; beryl --help lists them")),
         }
+    }
+
+    /// The text of a tool's reply, and its pictures written to files: `out` names the first
+    /// (`-2`, `-3` … the rest), else they go to the temp folder.
+    fn save_pictures(r: &Value, out: Option<&str>, tool: &str) -> Result<(String, Vec<String>), String> {
+        use base64::Engine as _;
+        let blocks = r["content"].as_array().cloned().unwrap_or_default();
+        let text = blocks.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n");
+        let mut files = Vec::new();
+        for (i, b) in blocks.iter().filter(|b| b["type"] == "image").enumerate() {
+            let bytes = base64::engine::general_purpose::STANDARD.decode(b["data"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+            let ext = match b["mimeType"].as_str() {
+                Some("image/jpeg") => "jpg",
+                Some("image/webp") => "webp",
+                _ => "png",
+            };
+            let path = match out {
+                Some(o) if i == 0 => PathBuf::from(o),
+                Some(o) => {
+                    let p = Path::new(o);
+                    p.with_file_name(format!("{}-{}.{}", p.file_stem().and_then(|s| s.to_str()).unwrap_or("picture"), i + 1, p.extension().and_then(|s| s.to_str()).unwrap_or(ext)))
+                }
+                None => std::env::temp_dir().join(format!("beryl-{tool}-{}-{}.{ext}", std::process::id(), i + 1)),
+            };
+            std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            files.push(path.display().to_string());
+        }
+        Ok((text, files))
     }
 }
 
@@ -744,6 +920,26 @@ mod tests {
         assert!(rules.contains(&("tiny-text", "p")), "{rules:?}");
         assert!(rules.contains(&("img-alt", "i")), "{rules:?}");
         assert!(!rules.iter().any(|(r, n)| *r == "contrast" && *n == "p"), "dark on white passes");
+    }
+
+    #[test]
+    fn tools_and_man_answer_without_the_app() {
+        let run = |argv: &[&str]| offline(&Args::parse(&argv.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>()));
+        let (v, text, code) = run(&["tools"]).unwrap();
+        assert_eq!(code, 0);
+        assert!(v["tools"].as_array().unwrap().len() > 40, "every tool is listed");
+        assert!(text.contains("get_screenshot"), "{text}");
+        let (v, text, _) = run(&["tools", "get_screenshot"]).unwrap();
+        assert_eq!(v["schema"]["required"][0], "id");
+        assert!(text.contains("(required)") && text.contains("beryl call get_screenshot"), "{text}");
+        let (v, _, _) = run(&["tools", "screenshot"]).unwrap();
+        assert!(v["tools"].as_array().unwrap().iter().all(|t| t["name"].as_str().unwrap().contains("screenshot") || t["description"].as_str().unwrap().to_lowercase().contains("screenshot")));
+        assert!(run(&["tools", "zzzz-nothing"]).is_err());
+        let (v, _, _) = run(&["man"]).unwrap();
+        assert!(v["topics"].as_array().unwrap().iter().any(|t| t == "polish"));
+        let (_, text, _) = run(&["man", "polish"]).unwrap();
+        assert!(text.starts_with("# Polish"), "{text}");
+        assert!(run(&["man", "nope-topic"]).is_err());
     }
 
     #[test]
