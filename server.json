@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "name": "io.github.sanirudh17/beryl",
   "title": "Beryl",
-  "description": "Design canvas for coding agents: read, write, lint and export real HTML/CSS screens in the Beryl desktop app.",
+  "description": "Design canvas for coding agents: read, write, lint and export real HTML/CSS screens in Beryl.",
   "version": "0.3.0",
   "websiteUrl": "https://github.com/sanirudh17/Beryl",
   "repository": {
