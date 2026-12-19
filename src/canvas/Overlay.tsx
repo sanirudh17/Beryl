@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { clientColour, clientLabel } from '../agents/presence'
 import { commands } from '../bindings'
 import { link } from '../design/componentEngine'
 import { useSystem } from '../design/system'
@@ -149,6 +150,16 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
             onPointerDown={(e) => onFrameLabelDown(fid, e)}
           >
             <span className="truncate">{layerName(f)}</span>
+            {(() => {
+              const by = (f.link ?? []).find(([k]) => k === 'by')?.[1]
+              if (!by || s.w < 160) return null
+              return (
+                <span data-frame-by className="frame-by flex shrink-0 items-center gap-1 text-ink-3">
+                  <span className="size-1.5 rounded-full" style={{ background: clientColour(by) }} />
+                  {clientLabel(by)}
+                </span>
+              )
+            })()}
             <StateSwitch frame={fid} />
             {(() => {
               const a = (f.link ?? []).find(([k]) => k === 'approval')?.[1]

@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * People and agents on the canvas (BUILD §9), drawn over the frames in screen space:
- * - each working agent's orb beside the layers it last touched, with its name and what it is doing
- *   (owner-labelled `"Claude Code · Alice"` inside a shared room); Done when its turn ends
+ * - each working agent's pill centred under the frame it works on: a spinner, its name and what it
+ *   is doing (owner-labelled `"Claude Code · Alice"` inside a shared room), a stop button for a
+ *   turn this window runs; Done when its turn ends
  * - a light around every frame an agent is building (D-225)
  * - outlines around layers agents have claimed, in their colour
  * - ghost frames where task-board cards will land
  * - remote peers' live cursors, selections, and per-frame "who's editing" indicators
- * Nothing here takes the pointer.
+ * Nothing here takes the pointer but the stop button.
  */
 
 import { useEffect, useState } from 'react'
 import { useAgents as useBridge } from '../agents/bridge'
 import { type AgentPresence, buildingFrames, isBuilding, STALE_MS, type Task, usePresence } from '../agents/presence'
-import type { AgentAwareness } from '../bindings'
+import { useAgentSession } from '../agents/session'
+import { type AgentAwareness, commands } from '../bindings'
 import { type PeerAwareness, useCollab } from '../collab/store'
 import { frameOf, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
@@ -358,54 +360,76 @@ function AgentCursor({
   line: string
   toScreen: (r: Rect) => Rect
 }) {
-  const rect = union(agent.focus.map((id) => worldRect(id)).filter((r): r is Rect => !!r))
+  const nodes = useDoc((s) => s.nodes)
+  // Under the frame it works on, centred, where the eye already is (after Monocode): the frames
+  // its latest call touched, not the layer, so the pill holds still while it edits inside one.
+  const frames = [...new Set(agent.focus.map((id) => frameOf(nodes, id) ?? id))]
+  const rect = union(frames.map((id) => worldRect(id)).filter((r): r is Rect => !!r))
+  const stoppable = useAgentSession((s) => {
+    const t = agent.threadId ? s.threads[agent.threadId] : undefined
+    return t?.activeTurnId && t.activeTurnId !== 'pending' ? t.activeTurnId : null
+  })
   if (!rect) return null
   const r = toScreen(rect)
   const now = Date.now()
   const done = !!agent.doneAt
   const phase = done ? 'done' : isBuilding(agent, now) || now - agent.at < IDLE_MS ? 'working' : 'idle'
-  // The orb sits on the bottom-right corner of what it is working on, its name and status beside it.
-  const x = r.x + r.w
-  const y = r.y + r.h
+  const status = done ? 'Done' : line || (phase === 'idle' ? 'Waiting' : 'Thinking…')
+  // Its pointer glides to the layer it touched last, so you can follow it from part to part.
+  const spot = agent.focus[0] ? worldRect(agent.focus[0]) : null
+  const at = spot ? toScreen(spot) : null
   return (
-    <div
-      data-agent-cursor={agent.client}
-      data-phase={phase}
-      className="agent-cursor absolute top-0 left-0"
-      style={
-        {
-          transform: `translate(${Math.round(x - 11)}px, ${Math.round(y - 11)}px)`,
-          '--agent': agent.colour,
-        } as React.CSSProperties
-      }
-    >
-      <div className="flex items-center gap-1.5">
-        <span className="agent-orb" data-phase={phase}>
-          {done ? <I.check size={12} strokeWidth={2.5} /> : <OrbMark />}
-        </span>
+    <>
+      {at && !done && (
+        <div
+          data-agent-pointer={agent.client}
+          className="agent-cursor agent-pointer absolute top-0 left-0"
+          style={{
+            transform: `translate(${Math.round(at.x + at.w / 2)}px, ${Math.round(at.y + Math.min(at.h / 2, 40))}px)`,
+          }}
+        >
+          <CursorArrow colour={agent.colour} />
+        </div>
+      )}
+      <div
+        data-agent-cursor={agent.client}
+        data-phase={phase}
+        className="agent-cursor absolute top-0 left-0"
+        style={
+          {
+            transform: `translate(${Math.round(r.x + r.w / 2)}px, ${Math.round(r.y + r.h + 10)}px)`,
+            '--agent': agent.colour,
+          } as React.CSSProperties
+        }
+      >
         <span
-          className="agent-pill canvas-chip glass-pop flex h-6 max-w-[280px] items-center gap-1.5 rounded-full pr-2.5 pl-2 text-[11.5px] leading-none whitespace-nowrap shadow-sm"
+          className="agent-pill canvas-chip glass-pop flex h-7 max-w-[320px] -translate-x-1/2 items-center gap-2 rounded-full pr-1.5 pl-2.5 text-[11.5px] leading-none whitespace-nowrap shadow-sm"
           data-done={done || undefined}
         >
-          <span className="shrink-0 font-medium text-ink">{badge}</span>
-          <span className="min-w-0 truncate text-ink-2">
-            {done ? 'Done' : line || (phase === 'idle' ? 'Waiting' : 'Thinking…')}
+          <span className="agent-spin" data-phase={phase} aria-hidden>
+            {done && <I.check size={10} strokeWidth={3} />}
           </span>
+          <span className="shrink-0 font-medium text-ink">{badge}</span>
+          <span className="agent-status min-w-0 truncate text-ink-2" data-live={phase === 'working' || undefined}>
+            {status}
+          </span>
+          {stoppable && !done ? (
+            <button
+              type="button"
+              aria-label={`Stop ${badge}`}
+              title="Stop"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => void commands.agentCancel(stoppable).catch(() => {})}
+              className="pointer-events-auto grid size-5 shrink-0 place-items-center rounded-full text-ink-3 transition-colors motion hover:bg-[var(--hover)] hover:text-ink"
+            >
+              <I.close size={11} strokeWidth={2.2} />
+            </button>
+          ) : (
+            <span className="w-1" />
+          )}
         </span>
       </div>
-    </div>
-  )
-}
-
-/** The pointer inside an agent's orb: the canvas's own Move arrow, small and white. */
-function OrbMark() {
-  return (
-    <svg width="11" height="11" viewBox="2.5 2.5 19.2 19.2" aria-hidden className="block">
-      <path
-        d="M9.80282 4.62973L15.8364 6.99069C19.3164 8.35243 21.0564 9.03329 20.9987 10.1133C20.941 11.1934 19.1251 11.6886 15.4933 12.6791C14.412 12.974 13.8713 13.1215 13.4964 13.4963C13.1215 13.8712 12.9741 14.4119 12.6791 15.4933C11.6887 19.125 11.1934 20.9409 10.1134 20.9986C9.03335 21.0563 8.35249 19.3163 6.99075 15.8363L4.62979 9.80276C3.20411 6.15934 2.49127 4.33764 3.41448 3.41442C4.3377 2.49121 6.15941 3.20405 9.80282 4.62973Z"
-        fill="currentColor"
-      />
-    </svg>
+    </>
   )
 }
 

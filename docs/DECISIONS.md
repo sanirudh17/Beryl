@@ -1330,7 +1330,33 @@ user's own Beryl, turned up these. Fixed:
   lives in `plugin/` (its manifest and `skills/beryl`), and `.claude-plugin/marketplace.json` at
   the root points there.
 
+  the root points there.
+- **`pick_skills` matches products by whole words.** It chose an IoT palette for a clipboard
+  manager (substring overlap). Products now match on their name and keywords as whole words, with
+  at least two words in common; otherwise it suggests no palette and says so.
+- **`get_html` shortens inline images.** Data URLs over 200 bytes come back as stubs; a write that
+  carries a stub back gets the picture it stands for, and an unknown stub is refused.
+  `images: true` returns the bytes.
+- **Styled inline tags keep their style.** `<b style="color: …">` kept the bold and dropped the
+  colour; the style now joins the run's span style.
+- **`width`/`height`/`left`/`top`** are taken as `w`/`h`/`x`/`y` by tools that have only the short names.
+
 Seen and left: `box-shadow: none` was refused by 0.2.3 but is already accepted on this branch. The
-core guides carry their full licence texts (a choice made when they were bundled); `pick_skills`
-chose an IoT dashboard palette for a clipboard manager (its product match is word overlap).
+core guides carry their full licence texts (a choice made when they were bundled).
+
+## D-230 Asking where the work is
+
+From the Monocode prototype video and Prototyper Desktop (ideas only, no code):
+
+- **The agent pill sits under the frame**, centred: a spinner in the agent's colour, its name,
+  what it is doing (with a light passing over the words), a stop button for a turn this window
+  runs, and a check when it ends. Its **pointer** glides to the layer it touched last.
+- **A comment an agent is working on** has a light turning round its pin.
+- **"What should change?"** under the selection: one line, then the installed agents as chips
+  and Send. The request names the selection (and anything pointed at); the pill takes over.
+- **Alt-click points:** the layer joins the request, outlined and numbered; Alt-click again lets
+  it go, Esc with nothing selected drops them all.
+- **Esc twice** (with nothing selected) stops every agent at work in the window.
+- **Frames name their maker:** `create_frame` records the client (`link.by`); the label shows the
+  agent's name and colour.
 

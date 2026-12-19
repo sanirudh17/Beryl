@@ -282,6 +282,14 @@ export function addFeed(project: string, item: Omit<FeedItem, 'id'>) {
   })
 }
 
+/** The agent behind an MCP client, by name ("Claude Code"): who made a frame, on its label. */
+export function clientLabel(client: string): string {
+  return turnOf(client)?.message.modelLabel ?? agentName(agentOfClient(client))
+}
+
+/** The colour the canvas gives an MCP client. */
+export const clientColour = (client: string) => pickColour(client)
+
 export function applyActivity(a: AgentActivity) {
   const turn = turnOf(a.client)
   const agentId = turn?.message.agentId ?? agentOfClient(a.client)

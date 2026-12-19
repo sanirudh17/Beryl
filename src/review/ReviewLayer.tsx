@@ -274,10 +274,11 @@ export function ReviewLayer() {
               key={c.id}
               type="button"
               data-pin={c.number}
-              aria-label={`Comment ${c.number}: ${c.text.slice(0, 60)}`}
+              data-working={c.status === 'working' || undefined}
+              aria-label={`Comment ${c.number}: ${c.text.slice(0, 60)}${c.status === 'working' ? ' (an agent is on it)' : ''}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => useReview.getState().set({ active: active === c.id ? null : c.id, draft: null })}
-              className="pointer-events-auto absolute flex h-6 min-w-6 -translate-y-full items-center justify-center rounded-[12px_12px_12px_3px] px-1.5 text-[11px] font-semibold text-white shadow-[0_2px_8px_rgb(0_0_0/0.25)]"
+              className="review-pin pointer-events-auto absolute flex h-6 min-w-6 -translate-y-full items-center justify-center rounded-[12px_12px_12px_3px] px-1.5 text-[11px] font-semibold text-white shadow-[0_2px_8px_rgb(0_0_0/0.25)]"
               style={{
                 left: s.x,
                 top: s.y,

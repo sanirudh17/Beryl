@@ -978,6 +978,16 @@ const warmedAt = new Map<string, number>()
 
 /** Starts the agent before the first message (the message box got focus), so sending skips
  *  its seconds-long start-up. Asked at most once a minute per agent and folder. */
+/** Stops every turn running in this window (Esc twice on the canvas). How many it stopped. */
+export function stopAllTurns(): number {
+  if (!inTauri) return 0
+  const turns = Object.values(useAgentSession.getState().threads)
+    .map((t) => t.activeTurnId)
+    .filter((id): id is string => !!id && id !== 'pending')
+  for (const id of turns) void commands.agentCancel(id).catch(() => {})
+  return turns.length
+}
+
 export function prewarmAgent(agentId: string) {
   if (!inTauri) return
   const dir = useDoc.getState().project?.path ?? null

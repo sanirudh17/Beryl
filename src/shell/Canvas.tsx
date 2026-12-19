@@ -8,6 +8,8 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { stopAllTurns, useAgentSession } from '../agents/session'
+import { AskLayer, togglePoint } from '../canvas/AskBox'
 import { installClipboard } from '../canvas/clipboard'
 import {
   deleteSelection,
@@ -76,6 +78,8 @@ function isTyping(e: KeyboardEvent) {
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
 }
 
+let lastEsc = 0
+
 function useCanvasKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -106,7 +110,18 @@ function useCanvasKeys() {
       if (k === 'Delete' || k === 'Backspace') {
         if (sel.ids.length) run(deleteSelection)
       } else if (k === 'Escape') {
-        if (sel.ids.length) run(selectParents)
+        // With nothing selected, Esc lets go of what was pointed at, and Esc twice stops every
+        // agent at work in this window (presses that climb the selection never count).
+        if (sel.ids.length) {
+          lastEsc = 0
+          run(selectParents)
+          return
+        }
+        const now = Date.now()
+        const twice = now - lastEsc < 450
+        lastEsc = twice ? 0 : now
+        if (twice && stopAllTurns() > 0) e.preventDefault()
+        else if (useAgentSession.getState().mentions.length) run(() => useAgentSession.setState({ mentions: [] }))
       } else if (k === 'Enter') {
         if (sel.ids.length) run(e.shiftKey ? selectParents : selectChildren)
       } else if (k.startsWith('Arrow') && sel.ids.length) {
@@ -176,6 +191,7 @@ export function Canvas({
   const editing = useSel((s) => s.editing)
   const space = useRef(false)
   const pan = useRef<{ x: number; y: number; px: number; py: number } | null>(null)
+  const altPoint = useRef<{ x: number; y: number; p: { x: number; y: number } } | null>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   useCanvasKeys()
   useEditing()
@@ -456,6 +472,11 @@ export function Canvas({
         if (editing) useSel.getState().setEditing(null)
         e.currentTarget.setPointerCapture(e.pointerId)
         const p = world(e)
+        // Alt-click points: the layer under the pointer joins the agent request (again lets it go).
+        if (e.altKey && (tool === 'move' || tool === 'design')) {
+          altPoint.current = { x: e.clientX, y: e.clientY, p }
+          return
+        }
         if (tool === 'move' || tool === 'design')
           downMove(p, local(e), { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, design: tool === 'design' })
         else if (drawing) downDraw(p, local(e), tool)
@@ -477,6 +498,12 @@ export function Canvas({
         flush()
         if (pan.current) {
           pan.current = null
+          return
+        }
+        const ap = altPoint.current
+        if (ap) {
+          altPoint.current = null
+          if (Math.hypot(e.clientX - ap.x, e.clientY - ap.y) < 4) togglePoint(ap.p)
           return
         }
         void up(world(e)).then(() => {
@@ -535,6 +562,7 @@ export function Canvas({
       <PenLayer />
       <PathEditor />
       <PresenceLayer />
+      <AskLayer />
       <TasteDropCard />
       <DialsPanel />
       <ImageJobs />
