@@ -541,12 +541,12 @@ function Ghost({ d, p, folders }: { d: ProjectDrag; p: RecentItem | undefined; f
 }
 
 type View = 'all' | 'recent' | 'pinned' | 'archive'
-/** The views, each with its own tile colour so the list scans at a glance. */
-const VIEWS: { id: View; label: string; icon: IconType; tint: string }[] = [
-  { id: 'all', label: 'All projects', icon: I.allProjects, tint: '#2f6feb' },
-  { id: 'recent', label: 'Recent', icon: I.history, tint: '#e8710a' },
-  { id: 'pinned', label: 'Pinned', icon: I.pinned, tint: '#d6409f' },
-  { id: 'archive', label: 'Archive', icon: I.archive, tint: '#6f7480' },
+/** The views. Monochrome, like the folders under them: the label carries the meaning. */
+const VIEWS: { id: View; label: string; icon: IconType }[] = [
+  { id: 'all', label: 'All projects', icon: I.allProjects },
+  { id: 'recent', label: 'Recent', icon: I.history },
+  { id: 'pinned', label: 'Pinned', icon: I.pinned },
+  { id: 'archive', label: 'Archive', icon: I.archive },
 ]
 const VIEW_TITLE: Record<View, string> = { all: 'All projects', recent: 'Recent', pinned: 'Pinned', archive: 'Archive' }
 /** "Recent" is what was opened in the last two weeks. */
@@ -561,7 +561,6 @@ function SideRow({
   onSelect,
   drop,
   over,
-  tint,
 }: {
   icon: IconType
   label: string
@@ -570,8 +569,6 @@ function SideRow({
   onSelect: () => void
   drop?: string
   over?: boolean
-  /** A view's colour: its icon sits on a small tile of it. Folders have none. */
-  tint?: string
 }) {
   return (
     <button
@@ -583,13 +580,7 @@ function SideRow({
       onClick={onSelect}
       className="home-side-row"
     >
-      {tint ? (
-        <span className="home-side-tile" style={{ '--tile': tint } as React.CSSProperties} aria-hidden>
-          <Icon size={13} />
-        </span>
-      ) : (
-        <Icon size={16} className="home-side-glyph shrink-0" />
-      )}
+      <Icon size={17} className="home-side-glyph" />
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       {count > 0 && <span className="home-side-count">{count}</span>}
     </button>
@@ -723,7 +714,6 @@ export function Home() {
                 <SideRow
                   key={v.id}
                   icon={v.icon}
-                  tint={v.tint}
                   label={v.label}
                   count={
                     v.id === 'all'
