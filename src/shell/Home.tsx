@@ -578,7 +578,7 @@ function SideRow({
       title={rail ? label : undefined}
       className="home-side-row"
     >
-      <Icon size={15} className="home-side-glyph shrink-0" />
+      <Icon size={16} className="home-side-glyph shrink-0" />
       <span className="home-side-text min-w-0 flex-1 truncate text-left">{label}</span>
       {count > 0 && <span className="home-side-count">{count}</span>}
     </button>
@@ -800,7 +800,7 @@ export function Home() {
                   if (!sideOpen) toggleSide()
                 }}
               >
-                <I.search size={13} className="shrink-0" />
+                <I.search size={14} className="shrink-0" />
                 <input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}

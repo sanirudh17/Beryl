@@ -2838,13 +2838,13 @@ input.review-field:focus {
 /* Each icon keeps one place at every width: the middle of the rail's 32px boxes. Open or
    folded, nothing moves sideways; only the words fade. */
 .home-side-row {
-  padding-left: 8.5px;
+  padding-left: 8px;
 }
 .home-side-new {
   padding-left: 9px;
 }
 .home-side-search {
-  padding-left: 9.5px;
+  padding-left: 9px;
 }
 .home-side-toggle {
   display: grid;
@@ -2926,7 +2926,7 @@ input.review-field:focus {
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 28px;
+  height: 30px;
   margin: 8px 0 10px;
   padding: 0 9px 0 10px;
   overflow: hidden;
