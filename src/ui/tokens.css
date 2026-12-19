@@ -133,11 +133,11 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg-window: #0a0a0a;
-  --canvas: #0e0e0e;
-  --surface: #151515;
-  --surface-2: #1b1b1b;
-  --surface-3: #232323;
+  --bg-window: #050506;
+  --canvas: #08080a;
+  --surface: #0f0f12;
+  --surface-2: #16161a;
+  --surface-3: #1e1e23;
   --border: rgb(255 255 255 / 0.1);
   --hairline: rgb(255 255 255 / 0.06);
   --switch-off: rgb(255 255 255 / 0.17);
@@ -151,25 +151,25 @@
   --accent: #58a2f2;
   --accent-hover: #74b3f7;
   --accent-subtle: rgb(88 162 242 / 0.16);
-  --on-accent: #0a0a0a;
+  --on-accent: #050506;
   --component: #a78bfa;
 
   --primary: #ededed;
   --primary-hover: #d4d4d4;
-  --on-primary: #0a0a0a;
+  --on-primary: #050506;
 
   --success: #3fb27f;
   --warning: #e0b341;
   --danger: #f07171;
 
-  --glass-base: rgb(14 14 14 / 0.68);
+  --glass-base: rgb(10 10 12 / 0.68);
   --glass-hairline: rgb(255 255 255 / 0.07);
   --glass-highlight: rgb(255 255 255 / 0.06);
-  --island-glass: rgb(21 21 21 / 0.9);
+  --island-glass: rgb(15 15 18 / 0.9);
 
   --ring: 0 0 0 1px var(--border);
   --elev-island: 0 0 0 1px var(--border);
   --elev-pop: 0 0 0 1px var(--border), 0 12px 32px rgb(0 0 0 / 0.4);
 
-  --dot: rgb(237 237 237 / 0.28);
+  --dot: rgb(237 237 237 / 0.2);
 }

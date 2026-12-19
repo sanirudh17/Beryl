@@ -1426,9 +1426,13 @@
   transition: transform 220ms var(--ease);
 }
 :root[data-theme="dark"] .folder-art {
-  --folder-back: color-mix(in oklab, var(--text) 12%, var(--surface));
-  --folder-front-top: color-mix(in oklab, color-mix(in oklab, var(--text) 16%, var(--surface)) 72%, transparent);
-  --folder-front-bottom: color-mix(in oklab, color-mix(in oklab, var(--text) 9%, var(--surface)) 90%, transparent);
+  --folder-back: color-mix(in oklab, var(--text) 10%, var(--surface));
+  --folder-front-top: rgb(255 255 255 / 0.11);
+  --folder-front-bottom: rgb(255 255 255 / 0.035);
+}
+/* A folder card is the folder alone, its name centred under it. */
+.folder-card {
+  text-align: center;
 }
 /* A linked card lifts on hover. */
 .folder-card:hover .folder-art {
@@ -1489,7 +1493,7 @@
   height: 50%;
   border-radius: 12px;
   background: linear-gradient(to bottom, var(--folder-front-top), var(--folder-front-bottom));
-  backdrop-filter: blur(12px) saturate(1.15);
+  backdrop-filter: blur(14px) saturate(1.2);
   /* A lip over the sheets: a lit top edge, and a soft shadow cast up onto what is inside. */
   box-shadow:
     inset 0 1px 0 var(--highlight),
@@ -2792,12 +2796,66 @@ input.review-field:focus {
 .home-side {
   display: flex;
   flex-direction: column;
-  width: 224px;
+  width: 240px;
   flex-shrink: 0;
   overflow-y: auto;
-  padding: 28px 10px 24px;
+  scrollbar-width: none;
+  padding: 20px 12px 24px;
   border-right: 1px solid var(--hairline);
   background: color-mix(in oklab, var(--text) 1.5%, var(--surface));
+}
+/* The one primary action, at the top (after Voxwell and Quire): ink on paper, its shortcut on the right. */
+.home-side-new {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px 0 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--on-primary);
+  background: var(--primary);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    0 1px 2px rgb(0 0 0 / 0.2);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.home-side-new:hover {
+  background: var(--primary-hover);
+}
+.home-side-new:active {
+  transform: scale(0.985);
+}
+.home-side-kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  opacity: 0.55;
+}
+.home-side-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 10px 0 12px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text-3);
+  background: color-mix(in oklab, var(--text) 4%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.home-side-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+/* With the sidebar in view, its New project and search stand for the header's. */
+@media (min-width: 861px) {
+  .home[data-side] .home-head-only {
+    display: none;
+  }
 }
 @media (max-width: 860px) {
   .home-side {
@@ -2807,11 +2865,11 @@ input.review-field:focus {
 .home-side-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 13px;
+  gap: 12px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
   color: var(--text-2);
   transition:
     background-color var(--dur-fast) var(--ease),
@@ -2852,10 +2910,14 @@ input.review-field:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 20px 0 4px;
-  padding: 0 4px 0 10px;
-  font-size: 11.5px;
+  margin: 18px 0 6px;
+  padding: 14px 4px 0 12px;
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
   font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text-3);
 }
 .home-side-add {
@@ -2952,4 +3014,9 @@ input.review-field:focus {
   .image-job {
     animation: none;
   }
+}
+
+/* Home in the dark: a faint cool light from above, as on the reference. */
+:root[data-theme="dark"] .home {
+  background-image: radial-gradient(70% 45% at 60% -12%, rgb(96 80 210 / 0.09), transparent 70%);
 }

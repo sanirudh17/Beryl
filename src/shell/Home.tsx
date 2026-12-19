@@ -656,6 +656,17 @@ export function Home() {
     return () => window.removeEventListener('keydown', key)
   }, [inside, renaming])
 
+  // Ctrl+N: a new project, into the folder in view.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'n') return
+      e.preventDefault()
+      void useWorkspace.getState().newProject(inside ?? null)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [inside])
+
   const ctx: HomeCtx = {
     folders,
     drag,
@@ -706,10 +717,29 @@ export function Home() {
 
   return (
     <Ctx.Provider value={ctx}>
-      <div className="home absolute inset-0 flex" data-dragging={drag ? '' : undefined}>
+      <div
+        className="home absolute inset-0 flex"
+        data-dragging={drag ? '' : undefined}
+        data-side={recent.length + folders.length > 0 || undefined}
+      >
         {recent.length + folders.length > 0 && (
           <aside className="home-side" aria-label="Project views">
-            <div role="tablist" aria-orientation="vertical" aria-label="Views" className="flex flex-col gap-px">
+            <button type="button" className="home-side-new" onClick={() => void newProject(folder?.id ?? null)}>
+              <I.plus size={16} />
+              <span className="flex-1 text-left">New project</span>
+              <span className="home-side-kbd">Ctrl N</span>
+            </button>
+            <label className="home-side-search">
+              <I.search size={15} />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search"
+                aria-label="Search projects"
+                className="w-full bg-transparent text-ink outline-none placeholder:text-ink-3"
+              />
+            </label>
+            <div role="tablist" aria-orientation="vertical" aria-label="Views" className="flex flex-col gap-0.5">
               {VIEWS.map((v) => (
                 <SideRow
                   key={v.id}
@@ -806,7 +836,7 @@ export function Home() {
                 <p className="mt-0.5 truncate text-[12px] leading-4 text-ink-3 tabular-nums">{summary}</p>
               </div>
               {recent.length > 0 && (
-                <label className="field-search flex h-8 w-[232px] min-w-[140px] shrink items-center gap-2 rounded-control px-2.5 text-ink-3">
+                <label className="home-head-only field-search flex h-8 w-[232px] min-w-[140px] shrink items-center gap-2 rounded-control px-2.5 text-ink-3">
                   <I.search size={15} />
                   <input
                     value={q}
@@ -823,7 +853,12 @@ export function Home() {
               {!folder && view === 'all' && recent.length > 0 && (
                 <IconButton icon={I.folderAdd} label="New folder" onClick={() => void newFolder()} />
               )}
-              <Button variant="ink" icon={I.plus} className="ml-1" onClick={() => void newProject(folder?.id ?? null)}>
+              <Button
+                variant="ink"
+                icon={I.plus}
+                className="home-head-only ml-1"
+                onClick={() => void newProject(folder?.id ?? null)}
+              >
                 New project
               </Button>
             </header>
