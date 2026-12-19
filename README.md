@@ -54,9 +54,12 @@ gradients, filters and blend modes, breakpoints, prototyping and motion. Pan and
 
 ### Agents as collaborators
 
-Several agents can work at once. Each one claims the layers it is editing, shows its cursor and
-leaves a turn card you can undo or restore. Point at layers with `@`, run `/critique` or
-`/variants 3`, attach images, and choose how much each agent may do without asking.
+Several agents can work at once, in the open. A frame an agent is building carries a light in
+its colour, its changes crossfade in, and a pill under the frame shows who it is, what it is
+doing and a stop button; its pointer follows each layer it touches. Ask for a change right under
+the selection, Alt-click layers to point at them, and press Esc twice to stop every agent. Each
+agent claims the layers it edits and leaves a turn card you can undo or restore; run `/critique`
+or `/variants 3`, attach images, and choose how much each agent may do without asking.
 
 ### A design system agents follow
 
@@ -66,15 +69,17 @@ and rhythm from pictures, websites and video stills, and agents check their work
 
 ### Review built in
 
-Comments and drawn annotations pinned to layers, `@agent` requests that start a scoped turn,
-before-and-after for every change, and lint for contrast, touch targets, type scale and generic
-"AI-made" patterns.
+Comments pinned to layers, with boxes, loops, arrows, text and pen drawn on their area; agents
+read the marks and see them painted in. `@agent` requests start a scoped turn, every change has a
+before and after, and lint checks contrast, touch targets, type scale and generic "AI-made"
+patterns.
 
 ### Your code, linked
 
 Link a repo to read its tokens and components, preview the running app at device widths, pull a
 section of it onto the canvas as editable layers, and push changes back with your consent and a
-safe undo.
+safe undo. Components sync to real code, with their props, slots and variants, and never
+overwrite a file you wrote by hand.
 
 ### Import and export
 
@@ -93,9 +98,16 @@ GLSL, with still fallbacks for export.
 LAN or WebRTC rooms with end-to-end encryption, presence, follow mode, a shared task board and
 comments.
 
+### Projects at a glance
+
+Home lists your projects and folders, with Recent, Pinned and an Archive that puts a project
+away without deleting it. Drag a project onto another to make a folder; the sidebar folds to a
+rail of icons with `Ctrl+B`, and `Ctrl+N` starts a project.
+
 ### Glass or solid, light or dark
 
-Native Windows 11 materials, accent colours, a chrome tone, and a full-screen canvas mode.
+Native Windows 11 materials, a near-black dark mode, accent colours, a chrome tone, and a
+full-screen canvas mode.
 
 ---
 
