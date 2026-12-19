@@ -307,3 +307,61 @@ test('the review panel moves with J/K, a question takes a quick reply, a removed
   }, ids)
   await expect(list).toContainText('Layer removed')
 })
+
+test('a comment sent to the embedded agent carries its words, layer, marks and instructions', async ({ page }) => {
+  await page.goto('/?agents')
+  await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
+  await page.waitForTimeout(500)
+  await page.keyboard.press('c')
+  const h1 = await centreOf(page, 'h1')
+  await page.mouse.click(h1.x, h1.y)
+  const composer = page.getByRole('dialog', { name: 'New comment' })
+  const bar = page.getByRole('toolbar', { name: 'Marks' })
+  await bar.getByRole('button', { name: 'Ellipse', exact: true }).click()
+  await page.mouse.move(h1.x - 60, h1.y - 20)
+  await page.mouse.down()
+  await page.mouse.move(h1.x + 60, h1.y + 20, { steps: 4 })
+  await page.mouse.up()
+  await composer.getByRole('textbox', { name: 'Comment' }).fill('Make this heading quieter')
+  await composer.getByRole('button', { name: 'Send to agent' }).click()
+  // The turn's message (the preview stops short of running the agent) holds everything it needs.
+  const sentText = () =>
+    page.evaluate(() => {
+      type S = { threads: Record<string, { messages: { role: string; text: string }[] }> }
+      const st = (
+        window as unknown as { __beryl: { useAgentSession: { getState: () => S } } }
+      ).__beryl.useAgentSession.getState()
+      return (
+        Object.values(st.threads)
+          .flatMap((t) => t.messages)
+          .find((m) => m.role === 'user' && m.text.includes('Make this heading quieter'))?.text ?? ''
+      )
+    })
+  await expect.poll(sentText).toContain('Make this heading quieter')
+  const text = await sentText()
+  const h1Id = await page.evaluate(
+    () => [...(window as unknown as W).__beryl.useDoc.getState().nodes.values()].find((x) => x.tag === 'h1')?.id,
+  )
+  expect(text).toContain(`layer ${h1Id}`)
+  expect(text).toMatch(/Layer: Home — Desktop › .+/)
+  expect(text).toContain('The user marked the design')
+  expect(text).toMatch(/ellipse/i)
+  expect(text).toContain(`Claim ${h1Id} first`)
+  expect(text).toContain('reply_comment')
+  // The comment is with the agent.
+  await expect.poll(async () => (await comments(page))[0]?.status).toMatch(/queued|working/)
+  // With the comment open, a message from the dock carries it too: “this” means that comment.
+  const ctx = await page.evaluate(() => {
+    const b = (
+      window as unknown as {
+        __beryl: {
+          useReview: { getState: () => { comments: { id: string }[]; set: (p: object) => void } }
+          buildContext: (i: { mentions: [] }) => string
+        }
+      }
+    ).__beryl
+    b.useReview.getState().set({ active: b.useReview.getState().comments[0]?.id ?? null })
+    return b.buildContext({ mentions: [] })
+  })
+  expect(ctx).toMatch(/Comment open in view: 1 \(id .+\) “Make this heading quieter” on layer .+, with 1 mark\./)
+})

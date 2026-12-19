@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   type AgentActivity,
   addFeed,
+  applyActivity,
+  doingLine,
   feedLine,
+  frameBuilding,
   markSeen,
   pruneQuiet,
   STALE_MS,
@@ -108,5 +111,29 @@ describe('the Activity dot', () => {
     usePresence.setState({ agents: { old: agent('old', now - STALE_MS - 1), live: agent('live', now - 1000) } })
     pruneQuiet(now)
     expect(Object.keys(usePresence.getState().agents)).toEqual(['live'])
+  })
+})
+
+describe('agents building frames (D-225)', () => {
+  it('says what an agent is doing from its call', () => {
+    expect(doingLine(act({ tool: 'create_frame', name: 'Pricing' }))).toBe('Building Pricing')
+    expect(doingLine(act({ tool: 'get_screenshot', write: false }))).toBe('Looking at the frame')
+    expect(doingLine(act({ tool: 'lint', write: false }))).toBe('Checking the design')
+    expect(doingLine(act({ tool: 'get_tree_summary', write: false }))).toBe('Reading the layers')
+    expect(doingLine(act({ tool: 'apply_ops', started: true }))).toBe('Editing')
+    // A read that says nothing new keeps the last line.
+    expect(doingLine(act({ tool: 'list_fonts', write: false }))).toBeNull()
+    expect(doingLine(act({ ok: false }))).toBeNull()
+  })
+
+  it('a frame is building from the write starting until a moment after it lands', () => {
+    usePresence.setState({ agents: {} })
+    applyActivity(act({ client: 'claude-aaaaaa', tool: 'apply_ops', started: true, ids: ['F1'] }))
+    expect(usePresence.getState().agents['claude-aaaaaa']?.building?.ids).toEqual(['F1'])
+    applyActivity(act({ client: 'claude-aaaaaa', tool: 'apply_ops', changed: ['F1'] }))
+    const a = usePresence.getState().agents['claude-aaaaaa']
+    expect(a?.building).toBeNull()
+    expect(a?.wrote).toBeGreaterThan(0)
+    expect(frameBuilding('nope')).toBe(false)
   })
 })

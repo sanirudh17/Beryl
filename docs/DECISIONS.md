@@ -1204,3 +1204,21 @@ After Elyx's canvas (studied 2026-12-19): the user disliked frames that just jum
   - eight `stream_html` chunks all land, with no animation left running;
   - a new frame runs its entrance.
   - `e2e/agent-building.spec.ts` covers the light, the orb's phases, Done and two agents' colours. Screens: `docs/screens/24-building/`.
+
+## D-226 — Comments and marks reach the embedded agents whole, over ACP and Direct (2026-12-19)
+
+The user asked that the embedded agents (ACP and Direct) get the right context when a comment, marks or a selection is handed to them, and act on it. A read through the paths found four gaps:
+
+- **Comments sent before the dock opened went nowhere.** The installed agents are found when the dock first opens. A comment sent before that said "Connect an agent to send comments" even with agents installed. Sending and follow-ups now find the agents first.
+- **The agent never saw the picture.** A comment's turn carried its words, the layer's path, style and text, and the marks in words. The picture of the area with the marks drawn in was left for the agent to fetch with `get_comment`, and most never did.
+  - Each comment's crop now rides with the turn: up to four per turn, as a PNG with the marks drawn in, or a JPEG with none.
+  - The brief names it ("The attached picture comment-3.png shows that area as it is now, with the marks drawn in").
+- **Direct mode dropped every picture without a word.** This covered the dock's attachments, design-mode picks and now crops.
+  - Direct mode, and an ACP agent that takes no images, now gets them as files in the temp folder (`beryl-attachments/<turn>/image-N.png`).
+  - The prompt ends with a line naming the files, to open before starting.
+  - Image-capable ACP agents still get them inline.
+- **A comment open beside the dock was invisible to it.** With a comment open on the page, `<beryl_context>` now carries it: its number, id, words, layer, frame and mark count. It also says that "this" or "here" in the message means that comment, and that `get_comment` shows it with the marks.
+- **Tests.**
+  - `e2e/review.spec.ts` checks a marked comment sent to the agent. The turn holds its words, its layer and its path, the marks in words, the claim and the `reply_comment` instructions. The open comment shows in the context.
+  - A Rust test writes a picture to its file and reads it back.
+  - No real agent turn was run: that would spend the user's own agent quota while they are away.

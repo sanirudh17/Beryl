@@ -3,7 +3,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { applyActivity, board, refreshBoard, usePresence } from './agents/presence'
-import { designLines, useAgentSession } from './agents/session'
+import { buildContext, designLines, useAgentSession } from './agents/session'
 import { useRunner } from './agents/taskRunner'
 import { commands } from './bindings'
 import { useSel } from './canvas/selection'
@@ -179,6 +179,7 @@ if (!inTauri) {
     useMemory,
     memoryApi,
     designLines,
+    buildContext,
     componentsApi,
     tasteApi,
     useImportReport,

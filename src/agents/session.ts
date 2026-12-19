@@ -23,6 +23,8 @@ import { useDesign } from '../design/system'
 import { contextLines } from '../design/taste'
 import { useDoc } from '../doc/store'
 import { toBox } from '../doc/types'
+import { marksOf } from '../review/marks'
+import { useReview } from '../review/store'
 import { notifyDone } from '../shell/background'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
@@ -318,6 +320,8 @@ interface AgentSessionState {
     taskId?: string
     page?: string
     out: Outgoing
+    /** Pictures that go with the first message (a comment's crop with its marks). */
+    images?: ImageAttachment[]
   }) => Promise<string>
   /** Sends to a given chat (a comment's thread, D-166): queued while it works. */
   sendTo: (threadId: string, out: Outgoing) => Promise<void>
@@ -421,10 +425,10 @@ export const useAgentSession = create<AgentSessionState>((set, get) => ({
     persist(get().activeId)
   },
 
-  async runInBackground({ title, role, taskId, page, out }) {
+  async runInBackground({ title, role, taskId, page, out, images = [] }) {
     const t = { ...newThread(get().projectId), title, role, taskId }
     set((s) => ({ threads: { ...s.threads, [t.id]: t } }))
-    await startTurn(t.id, { ...out, id: nextId('q'), chips: [], images: [], files: [], mentions: [], page })
+    await startTurn(t.id, { ...out, id: nextId('q'), chips: [], images, files: [], mentions: [], page })
     return t.id
   },
 
@@ -773,6 +777,18 @@ export function designLines(project: string | null): string[] {
   return out
 }
 
+/**
+ * The comment open on the canvas, if any: a message written beside it ("make this bolder") means
+ * it, so the agent gets its words, layer and marks without being told.
+ */
+function openComment(pageId: string | null): string | null {
+  const r = useReview.getState()
+  const c = r.active ? r.comments.find((x) => x.id === r.active) : undefined
+  if (!c || c.page !== pageId || c.status === 'resolved') return null
+  const marks = marksOf(c).length
+  return `Comment open in view: ${c.number} (id ${c.id}) “${c.text.slice(0, 200)}” on ${c.anchor.node ? `layer ${c.anchor.node} in ` : ''}frame ${c.anchor.frame}${marks ? `, with ${marks} mark${marks === 1 ? '' : 's'}` : ''}. “This” or “here” in the message means it; get_comment shows it${marks ? ' with the marks drawn in' : ''}.`
+}
+
 /** The `<beryl_context>` block (BUILD §6, context injected every turn). */
 export function buildContext(item: Pick<QueuedMessage, 'mentions'>): string {
   const { project, pages, pageId, nodes, children } = useDoc.getState()
@@ -798,6 +814,7 @@ export function buildContext(item: Pick<QueuedMessage, 'mentions'>): string {
     frames.length > 0 ? `Frames: ${frames.join(', ')}` : 'Frames: none yet',
     sel.length > 0 ? `Selection: ${sel.slice(0, 20).map(label).join(', ')}` : 'Selection: none',
     item.mentions.length > 0 ? `Mentioned: ${item.mentions.map((m) => label(m.id)).join(', ')}` : null,
+    openComment(pageId),
     `Visible area: ${view}`,
     ...designLines(project?.id ?? null),
     'Call `canvas_guide` once per thread before other canvas tools. Edit by layer ID. Build one visual group per write. Screenshot, write a verdict, fix.',

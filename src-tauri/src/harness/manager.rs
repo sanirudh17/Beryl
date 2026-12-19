@@ -56,6 +56,38 @@ pub struct ImageAttachment {
     pub data: String,
 }
 
+/// Pictures for an agent that cannot take them inline (Direct mode, or an ACP agent without image
+/// prompts): written to files in the temp folder, named in a line the prompt ends with, so the
+/// agent opens them with its own file tools. None when there are none or none could be written.
+fn images_as_files(turn_id: &str, images: &[ImageAttachment]) -> Option<String> {
+    use base64::Engine as _;
+    if images.is_empty() {
+        return None;
+    }
+    let dir = std::env::temp_dir().join("beryl-attachments").join(turn_id);
+    std::fs::create_dir_all(&dir).ok()?;
+    let mut paths = Vec::new();
+    for (i, img) in images.iter().enumerate() {
+        let ext = match img.mime_type.as_str() {
+            "image/jpeg" => "jpg",
+            "image/webp" => "webp",
+            "image/gif" => "gif",
+            _ => "png",
+        };
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(img.data.as_bytes()) else { continue };
+        let path = dir.join(format!("image-{}.{ext}", i + 1));
+        if std::fs::write(&path, bytes).is_ok() {
+            paths.push(path.display().to_string());
+        }
+    }
+    (!paths.is_empty()).then(|| {
+        format!(
+            "\n\nPictures with this message (open each before you start; they are part of the instruction):\n{}",
+            paths.join("\n")
+        )
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionChoice {
@@ -588,12 +620,16 @@ impl AgentManager {
                 req.effort.as_deref(),
                 &req.prompt,
             )),
+            // Direct mode has no way to pass pictures inline: they go as files the prompt names.
             None => adapters::build_launch(
                 &req.agent_id,
                 &exe_path,
                 req.model_id.as_deref(),
                 req.effort.as_deref(),
-                &req.prompt,
+                &match images_as_files(&turn_id, req.images.as_deref().unwrap_or_default()) {
+                    Some(tail) => format!("{}{tail}", req.prompt),
+                    None => req.prompt.clone(),
+                },
                 req.resume_id.as_deref(),
                 mcp_inj.as_ref(),
                 req.access.as_deref().unwrap_or("auto-edits"),
@@ -962,19 +998,15 @@ async fn run_acp_turn(
             .await?;
     }
 
-    let mut prompt =
-        vec![json!({ "type": "text", "text": spec.stdin_prompt.as_deref().unwrap_or("") })];
-    if !turn.images.is_empty() {
-        if takes_images {
-            for img in turn.images {
-                prompt
-                    .push(json!({ "type": "image", "mimeType": img.mime_type, "data": img.data }));
-            }
-        } else {
-            emit(AgentTurnEvent::Status {
-                turn_id: turn_id.to_owned(),
-                text: "This agent does not take images; they were not sent.".into(),
-            });
+    let mut text = spec.stdin_prompt.as_deref().unwrap_or("").to_owned();
+    // An agent without image prompts gets the pictures as files instead.
+    if !takes_images && let Some(tail) = images_as_files(turn_id, turn.images) {
+        text.push_str(&tail);
+    }
+    let mut prompt = vec![json!({ "type": "text", "text": text })];
+    if takes_images {
+        for img in turn.images {
+            prompt.push(json!({ "type": "image", "mimeType": img.mime_type, "data": img.data }));
         }
     }
     let res = rpc
@@ -1467,5 +1499,24 @@ mod event_shape {
         mgr.set_limit(2);
         assert!(waiter.await.unwrap());
         drop(held);
+    }
+}
+
+#[cfg(test)]
+mod pictures {
+    use super::{ImageAttachment, images_as_files};
+
+    /// Direct mode cannot pass pictures inline: they become files the prompt names, readable back.
+    #[test]
+    fn pictures_become_named_files() {
+        // A 1×1 PNG.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";
+        let turn = format!("test-{}", std::process::id());
+        let tail = images_as_files(&turn, &[ImageAttachment { mime_type: "image/png".into(), data: png.into() }]).expect("a line naming the file");
+        let path = tail.lines().last().expect("a path");
+        assert!(path.ends_with("image-1.png"), "{path}");
+        assert_eq!(&std::fs::read(path).expect("written")[1..4], b"PNG");
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("beryl-attachments").join(&turn));
+        assert!(images_as_files(&turn, &[]).is_none());
     }
 }

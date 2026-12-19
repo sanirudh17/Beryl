@@ -5,7 +5,7 @@
  * the turn's checkpoints become the comment's, so Accept and Revert act on its changes only.
  */
 
-import { type Outgoing, onTurnEnd, useAgentSession } from '../agents/session'
+import { type ImageAttachment, type Outgoing, onTurnEnd, useAgentSession } from '../agents/session'
 import { commands as rust } from '../bindings'
 import { renderFrame } from '../canvas/render'
 import { useDoc } from '../doc/store'
@@ -107,6 +107,26 @@ export async function cropOf(
   }
 }
 
+/**
+ * What the agent sees with a comment: its area as rendered now, with the user's marks drawn in,
+ * so a circled button or an arrow reads the way the user meant it without a tool call. At most
+ * four per turn.
+ */
+async function picturesOf(list: Comment[]): Promise<ImageAttachment[]> {
+  const out: ImageAttachment[] = []
+  for (const c of list.slice(0, 4)) {
+    const url = await cropOf(c)
+    const m = url?.match(/^data:([^;]+);base64,(.+)$/)
+    if (m?.[1] && m[2]) out.push({ id: `crop-${c.id}`, name: `comment-${c.number}.png`, mimeType: m[1], data: m[2] })
+  }
+  return out
+}
+
+/** The installed agents are found when the dock first opens; a comment sent before that finds them itself. */
+async function agentsKnown() {
+  if (!useAgents.getState().list) await useAgents.getState().load()
+}
+
 /** The connected agent the dock would use, as an outgoing message. */
 export function outgoing(text: string, agentId?: string | null): Outgoing | null {
   const s = useAgents.getState()
@@ -141,12 +161,15 @@ function marksBrief(c: Comment): string {
   ].join('\n')
 }
 
-function brief(c: Comment): string {
+function brief(c: Comment, pictured = false): string {
   const target = c.anchor.node ?? c.anchor.frame
   return [
     `Comment ${c.number} on frame ${c.anchor.frame}${c.anchor.node ? `, layer ${c.anchor.node}` : ''} (comment id ${c.id}):`,
     `“${c.text}”`,
     c.context ?? '',
+    pictured
+      ? `The attached picture comment-${c.number}.png shows that area as it is now${marksOf(c).length ? ', with the marks drawn in' : ''}.`
+      : '',
     c.drawing
       ? `The user drew a ${c.drawing.tool} there (${c.drawing.points.length} points) as part of the instruction.`
       : '',
@@ -169,13 +192,16 @@ export async function sendComments(
   const r = useReview.getState()
   const list = ids.map((id) => r.comments.find((c) => c.id === id)).filter((c): c is Comment => !!c)
   if (!list.length) return 'Nothing to send.'
+  await agentsKnown()
   const page = list[0]?.page
   const groups = mode === 'fanout' ? list.map((c) => [c]) : [list]
   for (const group of groups) {
+    const images = await picturesOf(group)
+    const has = (c: Comment) => images.some((i) => i.id === `crop-${c.id}`)
     const text =
       group.length === 1
-        ? brief(group[0] as Comment)
-        : `Work through these ${group.length} comments in order:\n\n${group.map(brief).join('\n\n')}`
+        ? brief(group[0] as Comment, has(group[0] as Comment))
+        : `Work through these ${group.length} comments in order:\n\n${group.map((c) => brief(c, has(c))).join('\n\n')}`
     const out = outgoing(text, agentId)
     if (!out) return 'Connect an agent to send comments.'
     for (const c of group) await r.put({ ...c, status: 'queued', agent: out.agentId })
@@ -185,6 +211,7 @@ export async function sendComments(
       role: null,
       page: page ?? undefined,
       out,
+      images,
     })
     for (const c of group) {
       const now = useReview.getState().comments.find((x) => x.id === c.id) ?? c
@@ -202,6 +229,7 @@ export async function followUp(c: Comment, text: string) {
     replies: [...c.replies, { author: 'user:local', text, at: Date.now() }],
   })
   if (!c.thread) return
+  await agentsKnown()
   const out = outgoing(`Follow-up on comment ${c.number} (id ${c.id}): ${text}`, c.agent)
   if (out) await useAgentSession.getState().sendTo(c.thread, out)
 }
