@@ -54,22 +54,59 @@ test('the map eases to a new view instead of jumping, and F fits the frames agai
       for (let i = 3; i < d.length; i += 4) if ((d[i] ?? 0) > 0) n++
       return n
     })
-  // Wait for the map's first drawing, then for it to be still.
+  // Wait for the map's first drawing, then for it to be settled: the frames' pictures arrive on
+  // their own time, so under load the count keeps changing for a while after the first drawing.
   await expect.poll(frames).toBeGreaterThan(0)
-  await page.waitForTimeout(400)
-  const before = await frames()
+  let before = await frames()
+  await expect
+    .poll(
+      async () => {
+        await page.waitForTimeout(250)
+        const now = await frames()
+        const still = now === before
+        before = now
+        return still
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true)
+  // Record the map on every animation frame in the page itself, so a slow round trip from the
+  // test can't step over the frames in between.
+  await map(page).evaluate((m) => {
+    const c = m.querySelector('canvas') as HTMLCanvasElement
+    const g = c.getContext('2d') as CanvasRenderingContext2D
+    const seen: number[] = []
+    ;(window as unknown as { __mapSeen: number[] }).__mapSeen = seen
+    const end = performance.now() + 4000
+    const read = () => {
+      const d = g.getImageData(0, 0, c.width, c.height).data
+      let n = 0
+      for (let i = 3; i < d.length; i += 4) if ((d[i] ?? 0) > 0) n++
+      seen.push(n)
+      if (performance.now() < end) requestAnimationFrame(read)
+    }
+    requestAnimationFrame(read)
+  })
   // Zoom far out in one step: the map takes the view in over several frames, not at once.
   await page.getByRole('button', { name: /^Zoom \d+%$/ }).click()
   await page.getByRole('menuitem', { name: '25%' }).click()
-  const samples: number[] = []
-  for (let i = 0; i < 8; i++) {
-    samples.push(await frames())
-    await page.waitForTimeout(30)
-  }
-  await page.waitForTimeout(600)
-  const after = await frames()
+  // Settled again at the new view.
+  let after = await frames()
+  await expect
+    .poll(
+      async () => {
+        await page.waitForTimeout(250)
+        const now = await frames()
+        const still = now === after && now < before
+        after = now
+        return still
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true)
+  const samples = await page.evaluate(() => (window as unknown as { __mapSeen: number[] }).__mapSeen)
   expect(after).toBeLessThan(before)
-  // Some sample lies strictly between the start and the end: it moved there gradually.
+  // Some frame lies strictly between the start and the end: it moved there gradually.
   expect(samples.some((v) => v < before && v > after)).toBe(true)
   // Off the frames, the rectangle stays on the map.
   const view = await map(page).evaluate((m) => {
