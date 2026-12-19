@@ -869,6 +869,12 @@ fn ops_out(r: &OpsResult) -> Value {
 /// Calls a tool by name.
 pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     let start = Instant::now();
+    // A frame's name works wherever a frame or layer id does.
+    let mut a = a;
+    let named = if name == "call_tool" { opt(&a, "name").unwrap_or_default() } else { name.to_owned() };
+    if let Some(args) = if name == "call_tool" { a.get_mut("arguments") } else { Some(&mut a) } {
+        resolve_frame_names(ctx, &named, args)?;
+    }
     // What the presence layer needs, taken before the arguments move (`call_tool` unwraps).
     let (tool, inner) = match name {
         "call_tool" => (opt(&a, "name").unwrap_or_default(), a.get("arguments").cloned().unwrap_or(json!({}))),
@@ -947,6 +953,62 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     tracing::debug!(tool = name, client = %ctx.client, ms = start.elapsed().as_secs_f64() * 1000.0, ok = out.is_ok(), "tool call");
     activity(ctx, &tool, &probe, &out);
     out
+}
+
+/// A frame's name where a tool takes a frame or layer id (`id`, `ids`, `frame`, `parent`): a value
+/// that is no layer's id but exactly one frame's name becomes that frame's id. Two frames with the
+/// name are refused with both ids, so the agent picks.
+fn resolve_frame_names(ctx: &Ctx, tool: &str, args: &mut Value) -> Result<(), String> {
+    let Some(def) = all().iter().find(|d| d.name == tool) else { return Ok(()) };
+    let Some(props) = def.schema.get("properties").and_then(Value::as_object) else { return Ok(()) };
+    let keys: Vec<&str> = ["id", "ids", "frame", "parent"].into_iter().filter(|k| props.contains_key(*k)).collect();
+    if keys.is_empty() || !args.is_object() {
+        return Ok(());
+    }
+    let probe = json!({"project": args.get("project"), "page": args.get("page")});
+    let Ok((project, page)) = ctx.target(&probe) else { return Ok(()) };
+    let frames: Vec<(String, String)> = ctx
+        .ws()
+        .with(&project, |p| {
+            let pg = p.page(&page)?;
+            Ok(pg.frames().into_iter().filter_map(|id| pg.node(&id).and_then(|n| n.name).map(|n| (id, n))).collect())
+        })
+        .unwrap_or_default();
+    if frames.is_empty() {
+        return Ok(());
+    }
+    let exists = |id: &str| ctx.ws().with(&project, |p| Ok(p.page(&page)?.exists(id))).unwrap_or(true);
+    let resolve = |v: &str| -> Result<Option<String>, String> {
+        if v.is_empty() || exists(v) {
+            return Ok(None);
+        }
+        let hits: Vec<&String> = frames.iter().filter(|(_, n)| n == v).map(|(id, _)| id).collect();
+        match hits.as_slice() {
+            [] => Ok(None),
+            [one] => Ok(Some((*one).clone())),
+            many => Err(format!("{} frames are named \"{v}\": {}. Pass one id.", many.len(), many.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))),
+        }
+    };
+    for k in keys {
+        match args.get_mut(k) {
+            Some(Value::String(v)) => {
+                if let Some(id) = resolve(v)? {
+                    *v = id;
+                }
+            }
+            Some(Value::Array(list)) => {
+                for item in list.iter_mut() {
+                    if let Value::String(v) = item
+                        && let Some(id) = resolve(v)?
+                    {
+                        *v = id;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// "x,y", "x y" or [x, y] as a point.
@@ -1780,15 +1842,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if let Some(at) = a.get("at").filter(|v| !v.is_null()) {
                 let (x, y) = point_of(at).ok_or("at is a point of the frame: \"x,y\" (or [x, y]), in frame pixels")?;
                 let f = opt(a, "frame").ok_or("at needs frame: the frame the point is in")?;
-                // A frame's id, a layer's id, or a frame's name as a screenshot's file would carry it.
-                let by_name = ws.with(&project, |p| {
-                    let pg = p.page(&page)?;
-                    Ok(pg.frames().into_iter().find(|id| pg.node(id).and_then(|n| n.name).is_some_and(|n| n == f)))
-                })?;
-                let f = match by_name {
-                    Some(id) => id,
-                    None => ctx.frame_of(&project, &page, &f)?,
-                };
+                let f = ctx.frame_of(&project, &page, &f)?;
                 let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 1.0).await?;
                 let v = frame::eval(&loaded, frame::AT, &json!({"x": x, "y": y, "limit": limit.min(12)})).await?;
                 return Ok(Out::Json(v));
@@ -1850,12 +1904,15 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if targets.is_empty() {
                 return Err("missing id or ids (the layers to read)".into());
             }
+            const FIELDS: &[&str] = &["id", "kind", "tag", "name", "role", "parent", "root", "order", "attrs", "style", "text", "svg", "hidden", "locked", "frame", "mat", "link", "frameRev"];
+            let unknown: Vec<String> = want.iter().filter(|w| !FIELDS.contains(&w.as_str())).cloned().collect();
+            let mut missing = Vec::new();
             let out = ws.with(&project, |p| {
                 let pg = p.page(&page)?;
                 let mut out = serde_json::Map::new();
                 for id in targets {
                     let Some(n) = pg.node(&id) else {
-                        out.insert(id, Value::Null);
+                        missing.push(id);
                         continue;
                     };
                     let mut v = serde_json::to_value(&n).unwrap_or(Value::Null);
@@ -1871,6 +1928,18 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 }
                 Ok(Value::Object(out))
             })?;
+            // A missing layer is an error, not a null: with nothing found the call fails, else the
+            // reply lists what was not found.
+            if out.as_object().is_some_and(serde_json::Map::is_empty) {
+                return Err(missing.first().map_or_else(|| "no layers found".to_owned(), |m| ctx.missing_error(m, "layer")));
+            }
+            let mut out = out;
+            if !missing.is_empty() {
+                out["missing"] = json!(format!("not on this page: {}. Call get_tree_summary() to see current ids.", missing.join(", ")));
+            }
+            if !unknown.is_empty() {
+                out["unknownFields"] = json!(format!("{} (fields: {})", unknown.join(", "), FIELDS.join(", ")));
+            }
             Ok(Out::Json(out))
         }
 

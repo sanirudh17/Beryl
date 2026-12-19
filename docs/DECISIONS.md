@@ -1320,6 +1320,11 @@ user's own Beryl, turned up these. Fixed:
   point, deepest first, with their boxes in frame pixels (`beryl call find_nodes --frame Home
   --at 420,180`); the frame may be named. Diagnostics needed nothing new: `inspect_frame`, `lint`
   and `beryl lint` (exit code 2 on errors) already cover them.
+- **Frame names wherever an id goes.** `id`, `ids`, `frame` and `parent` take a frame's exact name
+  when the value is no layer's id; two frames with that name are refused with both ids.
+- **`get_node_info` told the truth.** A missing id came back as `null` in a successful reply, and a
+  `fields` name that is not a field emptied the answer. A missing layer is now an error (with
+  nothing found) or listed as `missing`; unknown fields are named with the real ones.
 
 Seen and left: `box-shadow: none` was refused by 0.2.3 but is already accepted on this branch. The
 core guides carry their full licence texts (a choice made when they were bundled); `pick_skills`
