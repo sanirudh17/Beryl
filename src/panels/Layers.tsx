@@ -129,7 +129,11 @@ const LayerRow = memo(function LayerRow({
       onKeyDown={(e) => {
         if (e.key === 'F2') setRenaming(r.id)
       }}
-      onDoubleClick={() => setRenaming(r.id)}
+      onDoubleClick={(e) => {
+        // Two quick clicks on the arrow (open, then close) or on the eye or lock are not a rename.
+        if ((e.target as HTMLElement).closest('button')) return
+        setRenaming(r.id)
+      }}
       onPointerEnter={() => useSel.getState().setHover(r.id)}
       onPointerLeave={() => useSel.getState().setHover(null)}
     >

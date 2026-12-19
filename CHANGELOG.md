@@ -4,32 +4,75 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 ## 0.3.0 (2026-12-19)
 
-A calmer Home in a deeper dark, and agents you can see, point at and stop where they work.
+Agents design in the open, faster and from anywhere; components become code; and Home is calmer
+in a deeper dark.
+
+### Agents at work, where you can see them
+
+- A frame an agent is building carries a light in its colour while it writes; its changes
+  crossfade in, and a frame it makes arrives softly.
+- Its pill sits under that frame: a spinner, its name, what it is doing, a stop button and a
+  check when it is done. Its pointer glides to each layer it touches, and frames name the agent
+  that made them.
+- The Activity panel opens on the agents at work, one row each; a click goes to where it works.
+- "What should change?" under the selection asks an agent right there. Alt-click layers to point
+  at them; Esc twice stops every agent in the window.
+- A comment an agent is working on has a light turning round its pin.
+
+### Comments and marks
+
+- Draw on a comment's area: boxes, loops, arrows, text and pen, in hand-drawn strokes. Agents
+  read the marks in words and get the area with the marks painted in.
+- Comments, marks and pictures reach the built-in agents whole, over ACP and Direct; a quieter
+  composer with Save and Send to agent.
+
+### Components
+
+- Components sync to real code: props, slots and variants under one set of names, and a file
+  you wrote by hand is never overwritten.
+- On the canvas, a component is a quiet tag, slot labels and a plain code card.
+
+### Speed
+
+- Screenshots take about 0.1 s instead of 1.5 s, and up to three render in parallel: with six
+  agents, screenshots are about 5x faster and writes with a look about 7x.
+
+### Any agent, with or without MCP
+
+- `beryl tools`, `beryl call` (any tool, arguments from a file), `beryl render` (a frame to a
+  PNG), `beryl man` and `beryl tokens`.
+- The Claude Code plugin (skill and MCP server) is its own 9 KB folder.
+- Agents make pictures with their own image tools; Beryl shows the prompt while it works, then
+  places the image.
+
+### For agents
+
+- `find_nodes` at a point lists the layers under it; frame names work wherever an id goes;
+  `get_node_info` says which layers it did not find.
+- A reply names arguments a tool does not take, and the one meant (`width` is taken as `w`).
+- `find_tools` is shorter; `search_icons` takes exact names; `pick_skills` matches products by
+  whole words.
+- `get_html` shortens inline images to stubs, and writing a stub back keeps the picture.
+- Imports keep an element's own white-space, `object-position`, inline SVG's `xmlns` and the
+  colour on styled `<b>` and `<i>`. `inspect_frame` no longer flags deliberate ellipses, cropped
+  decoration or light text on glass.
+- Screenshot text is smoothed in greyscale, so black text no longer turns blue.
+- The MCP server, `beryl --version` and agent handshakes report the release version.
 
 ### Home
 
 - Dark mode is near-black, with a faint cool light over Home.
-- A new sidebar: New project (Ctrl+N) and search at the top, then the views and your folders.
-  Its highlight slides between rows, and Ctrl+B (or its button) folds it to a rail of icons.
+- A sidebar with All, Recent, Pinned, Archive and your folders. New project (Ctrl+N) and search
+  lead it, its highlight slides between rows, and Ctrl+B (or its button) folds it to a rail of
+  icons. Archive puts a project away without deleting it.
 - Folders are frosted glass. The title bar's search steps aside on Home, where the sidebar has
   its own.
 
-### Agents on the canvas
+### Fixes
 
-- An agent's pill sits under the frame it works on: a spinner in its colour, its name, what it
-  is doing, a stop button and a check when it is done. Its pointer glides to each layer it
-  touches. A comment it is working on has a light turning round its pin.
-- "What should change?" under the selection asks an agent right there, with your agents as chips.
-- Alt-click a layer to point at it for the request; Esc twice stops every agent in the window.
-- Frames name the agent that made them.
-
-### For agents
-
-- `pick_skills` matches products by whole words (no more IoT palettes for a clipboard manager).
-- `get_html` shortens inline images to stubs, and writing a stub back keeps the picture.
-- Frame names work wherever a frame id goes; `get_node_info` says which layers it did not find.
-- Styled `<b>` and `<i>` keep their colour; `width`/`height` are taken as `w`/`h`.
-- The Claude Code plugin is its own 9 KB folder.
+- Two quick clicks on a layer's arrow (open, then close) no longer start a rename.
+- A write whose end never came stops lighting its frame after 90 s; no "0 working".
+- The component code card no longer opens under the inspector.
 
 ## 0.2.3 (2026-12-15)
 

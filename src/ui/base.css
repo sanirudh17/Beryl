@@ -2835,16 +2835,16 @@ input.review-field:focus {
 .home-side[data-collapsed] .home-side-empty {
   visibility: hidden;
 }
-/* On the rail each icon sits in the exact middle of its box (padding relative to the box width;
-   the 1px edge is drawn inside, so the boxes are a whole 32px). */
-.home-side[data-collapsed] .home-side-row {
-  padding-left: calc((100% - 15px) / 2);
+/* Each icon keeps one place at every width: the middle of the rail's 32px boxes. Open or
+   folded, nothing moves sideways; only the words fade. */
+.home-side-row {
+  padding-left: 8.5px;
 }
-.home-side[data-collapsed] .home-side-new {
-  padding-left: calc((100% - 14px) / 2);
+.home-side-new {
+  padding-left: 9px;
 }
-.home-side[data-collapsed] .home-side-search {
-  padding-left: calc((100% - 13px) / 2);
+.home-side-search {
+  padding-left: 9.5px;
 }
 .home-side-toggle {
   display: grid;
