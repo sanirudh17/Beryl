@@ -727,10 +727,18 @@ export function Home() {
       >
         {recent.length + folders.length > 0 && (
           <aside className="home-side" aria-label="Project views">
-            <button type="button" className="home-side-new" onClick={() => void newProject(folder?.id ?? null)}>
+            <button
+              type="button"
+              className="home-side-new"
+              aria-keyshortcuts="Control+N"
+              onClick={() => void newProject(folder?.id ?? null)}
+            >
               <I.plus size={14} />
               <span className="flex-1 text-left">New project</span>
-              <span className="home-side-kbd">Ctrl N</span>
+              <span className="flex items-center gap-0.5" aria-hidden>
+                <kbd className="home-side-key">Ctrl</kbd>
+                <kbd className="home-side-key">N</kbd>
+              </span>
             </button>
             <label className="home-side-search">
               <I.search size={13} />

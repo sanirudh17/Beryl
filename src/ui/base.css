@@ -2810,30 +2810,51 @@ input.review-field:focus {
   align-items: center;
   gap: 8px;
   height: 30px;
-  padding: 0 8px 0 10px;
+  padding: 0 6px 0 10px;
   border-radius: 8px;
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
   color: var(--on-primary);
-  background: var(--primary);
+  /* A lit top, a soft shade at the foot and a hairline ring: pressed metal, not a flat slab. */
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--primary) 88%, white),
+    var(--primary) 55%,
+    color-mix(in oklab, var(--primary) 92%, black)
+  );
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.25),
-    0 1px 2px rgb(0 0 0 / 0.2);
+    inset 0 1px 0 rgb(255 255 255 / 0.32),
+    inset 0 -1px 0 rgb(0 0 0 / 0.14),
+    0 0 0 1px color-mix(in oklab, var(--text) 12%, transparent),
+    0 1px 2px rgb(0 0 0 / 0.22),
+    0 6px 14px -8px rgb(0 0 0 / 0.5);
   transition:
-    background-color var(--dur-fast) var(--ease),
+    filter var(--dur-fast) var(--ease),
     transform var(--dur-fast) var(--ease);
 }
 .home-side-new:hover {
-  background: var(--primary-hover);
+  filter: brightness(1.06);
 }
 .home-side-new:active {
-  transform: scale(0.985);
+  transform: translateY(0.5px) scale(0.99);
+  filter: brightness(0.97);
 }
-.home-side-kbd {
-  font-family: var(--font-mono);
+/* The shortcut as two small keycaps, on the label's line. */
+.home-side-key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-family: var(--font-sans);
   font-size: 10px;
-  letter-spacing: 0.02em;
-  opacity: 0.5;
+  font-weight: 500;
+  line-height: 1;
+  color: color-mix(in oklab, var(--on-primary) 60%, transparent);
+  background: color-mix(in oklab, var(--on-primary) 7%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--on-primary) 12%, transparent);
 }
 .home-side-search {
   display: flex;
