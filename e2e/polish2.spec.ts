@@ -64,31 +64,35 @@ test('the zoom menu leads with Zoom to fit and Zoom to selection, as Doop and St
   await expect(page.getByRole('menu')).toHaveCount(0)
 })
 
-test('the projects header is one row: the title on the left, search and New project on the right, on the grid edges (D-221)', async ({
+test('the projects header: title on the left and actions on the grid edges; the sidebar leads with New project and search (D-221, D-231)', async ({
   page,
 }) => {
   await open(page)
   await page.getByRole('button', { name: 'All projects' }).click()
-  await page.getByRole('button', { name: 'New project' }).click()
+  await page.getByRole('button', { name: /New project/ }).click()
   await expect(page.getByRole('tablist', { name: 'Open files' })).toBeVisible()
   await page.getByRole('button', { name: 'All projects' }).click()
+  // D-231: the sidebar leads with New project and search; the header does not repeat them.
+  const side = page.getByRole('complementary', { name: 'Project views' })
+  await expect(side.getByRole('button', { name: /New project/ })).toBeVisible()
+  await expect(side.getByRole('textbox', { name: 'Search projects' })).toBeVisible()
+  const header = page.locator('.home-main > header')
+  await expect(header.getByRole('button', { name: 'New project' })).toHaveCount(0)
+  await expect(header.getByRole('textbox', { name: 'Search projects' })).toHaveCount(0)
   // Measured once Home has finished arriving (it rises in), so boxes are final.
   const offsets = async () => {
     const title = await page.getByRole('heading', { name: 'All projects', level: 1 }).boundingBox()
-    const create = await page.getByRole('button', { name: 'New project' }).boundingBox()
-    const search = await page.getByRole('textbox', { name: 'Search projects' }).boundingBox()
+    const action = await page.getByRole('button', { name: 'New folder' }).boundingBox()
     const grid = await page.getByRole('region', { name: 'Projects' }).getByRole('list').boundingBox()
-    if (!title || !create || !search || !grid) return null
+    if (!title || !action || !grid) return null
     return {
-      // Search sits in the same row as New project, to its left…
-      oneRow: Math.abs(search.y + search.height / 2 - (create.y + create.height / 2)) < 4 && search.x < create.x,
-      // …the title starts on the grid's left edge (its text, past the hover pad)…
+      // The title starts on the grid's left edge (its text, past the hover pad)…
       leftEdge: Math.abs(title.x + 6 - grid.x) < 2,
-      // …and the main action ends on the grid's right edge.
-      rightEdge: Math.abs(create.x + create.width - (grid.x + grid.width)) < 2,
+      // …and the header's main action ends on the grid's right edge.
+      rightEdge: Math.abs(action.x + action.width - (grid.x + grid.width)) < 2,
     }
   }
-  await expect.poll(offsets).toEqual({ oneRow: true, leftEdge: true, rightEdge: true })
+  await expect.poll(offsets).toEqual({ leftEdge: true, rightEdge: true })
 })
 
 test('the palette lists every Settings section and sets automatic backups', async ({ page }) => {
