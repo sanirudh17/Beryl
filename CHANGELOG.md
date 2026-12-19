@@ -2,6 +2,39 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.3.1 (2026-12-20)
+
+A compatibility fix for Gemini-backed agents, including Antigravity through GOAT, when Beryl's
+MCP server is connected.
+
+### Fixed
+
+- **Every MCP array parameter now declares its item schema.** The `set_component_props` tool
+  published `props`, `states` and `variants` as bare `{"type": "array"}` JSON Schemas without
+  `items`, and `add_variant` did the same for `when` and `deltas`. Gemini's
+  `GenerateContentRequest` rejects function declarations like that with
+  `HTTP 400 INVALID_ARGUMENT (... items: missing field)`, so every Antigravity turn failed while
+  Beryl's MCP server was attached. The parameters now carry proper `items` schemas and
+  descriptions:
+  - `set_component_props`: `props` (array of prop objects), `variants` (array of variant
+    objects) and `states` (array of state objects).
+  - `add_variant`: `when` (array of `[prop, value]` string pairs) and `deltas` (array of delta
+    objects).
+- **MCP Registry metadata.** `server.json`'s description is back within the MCP Registry's
+  100-character limit.
+
+### Added
+
+- **Schema regression test.** `mcp::tools::registry_tests::every_array_schema_declares_items`
+  walks every tool schema in the registry and fails if any array schema omits `items`, so a new
+  tool cannot reintroduce the Gemini rejection.
+
+### Compatibility
+
+- Tool names, inputs and behaviour are unchanged; only the JSON Schema metadata sent to MCP
+  clients is corrected. The installers, `beryl.mcpb` bundle, CLI and desktop app all include the
+  fix. Update Beryl and restart it so connected agents pick up the corrected tool list.
+
 ## 0.3.0 (2026-12-19)
 
 Agents design in the open, faster and from anywhere; components become code; and Home is calmer
