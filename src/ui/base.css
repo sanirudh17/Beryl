@@ -1893,7 +1893,8 @@ li[data-over] > .home-card:not(.folder-card) .home-thumb {
 .agent-orb[data-phase="idle"] {
   filter: saturate(0.55);
 }
-.agent-orb[data-phase="done"] > * {
+/* biome-ignore lint/style/noDescendingSpecificity: the orb's check mark, never the elements the earlier rule reaches */
+.agent-orb[data-phase="done"] > svg {
   animation: orb-check 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @keyframes orb-check {

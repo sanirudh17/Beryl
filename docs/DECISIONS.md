@@ -1258,3 +1258,25 @@ command line read projects, but an agent without MCP could not write, look or le
   then `tokens` offline. A Rust test covers `tools` and `man`.
 - **Not done:** `find --at x,y` and a `diagnostics` command from the plan. `call lint` and
   `call analyze` already give both, with exit codes.
+
+## D-228 — Review of the session's work (2026-12-19)
+
+Every commit since `eb86181` read again, line by line. Fixed:
+
+- **Crossfade order.** A view transition applies its batch on its next frame. A change of your own,
+  or a reload of the frame, arriving in that gap landed first and was then overwritten by the
+  agent's older batch. The batch in flight is now a job that lands once: a plain patch or the start
+  of a text edit lands it first, and a reload drops it.
+- **A write whose end never came.** A client that drops a call half way never sends its end, so its
+  frame stayed lit and its orb kept turning. A write counts as building for 90 s at most.
+- **"0 working".** Once every agent's turn had ended, the Activity header said so; it now says
+  nothing.
+- **Comment pictures.** They were rendered before Beryl checked that an agent was connected. The
+  check comes first.
+- **Attachment files** for agents that take pictures as files are cleared after a day.
+- Lint: two e2e files unformatted, one false specificity warning.
+
+Gates: typecheck, Biome, Vitest 86/86, SPDX, no API keys, Playwright 173 passed (67 screenshot-only
+skipped), `cargo test -p beryl` 159 passed, clippy clean. In the real app (hidden test copy): an
+agent's `apply_ops` crossfades, eight `stream_html` rows all land in order with no animation left
+running, a new frame arrives with its entrance.

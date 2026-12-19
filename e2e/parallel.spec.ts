@@ -149,9 +149,7 @@ test('the board queues variants; in the preview they fail with a reason and can 
   await expect(page.getByRole('list', { name: 'Activity' })).toContainText('You queued 3 variants of “Hero section”')
 })
 
-test('agents show as named orbs in their own colours, with claims, ghost frames and feed lines', async ({
-  page,
-}) => {
+test('agents show as named orbs in their own colours, with claims, ghost frames and feed lines', async ({ page }) => {
   await open(page)
   await seedAgents(page)
   const claude = page.locator('[data-agent-cursor="claude-a1b2c3"]')

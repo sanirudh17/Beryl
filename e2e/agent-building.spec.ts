@@ -18,7 +18,9 @@ const COMBOS = [
 
 type W = {
   __beryl: {
-    useDoc: { getState: () => { project: { id: string } | null; pageId: string; nodes: Map<string, { name?: string }> } }
+    useDoc: {
+      getState: () => { project: { id: string } | null; pageId: string; nodes: Map<string, { name?: string }> }
+    }
     applyActivity: (a: object) => void
     useAgentSession: { getState: () => Record<string, unknown>; setState: (s: object) => void }
     useUi: { getState: () => { setView: (v: { zoom: number; panX: number; panY: number }) => void } }

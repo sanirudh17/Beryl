@@ -12,7 +12,7 @@
 
 import { useEffect, useState } from 'react'
 import { useAgents as useBridge } from '../agents/bridge'
-import { type AgentPresence, buildingFrames, STALE_MS, type Task, usePresence } from '../agents/presence'
+import { type AgentPresence, buildingFrames, isBuilding, STALE_MS, type Task, usePresence } from '../agents/presence'
 import type { AgentAwareness } from '../bindings'
 import { type PeerAwareness, useCollab } from '../collab/store'
 import { frameOf, useDoc } from '../doc/store'
@@ -363,7 +363,7 @@ function AgentCursor({
   const r = toScreen(rect)
   const now = Date.now()
   const done = !!agent.doneAt
-  const phase = done ? 'done' : agent.building || now - agent.at < IDLE_MS ? 'working' : 'idle'
+  const phase = done ? 'done' : isBuilding(agent, now) || now - agent.at < IDLE_MS ? 'working' : 'idle'
   // The orb sits on the bottom-right corner of what it is working on, its name and status beside it.
   const x = r.x + r.w
   const y = r.y + r.h

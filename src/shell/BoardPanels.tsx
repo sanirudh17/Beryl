@@ -13,6 +13,7 @@ import {
   type AgentPresence,
   agentName,
   type FeedItem,
+  isBuilding,
   markSeen,
   STALE_MS,
   type Task,
@@ -432,7 +433,8 @@ function useWorking(project: string | undefined): AgentPresence[] {
   const now = Date.now()
   return Object.values(agents)
     .filter(
-      (a) => a.project === project && now - a.at < STALE_MS && (a.doneAt || a.building || now - a.at < WORKING_MS),
+      (a) =>
+        a.project === project && now - a.at < STALE_MS && (a.doneAt || isBuilding(a, now) || now - a.at < WORKING_MS),
     )
     .sort((a, b) => b.at - a.at)
 }
@@ -502,6 +504,8 @@ export function ActivityPanel() {
 function ActivityPanelBody({ project, working }: { project: string | undefined; working: AgentPresence[] }) {
   const pageId = useDoc((s) => s.pageId)
   const feed = usePresence((s) => (project ? s.feed[project] : undefined)) ?? NO_FEED
+  const live = working.filter((a) => !a.doneAt).map((a) => a.colour)
+  const busy = live.length
   // The dot means "something happened since you last looked", and opening the panel is looking.
   const unseen = usePresence((s) => unseenCount(s, project))
   const show = (f: FeedItem) => {
@@ -516,18 +520,14 @@ function ActivityPanelBody({ project, working }: { project: string | undefined; 
       icon={I.activity}
       badge={unseen}
       badgeWord="new"
-      live={working.filter((a) => !a.doneAt).map((a) => a.colour)}
+      live={live}
       onOpenChange={() => {
         // On opening, and again on closing: lines that came in while it was open were seen too.
         if (project) markSeen(project)
       }}
     >
       <PanelHeader title="Activity">
-        {working.length > 0 && (
-          <span className="pr-1.5 text-[12px] text-ink-3 tabular-nums">
-            {working.filter((a) => !a.doneAt).length} working
-          </span>
-        )}
+        {busy > 0 && <span className="pr-1.5 text-[12px] text-ink-3 tabular-nums">{busy} working</span>}
       </PanelHeader>
       {working.length > 0 && (
         <ul aria-label="Working" className="shrink-0 border-b border-hairline p-1.5">

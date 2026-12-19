@@ -193,6 +193,7 @@ export async function sendComments(
   const list = ids.map((id) => r.comments.find((c) => c.id === id)).filter((c): c is Comment => !!c)
   if (!list.length) return 'Nothing to send.'
   await agentsKnown()
+  if (!outgoing('', agentId)) return 'Connect an agent to send comments.'
   const page = list[0]?.page
   const groups = mode === 'fanout' ? list.map((c) => [c]) : [list]
   for (const group of groups) {

@@ -4,9 +4,11 @@ import {
   type AgentActivity,
   addFeed,
   applyActivity,
+  BUILD_MAX_MS,
   doingLine,
   feedLine,
   frameBuilding,
+  isBuilding,
   markSeen,
   pruneQuiet,
   STALE_MS,
@@ -135,5 +137,14 @@ describe('agents building frames (D-225)', () => {
     expect(a?.building).toBeNull()
     expect(a?.wrote).toBeGreaterThan(0)
     expect(frameBuilding('nope')).toBe(false)
+  })
+
+  it('a write whose end never came stops counting after a while', () => {
+    usePresence.setState({ agents: {} })
+    applyActivity(act({ client: 'claude-bbbbbb', tool: 'write_html', started: true, ids: ['F1'] }))
+    const a = usePresence.getState().agents['claude-bbbbbb']
+    if (!a?.building) throw new Error('building')
+    expect(isBuilding(a, a.building.since + 1000)).toBe(true)
+    expect(isBuilding(a, a.building.since + BUILD_MAX_MS + 1)).toBe(false)
   })
 })

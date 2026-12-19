@@ -64,7 +64,15 @@ fn images_as_files(turn_id: &str, images: &[ImageAttachment]) -> Option<String> 
     if images.is_empty() {
         return None;
     }
-    let dir = std::env::temp_dir().join("beryl-attachments").join(turn_id);
+    let root = std::env::temp_dir().join("beryl-attachments");
+    // Earlier turns' pictures are gone after a day.
+    for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() > 86_400);
+        if old {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+    let dir = root.join(turn_id);
     std::fs::create_dir_all(&dir).ok()?;
     let mut paths = Vec::new();
     for (i, img) in images.iter().enumerate() {

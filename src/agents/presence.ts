@@ -232,10 +232,22 @@ export function doingLine(a: AgentActivity): string | null {
   return null
 }
 
+/**
+ * A write in flight, at most `BUILD_MAX_MS` old: a call its client dropped half way never sends
+ * its end, and must not light the frame for ever.
+ */
+export const BUILD_MAX_MS = 90_000
+export function isBuilding(a: AgentPresence, now = Date.now()): boolean {
+  return !!a.building && now - a.building.since < BUILD_MAX_MS
+}
+
 /** The frames an agent is building right now, or wrote to in the last `GLOW_MS`. */
 export const GLOW_MS = 2500
 export function buildingFrames(a: AgentPresence, now = Date.now()): string[] {
-  const ids = [...(a.building?.ids ?? []), ...(a.wrote && now - a.wrote < GLOW_MS ? a.focus : [])]
+  const ids = [
+    ...(isBuilding(a, now) ? (a.building?.ids ?? []) : []),
+    ...(a.wrote && now - a.wrote < GLOW_MS ? a.focus : []),
+  ]
   const { nodes } = useDoc.getState()
   const out = new Set<string>()
   for (const id of ids) {

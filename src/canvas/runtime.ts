@@ -614,7 +614,9 @@ export function frameRuntime(): void {
     const m = e.data as { t: string; [k: string]: unknown }
     if (m.t === 'init') {
       frameId = m.frame as string
+      // A crossfade still on its way carries older nodes: the whole frame arrives now instead.
       waiting = null
+      if (inflight) inflight.done = true
       for (const id of [...els.keys()]) drop(id)
       apply(m.nodes as N[], [])
       const root = els.get(frameId)
@@ -632,9 +634,8 @@ export function frameRuntime(): void {
         waiting = [...(waiting ?? []), [m.put as N[], m.del as string[]]]
         if (!crossing) crossfade()
       } else {
-        // Anything still waiting for a crossfade lands first, so changes keep their order.
-        for (const [put, del] of waiting ?? []) apply(put, del)
-        waiting = null
+        // What a crossfade still holds lands first, so changes keep their order.
+        settle()
         apply(m.put as N[], m.del as string[])
         hold()
       }
@@ -741,8 +742,10 @@ export function frameRuntime(): void {
     else if (m.t === 'keep') {
       const sel = getSelection()
       keep = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null
-    } else if (m.t === 'edit') startEdit(m.id as string)
-    else if (m.t === 'endEdit') {
+    } else if (m.t === 'edit') {
+      settle()
+      startEdit(m.id as string)
+    } else if (m.t === 'endEdit') {
       pendingEdit = null
       endEdit()
     }
@@ -757,16 +760,31 @@ export function frameRuntime(): void {
   // one waits and lands with the next, so a stream of writes reads as the frame building.
   let crossing = false
   let waiting: [N[], string[]][] | null = null
+  // The batch a running transition applies on its next frame; `done` once it has landed (or
+  // was dropped), so nothing lands twice or out of order.
+  let inflight: { batch: [N[], string[]][]; done: boolean } | null = null
   const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+  function land(job: { batch: [N[], string[]][]; done: boolean }) {
+    if (job.done) return
+    job.done = true
+    for (const [put, del] of job.batch) apply(put, del)
+  }
+  /** Lands every agent change still waiting on a crossfade, at once. */
+  function settle() {
+    if (inflight) land(inflight)
+    for (const [put, del] of waiting ?? []) apply(put, del)
+    waiting = null
+  }
   function crossfade() {
     const batch = waiting
     waiting = null
     if (!batch) return
     crossing = true
-    const vt = document.startViewTransition(() => {
-      for (const [put, del] of batch) apply(put, del)
-    })
+    const job = { batch, done: false }
+    inflight = job
+    const vt = document.startViewTransition(() => land(job))
     vt.finished.finally(() => {
+      if (inflight === job) inflight = null
       crossing = false
       if (waiting) crossfade()
       else hold()
