@@ -52,6 +52,12 @@ Agents work without putting Beryl in front of you, Full access finally means no 
   no longer offers web-font imports that frames cannot load, and upload_font says which project
   the font went into.
 
+### Canvas
+
+- Picking a layer in Layers takes you to it at once when it is out of view: a layer in another
+  frame, or off screen. The zoom stays, unless the layer needs less to fit. A layer already in
+  view moves nothing.
+
 ## 0.3.1 (2026-12-20)
 
 A compatibility fix for Gemini-backed agents, including Antigravity through GOAT, when Beryl's

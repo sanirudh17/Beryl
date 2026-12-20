@@ -8,7 +8,8 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { useSel } from '../canvas/selection'
+import { revealRect } from '../canvas/commands'
+import { useSel, worldRect } from '../canvas/selection'
 import { ancestors, frameOf, useDoc } from '../doc/store'
 import { layerName, type NodeData } from '../doc/types'
 import { I } from '../ui/icons'
@@ -311,6 +312,8 @@ export function Layers({ query }: { query: string }) {
     if (e.ctrlKey || e.metaKey) sel.toggle(id)
     else sel.set([id])
     useLayersUi.setState({ anchor: id })
+    // A layer out of view is brought into it at once (in another frame, or off screen).
+    if (useSel.getState().ids.includes(id)) revealRect(worldRect(id))
   }, [])
 
   const start = Math.max(0, Math.floor(scroll.top / ROW) - OVERSCAN)

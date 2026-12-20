@@ -1443,3 +1443,12 @@ allowed, each branch typed), and `required` naming declared properties. It found
 plain strings now, where an empty string clears (null still does); `position` and `scope` are
 `anyOf` with a typed branch each. A live check through `beryl mcp` validates the served
 `tools/list` the same way.
+
+## D-237 Layers bring an out-of-view layer into view (2026-12-20)
+
+Picking a layer in Layers only selected it, so a layer in another frame stayed off screen.
+Now a pick (a click, or a Ctrl-click that adds it) runs `revealRect`: nothing moves while the
+layer is wholly in view, so clicking around the frame you work in stays still; otherwise the
+view jumps at once, without a glide, to centre the layer at the same zoom, zooming out only as
+far as it needs to fit with 32 px around it. It never zooms in. A Shift range does not move the
+view.

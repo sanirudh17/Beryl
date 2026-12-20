@@ -48,6 +48,32 @@ export function zoomToFit() {
   zoomToRect(union((children.get('') ?? []).map((id) => frameBox(nodes.get(id)))))
 }
 
+/**
+ * Shows a layer picked in Layers: nothing moves while it is wholly in view; otherwise the view
+ * jumps at once to centre it at the same zoom, zooming out only as far as it needs to fit.
+ */
+export function revealRect(r: Rect | null) {
+  if (!r || r.w <= 0 || r.h <= 0) return
+  const s = useUi.getState()
+  const w = viewport.width - viewport.left - viewport.right
+  const h = viewport.height - viewport.top - viewport.bottom
+  if (w <= 0 || h <= 0) return
+  const x = r.x * s.zoom + s.panX
+  const y = r.y * s.zoom + s.panY
+  const inView =
+    x >= viewport.left &&
+    y >= viewport.top &&
+    x + r.w * s.zoom <= viewport.left + w &&
+    y + r.h * s.zoom <= viewport.top + h
+  if (inView) return
+  const zoom = Math.min(s.zoom, (w - 64) / r.w, (h - 64) / r.h)
+  s.setView({
+    zoom,
+    panX: viewport.left + (w - r.w * zoom) / 2 - r.x * zoom,
+    panY: viewport.top + (h - r.h * zoom) / 2 - r.y * zoom,
+  })
+}
+
 /** Brings these frames or layers into view (an agent's `zoom_to`); none fits the page. */
 export function zoomToIds(ids: string[]) {
   const rects = ids.map((id) => worldRect(id)).filter((r): r is Rect => !!r)
