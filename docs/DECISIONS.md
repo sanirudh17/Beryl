@@ -1459,7 +1459,8 @@ frame measures its layers in a `requestAnimationFrame`, so a frame changed while
 agent building it, a page opened elsewhere) has no box for its new layers, or an old one, and the
 pick did nothing. `revealLayer` now shows what it can at once: the layer, else its nearest parent
 that has a box, else its frame. Once the frame is on screen and measures, it settles on the layer
-itself at the zoom you had. It stops after 2 s, or as soon as another pick or your own pan or
-zoom takes over. A pick in a different frame from the last selection always moves the view
+itself at the zoom you had. It waits up to 10 s for that first measure (a cold start in a dev
+build took over 2 s, so the first pick after launch stopped at the frame), then follows the layer
+for 2 s more. Another pick or your own pan or zoom ends it at once. A pick in a different frame from the last selection always moves the view
 (`force`), even when the layer is already in view; a pick in the same frame moves only when the
 layer is out of view.

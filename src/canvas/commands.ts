@@ -95,7 +95,7 @@ let settling: (() => void) | null = null
  * Chromium pauses a frame while it is off screen, so the frame may not have measured the layer
  * yet, or may have measured it before it last changed. So this shows what it can at once (the
  * layer, else its nearest measured parent, else its frame), and, as the frame measures on screen,
- * settles on the layer itself at the zoom you had.
+ * settles on the layer itself at the zoom you had. Your own pan or zoom, or another pick, ends it.
  */
 export function revealLayer(id: string, force = false) {
   settling?.()
@@ -125,9 +125,15 @@ export function revealLayer(id: string, force = false) {
     // if a late layout change (a font, an image) moves it out of view.
     revealRect(r, own ? { zoom } : { force: true, zoom })
     ours = false
-    own = true
+    if (!own) {
+      own = true
+      clearTimeout(timer)
+      timer = setTimeout(stop, 2000)
+    }
   })
-  const timer = setTimeout(stop, 2000)
+  // A frame that is still loading (a cold start, a big page) can take seconds to measure: wait up
+  // to 10 s for the layer itself, then follow it for 2 s more.
+  let timer = setTimeout(stop, own ? 2000 : 10_000)
   settling = stop
 }
 
