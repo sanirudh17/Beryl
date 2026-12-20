@@ -1,7 +1,7 @@
 {
   "name": "beryl",
   "description": "Design on the Beryl canvas: the beryl skill and Beryl's MCP server (the desktop app must be installed).",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "author": {
     "name": "Beryl"
   },
