@@ -1,39 +1,47 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** An agent's question: "Always allow" on an add lets agents add without asking from then on. */
+/**
+ * Agents' permissions (D-232): "Always allow" on a question gives agents full access and answers
+ * every waiting question; Settings › Agents › Permissions shows and changes the same choice.
+ */
 
 import { expect, test } from '@playwright/test'
 
-type Ask = { id: number; client: string; title: string; detail: string; add: boolean }
+type Ask = { id: number; client: string; title: string; detail: string }
 type Hooks = {
   useAgents: { setState: (s: { asks: Ask[] }) => void; getState: () => { asks: Ask[] } }
   useSettings: { getState: () => { settings: { libraryWithoutAsking: boolean } } }
 }
 
-test('Always allow answers every waiting add and turns on adding without asking', async ({ page }) => {
+test('Always allow answers every waiting question and gives agents full access', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
   await page.evaluate(() => {
     const b = (window as unknown as { __beryl: Hooks }).__beryl
     b.useAgents.setState({
       asks: [
-        { id: 1, client: 'claude-code', title: 'Import a file from this computer?', detail: 'C:\\a.png', add: true },
-        { id: 2, client: 'claude-code', title: 'Delete the page "Old"?', detail: 'Its frames go with it.', add: false },
-        { id: 3, client: 'claude-code', title: 'Add font "Inter" (OFL)?', detail: 'https://x', add: true },
+        { id: 1, client: 'claude-code', title: 'Import a file from this computer?', detail: 'C:\\a.png' },
+        { id: 2, client: 'claude-code', title: 'Delete the page "Old"?', detail: 'Its frames go with it.' },
       ],
     })
   })
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Import a file from this computer?')).toBeVisible()
   await dialog.getByRole('button', { name: 'Always allow' }).click()
-  // Both adds are answered; the delete still waits, and offers no "Always allow".
-  await expect(dialog.getByText('Delete the page "Old"?')).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Always allow' })).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
   const state = await page.evaluate(() => {
     const b = (window as unknown as { __beryl: Hooks }).__beryl
-    return {
-      left: b.useAgents.getState().asks.map((a) => a.id),
-      on: b.useSettings.getState().settings.libraryWithoutAsking,
-    }
+    return { left: b.useAgents.getState().asks.length, full: b.useSettings.getState().settings.libraryWithoutAsking }
   })
-  expect(state).toEqual({ left: [2], on: true })
+  expect(state).toEqual({ left: 0, full: true })
+
+  // Settings › Agents shows the same choice, and turning it back asks again.
+  await page.keyboard.press('Control+Comma')
+  await page.getByRole('button', { name: 'Agents' }).first().click()
+  const choice = page.getByRole('radiogroup', { name: 'Agents may' })
+  await expect(choice.getByRole('radio', { name: 'Full access' })).toBeChecked()
+  await choice.getByRole('radio', { name: 'Ask first' }).click()
+  const after = await page.evaluate(
+    () => (window as unknown as { __beryl: Hooks }).__beryl.useSettings.getState().settings.libraryWithoutAsking,
+  )
+  expect(after).toBe(false)
 })

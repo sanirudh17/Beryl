@@ -230,11 +230,12 @@ fn changes(ws: &Workspace, project: &str, limit: u32) -> Vec<RepoChange> {
         .collect()
 }
 
-/// Writes a text file in the linked repo, with the user's consent, and records it for undo.
-pub fn write_file(ws: &Workspace, project: &str, by: &str, rel: &str, content: &str) -> Result<RepoChange, String> {
+/// Writes a text file in the linked repo, with the user's consent ("Let agents change code", or
+/// an agent with full access, D-232), and records it for undo.
+pub fn write_file(ws: &Workspace, project: &str, by: &str, rel: &str, content: &str, full: bool) -> Result<RepoChange, String> {
     let link = linked(ws, project)?;
-    if !link.allow_write {
-        return Err("the user has not allowed agents to change this repo's code. Ask them to tick \"Let agents change code\" under Linked repo in the Code tab.".into());
+    if !link.allow_write && !full {
+        return Err("the user has not allowed agents to change this repo's code. Ask them to tick \"Let agents change code\" under Linked repo in the Code tab, or to give agents full access.".into());
     }
     if content.len() > MAX_WRITE {
         return Err("files Beryl writes are at most 1 MB".into());

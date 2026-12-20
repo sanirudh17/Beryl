@@ -608,6 +608,11 @@ impl AgentManager {
                 (inj, guard)
             }
         };
+        // Beryl's own questions follow the chat's access mode too: Full access is never asked
+        // (D-232). Set every turn, since a kept agent's chat may have changed mode.
+        if let Some(inj) = &mcp_inj {
+            app.state::<Arc<Mcp>>().set_full_access(&inj.client_name, req.access.as_deref() == Some("full"));
+        }
         let protocol = if acp_launch.is_some() || req.agent_id == "antigravity" {
             "acp"
         } else {

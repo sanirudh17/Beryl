@@ -236,9 +236,9 @@ pub struct Settings {
     /// A two-finger swipe up or down (or a mouse wheel) zooms at the pointer; off, it pans as in
     /// a browser. Default on.
     pub scroll_zooms: bool,
-    /// Agents add without asking (D-200, D-232): library installs and updates, pictures and
-    /// fonts, design files, web pages read or imported, and exports to new files. Replacing or
-    /// removing something always asks. Off by default: each one asks once.
+    /// Full access for every agent (Settings › Agents › Permissions, D-232): nothing is asked,
+    /// destructive steps included, and the Code tab's consents count as given. Off by default:
+    /// each step outside the canvas asks first. (The name dates from D-200's library installs.)
     pub library_without_asking: bool,
     /// Automatic backups when a project opens; never unless chosen (D-204).
     pub auto_backup: AutoBackup,

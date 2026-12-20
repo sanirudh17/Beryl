@@ -10,7 +10,7 @@ use beryl_core::design::{Screen, Theme, Token};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 type Ws<'a> = tauri::State<'a, Arc<Workspace>>;
 
@@ -628,7 +628,8 @@ pub fn sync_component_code(
         let shown = if in_sync {
             rel_path.clone()
         } else {
-            let ch = crate::repo::write_file(ws, project, by, &rel_path, &code)?;
+            let full = app.state::<Arc<crate::mcp::Mcp>>().full_access(app, by);
+            let ch = crate::repo::write_file(ws, project, by, &rel_path, &code, full)?;
             written = true;
             change_id = Some(ch.id);
             ch.path

@@ -4,8 +4,7 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 ## Unreleased
 
-Agents work without putting Beryl in front of you, and letting them add things means they never
-wait on you.
+Agents work without putting Beryl in front of you, and Full access finally means no questions.
 
 ### Agents
 
@@ -14,11 +13,13 @@ wait on you.
   tells the agent at once, so it asks you in its own chat instead of waiting 50 seconds.
 - Several agents connecting at once, or one connecting while Beryl starts, no longer opens the
   window.
-- "Let agents add without asking" (Settings, Library) now covers everything an agent brings in:
-  skills and kits, pictures, fonts, design files, web pages and exports to new files. Replacing a
-  file, removing from the library, deleting a page and restoring a version still ask.
-- A question about adding something offers Always allow, which turns that setting on and
-  answers every waiting add.
+- Settings, Agents, Permissions: Ask first or Full access, for every agent. Ask first asks before
+  every step outside the canvas; Full access asks nothing, including deleting, replacing, changing
+  a linked repo's code and running its dev server. It replaces the Library's install switch,
+  which only covered library installs.
+- A dock chat in Full access now skips Beryl's own questions too, not only the agent's.
+- Every question offers Always allow, which switches to Full access and answers every waiting
+  question.
 
 ## 0.3.1 (2026-12-20)
 

@@ -92,9 +92,15 @@ The access menu in the dock decides how much an agent may do without asking:
 | Supervised | Canvas edits only; anything else asks first |
 | Auto-accept edits | Canvas edits, plus what you allowed earlier in the chat (the default) |
 | Auto | Also reads and searches; edits outside the canvas and commands ask |
-| Full access | Anything |
+| Full access | Anything: Beryl itself never asks either, not even to delete, replace, change code or run the dev server |
 
-Writing to a linked repo and starting a dev server ask for your consent in Beryl as well.
+Agents you run yourself (Claude Code in a terminal, Cursor, any MCP app) follow **Settings ›
+Agents › Permissions**. **Ask first** (the default) asks before every step outside the canvas:
+importing files, fonts and pages, installing to the library, exporting to a path, deleting a
+page, restoring a version, writing to a linked repo and starting its dev server. **Full access**
+asks nothing. A question never brings Beryl in front of you: an open window shows it and its
+taskbar button flashes; when Beryl runs in the background for an agent, the agent is told to ask
+you in its own chat. **Always allow** on a question switches to Full access.
 
 ## 5. Connect your own AI apps (MCP)
 

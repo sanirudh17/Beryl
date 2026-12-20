@@ -123,9 +123,6 @@ pub struct Ask {
     pub client: String,
     pub title: String,
     pub detail: String,
-    /// Bringing something in: the user may answer "Always allow", which lets agents add
-    /// without asking from then on.
-    pub add: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -164,6 +161,8 @@ pub struct Mcp {
     unanswered: Mutex<std::collections::HashSet<String>>,
     /// Clients whose last question was never shown: Beryl had no window (opened for an agent).
     unseen: Mutex<std::collections::HashSet<String>>,
+    /// Dock turns whose chat is in Full access: never asked anything (D-232).
+    full_access: Mutex<std::collections::HashSet<String>>,
     pub(crate) streams: Mutex<HashMap<String, stream::Stream>>,
     /// Clients that took a screenshot and have not yet sent a `verdict` on their next write.
     pub(crate) verdict_owed: Mutex<std::collections::HashSet<String>>,
@@ -286,6 +285,7 @@ impl Mcp {
             next_ask: Mutex::new(1),
             unanswered: Mutex::default(),
             unseen: Mutex::default(),
+            full_access: Mutex::default(),
             streams: Mutex::default(),
             verdict_owed: Mutex::default(),
             mirror: Arc::new(mirror::MirrorHub::default()),
@@ -379,6 +379,7 @@ impl Mcp {
 
     /// Revokes a turn's token when the turn ends.
     pub fn end_session(&self, client: &str) {
+        lock(&self.full_access).remove(client);
         if lock(&self.sessions).remove(client) {
             lock(&self.tokens).retain(|_, c| c != client);
             lock(&self.verdict_owed).remove(client);
@@ -453,26 +454,38 @@ impl Mcp {
         lock(&self.targets).insert(client.to_owned(), t);
     }
 
-    /// Asks before an agent brings something in (a file, a font, a design file, a web page, a
-    /// library item): allowed outright when the user lets agents add without asking (Settings ›
-    /// Library), else asked like any question.
-    pub async fn allow_add(&self, app: &AppHandle, client: &str, title: String, detail: String) -> bool {
-        if app.state::<Arc<crate::AppState>>().library_without_asking() {
-            return true;
+    /// A dock turn's access mode, set as each turn starts (a kept agent's chat may change it).
+    pub fn set_full_access(&self, client: &str, full: bool) {
+        let mut set = lock(&self.full_access);
+        if full {
+            set.insert(client.to_owned());
+        } else {
+            set.remove(client);
         }
-        self.question(app, client, title, detail, true).await
     }
 
-    /// Asks the user in the main window and waits for the answer. A question never pulls Beryl
+    /// Full access: the user gives every agent full access (Settings › Agents), or this
+    /// dock turn's chat is in Full access. Nothing is asked, destructive steps included, and the
+    /// Code tab's consents count as given (D-232).
+    pub fn full_access(&self, app: &AppHandle, client: &str) -> bool {
+        self.dock_full_access(client) || app.state::<Arc<crate::AppState>>().library_without_asking()
+    }
+
+    /// Whether this dock turn's chat is in Full access.
+    pub(crate) fn dock_full_access(&self, client: &str) -> bool {
+        lock(&self.full_access).contains(client)
+    }
+
+    /// Asks the user in the main window and waits for the answer; an agent with full access is
+    /// never asked. A question never pulls Beryl
     /// in front of the user's work: an open window shows it and flashes its taskbar button; a
     /// Beryl with no window (opened for an agent, D-216) asks nobody and says so at once, so the
     /// agent can ask in its own chat. No answer in 50 seconds is no, inside the time most agents
     /// wait for a tool; the tool's error then says nobody answered, and how to do without asking.
     pub async fn ask(&self, app: &AppHandle, client: &str, title: String, detail: String) -> bool {
-        self.question(app, client, title, detail, false).await
-    }
-
-    async fn question(&self, app: &AppHandle, client: &str, title: String, detail: String, add: bool) -> bool {
+        if self.full_access(app, client) {
+            return true;
+        }
         let Some(window) = app.get_webview_window("main") else {
             return false;
         };
@@ -495,7 +508,6 @@ impl Mcp {
             client: client.to_owned(),
             title,
             detail,
-            add,
         };
         if app.emit_to("main", "mcp-ask", &ask).is_err() {
             lock(&self.asks).remove(&id);
@@ -566,7 +578,7 @@ pub(crate) fn delivery(visible: bool, focused: bool, minimized: bool) -> Deliver
     }
 }
 
-const UNSEEN: &str = "Beryl is running in the background with no window, so nobody saw this request: Beryl never pops up while agents work. Ask the user in your chat. To let agents add files, fonts, design files and web pages without asking, they turn on Settings › Library › Let agents add without asking; anything else needs Beryl open (they open it from the Start menu) and the call run again.";
+const UNSEEN: &str = "Beryl is running in the background with no window, so nobody saw this request: Beryl never pops up while agents work. Ask the user in your chat. To let agents act without asking, they choose Full access in Settings › Agents › Permissions (or in a chat of Beryl's agent dock); otherwise Beryl must be open (from the Start menu) and the call run again.";
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
@@ -760,5 +772,29 @@ mod delivery_tests {
         assert_eq!(delivery(true, true, false), Delivery::Shown { flash: false });
         assert_eq!(delivery(true, false, false), Delivery::Shown { flash: true });
         assert_eq!(delivery(true, true, true), Delivery::Shown { flash: true });
+    }
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::Mcp;
+
+    /// A dock chat's Full access follows each turn's mode and ends with its session (D-232).
+    #[test]
+    fn dock_full_access_follows_the_turn_and_ends_with_it() {
+        let dir = std::env::temp_dir().join(format!("beryl-access-{}", std::process::id()));
+        let mcp = Mcp::new(dir.clone());
+        let turn = "claude-a1b2c3";
+        let _token = mcp.session_token(turn);
+        assert!(!mcp.dock_full_access(turn), "a new turn is not full access");
+        mcp.set_full_access(turn, true);
+        assert!(mcp.dock_full_access(turn));
+        assert!(!mcp.dock_full_access("codex-a1b2c3"), "only that turn");
+        mcp.set_full_access(turn, false);
+        assert!(!mcp.dock_full_access(turn), "the chat moved off Full access");
+        mcp.set_full_access(turn, true);
+        mcp.end_session(turn);
+        assert!(!mcp.dock_full_access(turn), "gone with the session");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

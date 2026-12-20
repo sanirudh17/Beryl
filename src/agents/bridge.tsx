@@ -28,8 +28,6 @@ interface Ask {
   client: string
   title: string
   detail: string
-  /** Bringing something in: "Always allow" lets agents add without asking from then on. */
-  add: boolean
 }
 
 interface AgentsState {
@@ -180,10 +178,11 @@ function answer(id: number, allow: boolean) {
   if (inTauri) commands.mcpAnswer(id, allow).catch(() => {})
 }
 
-/** Allows this and every waiting add, and lets agents add without asking from now on. */
+/** Allows this and every waiting question, and gives agents full access from now on
+ * (Settings › Agents › Permissions). */
 function alwaysAllow() {
   useSettings.getState().update((s) => ({ ...s, libraryWithoutAsking: true }))
-  for (const a of useAgents.getState().asks) if (a.add) answer(a.id, true)
+  for (const a of useAgents.getState().asks) answer(a.id, true)
 }
 
 /** One question at a time; closing it is "Don't allow". */
@@ -202,7 +201,7 @@ export function AskDialog() {
           </Dialog.Description>
           <div className="mt-5 flex justify-end gap-2">
             <Button onClick={() => answer(ask.id, false)}>Don’t allow</Button>
-            {ask.add && <Button onClick={alwaysAllow}>Always allow</Button>}
+            <Button onClick={alwaysAllow}>Always allow</Button>
             <Button variant="ink" onClick={() => answer(ask.id, true)}>
               Allow
             </Button>

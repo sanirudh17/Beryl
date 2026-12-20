@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The library's MCP tools (D-200): inspect_source, install_to_library, capture_component,
 //! list_library, remove_from_library, update_library_item. Each install asks the user once
-//! (unless Settings → Library lets agents add without asking, which covers updates too); removal
-//! always asks.
+//! unless the agent has full access (Settings › Agents, or a Full access dock chat); updates and
+//! removal ask the same way (D-232).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -30,9 +30,9 @@ fn fetch_blocking(src: Source) -> Result<Arc<source::Tree>, String> {
     source::fetch(&src)
 }
 
-/// Asks before an install, unless the user lets agents add without asking.
+/// Asks before an install, unless the agent has full access.
 async fn consent(ctx: &Ctx, mcp: &Arc<Mcp>, title: &str, detail: String) -> Result<(), String> {
-    if mcp.allow_add(&ctx.app, &ctx.client, title.into(), detail).await {
+    if mcp.ask(&ctx.app, &ctx.client, title.into(), detail).await {
         Ok(())
     } else {
         Err("the user did not allow it".into())
@@ -195,7 +195,7 @@ pub async fn call(name: &str, a: &Value, ctx: &Ctx, mcp: &Arc<Mcp>) -> Result<Ou
             }
             let host = format!("{}|{}", ctx.client, u.host_str().unwrap_or_default());
             if !allowed_hosts().lock().unwrap_or_else(|e| e.into_inner()).contains(&host) {
-                if !mcp.allow_add(&ctx.app, &ctx.client, "Open this page to capture a component?".into(), url.clone()).await {
+                if !mcp.ask(&ctx.app, &ctx.client, "Open this page to capture a component?".into(), url.clone()).await {
                     return Err("the user did not allow opening that page".into());
                 }
                 allowed_hosts().lock().unwrap_or_else(|e| e.into_inner()).insert(host);

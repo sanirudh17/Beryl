@@ -15,7 +15,7 @@ import { useDoc } from '../doc/store'
 import { inTauri, useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I, type IconType } from '../ui/icons'
-import { Button, cx, IconButton, SwitchRow } from '../ui/kit'
+import { Button, cx, IconButton } from '../ui/kit'
 import { useAgents } from './agents'
 import { Section } from './SettingsDialog'
 
@@ -59,7 +59,6 @@ export function LibrarySettings() {
     return () => void off.then((f) => f())
   }, [refresh])
 
-  const { settings, update } = useSettings()
   const total = items?.length ?? 0
   const present = KINDS.filter((k) => items?.some((i) => i.kind === k.kind))
   const missing = KINDS.filter((k) => !items?.some((i) => i.kind === k.kind))
@@ -72,16 +71,6 @@ export function LibrarySettings() {
       </p>
       <PasteBox />
       <CoreSkills />
-      <Section title="Adding">
-        <div className="px-3.5 py-1.5">
-          <SwitchRow
-            label="Let agents add without asking"
-            hint="Skills, fonts, pictures, design files and web pages come in at once. Replacing or removing something still asks."
-            checked={settings.libraryWithoutAsking}
-            onChange={(v) => update((s) => ({ ...s, libraryWithoutAsking: v }))}
-          />
-        </div>
-      </Section>
       {items !== null && total === 0 && (
         <Section title="Your library">
           <div className="flex items-center gap-3 px-3.5 py-4">

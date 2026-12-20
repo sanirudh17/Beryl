@@ -1368,16 +1368,20 @@ scale and sliding highlight, leads with New project (Ctrl+N) and search, and fol
 of its icons (Ctrl+B, remembered). At Home the title bar's command search is hidden; the card
 menu drops "Out of this folder".
 
-## D-232 Agents never pull Beryl forward; "add without asking" covers every add (2026-12-20)
+## D-232 Agents never pull Beryl forward; full access never asks (2026-12-20)
 
 A question from an agent no longer brings Beryl's window to the front. With a window open, it
 shows there and the taskbar button flashes when the user is elsewhere; with no window (Beryl
 opened for an agent), nobody is asked and the agent hears at once that Beryl runs in the
 background, so it asks in its own chat instead of waiting 50 seconds. A second `--background`
 launch (several agents connecting at once, or one while Beryl starts) no longer shows the window.
-Settings › Library › "Let agents add without asking" now covers everything an agent brings in:
-library installs and updates, pictures and fonts, design files read or converted, web pages read
-or imported, components captured from a page, and exports to new files. Replacing a file,
-removing from the library, deleting a page and restoring a version always ask. An add question
-offers "Always allow", which turns the setting on and answers every waiting add.
 
+Permissions are one choice with two answers, as the user put it: off means everything asks, and
+full access means nothing does. Settings › Agents › Permissions is "Ask first" or "Full access"
+for every agent (the setting kept its D-200 name, `libraryWithoutAsking`). A dock chat in Full
+access is full access for that turn's MCP client, set as each turn starts, since a kept agent's
+chat may change mode, and cleared with the session. Full access skips every question, destructive
+ones included (deleting a page, restoring a version, removing from the library, replacing a file),
+and counts as the Code tab's consents ("Let agents change code", "Run the dev server"). The
+user's own clicks in the Code tab still follow those boxes. "Always allow" on any question
+switches to Full access and answers every waiting question.

@@ -150,15 +150,16 @@ pub fn status(ws: &Workspace, project: &str, lines: usize) -> DevStatus {
     DevStatus { running, reachable, url, command: command.or_else(|| link.and_then(|l| l.dev_command)), pid: pid.filter(|p| *p != 0), uptime, exited, log }
 }
 
-/// Starts the dev command (with consent) and waits up to `wait` for its URL to answer.
-pub async fn start(ws: &Workspace, project: &str, wait: Duration) -> Result<DevStatus, String> {
+/// Starts the dev command (with consent: "Run the dev server", or an agent with full access,
+/// D-232) and waits up to `wait` for its URL to answer.
+pub async fn start(ws: &Workspace, project: &str, wait: Duration, full: bool) -> Result<DevStatus, String> {
     let link = crate::repo::linked(ws, project)?;
     let now = status(ws, project, 40);
     if now.running || now.reachable {
         return Ok(now);
     }
-    if !link.allow_dev {
-        return Err("the user has not allowed Beryl to run this repo's dev server. Ask them to tick \"Run the dev server\" under Linked repo in the Code tab, or to start the app themselves and set its URL there.".into());
+    if !link.allow_dev && !full {
+        return Err("the user has not allowed Beryl to run this repo's dev server. Ask them to tick \"Run the dev server\" under Linked repo in the Code tab, or to start the app themselves and set its URL there, or to give agents full access.".into());
     }
     let command = link.dev_command.clone().filter(|c| !c.trim().is_empty()).ok_or("the linked repo has no dev command; set one under Linked repo in the Code tab")?;
     {
@@ -248,14 +249,14 @@ pub fn stop_all() {
 }
 
 /// The app's URL: Beryl's running server, a reachable configured URL, or a new server.
-pub async fn ensure(ws: &Workspace, project: &str) -> Result<String, String> {
+pub async fn ensure(ws: &Workspace, project: &str, full: bool) -> Result<String, String> {
     let s = status(ws, project, 0);
     if s.reachable
         && let Some(u) = s.url
     {
         return Ok(u);
     }
-    let s = start(ws, project, Duration::from_secs(90)).await?;
+    let s = start(ws, project, Duration::from_secs(90), full).await?;
     match (s.reachable, s.url) {
         (true, Some(u)) => Ok(u),
         _ => Err(format!(
@@ -634,7 +635,7 @@ pub fn dev_status(ws: Ws<'_>, project: String) -> DevStatus {
 #[specta::specta]
 pub async fn dev_start(ws: Ws<'_>, project: String) -> Result<DevStatus, String> {
     let ws: Arc<Workspace> = (*ws).clone();
-    start(&ws, &project, Duration::from_secs(90)).await
+    start(&ws, &project, Duration::from_secs(90), false).await
 }
 
 #[tauri::command]

@@ -2591,9 +2591,9 @@ export type Settings_Deserialize = {
 	 */
 	scrollZooms?: boolean,
 	/**
-	 *  Agents add without asking (D-200, D-232): library installs and updates, pictures and
-	 *  fonts, design files, web pages read or imported, and exports to new files. Replacing or
-	 *  removing something always asks. Off by default: each one asks once.
+	 *  Full access for every agent (Settings › Agents › Permissions, D-232): nothing is asked,
+	 *  destructive steps included, and the Code tab's consents count as given. Off by default:
+	 *  each step outside the canvas asks first. (The name dates from D-200's library installs.)
 	 */
 	libraryWithoutAsking?: boolean,
 	/**  Automatic backups when a project opens; never unless chosen (D-204). */
@@ -2636,9 +2636,9 @@ export type Settings_Serialize = {
 	 */
 	scrollZooms: boolean,
 	/**
-	 *  Agents add without asking (D-200, D-232): library installs and updates, pictures and
-	 *  fonts, design files, web pages read or imported, and exports to new files. Replacing or
-	 *  removing something always asks. Off by default: each one asks once.
+	 *  Full access for every agent (Settings › Agents › Permissions, D-232): nothing is asked,
+	 *  destructive steps included, and the Code tab's consents count as given. Off by default:
+	 *  each step outside the canvas asks first. (The name dates from D-200's library installs.)
 	 */
 	libraryWithoutAsking: boolean,
 	/**  Automatic backups when a project opens; never unless chosen (D-204). */

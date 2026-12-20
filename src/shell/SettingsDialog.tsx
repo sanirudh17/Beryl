@@ -795,6 +795,28 @@ function Agents() {
 
       <AgentProtocols agents={installed} />
 
+      <Section title="Permissions">
+        <Row
+          label="Agents may"
+          hint={
+            settings.libraryWithoutAsking
+              ? 'Full access: every agent adds, replaces and deletes, changes code and runs the dev server without asking.'
+              : 'Each step outside the canvas asks first. A dock chat in Full access never asks.'
+          }
+        >
+          <Segmented
+            label="Agents may"
+            size="sm"
+            value={settings.libraryWithoutAsking ? 'full' : 'ask'}
+            onChange={(v) => update((s) => ({ ...s, libraryWithoutAsking: v === 'full' }))}
+            options={[
+              { value: 'ask', label: 'Ask first' },
+              { value: 'full', label: 'Full access' },
+            ]}
+          />
+        </Row>
+      </Section>
+
       <Section title="Parallel work">
         <Row
           label="Agents at once"
