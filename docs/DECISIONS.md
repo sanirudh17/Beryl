@@ -1452,3 +1452,14 @@ layer is wholly in view, so clicking around the frame you work in stays still; o
 view jumps at once, without a glide, to centre the layer at the same zoom, zooming out only as
 far as it needs to fit with 32 px around it. It never zooms in. A Shift range does not move the
 view.
+
+Follow-up (2026-12-21): the user saw it work only sometimes. Frames are sandboxed iframes, so
+cross-origin, and Chromium pauses `requestAnimationFrame` in an off-screen cross-origin frame. A
+frame measures its layers in a `requestAnimationFrame`, so a frame changed while off screen (an
+agent building it, a page opened elsewhere) has no box for its new layers, or an old one, and the
+pick did nothing. `revealLayer` now shows what it can at once: the layer, else its nearest parent
+that has a box, else its frame. Once the frame is on screen and measures, it settles on the layer
+itself at the zoom you had. It stops after 2 s, or as soon as another pick or your own pan or
+zoom takes over. A pick in a different frame from the last selection always moves the view
+(`force`), even when the layer is already in view; a pick in the same frame moves only when the
+layer is out of view.

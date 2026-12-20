@@ -54,9 +54,10 @@ Agents work without putting Beryl in front of you, Full access finally means no 
 
 ### Canvas
 
-- Picking a layer in Layers takes you to it at once when it is out of view: a layer in another
-  frame, or off screen. The zoom stays, unless the layer needs less to fit. A layer already in
-  view moves nothing.
+- Picking a layer in Layers takes you to it at once: a layer in another frame always, and in the
+  same frame when it is out of view. The zoom stays, unless the layer needs less to fit. This
+  also works for a frame you have not looked at since it last changed, such as one an agent
+  just built off screen.
 
 ## 0.3.1 (2026-12-20)
 

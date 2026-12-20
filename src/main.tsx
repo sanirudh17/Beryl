@@ -6,6 +6,7 @@ import { applyActivity, board, refreshBoard, usePresence } from './agents/presen
 import { buildContext, designLines, useAgentSession } from './agents/session'
 import { useRunner } from './agents/taskRunner'
 import { commands } from './bindings'
+import { useMeasure } from './canvas/measure'
 import { useSel } from './canvas/selection'
 import { useCollab } from './collab/store'
 import { componentsApi } from './design/components'
@@ -178,6 +179,7 @@ if (!inTauri) {
     previewDials,
     useReview,
     useSel,
+    useMeasure,
     useMemory,
     memoryApi,
     designLines,

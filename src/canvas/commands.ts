@@ -7,6 +7,7 @@ import type { Box, Op } from '../doc/types'
 import { styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
 import { type Rect, union } from './geometry'
+import { useMeasure } from './measure'
 import { rootOf, useSel, worldRect } from './selection'
 
 /** The canvas area not covered by islands, in canvas px; set by the canvas. */
@@ -49,10 +50,11 @@ export function zoomToFit() {
 }
 
 /**
- * Shows a layer picked in Layers: nothing moves while it is wholly in view; otherwise the view
- * jumps at once to centre it at the same zoom, zooming out only as far as it needs to fit.
+ * Brings a rect into view: nothing moves while it is wholly in view (unless `force`); otherwise
+ * the view jumps at once to centre it, at the current zoom (or `zoom`, if given), zooming out only
+ * as far as it needs to fit.
  */
-export function revealRect(r: Rect | null) {
+export function revealRect(r: Rect | null, opts: { force?: boolean; zoom?: number } = {}) {
   if (!r || r.w <= 0 || r.h <= 0) return
   const s = useUi.getState()
   const w = viewport.width - viewport.left - viewport.right
@@ -65,13 +67,68 @@ export function revealRect(r: Rect | null) {
     y >= viewport.top &&
     x + r.w * s.zoom <= viewport.left + w &&
     y + r.h * s.zoom <= viewport.top + h
-  if (inView) return
-  const zoom = Math.min(s.zoom, (w - 64) / r.w, (h - 64) / r.h)
+  if (inView && !opts.force) return
+  const zoom = Math.min(opts.zoom ?? s.zoom, (w - 64) / r.w, (h - 64) / r.h)
   s.setView({
     zoom,
     panX: viewport.left + (w - r.w * zoom) / 2 - r.x * zoom,
     panY: viewport.top + (h - r.h * zoom) / 2 - r.y * zoom,
   })
+}
+
+/** Where to look for a layer now: its own box, else the nearest parent's that has one, else its frame's. */
+function revealBox(id: string): { r: Rect | null; own: boolean } {
+  const { nodes } = useDoc.getState()
+  for (let cur: string | undefined = id; cur; cur = nodes.get(cur)?.parent ?? undefined) {
+    const r = worldRect(cur)
+    if (r && r.w > 0 && r.h > 0) return { r, own: cur === id }
+  }
+  return { r: null, own: false }
+}
+
+/** Stops the last pick from settling, once another pick or your own pan or zoom takes over. */
+let settling: (() => void) | null = null
+
+/**
+ * Shows a layer picked in Layers (D-237): nothing moves while it is wholly in view, unless `force`
+ * (a layer in another frame than the one you were in); otherwise the view jumps to it at once.
+ * Chromium pauses a frame while it is off screen, so the frame may not have measured the layer
+ * yet, or may have measured it before it last changed. So this shows what it can at once (the
+ * layer, else its nearest measured parent, else its frame), and, as the frame measures on screen,
+ * settles on the layer itself at the zoom you had.
+ */
+export function revealLayer(id: string, force = false) {
+  settling?.()
+  const { nodes } = useDoc.getState()
+  const frame = rootOf(nodes, id)
+  const zoom = useUi.getState().zoom
+  const first = revealBox(id)
+  revealRect(first.r, { force })
+  if (!frame || frame === id) return
+  let own = first.own
+  let ours = false
+  const stop = () => {
+    offMeasure()
+    offView()
+    clearTimeout(timer)
+    if (settling === stop) settling = null
+  }
+  const offView = useUi.subscribe((s, prev) => {
+    if (!ours && (s.zoom !== prev.zoom || s.panX !== prev.panX || s.panY !== prev.panY)) stop()
+  })
+  const offMeasure = useMeasure.subscribe((s, prev) => {
+    if (s.frames.get(frame) === prev.frames.get(frame)) return
+    const r = worldRect(id)
+    if (!r || r.w <= 0 || r.h <= 0) return
+    ours = true
+    // First time the layer itself is known: land on it, at your zoom; after that, only follow it
+    // if a late layout change (a font, an image) moves it out of view.
+    revealRect(r, own ? { zoom } : { force: true, zoom })
+    ours = false
+    own = true
+  })
+  const timer = setTimeout(stop, 2000)
+  settling = stop
 }
 
 /** Brings these frames or layers into view (an agent's `zoom_to`); none fits the page. */
