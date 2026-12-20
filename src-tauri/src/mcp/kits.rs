@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use specta::Type;
 
 mod bklit;
+mod editorial;
 mod effects;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -145,6 +146,20 @@ fn bundled_kits() -> Vec<DesignKit> {
                 "Ground every section with generous 48-72 px breathing room and specific, believable copy.".into(),
             ],
             pattern_ids: vec!["aicanvas-editorial-hero".into(), "aicanvas-bento-grid".into()],
+        },
+        DesignKit {
+            id: "borderless-editorial".into(),
+            name: "Borderless editorial".into(),
+            category: "marketing".into(),
+            summary: "Page sections with no cards: a hero, features, a quote, pricing and a footer set apart by space, hairlines and a serif display face. The way out of card soup.".into(),
+            inspiration: "Editorial print layout: ruled lists, hanging punctuation, one italic accent".into(),
+            rules: vec![
+                "Separate with space first, a 1 px hairline second (the ink at 14%), and never a box; a section that needs a box is a different section.".into(),
+                "One serif display face (Newsreader here) for headings, names and prices; the text face for everything you read; one italic phrase per heading at most.".into(),
+                "One accent colour, used once or twice a section (the italic phrase, a label); one solid button per section, links underlined.".into(),
+                "Keep every block on the section's edges: rules and rows run the full content width, never past it.".into(),
+            ],
+            pattern_ids: ["hero", "features", "quote", "pricing", "footer"].iter().map(|s| format!("editorial-{s}")).collect(),
         },
         DesignKit {
             id: "agent-handoff".into(),
@@ -419,7 +434,7 @@ const PATTERNS: &[PatternDef] = &[
 
 /// Every pattern: the kits' own and the Effects kit.
 fn patterns() -> impl Iterator<Item = &'static PatternDef> {
-    PATTERNS.iter().chain(effects::EFFECTS.iter()).chain(bklit::BKLIT.iter())
+    PATTERNS.iter().chain(effects::EFFECTS.iter()).chain(bklit::BKLIT.iter()).chain(editorial::EDITORIAL.iter())
 }
 
 fn bundled_pattern_metas() -> Vec<DesignPatternMeta> {
@@ -643,6 +658,7 @@ mod tests {
                 assert!(get_pattern(pid, Some("dark")).is_ok(), "missing dark pattern {pid}");
             }
         }
+        assert_eq!(get_pattern("borderless editorial pricing", None).unwrap().id, "editorial-pricing");
         let kpi = get_pattern("dashboard sparkline kpi", Some("dark")).unwrap();
         assert_eq!(kpi.id, "openui-kpi-strip");
         assert_eq!(kpi.theme, "dark");

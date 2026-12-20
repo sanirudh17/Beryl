@@ -1418,3 +1418,15 @@ own background (with a radius) against what is behind it. Controls and media are
 It reports a card inside a card (the first three), and a frame where at least 60% of the text
 layers sit in cards, with five or more top-level cards spread over three or more parents. One
 grid of products stays clean: it is a single group. It is a hint and never blocks a write.
+
+## D-235 Borderless editorial kit (2026-12-20)
+
+A lint that says "too many boxes" needs somewhere to send the agent. The Borderless editorial
+kit holds five full-width sections (hero, features, quote, pricing, footer), light and dark, built
+from space, 1 px hairlines (the ink at 14%) and type: Newsreader for display, names and prices,
+Geist for text, both bundled so they render offline. One accent (rust on paper, coral on dark)
+for an italic phrase or a label; one solid button per section, links underlined. No eyebrows, no
+section numbers, no tier cards: pricing is ruled rows. The sample product, Fieldwork, is invented
+and every word is meant to be replaced. The patterns are generated from one template per section
+so the two themes never drift, and each passes the slop lint (card soup, eyebrow, contrast)
+clean. `slop-card-soup` and the polish guide name the kit.

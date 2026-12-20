@@ -273,7 +273,7 @@ if (on('slop-card-soup')) {
   const inCards = texts.filter((e) => cards.has(e) || cardAbove(e)).length;
   const groups = new Set(top.map((c) => c.parentElement)).size;
   if (top.length >= 5 && groups >= 3 && texts.length >= 8 && inCards / texts.length >= 0.6)
-    add('slop-card-soup', root, `${Math.round((100 * inCards) / texts.length)}% of the text sits in ${top.length} boxed cards across ${groups} groups`, 'Keep boxes for what is truly separate; set the rest on the page with space, hairlines and type');
+    add('slop-card-soup', root, `${Math.round((100 * inCards) / texts.length)}% of the text sits in ${top.length} boxed cards across ${groups} groups`, 'Keep boxes for what is truly separate; set the rest with space, hairlines and type (search_assets "borderless editorial")');
 }
 return { checked: els.length, findings: out };
 "#;

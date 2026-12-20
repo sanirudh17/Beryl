@@ -33,6 +33,8 @@ Agents work without putting Beryl in front of you, Full access finally means no 
 - The slop lint no longer counts arrows (↗ →), ©, ® or ™ as emoji.
 - New lint rule, card soup: a card inside a card, or most of a frame's text boxed in cards across
   three or more groups. One grid of product cards is not flagged.
+- New kit, Borderless editorial: a hero, features, a quote, pricing and a footer in light and dark,
+  set apart by space, hairlines and a serif face instead of cards. The card soup hint points to it.
 - An agent's chat keeps its place when Beryl restarts: its project, page, pick_skills and the
   skills it read, so it never starts over.
 - open_canvas finds a closed project by name among recent ones, and errors say how to reach the
