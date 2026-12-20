@@ -2,7 +2,7 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.3.2 (2026-12-21)
 
 Agents work without putting Beryl in front of you, Full access finally means no questions, and the problems agents reported are fixed.
 
