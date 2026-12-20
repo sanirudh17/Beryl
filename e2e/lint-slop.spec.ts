@@ -18,6 +18,7 @@ const RULES = Object.fromEntries(
     'slop-stock-name',
     'slop-feature-trio',
     'slop-eyebrow',
+    'slop-card-soup',
   ].map((r) => [r, 'warning']),
 )
 
@@ -85,6 +86,24 @@ test.describe('anti-slop lint rules', () => {
     expect(await lint(page, frame(row(card('Fast') + card('Secure') + card('Simple'))))).toContain('slop-feature-trio')
     const lead = `<div ${id()} style="width:520px;height:180px"><h3>Fast</h3><p>One big lead card.</p></div>`
     expect(await lint(page, frame(row(lead + card('Secure') + card('Simple'))))).not.toContain('slop-feature-trio')
+  })
+
+  test('card soup: boxes in boxes, or boxes everywhere, are flagged; one grid of cards is not', async ({ page }) => {
+    const box = (t: string, inner = '') =>
+      `<div ${id()} style="width:320px;padding:20px;border:1px solid #e5e5e5;border-radius:12px"><h3 ${id()}>${t}</h3><p ${id()}>About ${t}.</p>${inner}</div>`
+    const plain = (t: string) => `<div ${id()} style="width:320px;padding:20px"><h3 ${id()}>${t}</h3><p ${id()}>About ${t}.</p></div>`
+    const row = (inner: string) => `<section ${id()} style="display:flex;gap:24px;margin-bottom:32px">${inner}</section>`
+    // A box inside a box.
+    expect(await lint(page, frame(row(box('Plan', box('Inner')))))).toContain('slop-card-soup')
+    // Boxes in every section.
+    const soup = row(box('A') + box('B')) + row(box('C') + box('D')) + row(box('E') + box('F'))
+    expect(await lint(page, frame(`<h1 ${id()}>Title</h1>` + soup))).toContain('slop-card-soup')
+    // One grid of six products under open sections is fine.
+    const grid = row(box('One') + box('Two') + box('Three') + box('Four') + box('Five') + box('Six'))
+    const open = row(plain('Story') + plain('Craft')) + row(plain('Team') + plain('Visit'))
+    expect(await lint(page, frame(`<h1 ${id()}>Shop</h1>` + open + grid))).not.toContain('slop-card-soup')
+    // The same layout without boxes.
+    expect(await lint(page, frame(row(plain('A') + plain('B')) + row(plain('C') + plain('D')) + row(plain('E') + plain('F'))))).not.toContain('slop-card-soup')
   })
 
   test('eyebrow: a short tracked uppercase label right above a heading is flagged', async ({ page }) => {

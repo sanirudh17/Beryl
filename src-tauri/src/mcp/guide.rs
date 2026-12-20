@@ -519,6 +519,7 @@ Never ship these generated-UI tells: everything centred; three identical feature
 **The ban list.** None of these, ever, unless the brief asks for it by name. `lint` flags the ones marked (rule):
 - purple or violet gradients (`slop-purple-gradient`);
 - three or more equal feature cards, each an icon, a title and a line (`slop-feature-trio`);
+- card soup: a card inside a card, or most of the page boxed in cards (`slop-card-soup`);
 - a small uppercase tracked "eyebrow" line over a heading (`slop-eyebrow`);
 - glowing text (`slop-glow-text`) and pulsing icons;
 - emoji in headings, buttons and links (`slop-emoji`), and an icon on every line of a list;

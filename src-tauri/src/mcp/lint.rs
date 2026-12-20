@@ -37,6 +37,7 @@ pub fn preset(name: &str) -> Value {
         "slop-stock-name": "warning",
         "slop-feature-trio": "info",
         "slop-eyebrow": "info",
+        "slop-card-soup": "info",
     });
     match name {
         "strict" => {
@@ -242,6 +243,38 @@ for (const el of els) {
       add('slop-feature-trio', el, `${kids.length} identical cards, each an icon, a title and a line`, 'Vary them: lead with one, show the product, or make it a list');
   }
 }
+// Card soup (D-234): a boxed panel (rounded, outlined or shadowed, set off from what is behind it)
+// inside another, or most of the frame's text in boxes across three or more groups. One grid of
+// product cards is fine; boxes everywhere are not.
+if (on('slop-card-soup')) {
+  const shown = (e) => { const st = win.getComputedStyle(e); return st.display !== 'none' && st.visibility !== 'hidden'; };
+  const isCard = (el) => {
+    if (el === frame || el.matches(INTERACTIVE) || MEDIA.has(el.tagName.toUpperCase()) || !shown(el)) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 120 || r.height < 48 || r.width >= fr.width * 0.9) return false;
+    const st = win.getComputedStyle(el);
+    const sides = [st.borderTopWidth, st.borderRightWidth, st.borderBottomWidth, st.borderLeftWidth].map(px);
+    const outlined = sides.every((w) => w >= 1);
+    const shadow = st.boxShadow !== 'none';
+    const own = parse(st.backgroundColor);
+    const behind = el.parentElement ? bgOf(el.parentElement) : null;
+    const filled = !!own && own.a > 0.5 && !!behind && Math.abs(lum(own) - lum(behind)) > 0.004;
+    return (outlined || shadow || filled) && (outlined || shadow || px(st.borderTopLeftRadius) > 0);
+  };
+  const cards = new Set(els.filter(isCard));
+  const cardAbove = (el) => { for (let e = el.parentElement; e && e !== frame; e = e.parentElement) if (cards.has(e)) return e; return null; };
+  let nested = 0;
+  for (const c of cards) {
+    const outer = cardAbove(c);
+    if (outer && nested < 3) { nested++; add('slop-card-soup', c, 'A card inside a card', 'Drop the inner box: separate with space, a hairline or type instead'); }
+  }
+  const top = [...cards].filter((c) => !cardAbove(c));
+  const texts = els.filter((e) => shown(e) && ownText(e));
+  const inCards = texts.filter((e) => cards.has(e) || cardAbove(e)).length;
+  const groups = new Set(top.map((c) => c.parentElement)).size;
+  if (top.length >= 5 && groups >= 3 && texts.length >= 8 && inCards / texts.length >= 0.6)
+    add('slop-card-soup', root, `${Math.round((100 * inCards) / texts.length)}% of the text sits in ${top.length} boxed cards across ${groups} groups`, 'Keep boxes for what is truly separate; set the rest on the page with space, hairlines and type');
+}
 return { checked: els.length, findings: out };
 "#;
 
@@ -317,7 +350,7 @@ mod tests {
     fn slop_rules_are_in_recommended_and_slop_presets() {
         let rec = preset("recommended");
         let slop = preset("slop");
-        for r in ["slop-purple-gradient", "slop-emoji", "slop-glow-text", "slop-button-glow", "slop-nested-glass", "slop-stock-name", "slop-feature-trio", "slop-eyebrow"] {
+        for r in ["slop-purple-gradient", "slop-emoji", "slop-glow-text", "slop-button-glow", "slop-nested-glass", "slop-stock-name", "slop-feature-trio", "slop-eyebrow", "slop-card-soup"] {
             assert!(rec.get(r).is_some(), "{r} missing from recommended");
             assert!(slop.get(r).is_some(), "{r} missing from slop");
             assert!(LINT.contains(&format!("'{r}'")), "{r} is never reported");

@@ -1408,3 +1408,13 @@ the import, set_attributes and set_attributes_matching share one attribute rule 
 `region`. The design brief is not added to small utility calls, and pick_skills counts as
 briefed. `rename_page` stays out of the default tool list (the 55-tool cap); `new_project(page)`
 names the first page instead.
+
+## D-234 Card soup lint (2026-12-20)
+
+Agents box everything: every section a row of bordered or shadowed cards, cards inside cards.
+`slop-card-soup` (info, in the recommended and slop presets) counts a layer as a card when it is
+narrower than 90% of the frame, at least 120×48, and set off by a full outline, a shadow or its
+own background (with a radius) against what is behind it. Controls and media are never cards.
+It reports a card inside a card (the first three), and a frame where at least 60% of the text
+layers sit in cards, with five or more top-level cards spread over three or more parents. One
+grid of products stays clean: it is a single group. It is a hint and never blocks a write.

@@ -31,6 +31,8 @@ Agents work without putting Beryl in front of you, Full access finally means no 
 - ARIA attributes (aria-selected, aria-controls and the rest), tabindex, lang and dir are kept,
   in html and in set_attributes.
 - The slop lint no longer counts arrows (↗ →), ©, ® or ™ as emoji.
+- New lint rule, card soup: a card inside a card, or most of a frame's text boxed in cards across
+  three or more groups. One grid of product cards is not flagged.
 - An agent's chat keeps its place when Beryl restarts: its project, page, pick_skills and the
   skills it read, so it never starts over.
 - open_canvas finds a closed project by name among recent ones, and errors say how to reach the
