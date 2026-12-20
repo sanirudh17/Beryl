@@ -35,6 +35,10 @@ Agents work without putting Beryl in front of you, Full access finally means no 
   three or more groups. One grid of product cards is not flagged.
 - New kit, Borderless editorial: a hero, features, a quote, pricing and a footer in light and dark,
   set apart by space, hairlines and a serif face instead of cards. The card soup hint points to it.
+- Five tool schemas that strict Gemini clients could refuse (a type given as a list, or no type
+  at all) now use plain types, and a test holds every schema to what Gemini accepts. To clear a
+  slot, a taste or a project's folder, pass an empty string; null still works.
+- file_project finds a project by name, as open_canvas does.
 - An agent's chat keeps its place when Beryl restarts: its project, page, pick_skills and the
   skills it read, so it never starts over.
 - open_canvas finds a closed project by name among recent ones, and errors say how to reach the

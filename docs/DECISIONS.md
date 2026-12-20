@@ -1430,3 +1430,16 @@ section numbers, no tier cards: pricing is ruled rows. The sample product, Field
 and every word is meant to be replaced. The patterns are generated from one template per section
 so the two themes never drift, and each passes the slop lint (card soup, eyebrow, contrast)
 clean. `slop-card-soup` and the polish guide name the kit.
+
+## D-236 Tool schemas stay inside what Gemini accepts (2026-12-20)
+
+0.3.1 shipped after Gemini refused a tool array without `items` and failed every turn. The test
+added then checked that one rule. `every_schema_is_one_gemini_accepts` now checks every schema
+against the subset Gemini and OpenAI's strict mode both take: one `type` string per schema,
+string-only enums, no `$ref`, `oneOf`, `allOf`, `const` or other combinators (`anyOf` is
+allowed, each branch typed), and `required` naming declared properties. It found five that
+0.3.1 already served: `slot`, `apply_taste.id` and `file_project.folder` typed
+`["string", "null"]`, and `position` and `apply_taste.scope` with no type. The first three are
+plain strings now, where an empty string clears (null still does); `position` and `scope` are
+`anyOf` with a typed branch each. A live check through `beryl mcp` validates the served
+`tools/list` the same way.

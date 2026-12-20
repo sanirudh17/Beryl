@@ -91,8 +91,10 @@ test.describe('anti-slop lint rules', () => {
   test('card soup: boxes in boxes, or boxes everywhere, are flagged; one grid of cards is not', async ({ page }) => {
     const box = (t: string, inner = '') =>
       `<div ${id()} style="width:320px;padding:20px;border:1px solid #e5e5e5;border-radius:12px"><h3 ${id()}>${t}</h3><p ${id()}>About ${t}.</p>${inner}</div>`
-    const plain = (t: string) => `<div ${id()} style="width:320px;padding:20px"><h3 ${id()}>${t}</h3><p ${id()}>About ${t}.</p></div>`
-    const row = (inner: string) => `<section ${id()} style="display:flex;gap:24px;margin-bottom:32px">${inner}</section>`
+    const plain = (t: string) =>
+      `<div ${id()} style="width:320px;padding:20px"><h3 ${id()}>${t}</h3><p ${id()}>About ${t}.</p></div>`
+    const row = (inner: string) =>
+      `<section ${id()} style="display:flex;gap:24px;margin-bottom:32px">${inner}</section>`
     // A box inside a box.
     expect(await lint(page, frame(row(box('Plan', box('Inner')))))).toContain('slop-card-soup')
     // Boxes in every section.
@@ -103,7 +105,12 @@ test.describe('anti-slop lint rules', () => {
     const open = row(plain('Story') + plain('Craft')) + row(plain('Team') + plain('Visit'))
     expect(await lint(page, frame(`<h1 ${id()}>Shop</h1>` + open + grid))).not.toContain('slop-card-soup')
     // The same layout without boxes.
-    expect(await lint(page, frame(row(plain('A') + plain('B')) + row(plain('C') + plain('D')) + row(plain('E') + plain('F'))))).not.toContain('slop-card-soup')
+    expect(
+      await lint(
+        page,
+        frame(row(plain('A') + plain('B')) + row(plain('C') + plain('D')) + row(plain('E') + plain('F'))),
+      ),
+    ).not.toContain('slop-card-soup')
   })
 
   test('eyebrow: a short tracked uppercase label right above a heading is flagged', async ({ page }) => {

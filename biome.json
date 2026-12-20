@@ -30,5 +30,11 @@
       "style": { "noNonNullAssertion": "warn" }
     }
   },
-  "assist": { "actions": { "source": { "organizeImports": "on" } } }
+  "assist": { "actions": { "source": { "organizeImports": "on" } } },
+  "overrides": [
+    {
+      "includes": ["src-tauri/src/mcp/kits/**/*.html"],
+      "linter": { "rules": { "a11y": { "useValidAnchor": "off" } } }
+    }
+  ]
 }

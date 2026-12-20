@@ -126,7 +126,11 @@ fn ids(t: &str) -> Value {
 
 #[rustfmt::skip]
 fn defs() -> Vec<Def> {
-    let pos = json!({"description": "\"first\", \"last\" (default), {\"before\": id}, {\"after\": id} or {\"index\": n}"});
+    // One type per branch: Gemini refuses a schema without a type (D-236).
+    let pos = json!({"description": "\"first\", \"last\" (default), {\"before\": id}, {\"after\": id} or {\"index\": n}", "anyOf": [
+        {"type": "string", "enum": ["first", "last"]},
+        {"type": "object", "properties": {"before": s("Sibling id"), "after": s("Sibling id"), "index": json!({"type": "integer", "description": "Index among the siblings"})}},
+    ]});
     let d = |name, group, core, read_only, desc, schema| Def { name, group, core, read_only, desc, schema };
     vec![
         d("canvas_guide", "orientation", true, true,
@@ -345,7 +349,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"id": s("The instance's root")}), &["id"], true)),
         d("set_component_slot", "system", true, false,
           "Mark (or clear with slot: null) a container layer inside a main component as a named slot (e.g. \"children\", \"actions\", \"media\", \"footer\"). Instances keep their own custom content inside slots when the main updates.",
-          schema(json!({"id": s("Layer id inside a main component"), "slot": json!({"type": ["string", "null"], "description": "Slot name (e.g. \"actions\", \"children\") or null to remove"})}), &["id"], true)),
+          schema(json!({"id": s("Layer id inside a main component"), "slot": s("Slot name (e.g. \"actions\", \"children\"); empty (or null) removes it")}), &["id"], true)),
         d("push_instance_overrides", "system", true, false,
           "Push an instance's local overrides straight to its main component so every other instance updates immediately.",
           schema(json!({"id": s("The instance's root")}), &["id"], true)),
@@ -375,7 +379,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"id": s("Taste id or name"), "name": s("New name"), "feels": s("One line"), "values": json!({"type": "array", "items": {"type": "object"}}), "rules": json!({"type": "array", "items": {"type": "string"}}), "swaps": json!({"type": "array", "items": {"type": "string"}}), "avoid": s("One line"), "rebuild": json!({"type": "boolean"})}), &["id"], true)),
         d("apply_taste", "taste", true, false,
           "Use a taste. scope \"project\" makes it the active taste every agent designs in; a list of frame ids applies it to those frames only (for variants); id null with scope \"project\" clears the active taste.",
-          schema(json!({"id": json!({"type": ["string", "null"], "description": "Taste id or name"}), "scope": json!({"description": "\"project\" or an array of frame ids"})}), &["scope"], true)),
+          schema(json!({"id": s("Taste id or name; empty (or null) clears it"), "scope": json!({"description": "\"project\" or an array of frame ids", "anyOf": [{"type": "string", "enum": ["project"]}, {"type": "array", "items": {"type": "string"}}]})}), &["scope"], true)),
         d("check_taste", "taste", false, true,
           "Measure a frame and check it against a taste (its own, else the active one, or the one named): colours outside the taste, other font families, other radii, and the Avoid line's numbers. Run it before calling a screen done in a taste.",
           schema(json!({"frame": s("Frame id"), "taste": s("Taste id or name (optional)")}), &["frame"], true)),
@@ -498,8 +502,8 @@ fn defs() -> Vec<Def> {
           "Rename a project (its name on the home screen and in its tab; the folder on disk keeps its name).",
           schema(json!({"project": s("Project id, name or folder path (default: the current one)"), "name": s("The new name")}), &["name"], false)),
         d("file_project", "app", false, false,
-          "File a project in a home-screen folder by name (the folder is made if missing), or take it out with folder: null. Folders only group projects on the home screen; nothing on disk moves.",
-          schema(json!({"project": s("Project id or folder path, from list_projects"), "folder": json!({"type": ["string", "null"], "description": "Folder name; null takes it out"})}), &["project", "folder"], false)),
+          "File a project in a home-screen folder by name (the folder is made if missing), or take it out with an empty folder. Folders only group projects on the home screen; nothing on disk moves.",
+          schema(json!({"project": s("Project id, name or folder path, from list_projects"), "folder": s("Folder name; empty (or null) takes it out")}), &["project", "folder"], false)),
         d("list_backups", "app", false, true,
           "The project backups in Documents\\Beryl\\Backups, newest first: automatic ones (only if the person turned them on in Settings › Projects: taken when a project opens, daily or weekly, three kept per project), ones made with backup_project, and the last copy of every deleted project. Each has its file, project name, kind, date and whether the original project still exists.",
           schema(json!({"project": s("Only backups of this project (name, id or folder path)")}), &[], false)),
@@ -1848,17 +1852,22 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let path = ws
                 .open_projects()
                 .into_iter()
-                .find(|i| i.id == project)
+                .find(|i| i.id == project || i.name.eq_ignore_ascii_case(&project))
                 .map(|i| i.path)
                 .or_else(|| {
-                    ws.recent_projects().ok()?.into_iter().find(|r| beryl_core::appdb::recent_key(&r.path) == beryl_core::appdb::recent_key(&project)).map(|r| r.path)
+                    // A recent project's folder path, or its name.
+                    let recent = ws.recent_projects().ok()?;
+                    let key = beryl_core::appdb::recent_key(&project);
+                    let by_path = recent.iter().find(|r| beryl_core::appdb::recent_key(&r.path) == key);
+                    by_path.or_else(|| recent.iter().find(|r| r.name.eq_ignore_ascii_case(&project))).map(|r| r.path.clone())
                 })
                 .ok_or_else(|| format!("No project {project}; list_projects (call_tool) shows open and recent ones"))?;
             let folder = match a.get("folder") {
                 Some(Value::Null) => None,
                 Some(Value::String(f)) if !f.trim().is_empty() => Some(f.clone()),
-                Some(Value::String(_)) => return Err("A folder name cannot be empty; pass folder: null to take the project out".into()),
-                _ => return Err("folder is required: a folder name, or null to take the project out".into()),
+                // Empty takes it out too: the schema is a plain string, for Gemini (D-236).
+                Some(Value::String(_)) => None,
+                _ => return Err("folder is required: a folder name, or \"\" to take the project out".into()),
             };
             let filed = ws.file_project(&path, folder.as_deref())?;
             app_cmd(ctx, json!({"kind": "projects"}));
@@ -3995,7 +4004,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "apply_taste" => {
             let (project, page) = ctx.target(a)?;
-            let mut id = a.get("id").and_then(Value::as_str).map(str::to_owned);
+            let mut id = opt(a, "id");
             // A style from the library is copied into the project the first time it is used.
             if let Some(key) = id.clone()
                 && ws.with(&project, |p| Ok(p.taste(&key)))?.is_none() {
@@ -4768,5 +4777,70 @@ mod registry_tests {
             check(&d.schema, d.name, &mut bad);
         }
         assert!(bad.is_empty(), "array schemas without items: {bad:?}");
+    }
+
+    /// Every tool schema stays inside what Gemini (and OpenAI's strict mode) accept: one `type`
+    /// string per schema, string-only enums, no references or combinators, `required` naming
+    /// declared properties, and every property a schema of its own. Gemini refuses the whole
+    /// request over one bad declaration, so one slip breaks every turn (0.3.1).
+    #[test]
+    fn every_schema_is_one_gemini_accepts() {
+        const TYPES: &[&str] = &["string", "number", "integer", "boolean", "array", "object"];
+        const BANNED: &[&str] = &["$ref", "$defs", "definitions", "oneOf", "allOf", "not", "const", "patternProperties", "if", "then", "else", "$schema"];
+        fn check(v: &serde_json::Value, path: &str, bad: &mut Vec<String>) {
+            let Some(o) = v.as_object() else {
+                bad.push(format!("{path}: not a schema object"));
+                return;
+            };
+            for k in BANNED {
+                if o.contains_key(*k) {
+                    bad.push(format!("{path}: uses {k}"));
+                }
+            }
+            if let Some(list) = o.get("anyOf").and_then(|x| x.as_array()) {
+                list.iter().enumerate().for_each(|(i, x)| check(x, &format!("{path}.anyOf[{i}]"), bad));
+                return;
+            }
+            let ty = match o.get("type") {
+                Some(serde_json::Value::String(t)) if TYPES.contains(&t.as_str()) => t.as_str(),
+                Some(t) => {
+                    bad.push(format!("{path}: type {t} is not one of {TYPES:?}"));
+                    return;
+                }
+                None => {
+                    bad.push(format!("{path}: no type"));
+                    return;
+                }
+            };
+            if let Some(e) = o.get("enum") {
+                let ok = ty == "string" && e.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(|x| x.is_string()));
+                if !ok {
+                    bad.push(format!("{path}: enum must be a non-empty list of strings on a string"));
+                }
+            }
+            match ty {
+                "array" => match o.get("items") {
+                    Some(items) => check(items, &format!("{path}.items"), bad),
+                    None => bad.push(format!("{path}: array without items")),
+                },
+                "object" => {
+                    let props = o.get("properties").and_then(|p| p.as_object());
+                    for (k, child) in props.into_iter().flatten() {
+                        check(child, &format!("{path}.{k}"), bad);
+                    }
+                    for r in o.get("required").and_then(|r| r.as_array()).into_iter().flatten() {
+                        if !r.as_str().is_some_and(|r| props.is_some_and(|p| p.contains_key(r))) {
+                            bad.push(format!("{path}: required {r} is not a property"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut bad = Vec::new();
+        for d in super::all() {
+            check(&d.schema, d.name, &mut bad);
+        }
+        assert!(bad.is_empty(), "{} schema problems:\n{}", bad.len(), bad.join("\n"));
     }
 }
