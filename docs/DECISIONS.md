@@ -1367,3 +1367,17 @@ dark surfaces go near-black (`--surface` #0f0f12); the Home sidebar takes the Se
 scale and sliding highlight, leads with New project (Ctrl+N) and search, and folds to a 52px rail
 of its icons (Ctrl+B, remembered). At Home the title bar's command search is hidden; the card
 menu drops "Out of this folder".
+
+## D-232 Agents never pull Beryl forward; "add without asking" covers every add (2026-12-20)
+
+A question from an agent no longer brings Beryl's window to the front. With a window open, it
+shows there and the taskbar button flashes when the user is elsewhere; with no window (Beryl
+opened for an agent), nobody is asked and the agent hears at once that Beryl runs in the
+background, so it asks in its own chat instead of waiting 50 seconds. A second `--background`
+launch (several agents connecting at once, or one while Beryl starts) no longer shows the window.
+Settings › Library › "Let agents add without asking" now covers everything an agent brings in:
+library installs and updates, pictures and fonts, design files read or converted, web pages read
+or imported, components captured from a page, and exports to new files. Replacing a file,
+removing from the library, deleting a page and restoring a version always ask. An add question
+offers "Always allow", which turns the setting on and answers every waiting add.
+

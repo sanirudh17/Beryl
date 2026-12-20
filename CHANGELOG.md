@@ -2,6 +2,24 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+Agents work without putting Beryl in front of you, and letting them add things means they never
+wait on you.
+
+### Agents
+
+- An agent's question never brings Beryl's window forward. With Beryl open, the question shows in
+  its window and the taskbar button flashes; running in the background, Beryl asks nobody and
+  tells the agent at once, so it asks you in its own chat instead of waiting 50 seconds.
+- Several agents connecting at once, or one connecting while Beryl starts, no longer opens the
+  window.
+- "Let agents add without asking" (Settings, Library) now covers everything an agent brings in:
+  skills and kits, pictures, fonts, design files, web pages and exports to new files. Replacing a
+  file, removing from the library, deleting a page and restoring a version still ask.
+- A question about adding something offers Always allow, which turns that setting on and
+  answers every waiting add.
+
 ## 0.3.1 (2026-12-20)
 
 A compatibility fix for Gemini-backed agents, including Antigravity through GOAT, when Beryl's

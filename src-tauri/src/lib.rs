@@ -198,7 +198,15 @@ fn memory_when_away(app: AppHandle) {
     });
 }
 
-/// Brings the main window to the front: restored if minimised, shown if hidden, focused.
+/// A launch by an agent's bridge (`--background`): it must never show the window.
+#[cfg_attr(debug_assertions, allow(dead_code))] // the single-instance plugin is release-only
+pub(crate) fn agent_launch(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--background")
+}
+
+/// Brings the main window to the front: restored if minimised, shown if hidden, focused. Only
+/// for a person opening Beryl again; agents never bring it forward (D-232).
+#[cfg_attr(debug_assertions, allow(dead_code))] // the single-instance plugin is release-only
 pub(crate) fn bring_forward(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -628,7 +636,13 @@ pub fn run() {
     // installed app.
     #[cfg(not(debug_assertions))]
     if std::env::var_os("BERYL_DATA_DIR").is_none() {
-        app = app.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| bring_forward(app)));
+        app = app.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // An agent's bridge starting Beryl (`--background`) while it is already running, or
+            // starting up for another agent, never shows the window.
+            if !agent_launch(&args) {
+                bring_forward(app);
+            }
+        }));
     }
     app.plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -737,6 +751,15 @@ mod tests {
         assert!(resolved_dark(&s, &env));
         env.system_dark = false;
         assert!(!resolved_dark(&s, &env));
+    }
+
+    /// An agent's bridge launching Beryl while it runs never shows the window (D-232).
+    #[test]
+    fn agent_launches_stay_in_the_background() {
+        let args = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(agent_launch(&args(&["beryl.exe", "--background"])));
+        assert!(!agent_launch(&args(&["beryl.exe"])));
+        assert!(!agent_launch(&args(&["beryl.exe", "project.beryl"])));
     }
 
     /// Keeps `src/bindings.ts` in step with the Rust commands; CI fails if it changes.

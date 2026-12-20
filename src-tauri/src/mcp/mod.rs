@@ -123,6 +123,9 @@ pub struct Ask {
     pub client: String,
     pub title: String,
     pub detail: String,
+    /// Bringing something in: the user may answer "Always allow", which lets agents add
+    /// without asking from then on.
+    pub add: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -159,6 +162,8 @@ pub struct Mcp {
     next_ask: Mutex<u32>,
     /// Clients whose last question to the user went unanswered (the error says so, not "no").
     unanswered: Mutex<std::collections::HashSet<String>>,
+    /// Clients whose last question was never shown: Beryl had no window (opened for an agent).
+    unseen: Mutex<std::collections::HashSet<String>>,
     pub(crate) streams: Mutex<HashMap<String, stream::Stream>>,
     /// Clients that took a screenshot and have not yet sent a `verdict` on their next write.
     pub(crate) verdict_owed: Mutex<std::collections::HashSet<String>>,
@@ -280,6 +285,7 @@ impl Mcp {
             asks: Mutex::default(),
             next_ask: Mutex::new(1),
             unanswered: Mutex::default(),
+            unseen: Mutex::default(),
             streams: Mutex::default(),
             verdict_owed: Mutex::default(),
             mirror: Arc::new(mirror::MirrorHub::default()),
@@ -447,10 +453,36 @@ impl Mcp {
         lock(&self.targets).insert(client.to_owned(), t);
     }
 
-    /// Asks the user (in the main window, brought forward so the question is seen) and waits for
-    /// the answer. No answer in 50 seconds is no, inside the time most agents wait for a tool; the
-    /// tool's error then says nobody answered, and how to do without asking.
+    /// Asks before an agent brings something in (a file, a font, a design file, a web page, a
+    /// library item): allowed outright when the user lets agents add without asking (Settings ›
+    /// Library), else asked like any question.
+    pub async fn allow_add(&self, app: &AppHandle, client: &str, title: String, detail: String) -> bool {
+        if app.state::<Arc<crate::AppState>>().library_without_asking() {
+            return true;
+        }
+        self.question(app, client, title, detail, true).await
+    }
+
+    /// Asks the user in the main window and waits for the answer. A question never pulls Beryl
+    /// in front of the user's work: an open window shows it and flashes its taskbar button; a
+    /// Beryl with no window (opened for an agent, D-216) asks nobody and says so at once, so the
+    /// agent can ask in its own chat. No answer in 50 seconds is no, inside the time most agents
+    /// wait for a tool; the tool's error then says nobody answered, and how to do without asking.
     pub async fn ask(&self, app: &AppHandle, client: &str, title: String, detail: String) -> bool {
+        self.question(app, client, title, detail, false).await
+    }
+
+    async fn question(&self, app: &AppHandle, client: &str, title: String, detail: String, add: bool) -> bool {
+        let Some(window) = app.get_webview_window("main") else {
+            return false;
+        };
+        let flash = match delivery(window.is_visible().unwrap_or(false), window.is_focused().unwrap_or(false), window.is_minimized().unwrap_or(false)) {
+            Delivery::Unseen => {
+                lock(&self.unseen).insert(client.to_owned());
+                return false;
+            }
+            Delivery::Shown { flash } => flash,
+        };
         let (tx, rx) = tokio::sync::oneshot::channel();
         let id = {
             let mut n = lock(&self.next_ask);
@@ -463,12 +495,15 @@ impl Mcp {
             client: client.to_owned(),
             title,
             detail,
+            add,
         };
         if app.emit_to("main", "mcp-ask", &ask).is_err() {
             lock(&self.asks).remove(&id);
             return false;
         }
-        crate::bring_forward(app);
+        if flash {
+            let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
+        }
         let answer = tokio::time::timeout(ASK_WAIT, rx).await;
         lock(&self.asks).remove(&id);
         if answer.is_err() {
@@ -476,6 +511,11 @@ impl Mcp {
             let _ = app.emit_to("main", "mcp-ask-expired", id);
         }
         matches!(answer, Ok(Ok(true)))
+    }
+
+    /// Whether the client's last question was never shown, Beryl having no window (and forgets it).
+    pub fn take_unseen(&self, client: &str) -> bool {
+        lock(&self.unseen).remove(client)
     }
 
     /// Whether the client's last question went unanswered (and forgets it).
@@ -507,7 +547,26 @@ impl Mcp {
 const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(50);
 
 /// The error an agent gets when the user did not answer in time.
-const UNANSWERED: &str = "Nobody answered Beryl's request within 50 seconds (it was shown in Beryl's window, which was brought forward). Tell the user what you need approved and try again, or avoid the request: export without `path` returns the PNG in the result; pictures go into HTML as data:image URLs or inline <svg> instead of import_asset with a file path.";
+const UNANSWERED: &str = "Nobody answered Beryl's request within 50 seconds (it was shown in Beryl's window, and its taskbar button flashed). Tell the user what you need approved and try again, or avoid the request: export without `path` returns the PNG in the result; pictures go into HTML as data:image URLs or inline <svg> instead of import_asset with a file path.";
+
+/// How a question reaches the user, from the window's state. Never by bringing Beryl forward.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    /// No window (opened for an agent): nobody would see it, so it is not asked.
+    Unseen,
+    /// Shown in the window; its taskbar button flashes when the user is elsewhere.
+    Shown { flash: bool },
+}
+
+pub(crate) fn delivery(visible: bool, focused: bool, minimized: bool) -> Delivery {
+    if !visible {
+        Delivery::Unseen
+    } else {
+        Delivery::Shown { flash: !focused || minimized }
+    }
+}
+
+const UNSEEN: &str = "Beryl is running in the background with no window, so nobody saw this request: Beryl never pops up while agents work. Ask the user in your chat. To let agents add files, fonts, design files and web pages without asking, they turn on Settings › Library › Let agents add without asking; anything else needs Beryl open (they open it from the Start menu) and the call run again.";
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
@@ -583,6 +642,7 @@ impl ServerHandler for Server {
                 }
                 r
             }
+            Err(e) if mcp.take_unseen(&ctx.client) => CallToolResult::error(vec![ContentBlock::text(format!("{UNSEEN} ({e})"))]),
             Err(e) if mcp.take_unanswered(&ctx.client) => CallToolResult::error(vec![ContentBlock::text(format!("{UNANSWERED} ({e})"))]),
             Err(e) => CallToolResult::error(vec![ContentBlock::text(e)]),
         }
@@ -684,5 +744,21 @@ pub fn render_set_assets(mcp: McpState<'_>, base_css: String, fonts: Vec<FontRef
 pub fn mcp_answer(mcp: McpState<'_>, id: u32, allow: bool) {
     if let Some(tx) = lock(&mcp.asks).remove(&id) {
         let _ = tx.send(allow);
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::{Delivery, delivery};
+
+    /// A question never brings Beryl forward: no window asks nobody, an open one flashes its
+    /// taskbar button only when the user is elsewhere (D-232).
+    #[test]
+    fn questions_never_pull_beryl_forward() {
+        assert_eq!(delivery(false, false, false), Delivery::Unseen);
+        assert_eq!(delivery(false, true, false), Delivery::Unseen);
+        assert_eq!(delivery(true, true, false), Delivery::Shown { flash: false });
+        assert_eq!(delivery(true, false, false), Delivery::Shown { flash: true });
+        assert_eq!(delivery(true, true, true), Delivery::Shown { flash: true });
     }
 }

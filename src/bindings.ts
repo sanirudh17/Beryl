@@ -2591,8 +2591,9 @@ export type Settings_Deserialize = {
 	 */
 	scrollZooms?: boolean,
 	/**
-	 *  Agents install skills, fonts, icon sets, kits and styles to the library (D-200) without
-	 *  asking each time. Off by default: every install asks once.
+	 *  Agents add without asking (D-200, D-232): library installs and updates, pictures and
+	 *  fonts, design files, web pages read or imported, and exports to new files. Replacing or
+	 *  removing something always asks. Off by default: each one asks once.
 	 */
 	libraryWithoutAsking?: boolean,
 	/**  Automatic backups when a project opens; never unless chosen (D-204). */
@@ -2635,8 +2636,9 @@ export type Settings_Serialize = {
 	 */
 	scrollZooms: boolean,
 	/**
-	 *  Agents install skills, fonts, icon sets, kits and styles to the library (D-200) without
-	 *  asking each time. Off by default: every install asks once.
+	 *  Agents add without asking (D-200, D-232): library installs and updates, pictures and
+	 *  fonts, design files, web pages read or imported, and exports to new files. Replacing or
+	 *  removing something always asks. Off by default: each one asks once.
 	 */
 	libraryWithoutAsking: boolean,
 	/**  Automatic backups when a project opens; never unless chosen (D-204). */

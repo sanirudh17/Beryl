@@ -18,7 +18,7 @@ import { FONTS, loadLibraryFonts, loadProjectFonts } from '../canvas/fonts'
 import { BASE_CSS } from '../canvas/runtime'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
-import { inTauri } from '../state/settings'
+import { inTauri, useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
 import { Button } from '../ui/kit'
@@ -28,6 +28,8 @@ interface Ask {
   client: string
   title: string
   detail: string
+  /** Bringing something in: "Always allow" lets agents add without asking from then on. */
+  add: boolean
 }
 
 interface AgentsState {
@@ -175,7 +177,13 @@ export async function runAppCommand(c: AppCommand) {
 
 function answer(id: number, allow: boolean) {
   useAgents.setState((s) => ({ asks: s.asks.filter((a) => a.id !== id) }))
-  void commands.mcpAnswer(id, allow)
+  if (inTauri) commands.mcpAnswer(id, allow).catch(() => {})
+}
+
+/** Allows this and every waiting add, and lets agents add without asking from now on. */
+function alwaysAllow() {
+  useSettings.getState().update((s) => ({ ...s, libraryWithoutAsking: true }))
+  for (const a of useAgents.getState().asks) if (a.add) answer(a.id, true)
 }
 
 /** One question at a time; closing it is "Don't allow". */
@@ -194,6 +202,7 @@ export function AskDialog() {
           </Dialog.Description>
           <div className="mt-5 flex justify-end gap-2">
             <Button onClick={() => answer(ask.id, false)}>Don’t allow</Button>
+            {ask.add && <Button onClick={alwaysAllow}>Always allow</Button>}
             <Button variant="ink" onClick={() => answer(ask.id, true)}>
               Allow
             </Button>

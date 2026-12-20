@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The library's MCP tools (D-200): inspect_source, install_to_library, capture_component,
 //! list_library, remove_from_library, update_library_item. Each install asks the user once
-//! (unless Settings → Library allows installs without asking); removal and updates always ask.
+//! (unless Settings → Library lets agents add without asking, which covers updates too); removal
+//! always asks.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Value, json};
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 
 use super::Mcp;
 use super::tools::{Ctx, Out, list, num, opt, req};
-use crate::AppState;
 use crate::library::install::{self, PatternIn, Req};
 use crate::library::source::{self, Source};
 use crate::library::{Item, Kind, Library, inspect};
@@ -30,12 +30,9 @@ fn fetch_blocking(src: Source) -> Result<Arc<source::Tree>, String> {
     source::fetch(&src)
 }
 
-/// Asks before an install, unless the user lets agents install without asking.
+/// Asks before an install, unless the user lets agents add without asking.
 async fn consent(ctx: &Ctx, mcp: &Arc<Mcp>, title: &str, detail: String) -> Result<(), String> {
-    if ctx.app.state::<Arc<AppState>>().library_without_asking() {
-        return Ok(());
-    }
-    if mcp.ask(&ctx.app, &ctx.client, title.into(), detail).await {
+    if mcp.allow_add(&ctx.app, &ctx.client, title.into(), detail).await {
         Ok(())
     } else {
         Err("the user did not allow it".into())
@@ -198,7 +195,7 @@ pub async fn call(name: &str, a: &Value, ctx: &Ctx, mcp: &Arc<Mcp>) -> Result<Ou
             }
             let host = format!("{}|{}", ctx.client, u.host_str().unwrap_or_default());
             if !allowed_hosts().lock().unwrap_or_else(|e| e.into_inner()).contains(&host) {
-                if !mcp.ask(&ctx.app, &ctx.client, "Open this page to capture a component?".into(), url.clone()).await {
+                if !mcp.allow_add(&ctx.app, &ctx.client, "Open this page to capture a component?".into(), url.clone()).await {
                     return Err("the user did not allow opening that page".into());
                 }
                 allowed_hosts().lock().unwrap_or_else(|e| e.into_inner()).insert(host);

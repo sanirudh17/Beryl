@@ -23,6 +23,7 @@ import { useUi } from './state/ui'
 import { useWorkspace } from './state/workspace'
 import { applyAppearance, effectiveMaterial } from './ui/theme'
 import './ui/base.css'
+import { useAgents } from './agents/bridge'
 
 if (inTauri) keepAlive()
 // Until the window has shown and settled, nothing animates in (base.css).
@@ -160,6 +161,7 @@ if (!inTauri) {
   document.documentElement.dataset.preview = ''
   // Tests drive the preview's document directly (perf and stream simulations); never in the app.
   ;(window as unknown as { __beryl: unknown }).__beryl = {
+    useAgents,
     useDoc,
     useWorkspace,
     useSettings,

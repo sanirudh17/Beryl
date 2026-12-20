@@ -72,11 +72,11 @@ export function LibrarySettings() {
       </p>
       <PasteBox />
       <CoreSkills />
-      <Section title="Installing">
+      <Section title="Adding">
         <div className="px-3.5 py-1.5">
           <SwitchRow
-            label="Let agents install without asking"
-            hint="Off: each install shows what it adds (name, source, licence, files) and waits for you."
+            label="Let agents add without asking"
+            hint="Skills, fonts, pictures, design files and web pages come in at once. Replacing or removing something still asks."
             checked={settings.libraryWithoutAsking}
             onChange={(v) => update((s) => ({ ...s, libraryWithoutAsking: v }))}
           />
