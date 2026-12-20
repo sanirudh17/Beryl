@@ -911,6 +911,9 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
                             return Err(e(format!("{v:?} is not a {k} id")));
                         }
                         ("screen" | "theme" | "taste" | "slot", _) => {}
+                        // Who made a frame (D-229): the agent's client name, shown on its label.
+                        ("by", Some(v)) if !ok_value(v) => return Err(e(format!("{v:?} is not an agent name (letters, digits, - and _)"))),
+                        ("by", _) => {}
                         // Prototyping (D-162): where a click goes, how, and how long it takes.
                         ("go", Some(v)) if v != "back" && !ok_value(v) => return Err(e(format!("{v:?} is not a frame id or \"back\""))),
                         ("go-anim", Some(v)) if !crate::motion::TRANSITIONS.contains(&v) => {

@@ -91,9 +91,23 @@ fn inline_only(children: &[Frag]) -> bool {
         Frag::El(e) => {
             e.svg.is_none()
                 && e.bid.is_none()
+                && !drawn_box(e)
                 && (e.tag == "br" || (MARK_ORDER.contains(&e.tag.as_str()) && inline_only(&e.children)))
         }
     })
+}
+
+/// An empty inline element that draws something (a status dot, a swatch, a divider): it has a
+/// size, a background or a border of its own. Text can't hold it as a mark, so it stays a layer
+/// instead of vanishing.
+fn drawn_box(e: &FragEl) -> bool {
+    !has_content(&e.children)
+        && e.tag != "br"
+        && e.style.iter().any(|(k, v)| {
+            let v = v.trim();
+            matches!(k.as_str(), "width" | "height" | "min-width" | "min-height" | "inline-size" | "block-size" | "aspect-ratio")
+                || ((k.starts_with("background") || k.starts_with("border") || k == "box-shadow" || k == "outline") && v != "none" && v != "0" && !v.is_empty())
+        })
 }
 
 /// A flex or grid container whose children are inline elements with nothing but white space

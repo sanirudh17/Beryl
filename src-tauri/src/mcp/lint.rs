@@ -161,7 +161,9 @@ const oklch = (c) => {
 };
 const PURPLE = (h) => h >= 255 && h <= 335;
 const STOCK = ['sarah chen', 'marcus chen', 'michael chen', 'emily chen', 'john doe', 'jane doe', 'john smith', 'jane smith', 'alex johnson', 'sarah johnson', 'emily carter', 'david kim', 'alex rivera', 'jordan lee', 'priya patel', 'acme inc', 'acme corp', 'acme co', 'lorem ipsum'];
-const EMOJI = /\p{Extended_Pictographic}/u;
+// Pictographs, but not typographic arrows (↗ →), ©, ® or ™, which editorial and developer sites
+// set as text; any of those in emoji presentation (followed by U+FE0F) still counts.
+const EMOJI = /(?:(?![\u2190-\u21FF\u2934\u2935\u2B05-\u2B07\u00A9\u00AE\u2122\u2139])\p{Extended_Pictographic}|\p{Extended_Pictographic}\uFE0F)/u;
 const LABELLED = 'h1, h2, h3, h4, h5, h6, button, a, [role=button], [role=link], [role=tab]';
 const HEADING = 'h1, h2, h3, h4, h5, h6';
 const looksHeading = (e) => e && (e.matches(HEADING) || (Number(win.getComputedStyle(e).fontWeight) >= 600 && px(win.getComputedStyle(e).fontSize) >= 18));

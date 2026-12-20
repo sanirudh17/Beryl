@@ -181,7 +181,7 @@ fn defs() -> Vec<Def> {
           "Stream one large new section in chunks; each element lands as soon as it is complete. Pass start: true with the parent on the first chunk and done: true on the last.",
           schema(json!({"parent": s("Parent id (first chunk)"), "chunk": s("Next piece of HTML"), "start": json!({"type": "boolean"}), "done": json!({"type": "boolean"}), "verdict": s("One-line review verdict after your last screenshot")}), &["chunk"], true)),
         d("apply_ops", "writing", true, false,
-          "Atomic batch of edits: set_styles, set_styles_matching (selector/tag/role/name + styles), set_text, set_attributes, insert_html, replace_html, move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material, set_link. Every op accepts either id or ids (insert_html also accepts parent or id). look: true returns screenshot and layout problems.",
+          "Atomic batch: set_styles, set_styles_matching and set_attributes_matching (selector/tag/role/name + styles or attributes), set_text, set_attributes, insert_html, replace_html (a frame: its contents), move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material, set_link (link: {\"theme\":\"dark\"}). Ops take id or ids. look: true adds screenshot and problems.",
           schema(json!({"look": json!({"type": "boolean", "description": "Also return the frame's screenshot and layout problems"}), "ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}} or {\"op\":\"set_styles_matching\",\"selector\":\"button\",\"styles\":{\"box-shadow\":\"none\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key"), "verdict": s("One-line review verdict after your last screenshot")}), &["ops"], true)),
         d("claim_nodes", "writing", true, false,
           "Hold layers while you edit them; others see your outline. Accepts id or ids. Claims expire (default 5 minutes).",
@@ -190,14 +190,14 @@ fn defs() -> Vec<Def> {
           "Release layers you claimed. Accepts id or ids.",
           schema(json!({"id": s("Single layer id"), "ids": ids("Layer ids")}), &[], true)),
         d("get_screenshot", "seeing", true, true,
-          "A PNG of a frame or a single layer, at most 1280 px on the long edge by default. After every screenshot write one line: \"Verdict: …\".",
-          schema(json!({"id": s("Frame or layer id"), "scale": n("Device pixels per CSS pixel")}), &["id"], true)),
+          "A PNG of a frame or a single layer, at most 1280 px on the long edge by default. A tall frame comes back small: pass region (part of the frame, in its CSS pixels) or scale to read small text. After every screenshot write one line: \"Verdict: …\".",
+          schema(json!({"id": s("Frame or layer id"), "scale": n("Device pixels per CSS pixel"), "region": json!({"type": "object", "description": "Part of the frame, e.g. {\"x\":0,\"y\":1200,\"w\":1440,\"h\":800}", "properties": {"x": n("x"), "y": n("y"), "w": n("width"), "h": n("height")}})}), &["id"], true)),
         d("inspect_frame", "quality", true, true,
           "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast, broken images, a heading's last word alone on its line, empty bands in space-between columns, and generated-UI tells such as purple gradients) with ids, plus the design in use: fonts, text styles, colours, fills, radii.",
           schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
         d("search_assets", "assets", true, true,
-          "Search everything the Assets panel holds: design-kit patterns (Keyline & Frost, Apple HIG, shadcn, OpenUI, AI Canvas…), the project's components, icons, brand logos, backgrounds and materials. Returns ids for insert_asset.",
-          schema(json!({"query": s("What you need, e.g. \"frost navbar\", \"pricing\", \"warm ground\""), "kinds": json!({"type": "array", "items": {"type": "string"}, "description": "Only these: pattern, component, icon, logo, background, material"}), "limit": n("Max results (default 12)")}), &[], true)),
+          "Search everything the Assets panel holds: design-kit patterns (Keyline & Frost, Apple HIG, shadcn, OpenUI, AI Canvas…), the project's components and its own images (projectImages: beryl-asset: URLs for HTML), icons, brand logos, backgrounds and materials. Returns ids for insert_asset.",
+          schema(json!({"query": s("What you need, e.g. \"frost navbar\", \"pricing\", \"warm ground\""), "kinds": json!({"type": "array", "items": {"type": "string"}, "description": "Only these: pattern, component, image, icon, logo, background, material"}), "limit": n("Max results (default 12)")}), &[], true)),
         d("search_design_data", "assets", false, true,
           "Search UI UX Pro Max's design database: styles, colour palettes, font pairings, product types, landing patterns, charts, UX rules, icons, motion. domain \"design-system\" returns one coherent set for a product.",
           schema(json!({"domain": s("product, style, color, typography, landing, chart, ux, icons, motion, app, reasoning, or design-system"), "query": s("A few words: product, industry, mood, e.g. \"fintech dashboard trust\""), "limit": n("Results (default 3, max 10)")}), &["domain", "query"], true)),
@@ -493,7 +493,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"line": s("Status line")}), &["line"], false)),
         d("new_project", "app", true, false,
           "Create a new project (a fresh canvas) and open it in a new tab, as the user's New project does; later calls write to its first page. Start every new, separate piece of work here (a poster, a site, an icon set) unless the user named a project: the project in front is the user's own work, not a scratch pad. `folder` files it in a home-screen folder (made if missing).",
-          schema(json!({"name": s("Project name (default: Untitled project)"), "folder": s("Home-screen folder name")}), &[], false)),
+          schema(json!({"name": s("Project name (default: Untitled project)"), "page": s("Name of its first page (default: Page 1)"), "folder": s("Home-screen folder name")}), &[], false)),
         d("rename_project", "app", false, false,
           "Rename a project (its name on the home screen and in its tab; the folder on disk keeps its name).",
           schema(json!({"project": s("Project id, name or folder path (default: the current one)"), "name": s("The new name")}), &["name"], false)),
@@ -514,7 +514,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"name": s("Page name"), "show": json!({"type": "boolean"})}), &["name"], true)),
         d("rename_page", "app", false, false,
           "Rename a page.",
-          schema(json!({"page": s("Page id"), "name": s("New name")}), &["page", "name"], true)),
+          schema(json!({"page": s("Page id or current name"), "name": s("New name")}), &["page", "name"], true)),
         d("delete_page", "app", false, false,
           "Delete a page (asks the user first). The last page cannot be deleted.",
           schema(json!({"page": s("Page id")}), &["page"], true)),
@@ -778,24 +778,34 @@ impl Ctx {
         let ws = self.ws();
         let mcp = self.mcp();
         let open = ws.open_projects();
-        let mine = mcp.target(&self.client);
+        let mut mine = mcp.target(&self.session);
         let focus = mcp.focus();
         let project = if let Some(p) = opt(a, "project") {
             if let Some(i) = open.iter().find(|i| i.id == p || i.path == p || i.name.eq_ignore_ascii_case(&p)) {
                 i.id.clone()
             } else if Path::new(&p).join("project.json").is_file() {
                 ws.open_path(&p)?.id
+            } else if let Some(r) = ws.recent_projects()?.into_iter().find(|r| r.name.eq_ignore_ascii_case(&p) && Path::new(&r.path).join("project.json").is_file()) {
+                // A project by name, among the user's recent ones (D-233).
+                ws.open_path(&r.path)?.id
             } else {
-                return Err(format!("no open project {p}: list_projects shows them, open_canvas opens one"));
+                return Err(format!("no project named {p} is open or recent: list_projects shows them (call_tool), or pass the project's folder as open_canvas(path)"));
             }
         } else if let Some(t) = mine.as_ref().filter(|t| open.iter().any(|i| i.id == t.project)) {
             t.project.clone()
+        } else if let Some(t) = mine.as_mut().filter(|t| t.path.as_deref().is_some_and(|p| Path::new(p).join("project.json").is_file())) {
+            // The agent's project was closed (the user went elsewhere, or Beryl restarted): it
+            // opens again rather than the agent being told nothing is open (D-233).
+            let info = ws.open_path(t.path.as_deref().unwrap_or_default())?;
+            t.project = info.id.clone();
+            mcp.set_target(&self.session, t.clone());
+            info.id
         } else if let Some(p) = focus.project.clone().filter(|p| open.iter().any(|i| &i.id == p)) {
             p
         } else if open.len() == 1 {
             open[0].id.clone()
         } else {
-            return Err("no project is open: call list_projects, then open_canvas".into());
+            return Err("no project is open: open_canvas(project: \"<name>\" or path: \"<folder>\") opens one; list_projects (call_tool) lists them".into());
         };
         let pages = ws.with(&project, |p| Ok(p.pages()))?;
         let has = |id: &str| pages.iter().any(|x| x.id == id);
@@ -834,6 +844,43 @@ impl Ctx {
 
 fn indent(lines: &[beryl_core::page::TreeLine]) -> String {
     lines.iter().map(|l| format!("{}{}", "  ".repeat(l.depth as usize), l.line)).collect::<Vec<_>>().join("\n")
+}
+
+/// What a write made, as `get_tree_summary` lines (tag, name, #id, text), so an agent knows which
+/// id is which instead of guessing from the order of `createdIds` (D-233).
+fn created_tree(ctx: &Ctx, project: &str, page: &str, r: &OpsResult) -> Option<Value> {
+    if r.created.is_empty() {
+        return None;
+    }
+    let lines = ctx
+        .ws()
+        .with(project, |p| {
+            let pg = p.page(page)?;
+            let mut out: Vec<String> = Vec::new();
+            for id in &r.created {
+                if out.len() >= 40 {
+                    break;
+                }
+                let tag = format!("#{id}");
+                if out.iter().any(|l| l.split_whitespace().any(|w| w == tag)) {
+                    continue;
+                }
+                for l in pg.tree_summary(id, 3, 40 - out.len()) {
+                    out.push(format!("{}{}", "  ".repeat(l.depth as usize), l.line));
+                }
+            }
+            Ok(out)
+        })
+        .ok()?;
+    Some(json!(lines))
+}
+
+fn with_created(ctx: &Ctx, project: &str, page: &str, r: &OpsResult) -> Value {
+    let mut v = ops_out(r);
+    if let Some(t) = created_tree(ctx, project, page, r) {
+        v["created"] = t;
+    }
+    v
 }
 
 fn ops_out(r: &OpsResult) -> Value {
@@ -1251,7 +1298,7 @@ fn is_substantial_write(tool: &str, args: &Value) -> bool {
             ops.iter().any(|o| {
                 matches!(
                     o.get("op").and_then(Value::as_str),
-                    Some("insert_html" | "replace_html" | "delete" | "duplicate" | "reparent" | "set_styles_matching")
+                    Some("insert_html" | "replace_html" | "delete" | "duplicate" | "reparent" | "set_styles_matching" | "set_attributes_matching")
                 )
             })
         }
@@ -1731,14 +1778,18 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             } else {
                 asset_hub::search(&keys, &["background".into(), "material".into(), "pattern".into()], 8, &[])
             };
-            let system = if keys.is_empty() { None } else { super::design_data::search("design-system", &keys, 1).ok() };
+            let mut system = if keys.is_empty() { None } else { super::design_data::search("design-system", &keys, 1).ok() };
+            // Frames load no web fonts: the database's Google Fonts imports would only mislead.
+            if let Some(text) = system.as_mut() {
+                *text = text.lines().filter(|l| !l.contains("fonts.googleapis") && !l.trim_start().starts_with("@import")).collect::<Vec<_>>().join("\n");
+            }
             Ok(Out::Json(json!({
                 "coreBrief": core_brief,
                 "skills": picks,
                 "fonts": {"pairings": super::fonts::pairings_for(&keys), "library": library_fonts, "all": "list_fonts"},
                 "designSystem": system,
                 "assets": assets,
-                "next": format!("{next} Choose the direction from this kit (or call extract_taste on app screenshots first when matching an existing app), define shared tokens with set_tokens for multi-screen work, and design."),
+                "next": format!("{next} The user's own brief wins over this kit wherever they differ. Choose the direction from this kit (or call extract_taste on app screenshots first when matching an existing app), define shared tokens with set_tokens for multi-screen work, and design."),
             })))
         }
 
@@ -1771,7 +1822,10 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let name = opt(a, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Untitled project".into());
             let info = ws.create_project(None, &name)?;
             let page = ws.with(&info.id, |p| Ok(p.pages().first().map(|pg| pg.id.clone())))?.ok_or("the new project has no page")?;
-            mcp.set_target(&ctx.client, Target { project: info.id.clone(), page: Some(page.clone()) });
+            if let Some(first) = opt(a, "page").filter(|n| !n.trim().is_empty()) {
+                ws.with(&info.id, |p| p.rename_page(&page, first.trim()))?;
+            }
+            mcp.set_target(&ctx.session, Target { project: info.id.clone(), page: Some(page.clone()), path: Some(info.path.clone()) });
             let folder = match opt(a, "folder").filter(|f| !f.trim().is_empty()) {
                 Some(f) => Some(ws.file_project(&info.path, Some(&f))?),
                 None => None,
@@ -1799,7 +1853,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 .or_else(|| {
                     ws.recent_projects().ok()?.into_iter().find(|r| beryl_core::appdb::recent_key(&r.path) == beryl_core::appdb::recent_key(&project)).map(|r| r.path)
                 })
-                .ok_or_else(|| format!("No project {project}; list_projects shows open and recent ones"))?;
+                .ok_or_else(|| format!("No project {project}; list_projects (call_tool) shows open and recent ones"))?;
             let folder = match a.get("folder") {
                 Some(Value::Null) => None,
                 Some(Value::String(f)) if !f.trim().is_empty() => Some(f.clone()),
@@ -1854,7 +1908,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 a["project"] = json!(info.id);
             }
             let (project, page) = ctx.target(&a)?;
-            mcp.set_target(&ctx.client, Target { project: project.clone(), page: Some(page.clone()) });
+            mcp.set_target(&ctx.session, Target { project: project.clone(), page: Some(page.clone()), path: ws.with(&project, |p| Ok(p.info().path)).ok() });
             let (pages, frames) = ws.with(&project, |p| {
                 let pages = p.pages();
                 let pg = p.page(&page)?;
@@ -2142,8 +2196,12 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if moved {
                 out["placed"] = json!(PLACED_NOTE);
             }
-            // Who made it: the canvas names the agent on the frame's label.
-            let mut link: Vec<(String, Option<String>)> = vec![("by".into(), Some(ctx.client.clone()))];
+            // Who made it: the canvas names the agent on the frame's label. Client names are
+            // already link-safe; an odd one is simply not recorded.
+            let mut link: Vec<(String, Option<String>)> = Vec::new();
+            if ctx.client.len() <= 64 && ctx.client.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+                link.push(("by".into(), Some(ctx.client.clone())));
+            }
             if let Some(s) = &screen {
                 link.push(("screen".into(), Some(s.id.clone())));
                 out["screen"] = json!(s.name);
@@ -2152,12 +2210,17 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 link.push(("theme".into(), Some(t.clone())));
                 out["theme"] = json!(t);
             }
+            // The frame exists from here on: a later step that fails is reported with its id, so
+            // the agent fixes that frame instead of making another.
+            if !link.is_empty()
+                && let Err(err) = apply(ctx, &project, &page, &id, None, vec![Op::SetLink { ids: vec![id.clone()], link: beryl_core::ops::Entries(link) }], None)
             {
-                apply(ctx, &project, &page, &id, None, vec![Op::SetLink { ids: vec![id.clone()], link: beryl_core::ops::Entries(link) }], None)?;
+                out["warnings"] = json!([format!("frame {id} was made, but its screen/theme were not set: {err}")]);
             }
             if let Some(html) = opt(a, "html") {
-                let r = apply(ctx, &project, &page, &id, None, vec![Op::InsertHtml { parent: id.clone(), html, position: Position::Last }], None)?;
-                merge(&mut out, ops_out(&r));
+                let r = apply(ctx, &project, &page, &id, None, vec![Op::InsertHtml { parent: id.clone(), html, position: Position::Last }], None)
+                    .map_err(|err| format!("frame {id} was made (empty), but its html was not written: {err}. Fix the html and call write_html(parent: \"{id}\") rather than create_frame again."))?;
+                merge(&mut out, with_created(ctx, &project, &page, &r));
                 // Multi-screen token nudge: once a page has 2+ frames with zero project tokens, remind
                 // the agent to define shared tokens via `set_tokens` so global tweaks take one call.
                 if !boxes.is_empty()
@@ -2236,9 +2299,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let rev = num(a, "rev").map(|r| r as u64);
             let r = apply(ctx, &project, &page, &f, rev, vec![Op::InsertHtml { parent, html, position }], None)?;
             if a.get("look").and_then(Value::as_bool).unwrap_or(false) {
-                return look(ctx, &project, &page, &f, ops_out(&r)).await;
+                return look(ctx, &project, &page, &f, with_created(ctx, &project, &page, &r)).await;
             }
-            Ok(Out::Json(ops_out(&r)))
+            Ok(Out::Json(with_created(ctx, &project, &page, &r)))
         }
 
         "stream_html" => {
@@ -2329,14 +2392,16 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 if matches!(kind.as_str(), "insert_html" | "replace_html" | "duplicate" | "reparent") {
                     added_before = true;
                 }
-                if kind == "set_styles_matching" {
+                if kind == "set_styles_matching" || kind == "set_attributes_matching" {
                     matched_stale |= added_before;
+                    // set_attributes_matching (D-233): swap every img's src, every link's aria-label.
+                    let field = if kind == "set_styles_matching" { "styles" } else { "attributes" };
                     let styles: beryl_core::ops::Entries = serde_json::from_value(
-                        o.get("styles").cloned().ok_or_else(|| format!("ops[{i}] (set_styles_matching): missing styles"))?,
+                        o.get(field).cloned().ok_or_else(|| format!("ops[{i}] ({kind}): missing {field}"))?,
                     )
-                    .map_err(|e| format!("ops[{i}] (set_styles_matching): styles: {e}"))?;
+                    .map_err(|e| format!("ops[{i}] ({kind}): {field}: {e}"))?;
                     if styles.0.is_empty() {
-                        return Err(format!("ops[{i}] (set_styles_matching): no styles given"));
+                        return Err(format!("ops[{i}] ({kind}): no {field} given"));
                     }
                     let scope = opt(&o, "scope");
                     let selector = opt(&o, "selector");
@@ -2344,13 +2409,13 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                     let role = opt(&o, "role").map(|s| s.to_lowercase());
                     let nm = opt(&o, "name").map(|s| s.to_lowercase());
                     if selector.is_none() && tag.is_none() && role.is_none() && nm.is_none() {
-                        return Err(format!("ops[{i}] (set_styles_matching): provide selector, tag, role, or name"));
+                        return Err(format!("ops[{i}] ({kind}): provide selector, tag, role, or name"));
                     }
                     let targets: Vec<String> = if let Some(sel) = selector {
                         let (loaded, _) = frame::load(&ctx.app, &project, &page, &f, 0.5).await?;
                         let v = frame::eval(&loaded, frame::MATCH, &json!({"selector": sel, "scope": scope})).await?;
                         if let Some(err) = v.get("error").and_then(Value::as_str) {
-                            return Err(format!("ops[{i}] (set_styles_matching): {err}"));
+                            return Err(format!("ops[{i}] ({kind}): {err}"));
                         }
                         not_layers += v["skipped"].as_u64().unwrap_or(0);
                         v["ids"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(str::to_owned)).collect()
@@ -2377,14 +2442,30 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                     };
                     matched_total += targets.len();
                     for tid in targets {
-                        ops.push(Op::SetStyles { id: tid, styles: styles.clone() });
+                        ops.push(if field == "styles" { Op::SetStyles { id: tid, styles: styles.clone() } } else { Op::SetAttributes { id: tid, attributes: styles.clone() } });
                     }
                     continue;
                 }
                 for norm in normalize_op(o, i)? {
-                    ops.push(serde_json::from_value(norm).map_err(|e| {
-                        format!("ops[{i}] ({kind}): {e}. Every op accepts id or ids; insert_html takes parent (or id); set_styles_matching takes selector/tag/role/name + styles")
-                    })?);
+                    let op: Op = serde_json::from_value(norm).map_err(|e| {
+                        format!("ops[{i}] ({kind}): {e}. Every op accepts id or ids; insert_html takes parent (or id); set_styles_matching takes selector/tag/role/name + styles; set_link takes link: {{\"theme\": \"dark\"}}")
+                    })?;
+                    // replace_html on a frame replaces what the frame holds (D-233).
+                    if let Op::ReplaceHtml { id, html } = &op {
+                        let kids = ws.with(&project, |p| {
+                            let pg = p.page(&page)?;
+                            Ok(pg.node(id).filter(|n| n.frame.is_some()).map(|_| pg.child_ids(Some(id))))
+                        })?;
+                        if let Some(kids) = kids {
+                            added_before = true;
+                            if !kids.is_empty() {
+                                ops.push(Op::Delete { ids: kids });
+                            }
+                            ops.push(Op::InsertHtml { parent: id.clone(), html: html.clone(), position: Position::Last });
+                            continue;
+                        }
+                    }
+                    ops.push(op);
                 }
             }
             if ops.is_empty() {
@@ -2409,7 +2490,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             for del_id in &r.deleted {
                 mcp.note_deleted(del_id, doomed.get(del_id).cloned().unwrap_or_else(|| "a layer".to_owned()));
             }
-            let mut out = ops_out(&r);
+            let mut out = with_created(ctx, &project, &page, &r);
             if matched_total > 0 {
                 out["matched"] = json!(matched_total);
             }
@@ -2504,6 +2585,13 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, page) = ctx.target(a)?;
             let id = req(a, "id")?;
             let f = ctx.frame_of(&project, &page, &id)?;
+            if let Some(r) = a.get("region").filter(|r| r.is_object()) {
+                let g = |k: &str| r.get(k).and_then(Value::as_f64);
+                let (Some(x), Some(y), Some(w), Some(h)) = (g("x"), g("y"), g("w"), g("h")) else {
+                    return Err("region needs x, y, w and h (the frame's CSS pixels)".into());
+                };
+                return region_shot(ctx, &project, &page, &f, (x, y, w, h), num(a, "scale")).await;
+            }
             screenshot(ctx, &project, &page, &f, &id, num(a, "scale"), false).await
         }
 
@@ -2616,8 +2704,13 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             })
             .await
             .map_err(|e| e.to_string())??;
+            let mut out = out;
             if out.get("refused").and_then(Value::as_bool) != Some(true) {
                 let _ = ctx.app.emit_to("main", "project-fonts-changed", json!({ "project": project }));
+                // Which project it went into, so parallel calls never leave the agent guessing.
+                if let Some(o) = out.as_object_mut() {
+                    o.insert("project".into(), json!(ws.with(&project, |p| Ok(p.info().name)).unwrap_or_else(|_| project.clone())));
+                }
             }
             Ok(Out::Json(out))
         }
@@ -2815,7 +2908,25 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 Ok(Out::Json(v)) => v.get("components").and_then(Value::as_array).cloned().or_else(|| v.as_array().cloned()).unwrap_or_default(),
                 _ => Vec::new(),
             };
-            Ok(Out::Json(asset_hub::search(&opt(a, "query").unwrap_or_default(), &kinds, limit, &comps)))
+            let query = opt(a, "query").unwrap_or_default();
+            let mut out = asset_hub::search(&query, &kinds, limit, &comps);
+            // The project's own pictures, with the beryl-asset: URL to put in HTML (D-233).
+            if (kinds.is_empty() || kinds.iter().any(|k| k == "image"))
+                && let Ok((project, _)) = ctx.target(a)
+                && let Ok(dir) = ctx.project_dir(&project)
+            {
+                // Asked for images alone and none match the words: all of them.
+                let mut hits = assets::list_project_images(&dir, &query);
+                if hits.is_empty() && !kinds.is_empty() {
+                    hits = assets::list_project_images(&dir, "");
+                }
+                if !hits.is_empty()
+                    && let Some(o) = out.as_object_mut()
+                {
+                    o.insert("projectImages".into(), json!(hits.into_iter().take(limit.max(12)).collect::<Vec<_>>()));
+                }
+            }
+            Ok(Out::Json(out))
         }
 
         "insert_asset" => Box::pin(insert_asset(ctx, a)).await,
@@ -3403,7 +3514,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let key = req(a, "id")?;
             let find = |p: &mut beryl_core::project::Project| -> beryl_core::project::Result<beryl_core::review::Comment> {
                 let n: Option<u32> = key.trim_start_matches('#').parse().ok();
-                p.comments().into_iter().find(|c| c.id == key || n.is_some_and(|n| c.number == n)).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no comment {key}: list_comments lists them")))
+                p.comments().into_iter().find(|c| c.id == key || n.is_some_and(|n| c.number == n)).ok_or_else(|| beryl_core::project::ProjectError::Invalid(format!("no comment {key}: list_comments (call_tool) lists them")))
             };
             if name == "resolve_comment" {
                 let status = opt(a, "status").unwrap_or_else(|| "resolved".into());
@@ -3973,7 +4084,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, _) = ctx.target(a)?;
             let name = req(a, "name")?;
             let info = ws.with(&project, |p| p.create_page(&name))?;
-            mcp.set_target(&ctx.client, Target { project: project.clone(), page: Some(info.id.clone()) });
+            mcp.set_target(&ctx.session, Target { project: project.clone(), page: Some(info.id.clone()), path: ws.with(&project, |p| Ok(p.info().path)).ok() });
             app_cmd(ctx, json!({"kind": "pages", "project": project}));
             // Shown by default, so the user sees where an agent's work is going (an agent's pages
             // were easy to miss on a project's later pages).
@@ -3986,6 +4097,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
         "rename_page" => {
             let (project, _) = ctx.target(a)?;
             let (page, name) = (req(a, "page")?, req(a, "name")?);
+            let page = ws
+                .with(&project, |p| Ok(p.pages().into_iter().find(|i| i.id == page || i.name.eq_ignore_ascii_case(&page)).map(|i| i.id)))?
+                .ok_or_else(|| format!("no page {page}; list_pages shows them"))?;
             ws.with(&project, |p| p.rename_page(&page, &name))?;
             app_cmd(ctx, json!({"kind": "pages", "project": project}));
             Ok(Out::Json(json!({"ok": true})))
@@ -4369,6 +4483,28 @@ async fn look(ctx: &Ctx, project: &str, page: &str, f: &str, mut out: Value) -> 
     }
 }
 
+/// Part of a frame, at a scale that reads (about SHOT_EDGE on its long side, up to 2×) (D-233).
+async fn region_shot(ctx: &Ctx, project: &str, page: &str, f: &str, (x, y, w, h): (f64, f64, f64, f64), scale: Option<f64>) -> Result<Out, String> {
+    let doc = frame::document(&ctx.app, project, page, f)?;
+    let x = x.clamp(0.0, doc.w);
+    let y = y.clamp(0.0, doc.h);
+    let w = w.min(doc.w - x);
+    let h = h.min(doc.h - y);
+    if w < 1.0 || h < 1.0 {
+        return Err(format!("the region is outside the frame ({}×{})", doc.w, doc.h));
+    }
+    let scale = scale.unwrap_or((SHOT_EDGE / w.max(h)).min(2.0)).clamp(0.1, 4.0);
+    let loaded = doc.load(&ctx.app, 1.0).await?;
+    let png = match loaded.capture_clip(x, y, w, h, scale).await {
+        Ok(png) => png,
+        Err(_) => {
+            let scale = loaded.rescale(doc.w, doc.h, scale).await?;
+            frame::crop(&loaded.capture().await?, x, y, w, h, scale)?
+        }
+    };
+    Ok(Out::Image { png, note: format!("Frame {f}, region {x},{y} {w}×{h} at {scale:.2}×. Now write one line: \"Verdict: …\"") })
+}
+
 async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, scale: Option<f64>, export: bool) -> Result<Out, String> {
     let t0 = std::time::Instant::now();
     let doc = frame::document(&ctx.app, project, page, f)?;
@@ -4385,10 +4521,11 @@ async fn screenshot(ctx: &Ctx, project: &str, page: &str, f: &str, id: &str, sca
         return Ok(Out::Image {
             png,
             note: format!(
-                "Frame {f}, {}×{} at {:.2}×.{}",
+                "Frame {f}, {}×{} at {:.2}×.{}{}",
                 doc.w,
                 doc.h,
                 scale,
+                if !export && scale < 0.75 { " Small text may not read at this size: get_screenshot(id, region: {x, y, w, h}) shows a part larger." } else { "" },
                 if export { "" } else { " Now write one line: \"Verdict: …\"" }
             ),
         });

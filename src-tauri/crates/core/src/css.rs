@@ -119,6 +119,27 @@ fn is_ident_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '#'
 }
 
+/// A property name as CSS writes it: `justifyContent` (as JavaScript and some agents write it)
+/// becomes `justify-content`, `WebkitLineClamp` `-webkit-line-clamp`. Custom properties and
+/// names already in kebab case only lose their capitals.
+fn kebab(name: &str) -> String {
+    if name.starts_with("--") || name.contains('-') || !name.bytes().any(|b| b.is_ascii_uppercase()) {
+        return name.to_ascii_lowercase();
+    }
+    let mut out = String::with_capacity(name.len() + 4);
+    for (i, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 || matches!(name, n if n.starts_with("Webkit") || n.starts_with("Moz") || n.starts_with("Ms")) {
+                out.push('-');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Every `url(…)` in a value points at something that loads offline.
 fn urls_ok(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
@@ -138,7 +159,7 @@ fn urls_ok(value: &str) -> bool {
 
 /// Validates one declaration and returns its normalized `(name, value)`.
 pub fn validate(name: &str, value: &str) -> Result<(String, String), Refusal> {
-    let name = name.trim().to_ascii_lowercase();
+    let name = kebab(name.trim());
     let value = value.trim().trim_end_matches("!important").trim();
     let key = (name.clone(), value.to_owned());
     if let Some(hit) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
@@ -257,6 +278,19 @@ const NONE_ALLOWED: &[&str] = &[
 /// Standard (or widely shipped) properties lightningcss does not model, so `PropertyId` calls them
 /// custom. Designs use them for type and media details agents are told to get right.
 const UNPARSED_KNOWN: &[&str] = &[
+    "outline-offset",
+    "pointer-events",
+    "will-change",
+    "contain",
+    "columns",
+    "column-count",
+    "table-layout",
+    "touch-action",
+    "scroll-behavior",
+    "scroll-snap-type",
+    "scroll-snap-align",
+    "overscroll-behavior",
+    "-webkit-text-fill-color",
     "font-variant-numeric",
     "font-variant-ligatures",
     "font-feature-settings",
@@ -323,6 +357,23 @@ pub fn to_style_attr(decls: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_media_and_focus_properties_agents_use_are_accepted() {
+        // From agents' reports (justify-content, column-gap, object-fit, grid-template-columns and
+        // outline-offset were refused) and the common properties around them.
+        for d in "justify-content:space-between|column-gap:24px|object-fit:cover|object-position:center top|grid-template-columns:repeat(3, minmax(0, 1fr))|aspect-ratio:16 / 9|backdrop-filter:blur(12px)|place-items:center|align-items:center|align-content:center|align-self:end|flex-direction:column|flex-wrap:wrap|flex:1 1 0%|flex-grow:1|flex-shrink:0|flex-basis:200px|grid-template-rows:auto 1fr|grid-column:1 / -1|grid-row:span 2|row-gap:8px|outline-offset:2px|box-sizing:border-box|white-space:nowrap|overflow-x:auto|overflow-y:hidden|text-wrap:pretty|text-wrap-style:balance|scroll-snap-type:x mandatory|inset:0|translate:0 4px|scale:1.02|rotate:2deg|accent-color:#f00|caret-color:red|text-underline-offset:3px|text-decoration-thickness:1px|font-variant-numeric:tabular-nums|hyphens:auto|word-break:break-word|overflow-wrap:anywhere|isolation:isolate|mix-blend-mode:multiply|pointer-events:none|user-select:none|cursor:pointer|contain:paint|will-change:transform|outline:2px solid red|columns:2|column-count:2|line-clamp:2|-webkit-line-clamp:2|text-overflow:ellipsis|vertical-align:middle|list-style:none|table-layout:fixed|filter:blur(2px)|clip-path:inset(0 round 8px)|mask-image:linear-gradient(#000, transparent)|-webkit-mask-image:linear-gradient(#000, transparent)|background-clip:text|-webkit-background-clip:text|-webkit-text-fill-color:transparent|font-optical-sizing:auto|letter-spacing:-0.02em|text-transform:uppercase|container-type:inline-size|place-content:center|place-self:center|justify-items:center|justify-self:end|gap:12px 16px|order:2|z-index:3|transform-origin:center|perspective:800px|backface-visibility:hidden|scrollbar-width:none|scroll-behavior:smooth|overscroll-behavior:contain|touch-action:none|resize:none|appearance:none|font-feature-settings:normal".split('|') {
+            let (n, v) = d.split_once(':').unwrap();
+            let r = validate(n, v);
+            assert!(r.is_ok(), "{n}: {v} -> {r:?}");
+        }
+        // As JavaScript writes them.
+        assert_eq!(validate("justifyContent", "space-between").unwrap().0, "justify-content");
+        assert_eq!(validate("gridTemplateColumns", "1fr 2fr").unwrap().0, "grid-template-columns");
+        assert_eq!(validate("objectFit", "cover").unwrap().0, "object-fit");
+        assert_eq!(validate("WebkitLineClamp", "2").unwrap().0, "-webkit-line-clamp");
+        assert_eq!(validate("--brandInk", "#111").unwrap().0, "--brandink");
+    }
 
     #[test]
     fn validates_and_normalizes() {

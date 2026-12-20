@@ -419,6 +419,36 @@ pub(crate) fn project_font_faces(project_dir: &Path) -> Vec<(String, String)> {
 }
 
 /// Read all project fonts stored in `<project>/assets/manifest.json` as data URLs for frames and UI.
+/// The project's own pictures (imported, generated or pasted), as `beryl-asset:` URLs to use in
+/// HTML, filtered by words of `query` in the file name or where it came from (D-233).
+pub fn list_project_images(project_dir: &Path, query: &str) -> Vec<serde_json::Value> {
+    const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "avif", "gif", "svg"];
+    let manifest = load_manifest(project_dir);
+    let words: Vec<String> = query.split_whitespace().map(str::to_ascii_lowercase).collect();
+    let fits = |hay: &str| words.is_empty() || words.iter().any(|w| hay.contains(w.as_str()));
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for item in manifest.items.iter().filter(|i| i.kind != "font") {
+        let hay = format!("{} {}", item.filename, item.source).to_ascii_lowercase();
+        seen.insert(item.filename.clone());
+        if fits(&hay) && project_dir.join("assets").join(&item.filename).is_file() {
+            out.push(serde_json::json!({"url": format!("beryl-asset:{}", item.filename), "source": item.source, "mime": item.mime}));
+        }
+    }
+    // Pictures in the folder that no manifest entry describes.
+    if let Ok(rd) = std::fs::read_dir(project_dir.join("assets")) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let ext = name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
+            if PICTURES.contains(&ext.as_str()) && !seen.contains(&name) && fits(&name.to_ascii_lowercase()) {
+                out.push(serde_json::json!({"url": format!("beryl-asset:{name}")}));
+            }
+        }
+    }
+    out.truncate(60);
+    out
+}
+
 pub fn list_project_fonts(project_dir: &Path) -> Vec<ProjectFont> {
     let manifest = load_manifest(project_dir);
     let mut out = Vec::new();

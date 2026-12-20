@@ -1385,3 +1385,26 @@ ones included (deleting a page, restoring a version, removing from the library, 
 and counts as the Code tab's consents ("Let agents change code", "Run the dev server"). The
 user's own clicks in the Code tab still follow those boxes. "Always allow" on any question
 switches to Full access and answers every waiting question.
+
+## D-233 Agents' state lives with their conversation; writes say what they made (2026-12-20)
+
+Agents reported starting over after every Beryl restart: pick_skills again, the core skills
+again, the project lost. The `beryl mcp` bridge now sends `x-beryl-conversation`, an id made once
+per bridge process, and Beryl keeps that conversation's state (picked, read, briefed, its target
+project with the project's folder) in `mcp-conversations.json` for a day. Clients that talk to
+Beryl directly keep the old per-session state, which is not saved. A target project that was
+closed reopens from its folder, and a project named in `project` is also looked for among the
+recent ones.
+
+`create_frame` had refused every call since 0.3.0: the `by` link it adds was not in the core
+`SetLink` allowlist, and e2e runs against a mocked backend, so nothing caught it. `by` is now
+allowed (a link-safe agent name), a failed link only warns, and a failed html write keeps the
+frame and names it.
+
+Write replies now carry `created`: the new layers as `get_tree_summary` lines, so an agent picks
+ids by name instead of by order. CSS names are turned to kebab case before they are checked, and
+the import, set_attributes and set_attributes_matching share one attribute rule (the list, every
+`aria-*`, `data-*`). `replace_html` on a frame replaces its contents. `get_screenshot` takes a
+`region`. The design brief is not added to small utility calls, and pick_skills counts as
+briefed. `rename_page` stays out of the default tool list (the 55-tool cap); `new_project(page)`
+names the first page instead.

@@ -271,3 +271,45 @@ fn actionable_errors_and_standard_css_none_resets() {
     .unwrap();
     assert!(ok.applied);
 }
+
+/// Agents' reports (D-233): an empty inline element that draws something (a status dot) stays a
+/// layer, inside a line of text too, instead of vanishing with nothing listed under dropped.
+#[test]
+fn a_status_dot_inside_text_is_kept() {
+    let dot = r#"<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#16A34A"></span>"#;
+    for h in [format!(r#"<p>Online {dot} now</p>"#), format!(r#"<div style="display:flex;gap:6px">{dot}<span>Live</span></div>"#)] {
+        let (mut p, f) = setup();
+        insert(&mut p, &f, &h);
+        let out = html(&p, &f);
+        assert!(out.contains("border-radius: 50%") && out.contains("#16A34A"), "{out}");
+    }
+    // An empty span that draws nothing is still just text styling.
+    let (mut p, f) = setup();
+    insert(&mut p, &f, r#"<p>Plain <span style="color:red"></span>text</p>"#);
+    assert!(html(&p, &f).contains(">Plain text</p>"), "{}", html(&p, &f));
+}
+
+/// create_frame records which agent made a frame (`by`): set_link takes it (D-229, D-233).
+#[test]
+fn set_link_takes_the_agent_that_made_a_frame() {
+    let (mut p, f) = setup();
+    let r = run(&mut p, &f, vec![Op::SetLink { ids: vec![f.clone()], link: Entries(vec![("by".into(), Some("claude-code".into())), ("theme".into(), Some("dark".into()))]) }]);
+    assert!(r.applied);
+    let bad = apply_ops(&mut p, &OpsRequest { frame: f.clone(), rev: None, ops: vec![Op::SetLink { ids: vec![f.clone()], link: Entries(vec![("by".into(), Some("a b".into()))]) }], mutation_id: None }, AGENT, "agent:s1", &NoClaims);
+    assert!(bad.is_err());
+}
+
+/// ARIA attributes stay on layers (tabs keep aria-selected through to code), with tabindex.
+#[test]
+fn aria_attributes_are_kept() {
+    let (mut p, f) = setup();
+    let r = insert(&mut p, &f, r#"<div role="tablist"><button role="tab" aria-selected="true" aria-controls="p1" tabindex="0">One</button></div>"#);
+    let out = html(&p, &f);
+    assert!(out.contains(r#"aria-selected="true""#) && out.contains(r#"aria-controls="p1""#) && out.contains(r#"tabindex="0""#), "{out}");
+    assert!(!r.dropped.iter().any(|d| d.contains("aria")), "{:?}", r.dropped);
+    // set_attributes takes them too (set_attributes_matching uses it).
+    let button = r.created.iter().find(|id| p.node(id).is_some_and(|n| n.tag == "button")).unwrap().clone();
+    let attributes: Entries = serde_json::from_value(serde_json::json!({"aria-expanded": "false"})).unwrap();
+    run(&mut p, &f, vec![Op::SetAttributes { id: button, attributes }]);
+    assert!(html(&p, &f).contains(r#"aria-expanded="false""#));
+}

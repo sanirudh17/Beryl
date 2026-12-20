@@ -28,7 +28,7 @@ pub const VOID_TAGS: &[&str] = &["br", "hr", "col", "img", "input"];
 const ATTRIBUTES: &[&str] = &[
     "id", "title", "role", "aria-label", "aria-hidden", "aria-labelledby", "aria-describedby", "alt", "width",
     "height", "colspan", "rowspan", "type", "value", "placeholder", "checked", "disabled", "selected", "min",
-    "max", "step", "open", "for", "name",
+    "max", "step", "open", "for", "name", "tabindex", "lang", "dir",
 ];
 
 /// Removed with everything inside them, and why.
@@ -258,7 +258,15 @@ pub fn attr_allowed(tag: &str, name: &str, value: &str) -> bool {
     if name == "src" {
         return tag == "img" && img_src_ok(value.trim());
     }
+    plain_attr(name)
+}
+
+/// The attributes a layer keeps, whatever its tag: the list, every ARIA attribute and data-*.
+fn plain_attr(name: &str) -> bool {
     ATTRIBUTES.contains(&name)
+        // Every ARIA attribute (aria-selected, aria-expanded, aria-controls…): tabs and
+        // disclosures keep their accessibility through to code.
+        || (name.starts_with("aria-") && name.len() > 5 && name[5..].bytes().all(|b| b.is_ascii_lowercase()))
         || (name.starts_with("data-")
             && name.len() > 5
             && name[5..].bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.:-".contains(&b)))
@@ -370,10 +378,7 @@ impl Walker {
                 }
                 "class" => el.classes.extend(v.split_whitespace().map(str::to_owned)),
                 "src" if out_tag == "img" && img_src_ok(v.trim()) => el.attrs.push((n, v.trim().to_owned())),
-                _ if ATTRIBUTES.contains(&n.as_str())
-                    || (n.starts_with("data-")
-                        && n.len() > 5
-                        && n[5..].bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.:-".contains(&b))) =>
+                _ if plain_attr(&n) =>
                 {
                     el.attrs.push((n, v.clone()))
                 }

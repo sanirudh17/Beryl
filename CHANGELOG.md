@@ -4,7 +4,7 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 ## Unreleased
 
-Agents work without putting Beryl in front of you, and Full access finally means no questions.
+Agents work without putting Beryl in front of you, Full access finally means no questions, and the problems agents reported are fixed.
 
 ### Agents
 
@@ -20,6 +20,29 @@ Agents work without putting Beryl in front of you, and Full access finally means
 - A dock chat in Full access now skips Beryl's own questions too, not only the agent's.
 - Every question offers Always allow, which switches to Full access and answers every waiting
   question.
+
+### Fixes from agents' reports
+
+- create_frame with html works again. Since 0.3.0 it refused every call and left an empty frame.
+  If html fails now, the frame is kept and the error names its id, so the agent fixes it in place.
+- Styles written in camelCase (justifyContent, columnGap) are accepted, and so are
+  outline-offset, pointer-events, will-change, scroll-snap and the other properties agents use.
+- A status dot inside a line of text stays a layer instead of vanishing.
+- ARIA attributes (aria-selected, aria-controls and the rest), tabindex, lang and dir are kept,
+  in html and in set_attributes.
+- The slop lint no longer counts arrows (↗ →), ©, ® or ™ as emoji.
+- An agent's chat keeps its place when Beryl restarts: its project, page, pick_skills and the
+  skills it read, so it never starts over.
+- open_canvas finds a closed project by name among recent ones, and errors say how to reach the
+  tools they name.
+- write_html and apply_ops reply with what they made, as lines of tag, name, id and text.
+- New: set_attributes_matching; replace_html on a frame replaces its contents; new_project takes
+  the first page's name; rename_page takes a page's name.
+- search_assets lists the project's own images with their beryl-asset: URLs.
+- get_screenshot takes a region of a frame, so small text on a tall frame can be read.
+- Small calls (set_status, list_pages and the like) no longer carry the design brief, pick_skills
+  no longer offers web-font imports that frames cannot load, and upload_font says which project
+  the font went into.
 
 ## 0.3.1 (2026-12-20)
 

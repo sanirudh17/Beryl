@@ -118,13 +118,21 @@ struct Reply {
     body: String,
 }
 
+/// One id for this bridge's whole conversation (D-233): Beryl keeps what the conversation did
+/// under it when its MCP session changes or Beryl restarts.
+fn conversation() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| format!("conv-{:016x}{:016x}", rand::random::<u64>(), rand::random::<u64>()))
+}
+
 fn post(agent: &ureq::Agent, url: &str, token: &str, name: &str, session: Option<&str>, line: &str) -> Result<Reply, String> {
     let mut req = agent
         .post(url)
         .header("content-type", "application/json")
         .header("accept", "application/json, text/event-stream")
         .header("authorization", &format!("Bearer {token}"))
-        .header(crate::mcp::CLIENT_HEADER, name);
+        .header(crate::mcp::CLIENT_HEADER, name)
+        .header(crate::mcp::CONVERSATION_HEADER, conversation());
     if let Some(s) = session {
         req = req.header("mcp-session-id", s);
     }

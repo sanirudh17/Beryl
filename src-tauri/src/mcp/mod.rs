@@ -108,11 +108,44 @@ pub struct RenderAssets {
     pub fonts: Vec<FontRef>,
 }
 
-/// What an agent is pointed at when its calls name no project or page.
-#[derive(Debug, Clone)]
+/// What an agent is pointed at when its calls name no project or page. The folder lets a closed
+/// project open again by itself (D-233).
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Target {
     pub project: String,
     pub page: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+/// The header `beryl mcp` sends with every request: one id for the whole conversation (the
+/// bridge process), so what a conversation did survives a new MCP session and a Beryl restart.
+pub const CONVERSATION_HEADER: &str = "x-beryl-conversation";
+
+/// A conversation's state worth keeping across a restart, for a day (D-233).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Conversation {
+    at: u64,
+    #[serde(default)]
+    picked: bool,
+    #[serde(default)]
+    briefed: bool,
+    #[serde(default)]
+    read: Vec<String>,
+    #[serde(default)]
+    target: Option<Target>,
+}
+
+const CONVERSATION_DAYS: u64 = 1;
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// A conversation id from the bridge: `conv-` and up to 40 hex digits.
+pub fn conversation_id(raw: &str) -> Option<String> {
+    let tail = raw.strip_prefix("conv-")?;
+    (!tail.is_empty() && tail.len() <= 40 && tail.bytes().all(|b| b.is_ascii_hexdigit())).then(|| raw.to_owned())
 }
 
 /// A question to the user from a tool that reaches outside Beryl.
@@ -173,6 +206,9 @@ pub struct Mcp {
     read: Mutex<HashMap<String, std::collections::HashSet<String>>>,
     /// Agent sessions that already got the design brief with their first call.
     briefed: Mutex<std::collections::HashSet<String>>,
+    /// Conversations (from `beryl mcp`) and their saved state, and where it is saved.
+    conversations: Mutex<HashMap<String, Conversation>>,
+    conversations_file: PathBuf,
     /// When each client last made a request, for Connect AI's status dots.
     seen: Mutex<HashMap<String, std::time::SystemTime>>,
     /// Recently deleted frame and layer ids → their last known label, so follow-up errors say
@@ -259,6 +295,7 @@ fn new_token() -> String {
 impl Mcp {
     pub fn new(config_dir: PathBuf) -> Mcp {
         let file = config_dir.join("mcp-clients.json");
+        let conversations_file = config_dir.join("mcp-conversations.json");
         let mut tokens: HashMap<String, String> = std::fs::read_to_string(&file)
             .ok()
             .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
@@ -295,7 +332,10 @@ impl Mcp {
             picked: Mutex::default(),
             deleted: Mutex::default(),
             tipped: Mutex::default(),
+            conversations: Mutex::default(),
+            conversations_file,
         };
+        mcp.load_conversations();
         // The command line asks the running app with a token of its own, kept with the others.
         if cli && let Err(e) = mcp.token_for(CLI_CLIENT) {
             tracing::warn!("no token for the command line: {e}");
@@ -329,23 +369,88 @@ impl Mcp {
         Some(headers.get(CLIENT_HEADER).and_then(|v| v.to_str().ok()).map_or_else(|| BRIDGE.to_owned(), client_name))
     }
 
+    /// Conversations saved within the last day: read again at start, so a restart does not ask an
+    /// agent mid-conversation for pick_skills again or forget its project (D-233).
+    fn load_conversations(&self) {
+        let text = std::fs::read_to_string(&self.conversations_file).unwrap_or_default();
+        let saved: HashMap<String, Conversation> = serde_json::from_str(&text).unwrap_or_default();
+        let now = now_secs();
+        for (id, c) in saved {
+            if conversation_id(&id).is_none() || now.saturating_sub(c.at) > CONVERSATION_DAYS * 86_400 {
+                continue;
+            }
+            if c.picked {
+                lock(&self.picked).insert(id.clone());
+            }
+            if c.briefed {
+                lock(&self.briefed).insert(id.clone());
+            }
+            if !c.read.is_empty() {
+                lock(&self.read).entry(id.clone()).or_default().extend(c.read.iter().cloned());
+            }
+            if let Some(t) = &c.target {
+                lock(&self.targets).insert(id.clone(), t.clone());
+            }
+            lock(&self.conversations).insert(id, c);
+        }
+    }
+
+    /// Updates a conversation's saved state (nothing for other sessions) and writes the file.
+    fn remember(&self, session: &str, change: impl FnOnce(&mut Conversation)) {
+        if conversation_id(session).is_none() {
+            return;
+        }
+        let now = now_secs();
+        let text = {
+            let mut all = lock(&self.conversations);
+            let c = all.entry(session.to_owned()).or_default();
+            change(c);
+            c.at = now;
+            all.retain(|_, c| now.saturating_sub(c.at) <= CONVERSATION_DAYS * 86_400);
+            serde_json::to_string(&*all).unwrap_or_default()
+        };
+        if let Err(e) = std::fs::write(&self.conversations_file, text) {
+            tracing::warn!("could not save agent conversations: {e}");
+        }
+    }
+
+    /// Notes that a session got the design brief; false if it already had it.
+    pub fn note_briefed(&self, session: &str) -> bool {
+        let fresh = lock(&self.briefed).insert(session.to_owned());
+        if fresh {
+            self.remember(session, |c| c.briefed = true);
+        }
+        fresh
+    }
+
     /// Notes a skill topic a session read: the topic itself, and for a bundled skill's page its
     /// skill too ("impeccable/polish" counts as "impeccable"; a library topic `lib/x` stays whole).
     pub fn note_read(&self, session: &str, topic: &str) {
         let topic = topic.trim().to_ascii_lowercase();
-        let mut read = lock(&self.read);
-        let set = read.entry(session.to_owned()).or_default();
-        if !topic.starts_with("lib/")
-            && let Some((root, _)) = topic.split_once('/')
+        let mut added = Vec::new();
         {
-            set.insert(root.to_owned());
+            let mut read = lock(&self.read);
+            let set = read.entry(session.to_owned()).or_default();
+            if !topic.starts_with("lib/")
+                && let Some((root, _)) = topic.split_once('/')
+                && set.insert(root.to_owned())
+            {
+                added.push(root.to_owned());
+            }
+            if set.insert(topic.clone()) {
+                added.push(topic);
+            }
         }
-        set.insert(topic);
+        if !added.is_empty() {
+            self.remember(session, |c| c.read.extend(added));
+        }
     }
 
     /// A session called `pick_skills`.
     pub fn note_picked(&self, session: &str) {
-        lock(&self.picked).insert(session.to_owned());
+        if lock(&self.picked).insert(session.to_owned()) {
+            self.remember(session, |c| c.picked = true);
+        }
     }
 
     /// Whether a session has called `pick_skills`.
@@ -450,8 +555,9 @@ impl Mcp {
         lock(&self.targets).get(client).cloned()
     }
 
-    pub fn set_target(&self, client: &str, t: Target) {
-        lock(&self.targets).insert(client.to_owned(), t);
+    pub fn set_target(&self, session: &str, t: Target) {
+        self.remember(session, |c| c.target = Some(t.clone()));
+        lock(&self.targets).insert(session.to_owned(), t);
     }
 
     /// A dock turn's access mode, set as each turn starts (a kept agent's chat may change it).
@@ -636,14 +742,19 @@ impl ServerHandler for Server {
         // The design brief rides on an agent session's first call (D-212), keyed by its MCP
         // session so every new conversation gets it once. Beryl's own agents and the command
         // line are briefed elsewhere.
+        // The conversation `beryl mcp` names outlives its MCP sessions (D-233); else the session.
         let session = parts
-            .and_then(|p| p.headers.get("mcp-session-id"))
-            .and_then(|v| v.to_str().ok())
-            .map_or_else(|| client.clone(), str::to_owned);
-        let brief = client != IN_APP
-            && client != CLI_CLIENT
-            && !lock(&mcp.sessions).contains(&client)
-            && lock(&mcp.briefed).insert(session.clone());
+            .and_then(|p| p.headers.get(CONVERSATION_HEADER).and_then(|v| v.to_str().ok()).and_then(conversation_id))
+            .or_else(|| parts.and_then(|p| p.headers.get("mcp-session-id")).and_then(|v| v.to_str().ok()).map(str::to_owned))
+            .unwrap_or_else(|| client.clone());
+        // pick_skills carries the same brief, so it counts as briefed; small utility calls wait
+        // for the first real one rather than carry a long brief (D-233).
+        const NO_BRIEF: &[&str] = &["set_status", "list_projects", "list_pages", "get_selection", "find_tools", "create_page", "rename_page", "delete_frames", "list_fonts"];
+        let agent = client != IN_APP && client != CLI_CLIENT && !lock(&mcp.sessions).contains(&client);
+        if agent && request.name == "pick_skills" {
+            mcp.note_briefed(&session);
+        }
+        let brief = agent && request.name != "pick_skills" && !NO_BRIEF.contains(&request.name.as_ref()) && mcp.note_briefed(&session);
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
         let ctx = tools::Ctx::new(self.app.clone(), client).in_session(session);
         Ok(match tools::call(&ctx, &request.name, args).await {
@@ -796,5 +907,42 @@ mod access_tests {
         mcp.end_session(turn);
         assert!(!mcp.dock_full_access(turn), "gone with the session");
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod conversation_tests {
+    use super::{Mcp, Target, conversation_id};
+
+    /// What a conversation did survives a Beryl restart (D-233): pick_skills, the skills read,
+    /// the brief and its project. Other sessions are not saved.
+    #[test]
+    fn a_conversation_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("beryl-conv-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let conv = "conv-00ff00ff00ff00ff";
+        {
+            let mcp = Mcp::new(dir.clone());
+            mcp.note_picked(conv);
+            mcp.note_read(conv, "impeccable/polish");
+            assert!(mcp.note_briefed(conv));
+            mcp.set_target(conv, Target { project: "p1".into(), page: Some("pg1".into()), path: Some("C:/x".into()) });
+            mcp.note_picked("mcp-session-123");
+        }
+        let mcp = Mcp::new(dir.clone());
+        assert!(mcp.has_picked(conv));
+        assert!(mcp.missing_core(conv, &["impeccable".into()]).is_empty());
+        assert!(!mcp.note_briefed(conv), "already briefed before the restart");
+        assert_eq!(mcp.target(conv).and_then(|t| t.path), Some("C:/x".into()));
+        assert!(!mcp.has_picked("mcp-session-123"), "plain sessions are not saved");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn conversation_ids_are_checked() {
+        assert!(conversation_id("conv-0123abcd").is_some());
+        assert!(conversation_id("conv-").is_none());
+        assert!(conversation_id("conv-xyz").is_none());
+        assert!(conversation_id("session-0123").is_none());
     }
 }
