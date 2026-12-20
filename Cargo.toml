@@ -44,8 +44,16 @@ opt-level = 3
 
 # Dependencies build without debug info: much smaller target/ (tens of GB), same behaviour;
 # only backtraces inside libraries lose line numbers. Our own crates keep full debug info.
+# Dev builds are optimised a little (our crates) and dependencies fully: unoptimised, a dev build
+# read a page and turned it into JSON several times slower than the installed app, so tab
+# switches and loads lagged (a 2,940-layer page: 130 ms of engine work, now 35 ms). Dependencies
+# build once and stay cached; opt-level 1 keeps a rebuild after an edit quick and debuggable.
+[profile.dev]
+opt-level = 1
+
 [profile.dev.package."*"]
 debug = false
+opt-level = 2
 
 # Image codecs run per screenshot; unoptimised they dominate dev timings (D-113).
 [profile.dev.package.image]
