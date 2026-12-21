@@ -2,6 +2,14 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Development
+
+- No more CI on GitHub. Beryl is built and released on Windows from this machine, so the same
+  checks run here instead: pnpm ci:local before pushing, and pnpm ci:release before a release
+  (engine speed budgets, cargo deny, every browser test and the eval harness check).
+
 ## 0.3.2 (2026-12-21)
 
 Agents work without putting Beryl in front of you, Full access finally means no questions, the

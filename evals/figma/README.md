@@ -13,7 +13,7 @@ Regression corpus for Step 13 (`docs/BUILD.md` §14 step 13, `docs/DECISIONS.md`
 
 ## Running
 
-- **CI / offline corpus gate** (runs in `cargo test --workspace` and `.github/workflows/ci.yml`):
+- **CI / offline corpus gate** (runs in `cargo test --workspace` and `pnpm ci:release`):
 
   ```powershell
   cargo test --manifest-path src-tauri/Cargo.toml --test figma_corpus -- --nocapture

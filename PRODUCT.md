@@ -37,7 +37,7 @@ Projects are `<Name>.beryl/` folders (SQLite + assets + exports) that can live i
 - AGPL-3.0-only; SPDX header on every source file; NOTICE crediting every ported file.
 - Offline except agents' own model calls and clearly labelled keyless online features (asset search, website import, internet multiplayer).
 - Windows 10/11 at 100/125/150/200% scaling; light and dark; Solid and Glass appearance, Solid on first launch.
-- Latency budgets enforced in CI (section 7 of BUILD.md).
+- Latency budgets checked before every release with `pnpm ci:release` (section 7 of BUILD.md).
 
 ## Brand Commitments
 

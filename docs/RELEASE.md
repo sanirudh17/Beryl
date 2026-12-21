@@ -10,11 +10,10 @@ owner's GitHub login.
 - The updater signing key is `%USERPROFILE%\.tauri\beryl.key` (no password); its public half is in
   `tauri.conf.json` under `plugins.updater.pubkey`. **Back the key up.** If it is lost, installed
   copies of Beryl can never update again, because every update must be signed with it.
-- The checks are green, the same ones GitHub runs: `pnpm ci:local` (every push's CI: `pnpm check`,
-  clippy with warnings as errors, `cargo test --workspace` and the committed bindings) and
-  `pnpm ci:release` (the release checks: engine speed budgets, `cargo deny`, `pnpm e2e`), plus
-  `pnpm evals` against a running app. Run them before pushing a tag: a push that skips them is
-  what turned CI red before.
+- The checks are green. There is no CI on GitHub (D-239): they run on this machine, before the push.
+  `pnpm ci:local` runs `pnpm check`, clippy with warnings as errors, `cargo test --workspace` and
+  the committed bindings; `pnpm ci:release` runs the engine speed budgets, `cargo deny`,
+  `pnpm e2e` and the eval harness check. Then `pnpm evals` against a running app.
 
 ## 1. Bump the version
 

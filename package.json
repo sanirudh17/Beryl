@@ -17,7 +17,7 @@
     "check:spdx": "node scripts/check-spdx.mjs",
     "check:keys": "node scripts/check-no-api-keys.mjs",
     "ci:local": "pnpm check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && git diff --exit-code -- src/bindings.ts",
-    "ci:release": "cargo test --release -p beryl-core --test budgets && cargo deny --manifest-path src-tauri/Cargo.toml check && pnpm e2e",
+    "ci:release": "cargo test --release -p beryl-core --test budgets && cargo deny --manifest-path src-tauri/Cargo.toml check && pnpm e2e && node evals/figma/run.mjs --check && node scripts/check-evals.mjs",
     "e2e": "playwright test",
     "evals": "node evals/run.mjs"
   },

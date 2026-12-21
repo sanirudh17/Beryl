@@ -1478,3 +1478,16 @@ finished the slide, so the click and the sampling now share one task; and a page
 the dev server refusing a connection. On CI, Playwright retries a failed test twice: a real
 failure fails every try and is still reported, a lost race is marked flaky. `pnpm ci:local` runs every push's CI steps in its order, and
 `pnpm ci:release` the release checks; docs/RELEASE.md asks for both before a tag is pushed.
+
+## D-239 No CI on GitHub; the same checks run locally (2026-12-21)
+
+GitHub Actions ran two workflows: CI on every push (7 minutes when cached, over 30 after a
+`Cargo.toml` change) and release checks on each tag. Beryl ships only for Windows and is built,
+signed and released from the maintainer's machine, so the workflows checked again what had already
+run here, slowly, and failed on runner hiccups (a bash start-up failure, a cache miss) that said
+nothing about the code. Both are removed. `pnpm ci:local` runs every check the push workflow ran,
+in its order, and `pnpm ci:release` runs everything the release workflow ran: the engine speed
+budgets in release, `cargo deny`, the full e2e suite and the eval harness check
+(`scripts/check-evals.mjs`, formerly inline in the workflow). docs/RELEASE.md asks for both before
+a tag is pushed. Sheet, a comparable Rust design tool, runs no push CI either: only a workflow that
+builds its releases.

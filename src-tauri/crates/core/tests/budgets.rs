@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! BUILD §7 budgets, enforced in CI (`cargo test --release -p beryl-core --test budgets`).
+//! BUILD §7 budgets, checked before every release (`pnpm ci:release` runs
+//! `cargo test --release -p beryl-core --test budgets`).
 //! Debug builds skip it: unoptimized timings say nothing about the product.
 
 use beryl_core::model::FrameBox;

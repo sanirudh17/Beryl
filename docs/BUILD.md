@@ -227,7 +227,7 @@ Press D, or use the dock button, then click layers or drag a box around them. Ea
 
 ### Speed budgets
 
-Measure these at the MCP boundary on a mid-range Windows laptop and enforce them in CI:
+Measure these at the MCP boundary on a mid-range Windows laptop and check them before every release (`pnpm ci:release`):
 
 | Operation | Target |
 |---|---|

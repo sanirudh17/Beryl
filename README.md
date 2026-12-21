@@ -185,7 +185,7 @@ pnpm tauri build         # build the NSIS and MSI installers
 Dev builds optimise their dependencies, so they run close to the installed app; the first one
 takes a few minutes longer while those build, and later ones reuse them.
 
-The checks CI runs:
+The checks to run before pushing (there is no CI on GitHub; these run here, D-239):
 
 ```
 pnpm check                                   # typecheck, Biome, unit tests, SPDX headers, no API keys
@@ -193,6 +193,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                       # includes the Figma fidelity corpus
 pnpm e2e                                     # Playwright, all four appearance combinations
 ```
+
+`pnpm ci:local` runs the first four in one go, and `pnpm ci:release` adds the release checks
+(engine speed budgets, `cargo deny`, e2e and the eval harness).
 
 Publishing a release is written up in [docs/RELEASE.md](docs/RELEASE.md).
 

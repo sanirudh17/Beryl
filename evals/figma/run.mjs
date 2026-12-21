@@ -4,7 +4,7 @@
  *
  * Modes:
  *   node evals/figma/run.mjs --check
- *     Verifies the corpus structure (>= 20 .fig cases + >= 6 .pen/.sketch peers). Used in CI
+ *     Verifies the corpus structure (>= 20 .fig cases + >= 6 .pen/.sketch peers). Used by `pnpm ci:release`
  *     alongside `cargo test --test figma_corpus`.
  *
  *   node evals/figma/run.mjs --url http://127.0.0.1:<port>/mcp --token <token> [--limit N]
