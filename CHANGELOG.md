@@ -72,6 +72,10 @@ problems agents reported are fixed, and picking a layer in Layers takes you to i
   and dependencies fully, so reading a busy page for a tab switch takes about 35 ms instead of
   130 ms, and building one about 150 ms instead of 600 ms. The first dev build after updating
   rebuilds the dependencies once; release builds are unchanged.
+- CI is steadier. Two Rust tests that shared a temporary folder no longer delete it under each
+  other, a test no longer depends on the icon sets installed on the machine, and the dock slide
+  test no longer loses a race on a busy runner; on CI a failed browser test is retried twice.
+  pnpm ci:local and pnpm ci:release run the same checks as GitHub, before anything is pushed.
 
 ## 0.3.1 (2026-12-20)
 
