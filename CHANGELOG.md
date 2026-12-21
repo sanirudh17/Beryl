@@ -4,7 +4,8 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 ## 0.3.2 (2026-12-21)
 
-Agents work without putting Beryl in front of you, Full access finally means no questions, and the problems agents reported are fixed.
+Agents work without putting Beryl in front of you, Full access finally means no questions, the
+problems agents reported are fixed, and picking a layer in Layers takes you to it.
 
 ### Agents
 
@@ -30,11 +31,7 @@ Agents work without putting Beryl in front of you, Full access finally means no 
 - A status dot inside a line of text stays a layer instead of vanishing.
 - ARIA attributes (aria-selected, aria-controls and the rest), tabindex, lang and dir are kept,
   in html and in set_attributes.
-- The slop lint no longer counts arrows (↗ →), ©, ® or ™ as emoji.
-- New lint rule, card soup: a card inside a card, or most of a frame's text boxed in cards across
-  three or more groups. One grid of product cards is not flagged.
-- New kit, Borderless editorial: a hero, features, a quote, pricing and a footer in light and dark,
-  set apart by space, hairlines and a serif face instead of cards. The card soup hint points to it.
+- The slop lint no longer counts arrows or the copyright, registered and trademark signs as emoji.
 - Five tool schemas that strict Gemini clients could refuse (a type given as a list, or no type
   at all) now use plain types, and a test holds every schema to what Gemini accepts. To clear a
   slot, a taste or a project's folder, pass an empty string; null still works.
@@ -52,12 +49,29 @@ Agents work without putting Beryl in front of you, Full access finally means no 
   no longer offers web-font imports that frames cannot load, and upload_font says which project
   the font went into.
 
+### Design quality
+
+- New lint rule, card soup: a card inside a card, or most of a frame's text boxed in cards across
+  three or more groups. One grid of product cards is not flagged.
+- New kit, Borderless editorial: a hero, features, a quote, pricing and a footer in light and dark,
+  set apart by space, hairlines and a serif face instead of cards. The card soup hint and the
+  design guide point to it (search_assets("borderless editorial")).
+
 ### Canvas
 
 - Picking a layer in Layers takes you to it at once: a layer in another frame always, and in the
   same frame when it is out of view. The zoom stays, unless the layer needs less to fit. This
   also works for a frame you have not looked at since it last changed, such as one an agent
-  just built off screen.
+  just built off screen: the view shows the frame at once, then settles on the layer as soon as
+  the frame has laid it out. Before, such a pick could do nothing, and the first pick after launch
+  could stop at the frame.
+
+### Development
+
+- Dev builds (pnpm tauri dev) run close to the installed app. Our crates build lightly optimised
+  and dependencies fully, so reading a busy page for a tab switch takes about 35 ms instead of
+  130 ms, and building one about 150 ms instead of 600 ms. The first dev build after updating
+  rebuilds the dependencies once; release builds are unchanged.
 
 ## 0.3.1 (2026-12-20)
 

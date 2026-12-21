@@ -50,7 +50,8 @@ There is no Beryl account, no API key and no telemetry. Projects are folders on 
 
 Frames are sandboxed HTML documents with flex and grid, rich text, pen paths and booleans,
 gradients, filters and blend modes, breakpoints, prototyping and motion. Pan and zoom from 2% to
-6400% stay smooth with thousands of layers, and a landscape minimap shows where you are.
+6400% stay smooth with thousands of layers, and a landscape minimap shows where you are. Pick a
+layer in Layers and the canvas takes you to it, even in a frame an agent just built off screen.
 
 ### Agents as collaborators
 
@@ -59,7 +60,9 @@ its colour, its changes crossfade in, and a pill under the frame shows who it is
 doing and a stop button; its pointer follows each layer it touches. Ask for a change right under
 the selection, Alt-click layers to point at them, and press Esc twice to stop every agent. Each
 agent claims the layers it edits and leaves a turn card you can undo or restore; run `/critique`
-or `/variants 3`, attach images, and choose how much each agent may do without asking.
+or `/variants 3` and attach images. **Settings › Agents › Permissions** sets how much agents may
+do: Ask first, or Full access, which never asks. A question from an agent never pulls Beryl's
+window in front of you; it waits in the window, and the taskbar button flashes.
 
 ### A design system agents follow
 
@@ -72,7 +75,8 @@ and rhythm from pictures, websites and video stills, and agents check their work
 Comments pinned to layers, with boxes, loops, arrows, text and pen drawn on their area; agents
 read the marks and see them painted in. `@agent` requests start a scoped turn, every change has a
 before and after, and lint checks contrast, touch targets, type scale and generic "AI-made"
-patterns.
+patterns, such as cards nested in cards. Kits give agents better starting points: the Borderless
+editorial kit sets sections apart with space, hairlines and type instead of boxes.
 
 ### Your code, linked
 
@@ -135,8 +139,10 @@ line, where Beryl keeps your files, and troubleshooting.
 itself; nothing needs setting up.
 
 **From your own apps:** Beryl includes an MCP server for Claude Code, Codex, OpenCode,
-Antigravity, Cursor and any other MCP client. Add `beryl mcp` as a stdio server, or let
-**Settings › Connect AI** set it up in one click.
+Antigravity, Gemini CLI, Cursor and any other MCP client; its tool schemas stay within what strict
+clients such as Gemini accept. Add `beryl mcp` as a stdio server, or let
+**Settings › Connect AI** set it up in one click. An agent's chat keeps its project and skills
+when Beryl restarts.
 
 **Claude Code plugin:** the skill and the MCP server in one step.
 
@@ -175,6 +181,9 @@ pnpm install
 pnpm tauri dev           # run in development
 pnpm tauri build         # build the NSIS and MSI installers
 ```
+
+Dev builds optimise their dependencies, so they run close to the installed app; the first one
+takes a few minutes longer while those build, and later ones reuse them.
 
 The checks CI runs:
 
