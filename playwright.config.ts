@@ -8,6 +8,10 @@ export default defineConfig({
   testDir: 'e2e',
   timeout: 30_000,
   fullyParallel: true,
+  // On GitHub's shared runners a test can lose a race with the machine (a dev server that briefly
+  // refuses a connection under load); a retry tells that apart from a real failure, which fails
+  // every try and is still reported (D-238).
+  retries: process.env.CI ? 2 : 0,
   reporter: [['list']],
   use: {
     baseURL,

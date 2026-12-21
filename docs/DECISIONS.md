@@ -1464,3 +1464,17 @@ build took over 2 s, so the first pick after launch stopped at the frame), then 
 for 2 s more. Another pick or your own pan or zoom ends it at once. A pick in a different frame from the last selection always moves the view
 (`force`), even when the layer is already in view; a pick in the same frame moves only when the
 layer is out of view.
+
+## D-238 CI stays green: the same checks locally, no shared test folders (2026-12-21)
+
+CI failed on GitHub often, for two reasons. Pushes went out without the steps CI runs, so an
+unformatted file or a broken e2e test only showed up there; and two Rust tests,
+`resolves_npm_shims_instead_of_using_cmd` and `reads_the_discovery_file_only_for_this_computer`,
+shared one temp folder named after the process id. Cargo runs tests in parallel in one process, so
+whichever finished first deleted the folder under the other, which failed now and then. Each now
+uses a `tempfile` folder of its own. Two e2e tests failed only under a full parallel run: the
+dock slide test started sampling widths after two round trips, by which time a busy machine had
+finished the slide, so the click and the sampling now share one task; and a page load once met
+the dev server refusing a connection. On CI, Playwright retries a failed test twice: a real
+failure fails every try and is still reported, a lost race is marked flaky. `pnpm ci:local` runs every push's CI steps in its order, and
+`pnpm ci:release` the release checks; docs/RELEASE.md asks for both before a tag is pushed.

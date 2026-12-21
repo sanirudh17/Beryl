@@ -1155,7 +1155,9 @@ mod tests {
 
     #[test]
     fn resolves_npm_shims_instead_of_using_cmd() {
-        let dir = std::env::temp_dir().join(format!("beryl-shim-{}", std::process::id()));
+        // A folder of its own: another test used the same one and deleted it mid-run (D-238).
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
         let bin = dir.join("node_modules").join("pkg").join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("tool.exe"), "").unwrap();
@@ -1178,7 +1180,6 @@ mod tests {
         assert!(lead[0].ends_with("cli.js"));
         assert!(!super::cmd_safe("make it \"bold\" & fast"));
         assert!(super::cmd_safe("--model"));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

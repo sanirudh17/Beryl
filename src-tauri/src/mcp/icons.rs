@@ -221,7 +221,13 @@ mod tests {
         assert!(r["results"][0]["svg"].as_str().unwrap().starts_with("<svg xmlns"));
         let tag = super::search_icons("anchor", Some("lucide"), 3, 20, Some(1.5));
         assert!(tag["results"][0]["svg"].as_str().unwrap().contains(r#"stroke-width="1.5""#));
-        assert!(super::search_icons("", None, 5, 24, None)["sets"].as_array().unwrap().len() == 3);
+        // Three bundled sets, all listed; sets the user installed in the Library come after them,
+        // so the count depends on the machine (D-238).
+        assert_eq!(super::icon_sets().len(), 3);
+        let listed = super::search_icons("", None, 5, 24, None)["sets"].as_array().unwrap().clone();
+        for s in super::icon_sets() {
+            assert!(listed.iter().any(|x| x["id"] == s.id.as_str()), "{} not listed", s.id);
+        }
     }
 
     #[test]

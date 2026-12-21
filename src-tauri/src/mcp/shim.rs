@@ -311,13 +311,13 @@ mod tests {
 
     #[test]
     fn reads_the_discovery_file_only_for_this_computer() {
-        let d = std::env::temp_dir().join(format!("beryl-shim-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
+        // A folder of its own: tests run in parallel in one process (D-238).
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path().to_path_buf();
         std::fs::write(super::discovery_file(&d), r#"{"url":"http://127.0.0.1:4000/mcp"}"#).unwrap();
         assert_eq!(super::read_url(&d).as_deref(), Some("http://127.0.0.1:4000/mcp"));
         std::fs::write(super::discovery_file(&d), r#"{"url":"http://example.com/mcp"}"#).unwrap();
         assert_eq!(super::read_url(&d), None);
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

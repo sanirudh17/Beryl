@@ -197,24 +197,28 @@ test('Connect AI opens the agent with a slide, and closes it when pressed again'
   // Motion is off until the launch settles (D-209).
   await expect(page.locator('html')).not.toHaveAttribute('data-launching', { timeout: 6000 })
   const button = page.getByRole('button', { name: 'Connect AI' })
-  await button.click()
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
-  const agent = page.getByRole('region', { name: 'Agent' })
-  await expect(agent).toBeVisible()
-  // Mid-way the dock's slot is part open: it grows rather than appearing at full width.
+  // Mid-way the dock's slot is part open: it grows rather than appearing at full width. The click
+  // and the sampling share one task, so a busy machine cannot finish the slide before sampling
+  // starts (D-238).
+  const handle = await button.elementHandle()
   const widths = await page.evaluate(
-    () =>
+    (b) =>
       new Promise<number[]>((done) => {
         const out: number[] = []
+        ;(b as HTMLElement).click()
         const t0 = performance.now()
         const tick = () => {
           out.push(document.querySelector('.dock-presence')?.getBoundingClientRect().width ?? -1)
-          if (performance.now() - t0 < 120) requestAnimationFrame(tick)
+          if (performance.now() - t0 < 500) requestAnimationFrame(tick)
           else done(out)
         }
-        tick()
+        requestAnimationFrame(tick)
       }),
+    handle,
   )
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  const agent = page.getByRole('region', { name: 'Agent' })
+  await expect(agent).toBeVisible()
   await page.waitForTimeout(400)
   await shot(page, 'agent-docked-dark-solid.png')
   const full = await page.locator('.dock-presence').evaluate((e) => e.getBoundingClientRect().width)
