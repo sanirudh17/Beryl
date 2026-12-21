@@ -95,6 +95,33 @@ pub struct Def {
     pub schema: Value,
 }
 
+/// Frame presets (0.4.0): id, name, width, height. The same list as `src/canvas/framePresets.ts`
+/// (the test `frame_presets_match_the_canvas` keeps them in step).
+pub(crate) const FRAME_PRESETS: &[(&str, &str, f64, f64)] = &[
+    ("desktop", "Desktop", 1440.0, 1024.0),
+    ("desktop-hd", "Desktop HD", 1920.0, 1080.0),
+    ("macbook-air", "MacBook Air", 1280.0, 832.0),
+    ("macbook-pro-14", "MacBook Pro 14″", 1512.0, 982.0),
+    ("surface-laptop", "Surface Laptop", 1440.0, 960.0),
+    ("iphone-16", "iPhone 16", 393.0, 852.0),
+    ("iphone-16-pro-max", "iPhone 16 Pro Max", 440.0, 956.0),
+    ("iphone-se", "iPhone SE", 375.0, 667.0),
+    ("android", "Android", 360.0, 800.0),
+    ("pixel-9", "Pixel 9", 412.0, 923.0),
+    ("ipad-mini", "iPad mini", 744.0, 1133.0),
+    ("ipad-pro-11", "iPad Pro 11″", 834.0, 1194.0),
+    ("ipad-pro-13", "iPad Pro 13″", 1032.0, 1376.0),
+    ("surface-pro", "Surface Pro", 1440.0, 960.0),
+    ("apple-watch-46", "Apple Watch 46mm", 208.0, 248.0),
+    ("apple-watch-42", "Apple Watch 42mm", 187.0, 223.0),
+    ("og-image", "Open Graph", 1200.0, 630.0),
+    ("instagram-post", "Instagram post", 1080.0, 1350.0),
+    ("story", "Story", 1080.0, 1920.0),
+    ("x-post", "X post", 1600.0, 900.0),
+    ("slide-16-9", "Slide 16:9", 1920.0, 1080.0),
+    ("a4", "A4", 595.0, 842.0),
+];
+
 fn target_props(mut props: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
     props.insert(
         "project".into(),
@@ -171,7 +198,7 @@ fn defs() -> Vec<Def> {
           schema(json!({"selector": s("CSS selector"), "frame": s("Frame id (default: every frame on the page, up to 10)"), "limit": n("Max results (default 50)")}), &["selector"], true)),
         d("create_frame", "writing", true, false,
           "Create a frame (a screen or artboard), optionally with starting HTML. Placed on the page's grid beside the other frames. With html, the reply carries the frame's screenshot and inspect_frame's problems (look: false to skip): no separate get_screenshot or inspect_frame.",
-          schema(json!({"look": json!({"type": "boolean", "description": "With html: return the screenshot and layout problems in this reply (default true)"}), "name": s("Frame name"), "screen": s("A screen of the design system (id or name, e.g. Phone): sets the width and records it"), "theme": s("light or dark: which token values the frame uses"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default: the screen's, else 1440)"), "h": n("Height (default: the screen's, else 1024)"), "html": s("HTML to put inside"), "verdict": s("One-line review verdict after your last screenshot")}), &[], true)),
+          schema(json!({"look": json!({"type": "boolean", "description": "With html: return the screenshot and layout problems in this reply (default true)"}), "name": s("Frame name"), "screen": s("A screen of the design system (id or name, e.g. Phone): sets the width and records it"), "preset": s("A device size by id: desktop, desktop-hd, macbook-air, iphone-16, iphone-16-pro-max, iphone-se, android, pixel-9, ipad-mini, ipad-pro-11, ipad-pro-13, surface-pro, apple-watch-46, og-image, instagram-post, story, x-post, slide-16-9, a4 and more (an unknown id lists them all). Add landscape: true to turn it"), "landscape": json!({"type": "boolean", "description": "With preset: wider than tall"}), "theme": s("light or dark: which token values the frame uses"), "x": n("Canvas x"), "y": n("Canvas y"), "w": n("Width (default: the preset's or screen's, else 1440)"), "h": n("Height (default: the preset's or screen's, else 1024)"), "html": s("HTML to put inside"), "verdict": s("One-line review verdict after your last screenshot")}), &[], true)),
         d("update_frame", "writing", true, false,
           "Move, resize or rename a frame.",
           schema(json!({"id": s("Frame id"), "x": n("x"), "y": n("y"), "w": n("Width"), "h": n("Height"), "name": s("New name")}), &["id"], true)),
@@ -2188,8 +2215,29 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if theme.as_deref().is_some_and(|t| t != "light" && t != "dark") {
                 return Err("theme is light or dark".into());
             }
-            let w = num(a, "w").or(screen.as_ref().map(|s| s.width)).unwrap_or(1440.0).clamp(1.0, 20_000.0);
-            let h = num(a, "h").or(screen.as_ref().map(|s| s.height)).unwrap_or(1024.0).clamp(1.0, 50_000.0);
+            let preset = match opt(a, "preset") {
+                Some(want) => {
+                    let w = want.trim().to_lowercase();
+                    let p = FRAME_PRESETS.iter().find(|p| p.0 == w || p.1.to_lowercase() == w).ok_or_else(|| {
+                        let ids: Vec<&str> = FRAME_PRESETS.iter().map(|p| p.0).collect();
+                        format!("no preset {want:?}; the presets are {}", ids.join(", "))
+                    })?;
+                    let (pw, ph) = (p.2, p.3);
+                    let turn = a.get("landscape").and_then(Value::as_bool).is_some_and(|l| l != (pw > ph));
+                    Some(if turn { (ph, pw, p.1) } else { (pw, ph, p.1) })
+                }
+                None => None,
+            };
+            let w = num(a, "w")
+                .or(preset.map(|p| p.0))
+                .or(screen.as_ref().map(|s| s.width))
+                .unwrap_or(1440.0)
+                .clamp(1.0, 20_000.0);
+            let h = num(a, "h")
+                .or(preset.map(|p| p.1))
+                .or(screen.as_ref().map(|s| s.height))
+                .unwrap_or(1024.0)
+                .clamp(1.0, 50_000.0);
             let boxes = frame_boxes(ctx, &project, &page)?;
             let want = match (num(a, "x"), num(a, "y")) {
                 (None, None) => None,
@@ -2199,7 +2247,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 }
             };
             let (x, y, moved) = place(&boxes, w, h, want, None);
-            let name = opt(a, "name");
+            let name = opt(a, "name").or(preset.map(|p| p.2.to_string()));
             let id = ws.with(&project, |p| p.create_frame(&page, &origin, name.as_deref(), FrameBox { x, y, w, h }))?;
             let mut out = json!({"id": id, "x": x, "y": y, "w": w, "h": h});
             if moved {
@@ -4607,6 +4655,24 @@ mod placement_tests {
 
 #[cfg(test)]
 mod registry_tests {
+    #[test]
+    fn frame_presets_match_the_canvas() {
+        // The canvas list (src/canvas/framePresets.ts) and FRAME_PRESETS name the same sizes.
+        let ts = include_str!("../../../src/canvas/framePresets.ts");
+        let mut n = 0;
+        for line in ts.lines().filter(|l| l.contains("{ id: '")) {
+            let field = |k: &str| {
+                let from = line.find(k).unwrap() + k.len();
+                line[from..].split([',', ' ', '}']).find(|s| !s.is_empty()).unwrap().trim_matches('\'').to_owned()
+            };
+            let id = field("id: ");
+            let p = super::FRAME_PRESETS.iter().find(|p| p.0 == id).unwrap_or_else(|| panic!("{id} missing in FRAME_PRESETS"));
+            assert_eq!((p.2, p.3), (field("w: ").parse::<f64>().unwrap(), field("h: ").parse::<f64>().unwrap()), "{id}");
+            n += 1;
+        }
+        assert_eq!(n, super::FRAME_PRESETS.len());
+    }
+
     #[test]
     fn unknown_arguments_are_named() {
         let a = serde_json::json!({"name": "Home", "width": 1440, "heigth": 900, "colour": "red", "verdict": "ok"});

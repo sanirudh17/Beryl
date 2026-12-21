@@ -7,6 +7,7 @@ import { grabSelection } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
 import { CodePanel } from '../panels/Code'
 import { Design } from '../panels/Design'
+import { FrameToolPresets } from '../panels/FramePresets'
 import { ColorField, Prop, Section } from '../panels/fields'
 import { PrototypePanel } from '../panels/Prototype'
 import { SystemPanel } from '../panels/System'
@@ -69,6 +70,8 @@ export function Inspector() {
     })),
   )
   const hasSelection = useSel((s) => s.ids.length > 0)
+  // With the frame tool on, the Design tab offers the preset sizes (0.4.0).
+  const frameTool = useUi((s) => s.tool === 'frame')
   return (
     <aside data-docked aria-label="Inspector" className="island relative flex flex-col" style={{ width }}>
       <Tabs.Root
@@ -100,6 +103,8 @@ export function Inspector() {
               </div>
               <Design />
             </>
+          ) : frameTool ? (
+            <FrameToolPresets />
           ) : (
             <>
               <Section title="Page">

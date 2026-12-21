@@ -286,3 +286,30 @@ export function selectAll() {
   const parent = sel.ids.length ? (nodes.get(sel.ids[0] as string)?.parent ?? '') : ''
   sel.set((children.get(parent) ?? []).filter((id) => !nodes.get(id)?.locked && !nodes.get(id)?.hidden))
 }
+
+/**
+ * A new frame at a preset's size (0.4.0): beside the rightmost frame, top-aligned with it, or in
+ * the middle of the view on an empty page. It is selected and brought into view.
+ */
+export async function addPresetFrame(p: { name: string; w: number; h: number }) {
+  const doc = useDoc.getState()
+  const ui = useUi.getState()
+  const tops = (doc.children.get('') ?? []).map((id) => frameBox(doc.nodes.get(id)))
+  let x: number
+  let y: number
+  if (tops.length) {
+    const right = tops.reduce((a, b) => (b.x + b.w > a.x + a.w ? b : a))
+    x = right.x + right.w + 80
+    y = right.y
+  } else {
+    const cx = viewport.left + (viewport.width - viewport.left - viewport.right) / 2
+    const cy = viewport.top + (viewport.height - viewport.top - viewport.bottom) / 2
+    x = (cx - ui.panX) / ui.zoom - p.w / 2
+    y = (cy - ui.panY) / ui.zoom - p.h / 2
+  }
+  const id = await doc.createFrame({ x: Math.round(x), y: Math.round(y), w: p.w, h: p.h }, p.name)
+  if (!id) return
+  useSel.getState().set([id])
+  ui.setTool('move')
+  revealRect({ x: Math.round(x), y: Math.round(y), w: p.w, h: p.h })
+}

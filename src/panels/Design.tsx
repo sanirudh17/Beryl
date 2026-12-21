@@ -30,6 +30,7 @@ import {
   VectorSection,
 } from './DesignExtras'
 import { FontPicker } from './FontPicker'
+import { FramePresetRow } from './FramePresets'
 import { ColorField, NumField, Prop, Row, Section, TextField } from './fields'
 import { MaterialSection } from './MaterialSection'
 import { MotionSection } from './MotionSection'
@@ -351,6 +352,7 @@ function FrameBoxSection({ node }: { node: NodeData }) {
         <NumField label="W" unit="" min={1} value={String(b.w)} onPreview={prev('w')} onCommit={done('w')} />
         <NumField label="H" unit="" min={1} value={String(b.h)} onPreview={prev('h')} onCommit={done('h')} />
       </Row>
+      <FramePresetRow node={node} />
       <FrameSystem node={node} />
     </Section>
   )
