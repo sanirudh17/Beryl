@@ -9,6 +9,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { revealLayer } from '../canvas/commands'
+import { openLayerMenuFor } from '../canvas/LayerMenu'
 import { useSel } from '../canvas/selection'
 import { ancestors, frameOf, useDoc } from '../doc/store'
 import { layerName, type NodeData } from '../doc/types'
@@ -127,6 +128,10 @@ const LayerRow = memo(function LayerRow({
       } ${n.hidden ? 'opacity-50' : ''}`}
       style={{ top, height: ROW, paddingLeft: 6 + r.depth * 14 }}
       onClick={(e) => onClick(e, r.id)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        openLayerMenuFor(r.id, { x: e.clientX, y: e.clientY })
+      }}
       onKeyDown={(e) => {
         if (e.key === 'F2') setRenaming(r.id)
       }}

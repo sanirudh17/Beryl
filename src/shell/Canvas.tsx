@@ -44,6 +44,7 @@ import {
 import { pickSelection } from '../canvas/grab'
 import { ImageJobs } from '../canvas/ImageJobs'
 import { designFiles, importDesignFiles, pictureFiles } from '../canvas/importing'
+import { LayerMenu, openLayerMenu } from '../canvas/LayerMenu'
 import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
 import { PathEditor, PenLayer } from '../canvas/Pen'
@@ -511,6 +512,11 @@ export function Canvas({
           if (tool === 'design') void pickSelection()
         })
       }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        if (tool !== 'move' && tool !== 'design') return
+        openLayerMenu(world(e), { x: e.clientX, y: e.clientY })
+      }}
       onPointerLeave={() => {
         useSel.getState().setHover(null)
         reportLocalCursor(null)
@@ -563,6 +569,7 @@ export function Canvas({
       <PathEditor />
       <PresenceLayer />
       <AskLayer />
+      <LayerMenu />
       <TasteDropCard />
       <DialsPanel />
       <ImageJobs />
