@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { describe, expect, it } from 'vitest'
-import { compareVersions, shouldNotify } from './updateNotify'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  compareVersions,
+  EVERY_MS,
+  FIRST_CHECK_MS,
+  onUpdateReport,
+  RETRY_MS,
+  reportUpdate,
+  STALE_MS,
+  shouldNotify,
+  watchUpdates,
+} from './updateNotify'
 
 describe('update popup rule', () => {
   it('compares versions by number, ignoring v and suffixes', () => {
@@ -15,5 +25,107 @@ describe('update popup rule', () => {
     expect(shouldNotify('0.3.0', '0.1.0', '0.2.0')).toBe(true)
     expect(shouldNotify('0.1.0', '0.1.0', null)).toBe(false)
     expect(shouldNotify('0.0.9', '0.1.0', null)).toBe(false)
+  })
+})
+
+describe('update watcher (D-240)', () => {
+  // A hand-driven clock: timers fire only when the test advances time.
+  function fakeClock() {
+    let t = 1_000_000
+    let seq = 0
+    const timers = new Map<number, { at: number; f: () => void }>()
+    return {
+      now: () => t,
+      setTimeout: (f: () => void, ms: number) => {
+        timers.set(++seq, { at: t + ms, f })
+        return seq
+      },
+      clearTimeout: (id: unknown) => void timers.delete(id as number),
+      async advance(ms: number) {
+        const end = t + ms
+        for (;;) {
+          const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0]
+          if (!next || next[1].at > end) break
+          timers.delete(next[0])
+          t = next[1].at
+          next[1].f()
+          for (let i = 0; i < 5; i++) await Promise.resolve()
+        }
+        t = end
+      },
+    }
+  }
+
+  it('checks after launch and finds a release', async () => {
+    const clock = fakeClock()
+    const found = vi.fn()
+    watchUpdates(async () => ({ current: '0.3.2', available: '0.4.0' }), found, clock)
+    await clock.advance(FIRST_CHECK_MS - 1)
+    expect(found).not.toHaveBeenCalled()
+    await clock.advance(1)
+    expect(found).toHaveBeenCalledWith({ current: '0.3.2', available: '0.4.0' })
+  })
+
+  it('finds a release published while Beryl is open', async () => {
+    const clock = fakeClock()
+    const found = vi.fn()
+    let available: string | null = null
+    watchUpdates(async () => ({ current: '0.3.2', available }), found, clock)
+    await clock.advance(FIRST_CHECK_MS)
+    expect(found).not.toHaveBeenCalled()
+    available = '0.4.0'
+    await clock.advance(EVERY_MS)
+    expect(found).toHaveBeenCalledOnce()
+  })
+
+  it('tries again a minute after a failed check', async () => {
+    const clock = fakeClock()
+    const found = vi.fn()
+    let calls = 0
+    watchUpdates(
+      async () => {
+        if (++calls === 1) throw new Error('offline')
+        return { current: '0.3.2', available: '0.4.0' }
+      },
+      found,
+      clock,
+    )
+    await clock.advance(FIRST_CHECK_MS)
+    expect(found).not.toHaveBeenCalled()
+    await clock.advance(RETRY_MS)
+    expect(calls).toBe(2)
+    expect(found).toHaveBeenCalledOnce()
+  })
+
+  it('checks again when the window comes back after a while, not right away', async () => {
+    const clock = fakeClock()
+    const check = vi.fn(async () => ({ current: '0.3.2', available: null }))
+    const w = watchUpdates(check, () => {}, clock)
+    await clock.advance(FIRST_CHECK_MS)
+    w.wake()
+    await clock.advance(0)
+    expect(check).toHaveBeenCalledTimes(1)
+    await clock.advance(STALE_MS)
+    w.wake()
+    await clock.advance(0)
+    expect(check).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops', async () => {
+    const clock = fakeClock()
+    const check = vi.fn(async () => ({ current: '0.3.2', available: '0.4.0' }))
+    const w = watchUpdates(check, () => {}, clock)
+    w.stop()
+    await clock.advance(EVERY_MS * 3)
+    expect(check).not.toHaveBeenCalled()
+  })
+
+  it('About reports to the popup', () => {
+    const heard = vi.fn()
+    const off = onUpdateReport(heard)
+    reportUpdate({ current: '0.3.2', available: '0.4.0' })
+    off()
+    reportUpdate({ current: '0.3.2', available: '0.4.1' })
+    expect(heard).toHaveBeenCalledOnce()
   })
 })

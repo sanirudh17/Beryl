@@ -1491,3 +1491,13 @@ budgets in release, `cargo deny`, the full e2e suite and the eval harness check
 (`scripts/check-evals.mjs`, formerly inline in the workflow). docs/RELEASE.md asks for both before
 a tag is pushed. Sheet, a comparable Rust design tool, runs no push CI either: only a workflow that
 builds its releases.
+
+## D-240 The update card keeps looking (2026-12-21)
+
+Beryl 0.3.1 asked GitHub Releases for an update once, three seconds after launch, and a failed
+check said nothing. A copy opened before a release came out, or one whose first check met a slow
+network, never showed the card that session, while Settings › About, which asks on request, offered
+the update. The card now checks after launch, every two hours, and when the window comes back after
+at least fifteen minutes since the last check; a failed check is tried again after a minute. What
+About finds raises the card as well. Dismissing still hides that version until a newer one, as in
+Glint. The schedule is `watchUpdates` in `src/shell/updateNotify.ts`, tested on a fake clock.

@@ -25,6 +25,7 @@ import { AgentMark, useAgents } from './agents'
 import { useBackups } from './Backups'
 import { ConnectPanel } from './ConnectPanel'
 import { LibrarySettings } from './LibrarySettings'
+import { reportUpdate } from './updateNotify'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconType }[] = [
   { id: 'appearance', label: 'Appearance', icon: I.paint },
@@ -1151,7 +1152,7 @@ function About() {
   )
 }
 
-/** Checks GitHub Releases for a newer Beryl on request (the update card checks once at launch). */
+/** Checks GitHub Releases for a newer Beryl on request; what it finds shows the update card too (D-240). */
 function Updates() {
   type State =
     | { kind: 'idle' }
@@ -1166,6 +1167,7 @@ function Updates() {
     try {
       const r = await commands.updateCheck()
       setState(r.available ? { kind: 'found', version: r.available } : { kind: 'latest' })
+      reportUpdate(r)
     } catch (e) {
       setState({ kind: 'error', text: String(e) })
     }

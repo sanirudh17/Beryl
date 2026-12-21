@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Updates (BUILD §14 step 15): the Tauri updater, run from Rust only, so the webview gets no
 //! updater permission. A release publishes `latest.json` and the signed installer on GitHub
-//! Releases; the app checks it once after launch for the update card (UpdatePopup.tsx), and when
-//! the user asks in Settings › About.
+//! Releases; the app checks it after launch, every two hours and when the window comes back, for the
+//! update card (UpdatePopup.tsx, D-240), and when the user asks in Settings › About.
 
 use serde::Serialize;
 use specta::Type;

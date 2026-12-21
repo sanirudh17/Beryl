@@ -3,6 +3,11 @@
  * When the update popup appears (after Glint): only for a release newer than the running one
  * that the user has not dismissed. Dismissing remembers that version, so the popup stays away
  * until the next release.
+ *
+ * And when Beryl looks (D-240): a few seconds after launch, then every two hours while it runs,
+ * and again when the window comes back after a while away. A failed check is tried again after a
+ * minute, so one bad moment at launch no longer hides a release for the whole session. Settings ›
+ * About reports what it finds here too, so the card and About always agree.
  */
 
 export const DISMISS_KEY = 'beryl.dismissedUpdate'
@@ -31,4 +36,81 @@ export function compareVersions(a: string, b: string): number {
 export function shouldNotify(latest: string, current: string, dismissed: string | null): boolean {
   if (compareVersions(latest, current) <= 0) return false
   return !dismissed || compareVersions(latest, dismissed) > 0
+}
+
+export type UpdateFound = { current: string; available: string | null }
+
+/** Where About's check reports, so the popup hears of a release About found first. */
+const listeners = new Set<(r: UpdateFound) => void>()
+export function reportUpdate(r: UpdateFound) {
+  for (const l of listeners) l(r)
+}
+export function onUpdateReport(l: (r: UpdateFound) => void): () => void {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
+
+export const FIRST_CHECK_MS = 3_000
+export const EVERY_MS = 2 * 60 * 60_000
+export const RETRY_MS = 60_000
+/** Coming back to the window checks again only when the last check is at least this old. */
+export const STALE_MS = 15 * 60_000
+
+type Clock = {
+  now: () => number
+  setTimeout: (f: () => void, ms: number) => unknown
+  clearTimeout: (t: unknown) => void
+}
+const realClock: Clock = {
+  now: () => Date.now(),
+  setTimeout: (f, ms) => globalThis.setTimeout(f, ms),
+  clearTimeout: (t) => globalThis.clearTimeout(t as ReturnType<typeof setTimeout>),
+}
+
+/**
+ * Checks on the schedule above and calls `found` with every result that has a newer version.
+ * `wake()` is for the window coming back; `stop()` ends it. One check runs at a time.
+ */
+export function watchUpdates(
+  check: () => Promise<UpdateFound>,
+  found: (r: UpdateFound) => void,
+  clock: Clock = realClock,
+): { wake: () => void; stop: () => void } {
+  let timer: unknown = null
+  let last = 0
+  let busy = false
+  let stopped = false
+  const schedule = (ms: number) => {
+    if (stopped) return
+    if (timer !== null) clock.clearTimeout(timer)
+    timer = clock.setTimeout(run, ms)
+  }
+  async function run() {
+    timer = null
+    if (busy || stopped) return
+    busy = true
+    try {
+      const r = await check()
+      last = clock.now()
+      if (!stopped && r.available) found(r)
+      schedule(EVERY_MS)
+    } catch {
+      schedule(RETRY_MS)
+    } finally {
+      busy = false
+    }
+  }
+  schedule(FIRST_CHECK_MS)
+  return {
+    wake() {
+      if (!busy && last && clock.now() - last >= STALE_MS) schedule(0)
+    },
+    stop() {
+      stopped = true
+      if (timer !== null) clock.clearTimeout(timer)
+      timer = null
+    },
+  }
 }
