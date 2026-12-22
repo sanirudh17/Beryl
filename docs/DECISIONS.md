@@ -1625,6 +1625,10 @@ background and text colour, which were lost with the `<body>` tag.
   ours, and gets it through the bridge too.
 - **Codex Direct** refuses an address for a server its own config starts as a command. Beryl
   connects through its bridge instead, with the token in the environment, not the command line.
+- **Codex 0.179 and later** ask a server for `server/discover` before `initialize`. The bridge passed
+  that on and got an error Codex does not fall back from, so Beryl was dropped. The bridge now
+  answers "method not found" itself. `codex exec` also refuses every write it cannot ask about, so
+  a Direct turn marks Beryl's server, and only that one, as approved.
 - **Antigravity** names Beryl only in a call's input, so its Beryl calls were not recognised and
   waited for permission. They are recognised by that input now.
 - An agent's error shows what went wrong, not just "Internal error".

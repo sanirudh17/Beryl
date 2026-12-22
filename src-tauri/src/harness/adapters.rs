@@ -227,6 +227,9 @@ pub fn build_launch(
                     ("command", json!(exe.display().to_string())),
                     ("args", json!(["mcp", "--url", m.url, "--client", m.client_name])),
                     ("env_vars", json!([super::super::mcp::shim::TOKEN_ENV])),
+                    // Canvas work is allowed in every mode, and `codex exec` has nobody to ask: left
+                    // to itself it refuses each write. This covers Beryl's server only.
+                    ("default_tools_approval_mode", json!("approve")),
                 ] {
                     args.push("-c".into());
                     args.push(format!("mcp_servers.beryl.{key}={value}"));

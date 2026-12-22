@@ -199,8 +199,8 @@ for (const agent of agents) {
     do {
       await sleep(500)
       m = await app(`const t = S.getState().threads[${JSON.stringify(thread)}]; const m = t?.messages.at(-1);
-        return m && { state: m.state, error: m.error, text: m.text, tools: m.tools.map((x) => x.name), protocol: m.protocol, asks: (m.permissions ?? []).length }`)
-    } while ((!m || m.state === 'running' || m.state === 'queued') && Date.now() - t0 < LIMIT)
+        return m && { state: m.state, error: m.error, text: m.text, tools: m.tools.map((x) => x.name), protocol: m.protocol, asks: (m.permissions ?? []).map((p) => p.title ?? JSON.stringify(p)) }`)
+    } while ((!m || m.state === 'running' || m.state === 'queued') && !m?.asks.length && Date.now() - t0 < LIMIT)
     const seconds = Math.round((Date.now() - t0) / 100) / 10
     if (m?.state === 'running') await app('await S.getState().cancel()')
     let pass = false
@@ -219,7 +219,12 @@ for (const agent of agents) {
       const system = await mcp.call('get_design_system', { project })
       pass = m?.state === 'done' && (await task.ok({ first: frames[0], frames, style, system }))
       if (!pass && !why)
-        why = m?.state === 'done' ? `not as asked; said: ${m.text.slice(-200)}` : `stopped: ${m?.state}`
+        why =
+          m?.state === 'done'
+            ? `not as asked; said: ${m.text.slice(-200)}`
+            : m?.asks.length
+              ? `asked for permission: ${m.asks.join('; ')}`
+              : `stopped: ${m?.state}`
     } catch (e) {
       why = `${why} ${e.message}`.trim()
     }

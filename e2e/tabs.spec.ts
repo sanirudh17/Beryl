@@ -207,3 +207,30 @@ test('a closed tab shrinks away in place and its neighbour is active at once', a
   await expect(page.locator('[data-ghost]')).toHaveCount(0)
   await expect.poll(() => highlightOnActive(page)).toBe('ok')
 })
+
+test('more tabs than fit scroll, and never cover the search or the window buttons', async ({ page }) => {
+  await page.goto('/')
+  await expect(tabs(page)).toHaveCount(1)
+  const add = page.getByRole('button', { name: 'New file' })
+  for (let i = 0; i < 24; i++) await add.click()
+  await expect(tabs(page)).toHaveCount(25)
+  await page.waitForTimeout(500)
+  const row = page.getByRole('tablist', { name: 'Open files' })
+  const right = async (l: ReturnType<Page['locator']>) => {
+    const b = await l.boundingBox()
+    return b ? b.x + b.width : 0
+  }
+  const search = await page.getByRole('button', { name: 'Search and run commands' }).boundingBox()
+  expect(await right(add)).toBeLessThanOrEqual(search?.x ?? 0)
+  // The newest tab is the active one, and it is in view.
+  await expect(tabs(page).last()).toHaveAttribute('aria-selected', 'true')
+  expect(await right(tabs(page).last())).toBeLessThanOrEqual((await right(row)) + 1)
+  await expect(tabs(page).last()).toHaveClass(/tab-on/)
+  // The wheel reaches the first one.
+  await row.hover()
+  await page.mouse.wheel(0, -5000)
+  await expect.poll(() => row.evaluate((e) => e.scrollLeft)).toBe(0)
+  await tabs(page).first().click()
+  await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tabs-full.png` })
+})

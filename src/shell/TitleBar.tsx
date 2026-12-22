@@ -215,8 +215,11 @@ function useTabPill(
     if (!el) return setPill(null)
     // A tab in a growing slot shows only as much of itself as the slot does.
     const slot = el.parentElement?.classList.contains('tab-slot') ? el.parentElement : null
+    const row = el.closest('[role="tablist"]')
     const measure = () =>
       setPill((p) => {
+        // More tabs than fit: the row scrolls, and the active tab draws its own highlight.
+        if (row && row.scrollWidth > row.clientWidth + 1) return null
         const next = { x: el.offsetLeft, w: slot ? Math.min(el.offsetWidth, slot.offsetWidth) : el.offsetWidth }
         return p && p.x === next.x && p.w === next.w ? p : next
       })
@@ -287,6 +290,10 @@ function Tabs() {
   const settling = useTabSettle(list, order)
   // While a tab is dragged or the tabs settle, the active tab draws its own highlight.
   const pillShown = pill !== null && tabDrag.dragging === null && !settling
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new or closed tab moves the active one
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [activeId, order, motion.moving])
   return (
     <div ref={strip} className="relative flex h-full min-w-0 items-center gap-1" data-tauri-drag-region>
       {pill && pillShown && (
@@ -312,7 +319,15 @@ function Tabs() {
           <I.home size={15} />
         </button>
       </Tip>
-      <div ref={list} role="tablist" aria-label="Open files" className="flex min-w-0 items-center gap-1">
+      <div
+        ref={list}
+        role="tablist"
+        aria-label="Open files"
+        className="tab-row flex min-w-0 items-center gap-1"
+        onWheel={(e) => {
+          if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY
+        }}
+      >
         {motion.displayed.map((entry) => {
           const f = entry.item
           const ghost = entry.closing
@@ -368,7 +383,7 @@ function Tabs() {
                   }
                 }}
                 className={cx(
-                  'tab group relative flex h-8 min-w-0 max-w-[240px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
+                  'tab group relative flex h-8 min-w-[112px] max-w-[240px] shrink items-center gap-2 rounded-control pr-1 pl-2.5 transition-colors motion',
                   on ? 'text-ink' : 'text-ink-2 hover:bg-[var(--hover)] hover:text-ink',
                   // The dragged tab is a raised chip too, so it never passes bare over the labels it crosses.
                   (on || tabDrag.dragging === i) && !pillShown && 'tab-on',
@@ -551,7 +566,7 @@ export function TitleBar() {
           onClick={() => setPaletteOpen(true)}
           aria-label="Search and run commands"
           aria-keyshortcuts="Control+K"
-          className="field-search flex h-7 w-[240px] min-w-[96px] shrink items-center gap-2 rounded-control pr-2 pl-2.5 text-ink-3 hover:text-ink-2"
+          className="field-search flex h-7 w-[240px] min-w-[148px] shrink items-center gap-2 rounded-control pr-2 pl-2.5 text-ink-3 hover:text-ink-2"
         >
           <I.search size={14} />
           <span className="t-secondary flex-1 truncate text-left">Search</span>

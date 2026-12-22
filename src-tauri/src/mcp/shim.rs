@@ -164,6 +164,18 @@ fn handshake_name(line: &str) -> Option<String> {
     v["params"]["clientInfo"]["name"].as_str().filter(|n| !n.trim().is_empty()).map(str::to_owned)
 }
 
+/// The answer to `server/discover`, which newer clients (Codex 0.179) send before anything else.
+/// Beryl speaks the `initialize` handshake, and "method not found" is what sends a client there;
+/// any other error makes it give the server up.
+fn no_discovery(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    if v["method"] != "server/discover" {
+        return None;
+    }
+    let id = v.get("id")?;
+    Some(serde_json::json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } }).to_string())
+}
+
 fn bridge(args: &[String]) -> Result<(), String> {
     // `--config-dir` names the folder of a Beryl started with its own data folder (BERYL_DATA_DIR).
     let dir = match arg(args, "--config-dir") {
@@ -206,6 +218,11 @@ fn bridge(args: &[String]) -> Result<(), String> {
     for line in stdin.lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(answer) = no_discovery(&line) {
+            writeln!(out, "{answer}").map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
             continue;
         }
         if is_initialize(&line) {
@@ -311,6 +328,13 @@ mod tests {
         let e = super::rpc_error(r#"{"jsonrpc":"2.0","id":7,"method":"tools/call"}"#, "gone").unwrap();
         assert!(e.contains(r#""id":7"#) && e.contains("gone"), "{e}");
         assert!(super::rpc_error(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, "gone").is_none());
+    }
+
+    #[test]
+    fn a_client_that_asks_for_discovery_is_sent_to_initialize() {
+        let e = super::no_discovery(r#"{"jsonrpc":"2.0","id":0,"method":"server/discover","params":{}}"#).unwrap();
+        assert!(e.contains("-32601") && e.contains(r#""id":0"#), "{e}");
+        assert!(super::no_discovery(r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#).is_none());
     }
 
     #[test]

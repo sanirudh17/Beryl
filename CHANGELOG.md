@@ -60,6 +60,9 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
   Beryl. Direct mode did not connect, and ACP could reach a different Beryl.
 - Colours an agent sets right after making a project show at once.
 - An agent that mistypes the case of a layer id is told the right one.
+- Newer Codex versions find Beryl again, in the app and through Connect AI, and can edit in Direct
+  mode without an approval nobody could give.
+- With many tabs open, the tab row scrolls instead of covering the search and window buttons.
 - Antigravity no longer stops to ask permission for Beryl's own tools.
 - When an agent fails, the message says why.
 - Imported web pages keep the page's background and text colour.

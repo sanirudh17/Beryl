@@ -601,6 +601,15 @@
 }
 /* Tab open and close (after monocode, MIT): the slot's width moves, the tab inside keeps its size
    and is clipped, so its label never reflows. The negative margin takes back the strip's 4 px gap. */
+/* More tabs than fit scroll under the wheel, and never run over the search or window buttons. */
+.tab-row {
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-block: 6px;
+}
+.tab-row::-webkit-scrollbar {
+  display: none;
+}
 .tab-slot {
   display: flex;
   overflow: hidden;
