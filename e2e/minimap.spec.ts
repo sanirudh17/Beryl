@@ -131,7 +131,7 @@ test('zoomed far out, the map shows no selection frame; zoomed in, the view is a
   const view = page.locator('.minimap-view')
   await page.keyboard.press('Control+0')
   await expect(view).not.toHaveAttribute('data-covers')
-  for (let i = 0; i < 8; i++) await page.keyboard.press('Control+-')
+  for (let i = 0; i < 16; i++) await page.keyboard.press('Control+-')
   await expect(view).toHaveAttribute('data-covers')
   await expect.poll(() => view.evaluate((v) => getComputedStyle(v).boxShadow)).toBe('none')
 })

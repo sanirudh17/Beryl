@@ -18,7 +18,7 @@ test('the frame tool lists presets and a click adds that frame', async ({ page }
     .first()
     .click({ position: { x: 5, y: 300 } })
   await page.keyboard.press('Escape')
-  await page.keyboard.press('f')
+  await page.keyboard.press('a')
   const list = page.locator('[data-frame-presets]')
   await expect(list).toBeVisible()
   await expect(list.getByText('iPhone 16', { exact: true })).toBeVisible()

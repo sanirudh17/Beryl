@@ -308,7 +308,7 @@ fn defs() -> Vec<Def> {
           "Import a Figma (.fig), pen.dev (.pen), or Sketch (.sketch) file from disk (asks the user first, unless the agent has full access), or Figma clipboard HTML ((figmeta)/(figma)), into editable frames and tokens. Returns frameIds, summary counts (exact/approximated/rasterized/failed), missingFonts, and a reportId for get_import_report.",
           schema(json!({"path": s("Local path to a .fig, .pen, or .sketch file"), "clipboardHtml": s("Figma clipboard text/html containing (figmeta) and (figma) markers"), "name": s("Optional source label")}), &[], true)),
         d("get_import_report", "assets", false, true,
-          "Inspect the per-node fidelity report of a design import (status: exact, approximated, rasterized, failed, with nodeId and reason, plus missingFonts). Omit id for the project's latest import.",
+          "Inspect the per-node fidelity report of a design import (status: exact, approximated, rasterized, failed, with nodeId and reason, plus missingFonts; fixed: true marks a layer that kept a fixed position inside an Auto Layout frame, so it does not move with the layout). Omit id for the project's latest import.",
           schema(json!({"id": s("Import report id (optional; defaults to latest for the project)")}), &[], true)),
         d("convert_design", "assets", false, false,
           "Convert a local .pen, .sketch, or .fig file into a .fig archive (asks the user first, unless the agent has full access). Imports into a temporary scratch page, exports to `outputPath` (default: alongside input or project exports), and removes the temporary page.",
@@ -487,6 +487,12 @@ fn defs() -> Vec<Def> {
         d("undo_repo_changes", "repo", false, false,
           "Take back repo writes: the given ids, or else your latest run of writes. A file goes back only if nobody changed it since; those are listed as kept.",
           schema(json!({"ids": {"type": "array", "items": {"type": "number"}, "description": "Change ids from list_repo_changes"}}), &[], true)),
+        d("save_design_to_repo", "repo", false, false,
+          "Save the project's frames and tokens into the linked repo as readable files (design/<project>/, one HTML file per frame), so designs are committed and reviewed with the code. Needs the user's consent. Writes only what changed and removes files of deleted frames. Never commits: do that yourself, with Git.",
+          schema(json!({}), &[], true)),
+        d("compare_design", "repo", false, true,
+          "What differs between the canvas and the design saved in the linked repo: frames added, removed or changed since `against` (a branch, HEAD, or \"saved\" for the files on disk). With `id`, a picture of that frame as it is there, to set beside get_screenshot. Use it before merging a branch that changes designs.",
+          schema(json!({"against": s("A branch (e.g. main, origin/pricing), HEAD, or saved (default)"), "id": s("Frame id from the list: returns its picture in that version")}), &[], true)),
         d("link_repo", "repo", false, false,
           "Link this project to a local code repo (read-only until the user allows running its dev server or writing to it). Returns its frameworks, styling, dev scripts and token and component counts.",
           schema(json!({"path": s("The repo folder on this machine"), "devCommand": s("Command that starts its dev server (default: the package manager's `dev` script)")}), &["path"], true)),
@@ -3925,6 +3931,28 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(Out::Json(json!({"stopped": stopped, "status": crate::devserver::status(&ws, &project, 10)})))
         }
 
+        "save_design_to_repo" => {
+            let (project, _) = ctx.target(a)?;
+            let link = crate::repo::linked(&ws, &project)?;
+            if !link.allow_write && !mcp.full_access(&ctx.app, &ctx.client) {
+                return Err("the user has not allowed agents to change this repo. Ask them to press Save to repo under Designs in Git in the Code tab, or to tick \"Let agents change code\" there.".into());
+            }
+            let r = crate::design_repo::design_repo_save(ctx.app.clone(), project).await?;
+            Ok(Out::Json(json!(r)))
+        }
+
+        "compare_design" => {
+            let (project, _) = ctx.target(a)?;
+            let against = opt(a, "against").unwrap_or_else(|| "saved".into());
+            if let Some(id) = opt(a, "id") {
+                let png = crate::design_repo::design_repo_picture(ctx.app.clone(), project, against.clone(), id.clone(), 1.0).await?;
+                return Ok(Out::Image { png, note: format!("{id} in {against}") });
+            }
+            let list = crate::design_repo::design_repo_compare(ctx.app.clone(), project.clone(), against.clone()).await?;
+            let status = crate::design_repo::design_repo_status(ctx.app.clone(), project).await?;
+            Ok(Out::Json(json!({"against": against, "folder": status.folder, "branch": status.branch, "branches": status.refs, "frames": list})))
+        }
+
         "preview_app" => {
             let (project, _) = ctx.target(a)?;
             let base = crate::devserver::ensure(&ws, &project, mcp.full_access(&ctx.app, &ctx.client)).await?;
@@ -4325,10 +4353,10 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                     saved.push(p.put_token(t, Some(from), &origin)?.name);
                 }
                 for (i, mut t) in list.into_iter().enumerate() {
-                    if !says_modes.get(i).copied().unwrap_or(false) {
-                        if let Some(old) = p.tokens().into_iter().find(|x| x.name == t.name.trim_start_matches("--")) {
-                            t.modes = old.modes;
-                        }
+                    if !says_modes.get(i).copied().unwrap_or(false)
+                        && let Some(old) = p.tokens().into_iter().find(|x| x.name == t.name.trim_start_matches("--"))
+                    {
+                        t.modes = old.modes;
                     }
                     saved.push(p.put_token(t, None, &origin)?.name);
                 }

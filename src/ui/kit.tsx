@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { shownKeys, useKeys } from '../state/keys'
 import type { IconType } from './icons'
 import { snapToPixels } from './pixelSnap'
 
@@ -154,10 +155,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 const GLYPH: Record<string, string> = { Enter: '↵', Shift: '⇧', Up: '↑', Down: '↓', Left: '←', Right: '→' }
 
 /** Keycaps: soft, filled and quiet; one cap per key, with symbols where Windows users know them. */
-export function Kbd({ children, className }: { children: string; className?: string }) {
+export function Kbd({ children, className, plain }: { children: string; className?: string; plain?: boolean }) {
+  // Tooltips and menus name the default; people see what they changed it to. `plain` is as given.
+  const keys = useKeys((s) => (plain ? children : shownKeys(s.custom, children)))
+  if (!keys) return null
   return (
     <span className={cx('kbd-group inline-flex items-center gap-[3px]', className)}>
-      {children.split(' ').map((k, i) => (
+      {keys.split(' ').map((k, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: caps are static and ordered
         <kbd key={i} className={cx('kbd', (GLYPH[k] ?? k).length === 1 && 'kbd-square')}>
           {GLYPH[k] ?? k}

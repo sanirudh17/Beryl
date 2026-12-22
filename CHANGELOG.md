@@ -4,8 +4,8 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 ## 0.4.0 (2026-12-22)
 
-Comments your own agents pick up, drafts you compare before they land, token modes, a better Home,
-and an update card that shows up when there is an update.
+Comments your own agents pick up, drafts you compare before they land, designs in Git, pages copied
+from Chrome, token modes, shortcuts you can change, a better Home, and agent connections that work.
 
 ### Agents
 
@@ -22,8 +22,20 @@ and an update card that shows up when there is an update.
   nothing selected, Ctrl+L opens the agent panel.
 - create_frame takes a preset, such as iphone-16 or slide-16-9.
 
+### Git and the web
+
+- Designs in Git: save a project's frames into your linked repo as readable files, then compare the
+  canvas with any branch, frame by frame, with a slider or side by side. Beryl never commits. Agents
+  can save and compare too.
+- Copy a whole page from Chrome, including one behind a sign-in, and paste it as a frame of
+  editable layers. The extension comes with Beryl: Import, Web page, Copy it from Chrome instead.
+- The Figma import report lists layers that ignore Auto Layout, so you know which ones will not
+  move with it.
+
 ### Canvas and design system
 
+- Hold Z and click to zoom in at the pointer, with Alt to zoom out, or drag to zoom to an area.
+- Change any shortcut in Settings, Shortcuts. Tooltips and menus follow.
 - Frame presets for desktops, phones, tablets, watches, social posts and print, with a button that
   turns a frame between portrait and landscape.
 - Right-click a layer to copy it as HTML, React or Tailwind.
@@ -41,6 +53,15 @@ and an update card that shows up when there is an update.
 
 - The update card shows reliably. It used to look for an update once at launch and give up quietly
   if that failed. Now it keeps looking, and a version you dismiss stays dismissed until a newer one.
+- Agents in Direct mode can use the canvas again. Their access ended before they started.
+- Claude Code over ACP starts when its adapter came without its own copy of Claude Code: it uses the
+  one you have installed.
+- Codex in Direct mode connects when your Codex config already lists Beryl.
+- Antigravity no longer stops to ask permission for Beryl's own tools.
+- When an agent fails, the message says why.
+- Imported web pages keep the page's background and text colour.
+- F fits the page and no longer starts the frame tool as well. The frame tool is now A.
+- Ctrl + and Ctrl - zoom one step instead of two.
 
 ### Development
 

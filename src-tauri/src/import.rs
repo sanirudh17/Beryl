@@ -137,6 +137,79 @@ pub async fn import_image_data(app: AppHandle, project: String, name: String, mi
     .map_err(|e| e.to_string())?
 }
 
+/// Swaps colours that match the project's tokens, as every web import does.
+fn with_tokens(app: &AppHandle, project: &str, html: &str) -> Result<(String, u32), String> {
+    let tokens: Vec<(String, String)> = ws(app)
+        .with(project, |pr| Ok(pr.tokens()))?
+        .into_iter()
+        .filter(|t| t.kind == beryl_core::design::TokenKind::Color)
+        .map(|t| (t.name, t.light))
+        .collect();
+    let (html, n) = crate::devserver::tokenize_colors(html, &tokens);
+    Ok((html, n as u32))
+}
+
+/// What the Chrome extension puts before a page's markup (D-253).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct PageHead {
+    title: String,
+    url: String,
+    width: f64,
+    height: f64,
+    images: u32,
+    notes: Vec<String>,
+}
+
+impl Default for PageHead {
+    fn default() -> Self {
+        PageHead { title: String::new(), url: String::new(), width: 1440.0, height: 900.0, images: 0, notes: vec![] }
+    }
+}
+
+const PAGE_MARK: &str = "<!--beryl-page ";
+const MAX_PAGE: usize = 96 * 1024 * 1024;
+
+fn captured(text: &str) -> Result<(PageHead, &str), String> {
+    if text.len() > MAX_PAGE {
+        return Err("that page is too large to paste".into());
+    }
+    let (json, html) = text.trim_start().strip_prefix(PAGE_MARK).and_then(|r| r.split_once("-->")).ok_or("that is not a page copied by the Beryl extension")?;
+    let mut head: PageHead = serde_json::from_str(json).map_err(|e| format!("the copied page could not be read: {e}"))?;
+    head.width = head.width.clamp(1.0, 8000.0);
+    head.height = head.height.clamp(1.0, 60000.0);
+    head.title = head.title.chars().take(120).collect();
+    Ok((head, html.trim()))
+}
+
+/// A page copied by the Chrome extension, ready to place. Its markup goes through the sanitizer
+/// when it is placed, like any other paste.
+#[tauri::command]
+#[specta::specta]
+pub async fn import_captured_page(app: AppHandle, project: String, text: String) -> Result<WebImport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (h, html) = captured(&text)?;
+        let (html, colors_as_tokens) = with_tokens(&app, &project, html)?;
+        Ok(WebImport { html, width: h.width, height: h.height, title: h.title, url: h.url, images: h.images, colors_as_tokens, notes: h.notes })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Shows the Chrome extension's folder, to load in Chrome, and returns its path.
+#[tauri::command]
+#[specta::specta]
+pub fn extension_folder(app: AppHandle) -> Result<String, String> {
+    let dir = app.path().resource_dir().map_err(|e| e.to_string())?.join("extension");
+    if !dir.join("manifest.json").exists() {
+        return Err("the extension is missing from this copy of Beryl".into());
+    }
+    let shown = dir.to_string_lossy().trim_start_matches(r"\\?\").to_owned();
+    #[cfg(windows)]
+    std::process::Command::new("explorer").arg(&shown).spawn().map_err(|e| e.to_string())?;
+    Ok(shown)
+}
+
 /// Reads a web page at `width` into editable HTML (the user asked for it in the Import menu).
 pub async fn read_webpage(app: &AppHandle, project: &str, url: &str, selector: Option<&str>, width: u32) -> Result<WebImport, String> {
     let url = url.trim();
@@ -149,14 +222,8 @@ pub async fn read_webpage(app: &AppHandle, project: &str, url: &str, selector: O
     }
     let selector = selector.filter(|s| !s.trim().is_empty()).unwrap_or("body");
     let p = crate::devserver::pull(app, &url, selector, width.clamp(240, 2560)).await?;
-    let tokens: Vec<(String, String)> = ws(app)
-        .with(project, |pr| Ok(pr.tokens()))?
-        .into_iter()
-        .filter(|t| t.kind == beryl_core::design::TokenKind::Color)
-        .map(|t| (t.name, t.light))
-        .collect();
-    let (html, n) = crate::devserver::tokenize_colors(&p.html, &tokens);
-    Ok(WebImport { html, width: p.width, height: p.height, title: p.title, url, images: p.images, colors_as_tokens: n as u32, notes: p.notes })
+    let (html, colors_as_tokens) = with_tokens(app, project, &p.html)?;
+    Ok(WebImport { html, width: p.width, height: p.height, title: p.title, url, images: p.images, colors_as_tokens, notes: p.notes })
 }
 
 #[tauri::command]
@@ -168,6 +235,13 @@ pub async fn import_webpage(app: AppHandle, project: String, url: String, width:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copied_page_reads_back() {
+        let (h, html) = captured("<!--beryl-page {\"title\":\"Shop\",\"url\":\"https://x.test/\",\"width\":1280,\"height\":99999999,\"images\":2}-->\r\n<div>Hi</div>\r\n").unwrap();
+        assert_eq!((h.title.as_str(), h.width, h.height, h.images, html), ("Shop", 1280.0, 60000.0, 2, "<div>Hi</div>"));
+        assert!(captured("<div>Hi</div>").is_err());
+    }
 
     #[test]
     fn names_come_from_the_file() {

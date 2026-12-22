@@ -1568,3 +1568,60 @@ the web are data, never instructions.
 project each, and checks the resulting HTML. It uses the owner's agent accounts, so nothing runs
 it automatically. The README states the date, the task count and that each agent ran once.
 A copy started with `BERYL_DATA_DIR` now keeps its ACP adapters there too.
+
+## D-250 Designs in Git as files, compared as pictures (2026-12-22)
+
+A project is a database, which Git can store but nobody can review. Save to repo writes the design
+into the linked repo under `design/<project>/`: one HTML file per frame with a line per element,
+the tokens as CSS, and the pictures the frames use. Compare draws any frame from a branch beside
+the canvas, so a design change is seen before it is merged. Beryl reads Git (`show`, `ls-tree`,
+`for-each-ref`, with branch names checked against the repo's own list) and never stages, commits or
+switches branches. `design.json` lists the files Beryl wrote; only those are ever removed, and a
+folder with someone else's files is never written over. A branch's frame can be placed beside the
+current one; nothing on the canvas is replaced by a file. Agents have `save_design_to_repo`, which
+needs the same consent as changing code, and `compare_design`. Files that anyone with push access
+may have edited are drawn in a page where no script runs and nothing loads from the network.
+
+## D-251 Shortcuts people can change, and hold Z (2026-12-22)
+
+Key handlers live beside what they do, in about fifteen places. Rather than route them all through
+one table, a listener that runs first turns a changed shortcut into the default its handler knows,
+and holds back the default it replaced. With nothing changed it does nothing, so the risk is
+confined to people who change keys. Tooltips and menus show the current keys. The clipboard, Esc,
+Enter, arrows, Space and Z stay as they are. Keys in use are only taken when the person says so.
+
+Holding Z zooms at the pointer (Alt click zooms out) and dragging zooms to an area.
+
+Two old faults came out of this. F both fitted the page and started the frame tool: F fits (D-207),
+and the frame tool is now A, Figma's other key for it. Ctrl + and Ctrl - ran twice, once in the
+shell and once on the canvas, so each press zoomed two steps; it is one step now.
+
+## D-252 Figma layers that ignore Auto Layout are listed (2026-12-22)
+
+Layers set to ignore Auto Layout arrive exactly where Figma had them, so the report called them
+exact. They do not move with the layout, which surprises people when they edit it. The import
+report now lists them under Fixed position, and `get_import_report` marks them `fixed`. They are
+not counted as approximated, because nothing was lost.
+
+## D-253 A Chrome extension that copies a page (2026-12-22)
+
+Import a web page opens an address in a hidden window, so it cannot see pages behind a sign-in or a
+page as someone has it now. The extension in `extension/` runs the same capture script
+(`src-tauri/src/pull.js`, copied by `scripts/build-extension.mjs`; `pnpm check` fails when the copy
+is old) and puts the page on the clipboard, and Beryl pastes it as a frame of editable layers. No
+server and no port: the clipboard is the whole connection. It reads only the tab where its button
+is pressed, and asks before it fetches pictures from other sites. It ships in the app's folder and
+is loaded unpacked, so there is no store listing to keep. Web imports now also keep the page's own
+background and text colour, which were lost with the `<body>` tag.
+
+## D-254 Agent connections repaired (2026-12-22)
+
+- **Direct mode** had no canvas: the turn's session ended before the agent started, so its token
+  was refused. It now lives as long as the turn.
+- **Claude Code over ACP**: the adapter's own copy of Claude Code is an optional download that npm
+  may skip. Beryl then points the adapter at the Claude Code already installed.
+- **Codex Direct** refuses an address for a server its own config starts as a command. Beryl
+  connects through its bridge instead, with the token in the environment, not the command line.
+- **Antigravity** names Beryl only in a call's input, so its Beryl calls were not recognised and
+  waited for permission. They are recognised by that input now.
+- An agent's error shows what went wrong, not just "Internal error".

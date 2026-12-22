@@ -61,18 +61,25 @@ export const commands = {
 	importImageData: (project: string, name: string, mime: string | null, data: string, options?: InvokeOptions) => __TAURI_INVOKE<Imported_Serialize>("import_image_data", { project, name, mime, data }, options),
 	importWebpage: (project: string, url: string, width: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WebImport>("import_webpage", { project, url, width }, options),
 	/**
+	 *  A page copied by the Chrome extension, ready to place. Its markup goes through the sanitizer
+	 *  when it is placed, like any other paste.
+	 */
+	importCapturedPage: (project: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<WebImport>("import_captured_page", { project, text }, options),
+	/**  Shows the Chrome extension's folder, to load in Chrome, and returns its path. */
+	extensionFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string>("extension_folder", undefined, options),
+	/**
 	 *  Imports one or more `.fig`, `.pen`, or `.sketch` files into the page. Opens a file picker if
 	 *  `paths` is omitted.
 	 */
-	importDesignFile: (project: string, page: string, paths: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DesignImportBatch>("import_design_file", { project, page, paths }, options),
+	importDesignFile: (project: string, page: string, paths: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<DesignImportBatch_Serialize>("import_design_file", { project, page, paths }, options),
 	/**  Imports a dropped `.fig`, `.pen`, or `.sketch` file sent as base64 from the webview. */
-	importDesignBytes: (project: string, page: string, name: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("import_design_bytes", { project, page, name, data }, options),
+	importDesignBytes: (project: string, page: string, name: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport_Serialize>("import_design_bytes", { project, page, name, data }, options),
 	/**  Imports Figma's `(figmeta)`/`(figma)` clipboard HTML directly onto the current page. */
-	importFigmaClipboard: (project: string, page: string, html: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("import_figma_clipboard", { project, page, html }, options),
+	importFigmaClipboard: (project: string, page: string, html: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport_Serialize>("import_figma_clipboard", { project, page, html }, options),
 	/**  Fetches a stored import report by id, or the latest report for a project. */
-	getImportReport: (id: string | null, project: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport | null>("get_import_report", { id, project }, options),
+	getImportReport: (id: string | null, project: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport_Serialize | null>("get_import_report", { id, project }, options),
 	/**  Swaps missing font families from an import report to available Beryl fonts. */
-	applyFontSwaps: (project: string, page: string, reportId: string, swaps: FontSwap[], options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("apply_font_swaps", { project, page, reportId, swaps }, options),
+	applyFontSwaps: (project: string, page: string, reportId: string, swaps: FontSwap[], options?: InvokeOptions) => __TAURI_INVOKE<ImportReport_Serialize>("apply_font_swaps", { project, page, reportId, swaps }, options),
 	/**  Builds Figma clipboard HTML + SVG fallback for the given frames (or all frames on the page). */
 	copyForFigma: (project: string, page: string, frames: string[], options?: InvokeOptions) => __TAURI_INVOKE<FigmaClipboard_Serialize>("copy_for_figma", { project, page, frames }, options),
 	projectPin: (path: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_pin", { path, pinned }, options),
@@ -212,6 +219,14 @@ export const commands = {
 	/**  Merges a draft into its page. Every conflict is in `take_draft` or `keep_page`. */
 	draftApply: (project: string, id: string, takeDraft: string[], keepPage: string[], options?: InvokeOptions) => __TAURI_INVOKE<Applied>("draft_apply", { project, id, takeDraft, keepPage }, options),
 	draftDiscard: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Draft_Serialize>("draft_discard", { project, id }, options),
+	designRepoStatus: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignRepo_Serialize>("design_repo_status", { project }, options),
+	designRepoSave: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignSaved>("design_repo_save", { project }, options),
+	designRepoCompare: (project: string, against: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignChange[]>("design_repo_compare", { project, against }, options),
+	designRepoFrame: (project: string, against: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<DesignFrame>("design_repo_frame", { project, against, id }, options),
+	/**  The page that holds a frame on the canvas now. */
+	designRepoPage: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("design_repo_page", { project, id }, options),
+	/**  A frame of a version as a PNG, drawn like the canvas draws it. */
+	designRepoPicture: (project: string, against: string, id: string, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("design_repo_picture", { project, against, id, scale }, options),
 	/**  The project's theme as text for the clipboard. */
 	themeCopy: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("theme_copy", { project }, options),
 	/**
@@ -1104,9 +1119,37 @@ export type Delta_Serialize = {
 	hidden: boolean | null,
 };
 
+/**  A frame that is not the same in both places. */
+export type DesignChange = {
+	id: string,
+	name: string,
+	page: string,
+	/**  `added` (only on the canvas), `removed` (only there) or `changed`. */
+	status: string,
+	w: number | null,
+};
+
+/**  A frame from the repo, to place beside the current one. */
+export type DesignFrame = {
+	name: string,
+	html: string,
+	w: number | null,
+	h: number | null,
+};
+
 /**  Batch outcome of `import_design_file` (one or more `.fig`, `.pen`, `.sketch` files). */
-export type DesignImportBatch = {
-	reports: ImportReport[],
+export type DesignImportBatch = DesignImportBatch_Serialize | DesignImportBatch_Deserialize;
+
+/**  Batch outcome of `import_design_file` (one or more `.fig`, `.pen`, `.sketch` files). */
+export type DesignImportBatch_Deserialize = {
+	reports: ImportReport_Deserialize[],
+	failed: string[],
+	cancelled: boolean,
+};
+
+/**  Batch outcome of `import_design_file` (one or more `.fig`, `.pen`, `.sketch` files). */
+export type DesignImportBatch_Serialize = {
+	reports: ImportReport_Serialize[],
 	failed: string[],
 	cancelled: boolean,
 };
@@ -1167,6 +1210,40 @@ export type DesignPatternPayload = {
 	defaultWidth: number | null,
 	defaultHeight: number | null,
 	html: string,
+};
+
+export type DesignRepo = DesignRepo_Serialize | DesignRepo_Deserialize;
+
+export type DesignRepo_Deserialize = {
+	/**  The folder in the repo, `design/<project>`. */
+	folder: string,
+	/**  It has been saved there before. */
+	saved: boolean,
+	/**  The branch checked out now; none when the folder is not in a Git repo. */
+	branch?: string | null,
+	/**  Branches to compare with, latest first. */
+	refs: string[],
+	/**  Frames that differ from the saved files. */
+	unsaved: number,
+};
+
+export type DesignRepo_Serialize = {
+	/**  The folder in the repo, `design/<project>`. */
+	folder: string,
+	/**  It has been saved there before. */
+	saved: boolean,
+	/**  The branch checked out now; none when the folder is not in a Git repo. */
+	branch: string | null,
+	/**  Branches to compare with, latest first. */
+	refs: string[],
+	/**  Frames that differ from the saved files. */
+	unsaved: number,
+};
+
+export type DesignSaved = {
+	folder: string,
+	written: number,
+	removed: number,
 };
 
 /**  A skill an agent can read: bundled, or installed in the library. */
@@ -1689,7 +1766,10 @@ export type ImportBatch_Serialize = {
 };
 
 /**  One node's mapping outcome in an import report. */
-export type ImportNodeReport = {
+export type ImportNodeReport = ImportNodeReport_Serialize | ImportNodeReport_Deserialize;
+
+/**  One node's mapping outcome in an import report. */
+export type ImportNodeReport_Deserialize = {
 	/**  Beryl layer id (`data-b-id`), or empty if the node failed before placement. */
 	nodeId: string,
 	/**  Original source id (e.g. Figma `session:local` GUID, `.pen` id, Sketch `do_objectID`). */
@@ -1699,10 +1779,36 @@ export type ImportNodeReport = {
 	status: ImportStatus,
 	/**  Why it was approximated, rasterized or failed; empty for `exact`. */
 	reason: string,
+	/**
+	 *  Inside an Auto Layout frame but placed at a fixed position there, so it does not move with
+	 *  the layout (Figma's "Ignore auto layout", D-252).
+	 */
+	fixed?: boolean,
+};
+
+/**  One node's mapping outcome in an import report. */
+export type ImportNodeReport_Serialize = {
+	/**  Beryl layer id (`data-b-id`), or empty if the node failed before placement. */
+	nodeId: string,
+	/**  Original source id (e.g. Figma `session:local` GUID, `.pen` id, Sketch `do_objectID`). */
+	sourceId: string,
+	name: string,
+	kind: string,
+	status: ImportStatus,
+	/**  Why it was approximated, rasterized or failed; empty for `exact`. */
+	reason: string,
+	/**
+	 *  Inside an Auto Layout frame but placed at a fixed position there, so it does not move with
+	 *  the layout (Figma's "Ignore auto layout", D-252).
+	 */
+	fixed: boolean,
 };
 
 /**  Summary + per-node breakdown of a completed design import. */
-export type ImportReport = {
+export type ImportReport = ImportReport_Serialize | ImportReport_Deserialize;
+
+/**  Summary + per-node breakdown of a completed design import. */
+export type ImportReport_Deserialize = {
 	id: string,
 	project: string,
 	page: string,
@@ -1720,7 +1826,32 @@ export type ImportReport = {
 	approximated: number,
 	rasterized: number,
 	failed: number,
-	nodes: ImportNodeReport[],
+	nodes: ImportNodeReport_Deserialize[],
+	missingFonts: MissingFont[],
+	/**  Warnings that apply to the file as a whole (e.g. truncated archive, unsupported page). */
+	warnings: string[],
+};
+
+/**  Summary + per-node breakdown of a completed design import. */
+export type ImportReport_Serialize = {
+	id: string,
+	project: string,
+	page: string,
+	/**  Human label: filename (`Hero.fig`) or `"Figma clipboard"`. */
+	source: string,
+	/**  `"fig" | "figma-clipboard" | "pen" | "sketch"` */
+	format: string,
+	/**  Detected file/schema version (e.g. `"fig-kiwi v102"`). */
+	schemaVersion: string,
+	elapsedMs: number,
+	frameIds: string[],
+	tokensImported: number,
+	componentsImported: number,
+	exact: number,
+	approximated: number,
+	rasterized: number,
+	failed: number,
+	nodes: ImportNodeReport_Serialize[],
 	missingFonts: MissingFont[],
 	/**  Warnings that apply to the file as a whole (e.g. truncated archive, unsupported page). */
 	warnings: string[],

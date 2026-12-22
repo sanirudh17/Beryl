@@ -224,6 +224,7 @@ pub fn import_fig_bytes_with(
         symbols: Vec::new(),
         current_set: None,
         instances: Vec::new(),
+        fixed: HashSet::new(),
     };
 
     // 1. Extract Figma variables & colour/text styles into Beryl tokens.
@@ -471,6 +472,8 @@ struct MapCtx<'a> {
     current_set: Option<(String, String)>,
     /// Figma instances as placed, outermost first: (Beryl layer id, their component's GUID).
     instances: Vec<(String, String)>,
+    /// Layers held at a fixed position inside an Auto Layout frame (D-252).
+    fixed: HashSet<String>,
 }
 
 impl<'a> MapCtx<'a> {
@@ -524,6 +527,7 @@ impl<'a> MapCtx<'a> {
             kind: kind.to_owned(),
             status,
             reason: reason.to_owned(),
+            fixed: self.fixed.contains(node_id),
         });
     }
 
@@ -1196,6 +1200,9 @@ fn emit_occurrence(
     let (w, h) = nc.size().map(|s| (s.x, s.y)).unwrap_or((0.0, 0.0));
     let is_abs = *parent_stack == StackMode::None
         || nc.stack_positioning() == Some(&StackPositioning::Absolute);
+    if is_abs && *parent_stack != StackMode::None {
+        ctx.fixed.insert(node_id.clone());
+    }
 
     // Placement inside parent (Flex/Grid flow vs Constraints in freeform frames).
     styles.push(("box-sizing".into(), Some("border-box".into())));
@@ -2325,6 +2332,26 @@ mod tests {
         assert_eq!(parsed.file_key, "abc");
         assert_eq!(parsed.data_type, "scene");
         assert_eq!(parsed.bytes, b"fig-kiwi-test");
+    }
+
+    /// Layers that ignore Auto Layout are named, and nothing else is (D-252).
+    #[test]
+    fn layers_that_ignore_auto_layout_are_marked_fixed() {
+        let fixed = |case: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut p = Project::create(tmp.path(), "t").unwrap();
+            let at = std::path::PathBuf::from(p.info().path);
+            let page = p.pages()[0].id.clone();
+            let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../evals/figma/cases").join(case)).unwrap();
+            let rep = import_fig_bytes(&mut p, &at, &page, &bytes, case, "fig", "agent:test").unwrap();
+            rep.nodes.into_iter().filter(|n| n.fixed).map(|n| n.name).collect::<Vec<_>>()
+        };
+        let got = fixed("04-gold-preview.fig");
+        assert_eq!(got.len(), 6, "{got:?}");
+        assert!(got.iter().any(|n| n == "Top Beak"));
+        // Auto Layout with nothing held, and plain frames whose layers are all placed freely.
+        assert!(fixed("11-auto-layout-align.fig").is_empty());
+        assert!(fixed("13-constraints-freeform.fig").is_empty());
     }
 
     #[test]

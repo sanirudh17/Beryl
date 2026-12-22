@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Beryl: copy page",
+  "description": "Copies the page you are on into Beryl as editable layers. Nothing leaves your computer.",
+  "version": "0.4.0",
+  "minimum_chrome_version": "116",
+  "icons": { "32": "icon-32.png", "128": "icon-128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "Copy this page for Beryl" },
+  "permissions": ["activeTab", "scripting", "clipboardWrite"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
+}

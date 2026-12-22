@@ -251,15 +251,25 @@ function Sides({ name, value, onChange }: { name: string; value: Side | null; on
   )
 }
 
-function Pictures({ pics, mode }: { pics: Pics | null; mode: 'slider' | 'side' }) {
+export function Pictures({
+  pics,
+  mode,
+  names = ['Page', 'Draft'],
+  missing = ['Not on the page: the draft adds it.', 'The draft removes it.'],
+}: {
+  pics: Pics | null
+  mode: 'slider' | 'side'
+  names?: [string, string]
+  missing?: [string, string]
+}) {
   if (!pics) return <div className="mx-auto h-[60%] max-w-[900px] rounded-[8px] bg-surface-3" aria-busy="true" />
   const { page, draft } = pics
   if (mode === 'slider' && page && draft)
     return (
       <div className="mx-auto max-w-[900px]">
         <div className="mb-2 flex justify-between text-[11.5px] text-ink-3">
-          <span>Page</span>
-          <span>Draft</span>
+          <span>{names[0]}</span>
+          <span>{names[1]}</span>
         </div>
         <Compare before={page} after={draft} />
       </div>
@@ -276,8 +286,8 @@ function Pictures({ pics, mode }: { pics: Pics | null; mode: 'slider' | 'side' }
   )
   return (
     <div className="grid grid-cols-2 gap-5">
-      {side('Page', page, 'Not on the page: the draft adds it.')}
-      {side('Draft', draft, 'The draft removes it.')}
+      {side(names[0], page, missing[0])}
+      {side(names[1], draft, missing[1])}
     </div>
   )
 }

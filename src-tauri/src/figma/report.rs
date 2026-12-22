@@ -32,6 +32,10 @@ pub struct ImportNodeReport {
     pub status: ImportStatus,
     /// Why it was approximated, rasterized or failed; empty for `exact`.
     pub reason: String,
+    /// Inside an Auto Layout frame but placed at a fixed position there, so it does not move with
+    /// the layout (Figma's "Ignore auto layout", D-252).
+    #[serde(default)]
+    pub fixed: bool,
 }
 
 /// A font family referenced by imported text that Beryl does not bundle or have uploaded.

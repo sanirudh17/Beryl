@@ -15,7 +15,14 @@ import { frameBox, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { onHome } from '../state/workspace'
 import { byFrame, cloneFrame, copyChildrenHtml, deleteSelection, type FrameCopy, viewport } from './commands'
-import { importFigmaClipboardHtml, importFiles, isFigmaClipboardHtml, pictureFiles } from './importing'
+import {
+  importCapturedPage,
+  importFigmaClipboardHtml,
+  importFiles,
+  isCapturedPage,
+  isFigmaClipboardHtml,
+  pictureFiles,
+} from './importing'
 import { useSel } from './selection'
 
 type Item =
@@ -165,6 +172,7 @@ async function paste(html: string | null, text: string | null) {
     if (made.length) useSel.getState().set(made)
     return
   }
+  if (text && isCapturedPage(text)) return importCapturedPage(text)
   if (html && isFigmaClipboardHtml(html)) {
     return importFigmaClipboardHtml(html)
   }

@@ -16,6 +16,7 @@ pub mod cli;
 pub mod collab;
 pub mod connect;
 pub mod design;
+mod design_repo;
 mod drafts;
 pub mod devserver;
 pub mod documents;
@@ -435,6 +436,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             import::import_images,
             import::import_image_data,
             import::import_webpage,
+            import::import_captured_page,
+            import::extension_folder,
             figma::import_design_file,
             figma::import_design_bytes,
             figma::import_figma_clipboard,
@@ -518,6 +521,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             drafts::draft_compare,
             drafts::draft_apply,
             drafts::draft_discard,
+            design_repo::design_repo_status,
+            design_repo::design_repo_save,
+            design_repo::design_repo_compare,
+            design_repo::design_repo_frame,
+            design_repo::design_repo_page,
+            design_repo::design_repo_picture,
             design::theme_copy,
             design::theme_paste,
             design::design_memory,

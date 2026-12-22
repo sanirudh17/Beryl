@@ -14,7 +14,7 @@ export type SettingsSection = 'appearance' | 'agents' | 'connect' | 'library' | 
 export const TOOLS: { id: Tool; key: string; label: string }[] = [
   { id: 'move', key: 'V', label: 'Move' },
   { id: 'hand', key: 'H', label: 'Hand' },
-  { id: 'frame', key: 'F', label: 'Frame' },
+  { id: 'frame', key: 'A', label: 'Frame' },
   { id: 'rect', key: 'R', label: 'Rectangle' },
   { id: 'ellipse', key: 'O', label: 'Ellipse' },
   { id: 'pen', key: 'P', label: 'Pen' },

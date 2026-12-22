@@ -215,6 +215,7 @@ pub fn import_sketch_bytes(
                 kind: cls.to_owned(),
                 status: if approx.is_empty() { ImportStatus::Exact } else { ImportStatus::Approximated },
                 reason: approx.join("; "),
+                fixed: false,
             });
 
             let mut ops = vec![Op::SetStyles { id: fid.clone(), styles: Entries(styles) }];
@@ -344,6 +345,7 @@ fn emit_sketch_layer(layer: &Value, out: &mut String, ctx: &mut SketchCtx<'_>, d
             kind: "text".into(),
             status: ImportStatus::Exact,
             reason: String::new(),
+            fixed: false,
         });
         return;
     }
@@ -367,6 +369,7 @@ fn emit_sketch_layer(layer: &Value, out: &mut String, ctx: &mut SketchCtx<'_>, d
                 kind: "bitmap".into(),
                 status: ImportStatus::Exact,
                 reason: String::new(),
+                fixed: false,
             });
             return;
         }
@@ -387,6 +390,7 @@ fn emit_sketch_layer(layer: &Value, out: &mut String, ctx: &mut SketchCtx<'_>, d
         kind: cls.to_owned(),
         status: if approx.is_empty() { ImportStatus::Exact } else { ImportStatus::Approximated },
         reason: approx.join("; "),
+        fixed: false,
     });
 
     out.push_str(&format!(

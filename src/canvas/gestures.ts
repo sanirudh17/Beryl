@@ -451,7 +451,7 @@ async function finishDraw(p: Pt, click: boolean, cur?: Gesture) {
     return
   }
   if (!gs.frame) {
-    doc.say('Draw inside a frame. Make one with the frame tool (F) first.')
+    doc.say('Draw inside a frame. Make one with the frame tool (A) first.')
     return
   }
   const fb = frameBox(doc.nodes.get(gs.frame))

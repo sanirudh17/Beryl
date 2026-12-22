@@ -152,3 +152,22 @@ test('Segmented controls in narrow inspector never overlap sibling radio labels'
   })
   expect(overlaps).toEqual([])
 })
+
+test('layers that ignore Auto Layout have their own list', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
+  const nodes = SAMPLE_REPORT.nodes.map((n, i) => ({ ...n, fixed: i === 2 }))
+  await page.evaluate(
+    (r) => {
+      ;(
+        window as unknown as { __beryl: { useImportReport: { setState: (s: object) => void } } }
+      ).__beryl.useImportReport.setState({ report: r, open: true })
+    },
+    { ...SAMPLE_REPORT, missingFonts: [], nodes },
+  )
+  const dialog = page.locator('[data-import-report]')
+  await dialog.getByRole('radio', { name: 'Fixed position (1)' }).click()
+  await expect(dialog.getByRole('listitem')).toHaveCount(1)
+  await expect(dialog.getByRole('listitem')).toContainText('Background Glow')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/figma-fixed.png` })
+})

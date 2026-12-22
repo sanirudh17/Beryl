@@ -42,6 +42,35 @@ export function webAddress(text: string): URL | null {
   }
 }
 
+/** Pages behind a sign-in, or as you see them now: the Chrome extension copies those (D-253). */
+function Extension() {
+  const [folder, setFolder] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  if (!folder)
+    return (
+      <p className="t-secondary text-ink-3">
+        Behind a sign-in?{' '}
+        <button
+          type="button"
+          className="text-ink-2 underline underline-offset-2 hover:text-ink"
+          onClick={() => void commands.extensionFolder().then(setFolder, (e) => setFailed(String(e)))}
+        >
+          Copy it from Chrome instead
+        </button>
+        {failed && <span className="block text-danger">{failed}</span>}
+      </p>
+    )
+  return (
+    <ol className="t-secondary list-decimal space-y-1 pl-4 text-ink-2" data-extension-steps>
+      <li>
+        In Chrome, open <span className="font-mono text-ink">chrome://extensions</span> and turn on Developer mode.
+      </li>
+      <li>Drag the folder that just opened onto that page.</li>
+      <li>On any page, press the Beryl button, then Copy page. Paste here with Ctrl V.</li>
+    </ol>
+  )
+}
+
 export function WebImportDialog() {
   const { open, close } = useWebImport()
   const online = useSettings((s) => s.settings.onlineAssets)
@@ -146,6 +175,7 @@ export function WebImportDialog() {
                 </button>
               </p>
             )}
+            <Extension />
             {error && (
               <p className="t-secondary text-danger" role="alert">
                 {error}

@@ -161,6 +161,8 @@ async function appWindow() {
 
 const mcp = await bridge()
 const app = await appWindow()
+// The panel follows turns from the moment it opens; here it may never have.
+await app(`(await import('/src/agents/session.ts')).ensureAgentSessionListener()`)
 const installed = await app(
   `return (await window.__TAURI_INTERNALS__.invoke('agents_detect')).filter((a) => a.path).map((a) => a.id)`,
 )
@@ -176,8 +178,7 @@ for (const agent of agents) {
     const frame = JSON.parse(
       await mcp.call('create_frame', { project, page, name: 'Home', w: 480, h: 420, look: false, html: START }),
     ).id
-    // The panel works on the project in view.
-    for (let i = 0; i < 50 && (await app('return S.getState().projectId')) !== project; i++) await sleep(200)
+    await app(`await S.getState().setProject(${JSON.stringify(project)})`)
     const t0 = Date.now()
     const thread = await app(`S.getState().newChat(); const id = S.getState().activeId;
       void S.getState().send(${JSON.stringify({ text: task.ask, agentId: agent, modelId: null, modelLabel: agent, effort: null, protocol })}); return id`)

@@ -128,7 +128,7 @@ export function LeftIsland() {
           ) : (
             <div className="min-h-0 flex-1 overflow-auto">
               <Empty art={<FramesArt />} title="No layers yet">
-                Draw a frame with <Kbd>F</Kbd> or let an agent start one. Its layers appear here.
+                Draw a frame with <Kbd>A</Kbd> or let an agent start one. Its layers appear here.
               </Empty>
               <div className="-mt-4 flex justify-center">
                 <button

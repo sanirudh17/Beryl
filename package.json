@@ -13,7 +13,7 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",
-    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm check:spdx && pnpm check:keys",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm check:spdx && pnpm check:keys && node scripts/build-extension.mjs --check",
     "check:spdx": "node scripts/check-spdx.mjs",
     "check:keys": "node scripts/check-no-api-keys.mjs",
     "ci:local": "pnpm check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && git diff --exit-code -- src/bindings.ts",

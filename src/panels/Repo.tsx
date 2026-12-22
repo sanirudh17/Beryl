@@ -5,12 +5,14 @@
  * with per-file undo. No nested cards, quiet editorial spacing across solid and glass surfaces.
  */
 
-import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { commands, type DevStatus, type RepoChange_Serialize, type RepoSummary } from '../bindings'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { commands, type DesignRepo, type DevStatus, type RepoChange_Serialize, type RepoSummary } from '../bindings'
 import { useDoc } from '../doc/store'
+import { useRepoCompare } from '../drafts/CompareRepo'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
 import { Button, cx, SwitchRow, Tip } from '../ui/kit'
+import { Choice } from './fields'
 
 /** One full-bleed section of the Code inspector, separated cleanly by the parent divide-y. */
 function Block({
@@ -320,6 +322,98 @@ function CodeChanges({ project }: { project: string }) {
   )
 }
 
+/** The design as files in the repo (D-250): save it, or look at the canvas beside a branch. */
+function DesignFiles({ project }: { project: string }) {
+  const [s, setS] = useState<DesignRepo | null>(null)
+  const [against, setAgainst] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(
+    () =>
+      commands.designRepoStatus(project).then(setS, (e) => {
+        setS(null)
+        setNote(String(e))
+      }),
+    [project],
+  )
+  useEffect(() => {
+    setNote(null)
+    setAgainst(null)
+    void load()
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
+  }, [load])
+  // Edits settle, then the count follows them.
+  const nodes = useDoc((d) => d.nodes)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again when the design changes
+  useEffect(() => {
+    const t = setTimeout(() => void load(), 1500)
+    return () => clearTimeout(t)
+  }, [nodes, load])
+  if (!s)
+    return note ? (
+      <Block title="Designs in Git" data="designs">
+        <p className="t-secondary text-ink-2">{note}</p>
+      </Block>
+    ) : null
+  const options = [
+    ...(s.saved ? [{ value: 'saved', label: 'Saved files' }] : []),
+    ...s.refs.map((r) => ({ value: r, label: r, hint: r === s.branch ? 'current' : undefined })),
+  ]
+  const pick = options.some((o) => o.value === against) ? against : (options[0]?.value ?? null)
+  const save = async () => {
+    setBusy(true)
+    try {
+      const r = await commands.designRepoSave(project)
+      const n = r.written + r.removed
+      setNote(n ? `Saved ${n} ${n === 1 ? 'file' : 'files'}. Commit them with your code.` : 'Already up to date.')
+    } catch (e) {
+      setNote(String(e))
+    }
+    await load()
+    setBusy(false)
+  }
+  return (
+    <Block
+      title="Designs in Git"
+      data="designs"
+      action={
+        <Button size="sm" variant="secondary" disabled={busy || (s.saved && !s.unsaved)} onClick={() => void save()}>
+          {busy ? 'Saving…' : 'Save to repo'}
+        </Button>
+      }
+    >
+      <div className="space-y-1">
+        <p className="t-body font-medium text-ink" data-design-state>
+          {!s.saved
+            ? 'Not saved in this repo yet'
+            : s.unsaved
+              ? `${s.unsaved} ${s.unsaved === 1 ? 'frame differs' : 'frames differ'} from the saved files`
+              : 'Saved files match the canvas'}
+        </p>
+        <p className="truncate font-mono text-[11px] leading-[15px] text-ink-2" title={s.folder}>
+          {s.folder}
+        </p>
+      </div>
+      {options.length > 0 && (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <Choice label="Compare the canvas with" value={pick} options={options} onChange={setAgainst} />
+          </div>
+          <Button size="sm" variant="secondary" disabled={!pick} onClick={() => useRepoCompare.getState().show(pick)}>
+            Compare
+          </Button>
+        </div>
+      )}
+      {note && (
+        <p role="status" className="t-secondary text-ink-2">
+          {note}
+        </p>
+      )}
+    </Block>
+  )
+}
+
 export function RepoSection() {
   const project = useDoc((s) => s.project?.id)
   const [repo, setRepo] = useState<RepoSummary | null>(null)
@@ -490,6 +584,8 @@ export function RepoSection() {
         )}
         {note && <p className="t-secondary text-ink-2">{note}</p>}
       </Block>
+
+      <DesignFiles project={project} />
 
       <DevServer
         project={project}

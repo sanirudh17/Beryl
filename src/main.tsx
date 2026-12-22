@@ -21,6 +21,7 @@ import { keepAlive } from './shell/background'
 import { useImportReport } from './shell/importReportStore'
 import { framesPainted, launched } from './shell/launch'
 import { Shell } from './shell/Shell'
+import { installKeys, useKeys } from './state/keys'
 import { inTauri, lastSave, useSettings } from './state/settings'
 import { useUi } from './state/ui'
 import { useWorkspace } from './state/workspace'
@@ -29,6 +30,8 @@ import './ui/base.css'
 import { useAgents } from './agents/bridge'
 
 if (inTauri) keepAlive()
+// Before any other key handler, so a changed shortcut reaches them all.
+installKeys()
 // Until the window has shown and settled, nothing animates in (base.css).
 document.documentElement.setAttribute('data-launching', '')
 
@@ -191,6 +194,7 @@ if (!inTauri) {
     componentsApi,
     tasteApi,
     useImportReport,
+    useKeys,
   }
 }
 

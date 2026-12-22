@@ -31,7 +31,8 @@ pub struct Found {
 }
 
 /// What each session has been shown, by code (`A1`), so a board can name them.
-static SHOWN: LazyLock<Mutex<HashMap<String, (usize, HashMap<String, Found>)>>> = LazyLock::new(Default::default);
+type Shown = HashMap<String, (usize, HashMap<String, Found>)>;
+static SHOWN: LazyLock<Mutex<Shown>> = LazyLock::new(Default::default);
 
 fn text(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::as_str).unwrap_or_default().trim().to_owned()

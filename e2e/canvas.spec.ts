@@ -70,7 +70,7 @@ test('clicking picks the frame child, then deeper on double-click; layers follow
 test('the frame tool draws a frame, and undo removes it', async ({ page }) => {
   await open(page)
   const before = await page.getByRole('treeitem').count()
-  await page.keyboard.press('f')
+  await page.keyboard.press('a')
   const a = await toScreen(page, 0, 900)
   const b = await toScreen(page, 400, 1200)
   await page.mouse.move(a.x, a.y)

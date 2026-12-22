@@ -287,6 +287,23 @@ export async function importDesignFiles(files: File[]): Promise<void> {
   if (failed.length) useDoc.getState().say(`Could not import ${failed.join('; ')}`, 'error')
 }
 
+/** A page copied by the Chrome extension: its text starts with this (D-253). */
+export const isCapturedPage = (text: string | null) => !!text?.trimStart().startsWith('<!--beryl-page ')
+
+/** Places a page copied by the Chrome extension as a new frame. */
+export async function importCapturedPage(text: string): Promise<void> {
+  const { project, say } = useDoc.getState()
+  if (!project) return
+  if (!inTauri) return say('Pages from Chrome paste in the desktop app', 'error')
+  try {
+    const w = await commands.importCapturedPage(project.id, text)
+    await placeWebpage(w)
+    say(`Placed ${w.title || w.url || 'the page'}${w.notes.length ? `. ${w.notes[0]}` : ''}`)
+  } catch (e) {
+    say(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
+
 /** Pasted Figma clipboard HTML (`(figmeta)` + `(figma)`). */
 export async function importFigmaClipboardHtml(html: string): Promise<void> {
   const { project, pageId } = useDoc.getState()

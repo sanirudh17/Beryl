@@ -50,6 +50,7 @@
     "active": true,
     "targets": ["nsis", "msi"],
     "createUpdaterArtifacts": true,
+    "resources": { "../extension/": "extension/" },
     "windows": {
       "nsis": {
         "installerHooks": "./windows/hooks.nsh"

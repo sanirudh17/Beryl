@@ -144,8 +144,16 @@
   const notes = new Set()
   const images = []
   let count = 0
+  const LIMIT = globalThis.__berylLimit ?? 1500
 
-  const toPng = (src, w, h) =>
+  let missed = 0
+  // The Chrome extension (extension/) can also ask for a picture another site keeps to itself.
+  const toPng = async (src, w, h) => {
+    const data = (await draw(src, w, h)) ?? (await globalThis.__berylImage?.(src).catch(() => null)) ?? null
+    if (!data) missed++
+    return data
+  }
+  const draw = (src, w, h) =>
     new Promise((resolve) => {
       const im = new Image()
       im.crossOrigin = 'anonymous'
@@ -203,6 +211,12 @@
     const inline = cs.display.startsWith('inline') && !REPLACED.has(tag)
     if (isRoot) {
       decl.push(['position', 'relative'])
+      // What shows behind a see-through root belongs to the element around it (often <html>).
+      const clear = (c) => c === 'transparent' || /, 0\)$/.test(c)
+      let up = parent
+      while (up && clear(getComputedStyle(up).backgroundColor)) up = up.parentElement
+      if (up && clear(cs.backgroundColor) && cs.backgroundImage === 'none')
+        decl.push(['background-color', getComputedStyle(up).backgroundColor])
     } else if (!inline && (REPLACED.has(tag) || empty || (pr && r.width < inner - 1) || cs.position === 'absolute')) {
       decl.push(['width', `${Math.round(r.width * 100) / 100}px`])
     }
@@ -215,8 +229,8 @@
     if (SKIP.has(el.tagName)) return ''
     const cs0 = getComputedStyle(el)
     if (cs0.display === 'none' || cs0.visibility === 'hidden') return ''
-    if (++count > 1500) {
-      notes.add('Stopped after 1500 elements')
+    if (++count > LIMIT) {
+      notes.add(`Stopped after ${LIMIT} elements`)
       return ''
     }
     const tag = el.tagName.toLowerCase()
@@ -257,14 +271,16 @@
       else notes.add('A background image could not be copied')
     }
     const style = decl.map(([k, v]) => `${k}: ${v}`).join('; ')
-    const head = `<${tag}${attrs.map(([k, v]) => ` ${k}="${attr(v)}"`).join('')}${style ? ` style="${attr(style)}"` : ''}>`
+    // A pasted <body> tag is dropped with its style: the page's own colours need an element.
+    const as = tag === 'body' || tag === 'html' ? 'div' : tag
+    const head = `<${as}${attrs.map(([k, v]) => ` ${k}="${attr(v)}"`).join('')}${style ? ` style="${attr(style)}"` : ''}>`
     if (['img', 'br', 'hr', 'input'].includes(tag)) return head
     let inner = ''
     for (const n of el.childNodes) {
       if (n.nodeType === 3) inner += esc(n.textContent)
       else if (n.nodeType === 1) inner += await walk(n, cs, false)
     }
-    return `${head}${inner}</${tag}>`
+    return `${head}${inner}</${as}>`
   }
 
   const r = root.getBoundingClientRect()
@@ -277,6 +293,7 @@
     height: Math.round(Math.max(r.height, 1)),
     title: document.title,
     images: images.length,
+    missed,
     notes: [...notes],
   })
 })(SELECTOR)

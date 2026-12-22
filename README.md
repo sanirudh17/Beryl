@@ -91,10 +91,15 @@ section of it onto the canvas as editable layers, and push changes back with you
 safe undo. Components sync to real code, with their props, slots and variants, and never
 overwrite a file you wrote by hand.
 
+Save the design itself into the repo as readable files, and compare the canvas with any branch,
+frame by frame, before you merge.
+
 ### Import and export
 
 - Import Figma (`.fig` and paste), `.pen` and `.sketch` files with an honest per-layer report, and
   web pages, HTML, images and SVG.
+- Copy a whole page from Chrome with the bundled extension, even one behind a sign-in, and paste it
+  as editable layers.
 - Export PNG, JPG, WebP, AVIF, SVG, PDF, `.fig`, PPTX, Storybook, HTML, JSX and Tailwind. Share a
   whole project as one HTML file that opens offline.
 
@@ -227,6 +232,7 @@ src-tauri/src/       the app: MCP server, agent harness, export, Figma, Connect 
 src-tauri/crates/    core (document engine, ops, components), fig (decoder), sync
 e2e/                 Playwright tests
 evals/               agent task evals and the Figma fidelity corpus
+extension/           the Chrome extension that copies a page into Beryl
 plugin/              the Claude Code plugin: the agent skill (skills/beryl) and the MCP server
 docs/                setup guide, build spec, plan, decisions and screenshots
 ```

@@ -52,6 +52,7 @@ import { PresenceLayer } from '../canvas/PresenceLayer'
 import { Rulers } from '../canvas/Rulers'
 import { hitPath, useSel } from '../canvas/selection'
 import { useAgentReveal } from '../canvas/useAgentReveal'
+import { ZoomKey } from '../canvas/ZoomKey'
 import { reportLocalCursor, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
 import { placeComponent } from '../panels/ComponentPanel'
@@ -575,6 +576,7 @@ export function Canvas({
       <ImageJobs />
       <ReviewLayer />
       <ReviewPanel right={viewport.right} />
+      <ZoomKey />
       {showRulers && (
         <Rulers left={viewport.left} right={viewport.right} top={viewport.top} width={size.w} height={size.h} />
       )}

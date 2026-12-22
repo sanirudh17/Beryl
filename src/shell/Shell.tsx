@@ -14,6 +14,7 @@ import { ensureCollab } from '../collab/store'
 import { ensureDesign } from '../design/system'
 import { useDoc } from '../doc/store'
 import { CompareDraft } from '../drafts/CompareDraft'
+import { CompareRepo } from '../drafts/CompareRepo'
 import { DraftBar } from '../drafts/DraftBar'
 import { ChangeReview } from '../review/ChangeReview'
 import { useSettings } from '../state/settings'
@@ -87,21 +88,15 @@ function useShortcuts() {
         } else if (e.key === 'Tab') {
           e.preventDefault()
           ws.cycle(e.shiftKey ? -1 : 1)
-        } else if (e.key === '0') {
+        } else if (['0', '=', '+', '-'].includes(e.key)) {
+          // The canvas zooms (Canvas.tsx); here only the browser's own zoom is held back.
           e.preventDefault()
-          ui.setView({ zoom: 1 })
-        } else if (e.key === '=' || e.key === '+') {
-          e.preventDefault()
-          ui.setView({ zoom: ui.zoom * 1.25 })
         } else if (e.key.toLowerCase() === 'g' && e.shiftKey) {
           e.preventDefault()
           const grabbed = grabSelection()
           if (grabbed.length > 0) {
             update((s) => ({ ...s, panels: { ...s.panels, dock: { ...s.panels.dock, open: true, mode: 'docked' } } }))
           }
-        } else if (e.key === '-') {
-          e.preventDefault()
-          ui.setView({ zoom: ui.zoom / 1.25 })
         }
         return
       }
@@ -234,6 +229,7 @@ export function Shell() {
         {FIXED.LayerMenu}
         {FIXED.ChangeReview}
         {FIXED.CompareDraft}
+        {FIXED.CompareRepo}
         {FIXED.TitleBar}
         <main
           ref={main}
@@ -348,6 +344,7 @@ const FIXED = {
   LayerMenu: <LayerMenu />,
   ChangeReview: <ChangeReview />,
   CompareDraft: <CompareDraft />,
+  CompareRepo: <CompareRepo />,
   DraftBar: <DraftBar />,
   TitleBar: <TitleBar />,
   Home: <Home />,

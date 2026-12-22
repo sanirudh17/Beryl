@@ -21,7 +21,7 @@ import { useImportReport } from './importReportStore'
 
 export { useImportReport } from './importReportStore'
 
-type Filter = 'all' | 'attention' | 'exact'
+type Filter = 'all' | 'attention' | 'exact' | 'fixed'
 
 const FORMAT_BADGE: Record<string, string> = {
   fig: '.FIG',
@@ -238,6 +238,7 @@ export function ImportReportDialog() {
   const filtered = useMemo(() => {
     if (!report) return []
     if (filter === 'attention') return report.nodes.filter((n) => n.status !== 'exact')
+    if (filter === 'fixed') return report.nodes.filter((n) => n.fixed)
     if (filter === 'exact') return report.nodes.filter((n) => n.status === 'exact')
     return report.nodes
   }, [report, filter])
@@ -259,6 +260,7 @@ export function ImportReportDialog() {
     breakdown.push({ key: 'fail', label: `${report.failed} failed`, tone: 'text-[var(--danger)]' })
   }
 
+  const fixedCount = report.nodes.filter((n) => n.fixed).length
   const metaParts: string[] = [report.source]
   if (report.frameIds.length > 0) {
     metaParts.push(report.frameIds.length === 1 ? '1 frame' : `${report.frameIds.length} frames`)
@@ -275,6 +277,7 @@ export function ImportReportDialog() {
     { value: 'attention', label: `Attention (${attentionCount})` },
     { value: 'all', label: `All (${total})` },
     { value: 'exact', label: `Exact (${report.exact})` },
+    ...(fixedCount ? [{ value: 'fixed' as const, label: `Fixed position (${fixedCount})` }] : []),
   ]
 
   return (
@@ -390,6 +393,11 @@ export function ImportReportDialog() {
 
             {/* Layer list */}
             <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+              {filter === 'fixed' && (
+                <p className="t-secondary px-3 pt-1 pb-2.5 text-ink-2">
+                  These ignore Auto Layout in Figma. They stay where they are when the layout around them changes.
+                </p>
+              )}
               {filtered.length === 0 ? (
                 <p className="t-secondary px-3 py-8 text-center text-ink-2">
                   {filter === 'attention' ? 'Every imported layer mapped cleanly.' : 'No layers in this import.'}

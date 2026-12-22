@@ -8,15 +8,16 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Slider from '@radix-ui/react-slider'
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 // The app icon itself (Lens open, D-191), so About and the welcome match the taskbar.
 import mark from '../../assets/brand/beryl-app-icon.png'
 import { type AccentPreset, type AcpSupport, type CanvasBgPreset, commands } from '../bindings'
 import { backend, type RecentItem } from '../doc/backend'
 import { useHomePrefs } from '../state/homePrefs'
+import { ACTIONS, type Action, chord, FIXED, refused, takenBy, useKeys } from '../state/keys'
 import { inTauri, useSettings } from '../state/settings'
-import { type SettingsSection, TOOLS, useUi } from '../state/ui'
+import { type SettingsSection, useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
 import { contrast, customAccent } from '../ui/color'
 import { I, type IconType } from '../ui/icons'
@@ -506,96 +507,156 @@ function Appearance() {
   )
 }
 
-const SHORTCUTS: { title: string; rows: [string, string][] }[] = [
-  { title: 'Tools', rows: TOOLS.map((t): [string, string] => [t.label, t.key]) },
-  {
-    title: 'Files and projects',
-    rows: [
-      ['New file', 'Ctrl T'],
-      ['Close file', 'Ctrl W'],
-      ['Go to file 1–9', 'Ctrl 1–9'],
-      ['Next file', 'Ctrl Tab'],
-      ['Switch project', 'Ctrl P'],
-    ],
-  },
-  {
-    title: 'Editing',
-    rows: [
-      ['Undo', 'Ctrl Z'],
-      ['Redo', 'Ctrl Shift Z'],
-      ['Copy layer or frame', 'Ctrl C'],
-      ['Cut', 'Ctrl X'],
-      ['Paste', 'Ctrl V'],
-      ['Delete selection', 'Del'],
-    ],
-  },
-  {
-    title: 'View',
-    rows: [
-      ['Command palette', 'Ctrl K'],
-      ['Agent dock', 'Ctrl J'],
-      ['Ask an agent about the selection', 'Ctrl L'],
-      ['Grab layer for agent', 'Ctrl Shift G'],
-      ['Live browser mirror', 'Shift Space'],
-      ['Hide or show panels', 'Ctrl \\'],
-      ['Zoom in', 'Ctrl ='],
-      ['Zoom out', 'Ctrl -'],
-      ['Zoom to 100%', 'Ctrl 0'],
-      ['Zoom to fit', 'F'],
-      ['Zoom to selection', 'Shift F'],
-      ['Settings', 'Ctrl ,'],
-    ],
-  },
-]
+/** One shortcut: click its keys, press new ones. Keys another action has are only taken when asked. */
+function ShortcutRow({ a }: { a: Action }) {
+  const custom = useKeys((s) => s.custom[a.id])
+  const { bind, reset } = useKeys.getState()
+  const keys = custom ?? a.keys
+  const [listening, setListening] = useState(false)
+  const [note, setNote] = useState<{ text: string; keys?: string } | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!listening) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) return setListening(false)
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      const k = chord(e)
+      if (!k) return
+      if (k === 'Esc') return setListening(false)
+      setListening(false)
+      if (k === 'Backspace' || k === 'Del') return bind(a.id, '')
+      const why = refused(k, a)
+      const other = takenBy(k, a.id)
+      if (why) setNote({ text: why })
+      else if (other) setNote({ text: `${k} is ${other.label}`, keys: k })
+      else bind(a.id, k)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [listening, a, bind])
+  return (
+    <div data-shortcut={a.id} className="group px-3.5">
+      <div className="flex h-9 items-center gap-1.5">
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{a.label}</span>
+        {custom !== undefined && !listening && (
+          <IconButton
+            icon={I.restore}
+            label={`Back to ${a.keys}`}
+            iconSize={13}
+            className="size-6"
+            onClick={() => {
+              setNote(null)
+              reset(a.id)
+            }}
+          />
+        )}
+        <button
+          ref={button}
+          type="button"
+          data-key-capture={listening || undefined}
+          aria-label={listening ? `Press new keys for ${a.label}` : `${a.label}: ${keys || 'no keys'}. Change`}
+          onClick={() => {
+            setNote(null)
+            button.current?.focus()
+            setListening(true)
+          }}
+          onBlur={() => setListening(false)}
+          className={cx(
+            'flex h-7 min-w-9 items-center justify-center rounded-[8px] px-1.5 transition-colors motion',
+            listening ? 'bg-surface-2 shadow-[inset_0_0_0_1px_var(--selection)]' : 'hover:bg-[var(--hover)]',
+          )}
+        >
+          {listening ? (
+            <span className="px-1 text-[11.5px] text-ink-2">Press keys</span>
+          ) : keys ? (
+            <Kbd plain>{keys}</Kbd>
+          ) : (
+            <span className="px-1 text-[11.5px] text-ink-3">None</span>
+          )}
+        </button>
+      </div>
+      {note && (
+        <div role="status" className="flex min-h-7 items-center justify-end gap-2 pb-2 text-[11.5px] text-ink-2">
+          <span>{note.text}</span>
+          {note.keys && (
+            <Button
+              size="sm"
+              onClick={() => {
+                bind(a.id, note.keys ?? '')
+                setNote(null)
+              }}
+            >
+              Use here instead
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function Shortcuts() {
   const [query, setQuery] = useState('')
+  const custom = useKeys((s) => s.custom)
   const q = query.trim().toLowerCase()
-  const filtered = useMemo(() => {
-    if (!q) return SHORTCUTS
-    return SHORTCUTS.map((g) => ({
-      ...g,
-      rows: g.rows.filter(([label, keys]) => label.toLowerCase().includes(q) || keys.toLowerCase().includes(q)),
-    })).filter((g) => g.rows.length > 0)
-  }, [q])
+  const has = (...s: string[]) => !q || s.some((x) => x.toLowerCase().includes(q))
+  const groups = ACTIONS.map((g) => ({
+    ...g,
+    rows: g.rows.filter((a) => has(a.label, custom[a.id] ?? a.keys)),
+  })).filter((g) => g.rows.length > 0)
+  const fixed = FIXED.rows.filter(([label, keys]) => has(label, keys))
 
   return (
     <>
-      <div className="field mb-5 flex h-8 items-center gap-2 rounded-control px-2.5">
-        <I.search size={14} className="text-ink-3" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search shortcuts…"
-          aria-label="Search shortcuts"
-          className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
-        />
-        {query && (
-          <IconButton
-            icon={I.close}
-            label="Clear search"
-            iconSize={12}
-            className="size-5"
-            onClick={() => setQuery('')}
+      <div className="mb-5 flex items-center gap-2">
+        <div className="field flex h-8 min-w-0 flex-1 items-center gap-2 rounded-control px-2.5">
+          <I.search size={14} className="text-ink-3" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search shortcuts…"
+            aria-label="Search shortcuts"
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-3"
           />
+          {query && (
+            <IconButton
+              icon={I.close}
+              label="Clear search"
+              iconSize={12}
+              className="size-5"
+              onClick={() => setQuery('')}
+            />
+          )}
+        </div>
+        {Object.keys(custom).length > 0 && (
+          <Button variant="ghost" onClick={() => useKeys.getState().reset()}>
+            Reset all
+          </Button>
         )}
       </div>
 
-      {filtered.length === 0 ? (
+      {groups.length === 0 && fixed.length === 0 && (
         <div className="settings-card px-4 py-6 text-center text-[12.5px] text-ink-3">
           No shortcuts match “{query}”.
         </div>
-      ) : (
-        filtered.map((g) => (
-          <Section key={g.title} title={g.title}>
-            {g.rows.map(([label, keys]) => (
-              <div key={label} className="flex h-9 items-center justify-between px-3.5">
-                <span className="text-[12.5px] text-ink">{label}</span>
-                <Kbd>{keys}</Kbd>
-              </div>
-            ))}
-          </Section>
-        ))
+      )}
+      {groups.map((g) => (
+        <Section key={g.title} title={g.title}>
+          {g.rows.map((a) => (
+            <ShortcutRow key={a.id} a={a} />
+          ))}
+        </Section>
+      ))}
+      {fixed.length > 0 && (
+        <Section title={FIXED.title}>
+          {fixed.map(([label, keys]) => (
+            <div key={label} className="flex h-9 items-center justify-between px-3.5">
+              <span className="text-[12.5px] text-ink">{label}</span>
+              <span className="text-[12px] text-ink-2">{keys}</span>
+            </div>
+          ))}
+        </Section>
       )}
     </>
   )

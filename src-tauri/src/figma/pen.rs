@@ -175,6 +175,7 @@ pub fn import_pen_bytes(
                 kind: node["type"].as_str().unwrap_or("frame").to_owned(),
                 status: ImportStatus::Failed,
                 reason: "failed to create frame".into(),
+                fixed: false,
             });
             continue;
         };
@@ -204,6 +205,7 @@ pub fn import_pen_bytes(
             kind: node["type"].as_str().unwrap_or("frame").to_owned(),
             status: if approx.is_empty() { ImportStatus::Exact } else { ImportStatus::Approximated },
             reason: approx.join("; "),
+            fixed: false,
         });
 
         let mut ops = vec![Op::SetStyles { id: fid.clone(), styles: Entries(styles) }];
@@ -453,6 +455,7 @@ fn emit_pen_node(node: &Value, parent_flex: bool, out: &mut String, ctx: &mut Pe
             kind: "path".into(),
             status: ImportStatus::Exact,
             reason: String::new(),
+            fixed: false,
         });
         return;
     }
@@ -493,6 +496,7 @@ fn emit_pen_node(node: &Value, parent_flex: bool, out: &mut String, ctx: &mut Pe
             kind: "text".into(),
             status: ImportStatus::Exact,
             reason: String::new(),
+            fixed: false,
         });
         return;
     }
@@ -515,6 +519,7 @@ fn emit_pen_node(node: &Value, parent_flex: bool, out: &mut String, ctx: &mut Pe
         kind: ty.to_owned(),
         status: if approx.is_empty() { ImportStatus::Exact } else { ImportStatus::Approximated },
         reason: approx.join("; "),
+        fixed: false,
     });
 
     out.push_str(&format!(

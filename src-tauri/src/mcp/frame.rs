@@ -54,14 +54,15 @@ pub struct FrameParts {
 /// what the browser sees back to ids.
 pub fn document(app: &AppHandle, project: &str, page: &str, frame: &str) -> Result<FrameDoc, String> {
     let p = parts(app, project, page, frame)?;
-    let html = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{}{}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}}</style></head><body>{}</body></html>",
-        p.faces,
-        p.css,
-        base_css(app),
-        p.body
-    );
-    Ok(FrameDoc { html, w: p.w, h: p.h, stills: p.stills })
+    Ok(FrameDoc { html: wrap(app, &p.faces, &p.css, &p.body), w: p.w, h: p.h, stills: p.stills })
+}
+
+/// A static document around one frame's markup, where no script runs.
+pub fn wrap(app: &AppHandle, faces: &str, css: &str, body: &str) -> String {
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\"><style>{faces}{css}{}body>*:first-child{{position:relative;box-sizing:border-box;min-height:100%;overflow:hidden;container-type:inline-size}}</style></head><body>{body}</body></html>",
+        base_css(app)
+    )
 }
 
 /// The frame runtime's base styles (the same reset the canvas uses).
