@@ -219,12 +219,19 @@ pub fn build_launch(
             ];
             let mut env = Vec::new();
             if let Some(m) = mcp {
-                args.push("-c".into());
-                args.push(format!("mcp_servers.beryl.url={}", m.url));
+                // Through the stdio bridge, as Connect AI sets Codex up: Codex merges this with a
+                // `beryl` server in the user's own config, and refuses a URL beside a command.
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
                 // The token travels in the environment, not on the command line other processes can read.
-                args.push("-c".into());
-                args.push("mcp_servers.beryl.bearer_token_env_var=BERYL_MCP_TOKEN".into());
-                env.push(("BERYL_MCP_TOKEN".into(), m.bearer_token.clone()));
+                for (key, value) in [
+                    ("command", json!(exe.display().to_string())),
+                    ("args", json!(["mcp", "--url", m.url, "--client", m.client_name])),
+                    ("env_vars", json!([super::super::mcp::shim::TOKEN_ENV])),
+                ] {
+                    args.push("-c".into());
+                    args.push(format!("mcp_servers.beryl.{key}={value}"));
+                }
+                env.push((super::super::mcp::shim::TOKEN_ENV.into(), m.bearer_token.clone()));
             }
             if let Some(m) = model {
                 args.push("--model".into());

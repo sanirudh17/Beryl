@@ -83,6 +83,33 @@ pub fn launch(app: &AppHandle, agent_id: &str, exe: &str) -> Option<(String, Vec
     }
 }
 
+/// Whether the Claude adapter brought its own Claude program. npm treats it as optional: when that
+/// large download fails, the install still succeeds without it.
+fn has_claude_program(dir: &Path) -> bool {
+    let program = if cfg!(windows) { "claude.exe" } else { "claude" };
+    std::fs::read_dir(dir.join("node_modules").join("@anthropic-ai"))
+        .is_ok_and(|d| d.flatten().any(|e| e.path().join(program).is_file()))
+}
+
+/// The user's own Claude Code as a program the adapter can start (never an npm `.cmd` shim).
+fn own_claude(exe: &Path) -> Option<PathBuf> {
+    let shim = exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    if !shim {
+        return exe.is_file().then(|| exe.to_owned());
+    }
+    let (program, lead) = super::adapters::resolve_shim(exe)?;
+    lead.is_empty().then_some(program)
+}
+
+/// What an ACP launch needs in its environment: an adapter without a Claude program of its own
+/// uses the Claude Code installed on this computer.
+pub fn launch_env(app: &AppHandle, agent_id: &str, exe: &str) -> Vec<(String, String)> {
+    if agent_id != "claude" || root(app).is_none_or(|d| has_claude_program(&d.join(agent_id))) {
+        return Vec::new();
+    }
+    own_claude(Path::new(exe)).map(|p| ("CLAUDE_CODE_EXECUTABLE".to_owned(), p.display().to_string())).into_iter().collect()
+}
+
 fn package_dir(dir: &Path, package: &str) -> PathBuf {
     package.split('/').fold(dir.join("node_modules"), |p, part| p.join(part))
 }
@@ -163,6 +190,9 @@ pub fn install(app: &AppHandle, agent_id: &str) -> Result<String, String> {
         let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("npm failed");
         return Err(last.chars().take(300).collect());
     }
+    if agent_id == "claude" && !has_claude_program(&dir) && crate::agents::which("claude").and_then(|p| own_claude(&p)).is_none() {
+        return Err("npm could not download Claude's program (about 400 MB). Check the connection and disk space, then try again.".into());
+    }
     installed_version(&dir, package).ok_or_else(|| "the adapter installed without a command to run".into())
 }
 
@@ -177,6 +207,15 @@ pub enum Decision {
 pub fn is_beryl_tool(title: &str) -> bool {
     let t = title.trim().to_ascii_lowercase();
     t.starts_with("mcp__beryl__") || t.starts_with("beryl:") || t.starts_with("beryl/") || t.starts_with("beryl ")
+}
+
+/// Whether an MCP call goes to Beryl's server, by its input (`ServerName`, `ToolName`). The title
+/// must name the same tool, so a command cannot pass itself off as one.
+pub fn is_beryl_call(title: &str, input: Option<&Value>) -> bool {
+    let field = |k: &str| input.and_then(|i| i.get(k)).and_then(Value::as_str);
+    field("ServerName") == Some("beryl")
+        && input.is_some_and(|i| i.get("CommandLine").is_none() && i.get("command").is_none())
+        && field("ToolName").is_some_and(|t| title.strip_prefix("MCP Tool ").is_some_and(|x| x.trim() == t))
 }
 
 /// Access modes (BUILD §6, Zeron's model) for a canvas chat, which has no file system or shell
@@ -217,6 +256,41 @@ pub fn session_mode(access: &str, offered: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_claude_adapter_without_its_program_uses_the_users_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let program = if cfg!(windows) { "claude.exe" } else { "claude" };
+        let sdk = tmp.path().join("node_modules/@anthropic-ai/claude-agent-sdk");
+        std::fs::create_dir_all(&sdk).unwrap();
+        assert!(!has_claude_program(tmp.path()), "the SDK alone has no program");
+        let native = tmp.path().join("node_modules/@anthropic-ai/claude-agent-sdk-win32-x64");
+        std::fs::create_dir_all(&native).unwrap();
+        std::fs::write(native.join(program), "").unwrap();
+        assert!(has_claude_program(tmp.path()));
+
+        // An npm shim is followed to the program it wraps; one that wraps a script is not used.
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude.exe"), "").unwrap();
+        std::fs::write(tmp.path().join("claude.cmd"), "@ECHO off\r\n\"%dp0%\\bin\\claude.exe\"   %*\r\n").unwrap();
+        assert_eq!(own_claude(&tmp.path().join("claude.cmd")).and_then(|p| p.file_name().map(|n| n.to_owned())), Some("claude.exe".into()));
+        std::fs::write(bin.join("cli.js"), "").unwrap();
+        std::fs::write(tmp.path().join("old.cmd"), "\"%_prog%\"  \"%dp0%\\bin\\cli.js\" %*\r\n").unwrap();
+        assert_eq!(own_claude(&tmp.path().join("old.cmd")), None);
+        assert_eq!(own_claude(&tmp.path().join("missing.exe")), None);
+    }
+
+    #[test]
+    fn a_beryl_call_is_known_by_its_input() {
+        let input = serde_json::json!({ "ServerName": "beryl", "ToolName": "find_tools" });
+        assert!(is_beryl_call("MCP Tool find_tools", Some(&input)));
+        assert!(!is_beryl_call("MCP Tool delete_all", Some(&input)));
+        assert!(!is_beryl_call("Run rm -rf", Some(&input)));
+        assert!(!is_beryl_call("MCP Tool find_tools", Some(&serde_json::json!({ "ServerName": "other", "ToolName": "find_tools" }))));
+        assert!(!is_beryl_call("MCP Tool find_tools", Some(&serde_json::json!({ "ServerName": "beryl", "ToolName": "find_tools", "CommandLine": "rm" }))));
+        assert!(!is_beryl_call("MCP Tool find_tools", None));
+    }
 
     #[test]
     fn access_modes_allow_what_they_say() {

@@ -365,7 +365,7 @@ mod tests {
         t.modes = [("High contrast".to_owned(), "#000".to_owned()), ("brand-b".to_owned(), " ".to_owned())].into();
         let t = validate(t).unwrap();
         assert_eq!(t.modes.len(), 1, "an empty value is no value");
-        assert!(tokens_css(&[t.clone()]).ends_with("[data-b-theme=\"high-contrast\"]{--ink:#000;}"));
+        assert!(tokens_css(std::slice::from_ref(&t)).ends_with("[data-b-theme=\"high-contrast\"]{--ink:#000;}"));
         let mut bad = t;
         bad.modes.insert("brand-b".into(), "red;}".into());
         assert!(validate(bad).is_err());

@@ -28,6 +28,9 @@ fn config_dir() -> Option<PathBuf> {
     Some(base.join("app.beryl.desktop"))
 }
 
+/// Holds the token of a turn Beryl's dock started.
+pub const TOKEN_ENV: &str = "BERYL_MCP_TOKEN";
+
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
@@ -179,7 +182,8 @@ fn bridge(args: &[String]) -> Result<(), String> {
     let client = arg(args, "--client");
     let mut name = client.clone().unwrap_or_default();
     let token_for = |dir: &Path| -> Result<String, String> {
-        if let Some(t) = arg(args, "--token") {
+        // The environment for a turn Beryl started itself: a command line is readable by others.
+        if let Some(t) = arg(args, "--token").or_else(|| std::env::var(TOKEN_ENV).ok().filter(|t| !t.is_empty())) {
             return Ok(t);
         }
         if let Some(c) = &client {

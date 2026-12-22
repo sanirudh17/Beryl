@@ -328,7 +328,8 @@ impl AgentManager {
             return Ok(false);
         }
         let started = std::time::Instant::now();
-        let out = self.start_warm(&app, &agent_id, key.clone(), program, args, &cwd).await;
+        let env = super::acp::launch_env(&app, &agent_id, &exe_path);
+        let out = self.start_warm(&app, &agent_id, key.clone(), program, args, env, &cwd).await;
         self.warming
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -346,6 +347,7 @@ impl AgentManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn start_warm(
         &self,
         app: &AppHandle,
@@ -353,13 +355,15 @@ impl AgentManager {
         key: String,
         program: String,
         args: Vec<String>,
+        env: Vec<(String, String)>,
         cwd: &std::path::Path,
     ) -> Result<WarmAcp, String> {
         let bytes: [u8; 6] = rand::rng().random();
         let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let mcp = new_injection(app, agent_id, &id);
         let guard = guard_for(app, mcp.as_ref());
-        let spec = adapters::acp_spec(program, args, None, None, "");
+        let mut spec = adapters::acp_spec(program, args, None, None, "");
+        spec.env = env;
         let handle = Arc::new(TurnHandle::new());
         let (child, mut stdin, mut lines) = spawn_acp(&spec, cwd, &handle)?;
         let turn = AcpTurn {
@@ -378,6 +382,7 @@ impl AgentManager {
             emit: &emit,
             next: 1,
             allowed_now: Vec::new(),
+            inputs: HashMap::new(),
         };
         let init = initialize(&mut rpc).await?;
         let http = init
@@ -626,13 +631,17 @@ impl AgentManager {
             client: mcp_inj.as_ref().map(|m| m.client_name.clone()),
         });
         let built = match acp_launch {
-            Some((program, args)) => Ok(adapters::acp_spec(
-                program,
-                args,
-                req.model_id.as_deref(),
-                req.effort.as_deref(),
-                &req.prompt,
-            )),
+            Some((program, args)) => {
+                let mut spec = adapters::acp_spec(
+                    program,
+                    args,
+                    req.model_id.as_deref(),
+                    req.effort.as_deref(),
+                    &req.prompt,
+                );
+                spec.env = super::acp::launch_env(&app, &req.agent_id, &exe_path);
+                Ok(spec)
+            }
             // Direct mode has no way to pass pictures inline: they go as files the prompt names.
             None => adapters::build_launch(
                 &req.agent_id,
@@ -695,8 +704,10 @@ impl AgentManager {
                 other => other.map(|_| ()),
             }
         } else {
+            let out = run_direct_turn(&spec, &cwd, &turn_id, &handle, &emit).await;
+            // Only now: dropping it revokes the token the agent works with.
             drop(guard);
-            run_direct_turn(&spec, &cwd, &turn_id, &handle, &emit).await
+            out
         };
 
         for tmp in &spec.temp_files {
@@ -874,6 +885,7 @@ async fn run_acp_turn(
         emit,
         next,
         allowed_now: Vec::new(),
+            inputs: HashMap::new(),
     };
 
     let init = match init {
@@ -1213,6 +1225,8 @@ struct Rpc<'a, 'b, E: Fn(AgentTurnEvent)> {
     next: i64,
     /// Titles the user allowed "always" during this turn, for agents with no such option.
     allowed_now: Vec<String>,
+    /// What MCP calls were announced with, by call id.
+    inputs: HashMap<String, Value>,
 }
 
 impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
@@ -1256,6 +1270,12 @@ impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
                     "ACP reply"
                 );
                 return Ok(v);
+            }
+            if let Some(u) = v.pointer("/params/update")
+                && let (Some(i), Some(raw)) = (u.get("toolCallId").and_then(Value::as_str), u.get("rawInput"))
+                && raw.get("ServerName").is_some()
+            {
+                self.inputs.insert(i.to_owned(), raw.clone());
             }
             if !quiet {
                 for ev in adapters::parse_line(StreamMode::AcpRpc, &line) {
@@ -1322,7 +1342,17 @@ impl<E: Fn(AgentTurnEvent)> Rpc<'_, '_, E> {
             .chain(&self.allowed_now)
             .cloned()
             .collect();
-        let chosen = match super::acp::decide(self.turn.access, &allowed, &title, kind.as_deref()) {
+        // Some agents (Antigravity) title Beryl's tools without naming the server; the call's
+        // input does, here or when the call was announced.
+        let call_id = call.and_then(|c| c.get("toolCallId")).and_then(Value::as_str);
+        let ours = call.is_some_and(|c| super::acp::is_beryl_call(&title, c.get("rawInput")))
+            || call_id.and_then(|i| self.inputs.get(i)).is_some_and(|v| super::acp::is_beryl_call(&title, Some(v)));
+        let decision = if ours {
+            super::acp::Decision::Allow
+        } else {
+            super::acp::decide(self.turn.access, &allowed, &title, kind.as_deref())
+        };
+        let chosen = match decision {
             super::acp::Decision::Allow => pick("allow_once").or_else(|| pick("allow")),
             super::acp::Decision::Ask => {
                 let request_id = match id {
@@ -1383,10 +1413,19 @@ async fn send_rpc(stdin: &mut tokio::process::ChildStdin, msg: Value) -> Result<
 
 fn rpc_error(v: &Value) -> Option<String> {
     v.get("error").map(|e| {
-        e.get("message")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| e.to_string())
+        let message = e.get("message").and_then(Value::as_str);
+        // "Internal error" says nothing; what went wrong is in `data`.
+        let data = e.get("data");
+        let details = data
+            .and_then(|d| d.as_str().or_else(|| d.get("details").and_then(Value::as_str)))
+            .map(str::trim)
+            .filter(|d| !d.is_empty());
+        match (message, details) {
+            (Some("Internal error") | None, Some(d)) => d.to_owned(),
+            (Some(m), Some(d)) if !m.contains(d) => format!("{m}: {d}"),
+            (Some(m), _) => m.to_owned(),
+            (None, None) => e.to_string(),
+        }
     })
 }
 
@@ -1531,5 +1570,19 @@ mod pictures {
         assert_eq!(&std::fs::read(path).expect("written")[1..4], b"PNG");
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join("beryl-attachments").join(&turn));
         assert!(images_as_files(&turn, &[]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agents_error_says_what_went_wrong() {
+        let err = |e: Value| rpc_error(&json!({ "id": 1, "error": e })).unwrap();
+        assert_eq!(err(json!({ "code": -32603, "message": "Internal error", "data": { "details": "no program" } })), "no program");
+        assert_eq!(err(json!({ "code": -32603, "message": "Internal error" })), "Internal error");
+        assert_eq!(err(json!({ "code": 1, "message": "Sign in first", "data": "token expired" })), "Sign in first: token expired");
+        assert_eq!(rpc_error(&json!({ "id": 1, "result": {} })), None);
     }
 }
