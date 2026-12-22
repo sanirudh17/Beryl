@@ -113,14 +113,13 @@ test("an agent's pointer goes to the layer it touched", async ({ page }) => {
   await expect(page.locator('[data-agent-cursor="claude-a1b2c3"]')).toContainText('Editing')
 })
 
-test('a request from the ask box is the chat the panel opens on', async ({ page }) => {
+test('sending from the ask box opens the panel on that chat', async ({ page }) => {
   await open(page)
   await page.getByRole('treeitem', { name: /Home — Desktop/ }).click()
   await page.keyboard.press('Control+l')
   await page.getByRole('textbox', { name: 'What should change?' }).fill('Make the hero calmer')
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-ask-box]')).toHaveCount(0)
-  // The panel was never open; opening it must not start an empty chat over the request.
-  await page.getByRole('button', { name: 'Connect AI' }).first().click()
+  // The panel was never open: it opens by itself, on the request and not on an empty chat.
   await expect(page.getByRole('region', { name: 'Agent', exact: true })).toContainText('Make the hero calmer')
 })

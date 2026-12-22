@@ -59,7 +59,7 @@ test('hold Z: click zooms at the pointer, Alt click zooms out, a drag zooms to t
   await page.mouse.click(x, y)
   await page.keyboard.up('Alt')
   expect((await ui(page)).zoom).toBeCloseTo(was.zoom, 5)
-  // Right-click zooms out too (Alt often belongs to Windows or an overlay), and opens no menu.
+  // Right-click zooms out too (where the touchpad lets it through), and opens no menu.
   await page.mouse.click(x, y, { button: 'right' })
   expect((await ui(page)).zoom).toBeCloseTo(was.zoom / 2, 5)
   await expect(page.locator('[data-layer-menu]')).toHaveCount(0)
@@ -67,6 +67,13 @@ test('hold Z: click zooms at the pointer, Alt click zooms out, a drag zooms to t
   await page.mouse.click(x, y)
   await page.keyboard.up('Shift')
   expect((await ui(page)).zoom).toBeCloseTo(was.zoom / 4, 5)
+  // The bar's own buttons work while Z is held.
+  const bar = page.locator('[data-zoom-hint]')
+  const z = (await ui(page)).zoom
+  await bar.getByRole('button', { name: /Zoom out/ }).click()
+  expect((await ui(page)).zoom).toBeLessThan(z)
+  await bar.getByRole('button', { name: /Zoom in/ }).click()
+  expect((await ui(page)).zoom).toBeCloseTo(z, 5)
   await page.mouse.click(x, y)
   await page.mouse.click(x, y)
   expect((await ui(page)).zoom).toBeCloseTo(was.zoom, 5)

@@ -40,8 +40,8 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
 
 ### Canvas and design system
 
-- Hold Z to zoom: click to zoom in at the pointer, right-click to zoom out, or drag to zoom to an
-  area. A small bar says so while you hold it.
+- Hold Z to zoom: click to zoom in at the pointer, Shift click to zoom out, or drag to zoom to an
+  area. A small bar says so while you hold it, and its buttons zoom too.
 - Esc leaves any tool and goes back to the pointer.
 - Change any shortcut in Settings, Shortcuts. Tooltips and menus follow.
 - Frame presets for desktops, phones, tablets, watches, social posts and print, with a button that
@@ -77,7 +77,7 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
 - The frame tool shows its sizes when a layer is selected too, and from any tab. Inside a design, a
   click adds the new frame beside it instead of on top, and a drag draws a box in it.
 - With a drawing tool on, the selected layer's handles no longer catch your clicks.
-- A request sent from the ask box shows in the agent panel even if the panel was never open.
+- A request sent from the ask box opens the agent panel on that chat, so you see the work.
 - F fits the page and no longer starts the frame tool as well. The frame tool is now A.
 - Ctrl + and Ctrl - zoom one step instead of two.
 

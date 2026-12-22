@@ -1636,8 +1636,9 @@ background and text colour, which were lost with the `<body>` tag.
 
 ## D-255 From the first hands-on test of 0.4.0 (2026-12-23)
 
-- **Zoom out is a right-click** while Z is held. Alt and Shift with a click still work, but Windows
-  and overlay apps often keep Alt for themselves.
+- **Zoom out is Shift click** while Z is held, or the bar's button. Alt click and right-click work
+  too, but overlay apps often keep Alt, and Windows drops a touchpad's two-finger tap while a key is
+  held (typing protection), so the bar names neither.
 - **Esc leaves the tool first**, then climbs the selection. The pen ends its own path before that.
 - **The frame tool never lands on a design.** Its sizes take the Design tab whatever is selected. A
   click inside a frame adds the new one beside the others; a drag there draws a box in that frame.

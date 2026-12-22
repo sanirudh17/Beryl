@@ -192,6 +192,8 @@ function AskBox({ rect, subjects }: { rect: Rect; subjects: Mention[] }) {
     const names = subjects.map((m) => `@${m.name}`).join(' ')
     void s.send({ ...out, text: names ? `${text.trim()}\n\n${names}` : text.trim() })
     close()
+    // The work shows where it happens: the panel opens on this chat by itself.
+    openDock()
   }
 
   const model = outgoingFor(current.id)?.modelLabel
