@@ -2,18 +2,20 @@
 /**
  * Hold Z to zoom (D-251): click zooms in at the pointer, Alt click zooms out, and a drag zooms to
  * the area it draws. A sheet over the canvas takes the pointer while Z is down, so nothing under
- * it is selected or moved.
+ * it is selected or moved. A line above the tools says what the pointer does, since holding Z
+ * alone only changes the cursor.
  */
 
 import { useEffect, useRef, useState } from 'react'
 import { useUi } from '../state/ui'
 import { onHome } from '../state/workspace'
+import { cx, Kbd } from '../ui/kit'
 import { zoomAt, zoomToRect } from './commands'
 import { useSel } from './selection'
 
 type Box = { x: number; y: number; w: number; h: number }
 
-export function ZoomKey() {
+export function ZoomKey({ left, right }: { left: number; right: number }) {
   const [held, setHeld] = useState(false)
   const [out, setOut] = useState(false)
   const [area, setArea] = useState<Box | null>(null)
@@ -106,6 +108,22 @@ export function ZoomKey() {
         if (released.current) setHeld(false)
       }}
     >
+      {!area && (
+        <div
+          data-zoom-hint
+          role="status"
+          className="zoom-hint pointer-events-none absolute bottom-[76px] flex justify-center"
+          style={{ left, right }}
+        >
+          <div className="pop glass-pop flex h-9 items-center gap-4 px-3.5 text-[12.5px] whitespace-nowrap text-ink-2">
+            <span className={out ? undefined : 'text-ink'}>Click to zoom in</span>
+            <span className={cx('flex items-center gap-1.5', out && 'text-ink')}>
+              <Kbd plain>Alt</Kbd> click to zoom out
+            </span>
+            <span>Drag to zoom to an area</span>
+          </div>
+        </div>
+      )}
       {area && (
         <div className="marquee absolute" style={{ left: area.x, top: area.y, width: area.w, height: area.h }} />
       )}

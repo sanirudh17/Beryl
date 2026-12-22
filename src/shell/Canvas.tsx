@@ -576,7 +576,7 @@ export function Canvas({
       <ImageJobs />
       <ReviewLayer />
       <ReviewPanel right={viewport.right} />
-      <ZoomKey />
+      <ZoomKey left={viewport.left} right={viewport.right} />
       {showRulers && (
         <Rulers left={viewport.left} right={viewport.right} top={viewport.top} width={size.w} height={size.h} />
       )}

@@ -34,7 +34,7 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
 
 ### Canvas and design system
 
-- Hold Z and click to zoom in at the pointer, with Alt to zoom out, or drag to zoom to an area.
+- Hold Z and a line says what to do: click to zoom in at the pointer, with Alt to zoom out, or drag to zoom to an area.
 - Change any shortcut in Settings, Shortcuts. Tooltips and menus follow.
 - Frame presets for desktops, phones, tablets, watches, social posts and print, with a button that
   turns a frame between portrait and landscape.

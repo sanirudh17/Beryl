@@ -1107,7 +1107,8 @@ export function applyTurnEvent(ev: TurnEvent) {
         state,
         statusLine: undefined,
         permissions: undefined,
-        error: ev.error ?? undefined,
+        // The agent already said what went wrong: a bare "Internal error" under it adds nothing.
+        error: ev.error === 'Internal error' && m.text.trim() ? undefined : (ev.error ?? undefined),
       }))
       void afterTurn(thread.id, id)
       break

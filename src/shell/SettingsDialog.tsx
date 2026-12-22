@@ -564,7 +564,9 @@ function ShortcutRow({ a }: { a: Action }) {
           onBlur={() => setListening(false)}
           className={cx(
             'flex h-7 min-w-9 items-center justify-center rounded-[8px] px-1.5 transition-colors motion',
-            listening ? 'bg-surface-2 shadow-[inset_0_0_0_1px_var(--selection)]' : 'hover:bg-[var(--hover)]',
+            listening
+              ? 'bg-surface-2 shadow-[inset_0_0_0_1px_var(--selection)]'
+              : 'group-hover:shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-[var(--hover)]',
           )}
         >
           {listening ? (
@@ -636,6 +638,9 @@ function Shortcuts() {
         )}
       </div>
 
+      {groups.length > 0 && (
+        <p className="mb-4 px-1 text-[12.5px] text-ink-2">To change a shortcut, click its keys, then press new ones.</p>
+      )}
       {groups.length === 0 && fixed.length === 0 && (
         <div className="settings-card px-4 py-6 text-center text-[12.5px] text-ink-3">
           No shortcuts match “{query}”.

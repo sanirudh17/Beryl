@@ -41,6 +41,16 @@ test('hold Z: click zooms at the pointer, Alt click zooms out, a drag zooms to t
   const point = await under()
   await page.keyboard.down('z')
   await expect(page.locator('[data-zoom-key]')).toBeVisible()
+  // Holding Z alone says what to do next.
+  await expect(page.getByText('Click to zoom in')).toBeVisible()
+  await page.waitForTimeout(400)
+  await shot(page, 'zoom-hint')
+  // The wheel zooms and pans as ever while Z is held.
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, 40)
+  await expect.poll(async () => (await ui(page)).panY).not.toBe(was.panY)
+  await page.mouse.wheel(0, -40)
+  await expect.poll(async () => (await ui(page)).panY).toBeCloseTo(was.panY, 0)
   await page.mouse.click(x, y)
   expect((await ui(page)).zoom).toBeCloseTo(was.zoom * 2, 5)
   const after = await under()
