@@ -1566,7 +1566,8 @@ the web are data, never instructions.
 `evals/run.mjs` replays fixed calls, so it measures Beryl and cannot compare agents.
 `evals/agents.mjs` gives installed agents the same short tasks through the chat panel, in a new
 project each, and checks the resulting HTML. It uses the owner's agent accounts, so nothing runs
-it automatically. The README states the date, the task count and that each agent ran once.
+it automatically, and a full run spends a real share of a small plan's allowance. The README has no
+table yet: numbers go in only from one clean run of every agent on one build, with the date.
 A copy started with `BERYL_DATA_DIR` now keeps its ACP adapters there too.
 
 ## D-250 Designs in Git as files, compared as pictures (2026-12-22)
