@@ -797,6 +797,17 @@ impl ServerHandler for Server {
     }
 }
 
+impl Mcp {
+    /// Tells `beryl mcp` (the stdio shim) where the server is. Written again when a bridge that
+    /// found nobody opens Beryl a second time: another copy (`tauri dev`) may have left its own
+    /// address here and closed.
+    pub fn publish(&self) {
+        let (Some(url), Some(dir)) = (self.url(), self.file.parent()) else { return };
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(shim::discovery_file(dir), serde_json::json!({ "url": url, "bridge": self.bridge }).to_string());
+    }
+}
+
 /// Starts the server on a random loopback port.
 pub fn start(app: &AppHandle) {
     icons::warm();
@@ -815,15 +826,7 @@ async fn serve(app: AppHandle) -> Result<(), String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let mcp = app.state::<Arc<Mcp>>().inner().clone();
     *lock(&mcp.port) = Some(port);
-    // Tells `beryl mcp` (the stdio shim) where the server is.
-    if let Some(dir) = mcp.file.parent() {
-        let _ = std::fs::create_dir_all(dir);
-        let url = format!("http://127.0.0.1:{port}/mcp");
-        let _ = std::fs::write(
-            shim::discovery_file(dir),
-            serde_json::json!({ "url": url, "bridge": mcp.bridge }).to_string(),
-        );
-    }
+    mcp.publish();
     tracing::info!(port, "MCP server listening");
     let config = StreamableHttpServerConfig::default()
         .with_allowed_hosts(
@@ -960,6 +963,21 @@ mod conversation_tests {
         assert_eq!(mcp.target(conv).and_then(|t| t.path), Some("C:/x".into()));
         assert!(!mcp.has_picked("mcp-session-123"), "plain sessions are not saved");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A copy that closed left its address behind; the running one puts its own back.
+    #[test]
+    fn the_running_copy_can_publish_its_address_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mcp = Mcp::new(dir.path().to_path_buf());
+        let file = super::shim::discovery_file(dir.path());
+        std::fs::write(&file, r#"{"url":"http://127.0.0.1:1/mcp","bridge":"old"}"#).unwrap();
+        mcp.publish();
+        assert!(std::fs::read_to_string(&file).unwrap().contains(":1/mcp"), "no server yet: nothing to say");
+        *super::lock(&mcp.port) = Some(4321);
+        mcp.publish();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(now.contains("127.0.0.1:4321/mcp") && now.contains(&mcp.bridge), "{now}");
     }
 
     #[test]

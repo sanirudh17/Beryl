@@ -74,11 +74,20 @@ fn listening(url: &str) -> bool {
 
 /// Opens Beryl as its own process, outside the agent's console and job, so it stays open when
 /// the agent's command or terminal ends, and with no window: the Start menu shows it.
-fn open_beryl() -> Result<(), String> {
+fn open_beryl(dir: &Path) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new(&exe);
     // Hidden: an agent working never puts Beryl in front of the user (D-216).
     cmd.arg("--background");
+    // The copy this bridge reads, not the one that happens to have started the agent: a Beryl with
+    // its own data folder passes that folder on, and copies with one do not notice each other.
+    if config_dir().as_deref() == Some(dir) {
+        for k in ["BERYL_DATA_DIR", "WEBVIEW2_USER_DATA_FOLDER", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] {
+            cmd.env_remove(k);
+        }
+    } else {
+        cmd.env("BERYL_DATA_DIR", dir).env("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview"));
+    }
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     #[cfg(windows)]
     {
@@ -103,7 +112,7 @@ fn server(dir: &Path, fixed: Option<&str>) -> Result<String, String> {
     if let Some(u) = read_url(dir).filter(|u| listening(u)) {
         return Ok(u);
     }
-    open_beryl()?;
+    open_beryl(dir)?;
     let t0 = Instant::now();
     while t0.elapsed() < START_WAIT {
         std::thread::sleep(Duration::from_millis(250));

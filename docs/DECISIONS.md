@@ -1654,3 +1654,7 @@ background and text colour, which were lost with the `<body>` tag.
   server said a whole frame in one call, and never said to leave the shell alone, so an agent listed
   files and waited for permission. Both now say the same thing, apply_ops spells out what `move`
   takes, and move, delete, duplicate and reparent no longer wait for `pick_skills`.
+- **One address, kept true.** `mcp.json` belongs to whichever Beryl wrote last, so a dev build that
+  closed left a dead address while the installed app ran on. A bridge that finds nobody opens Beryl;
+  the running copy hears that through single-instance and writes its address again. The bridge opens
+  the copy it reads: an inherited `BERYL_DATA_DIR` made every try a new, separate copy.

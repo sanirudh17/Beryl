@@ -661,6 +661,8 @@ pub fn run() {
             // starting up for another agent, never shows the window.
             if !agent_launch(&args) {
                 bring_forward(app);
+            } else if let Some(mcp) = app.try_state::<std::sync::Arc<mcp::Mcp>>() {
+                mcp.publish();
             }
         }));
     }

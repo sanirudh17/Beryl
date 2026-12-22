@@ -64,6 +64,8 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
 
 - The update card shows reliably. It used to look for an update once at launch and give up quietly
   if that failed. Now it keeps looking, and a version you dismiss stays dismissed until a newer one.
+- Agents find the Beryl you have open again after a second copy, such as a development build, has
+  closed. An agent waking Beryl never starts more than one copy.
 - Agents in Direct mode can use the canvas again. Their access ended before they started.
 - Claude Code over ACP starts when its adapter came without its own copy of Claude Code: it uses the
   one you have installed.
