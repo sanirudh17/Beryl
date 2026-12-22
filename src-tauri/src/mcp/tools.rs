@@ -1040,7 +1040,12 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
         }
     }
     // ...and has seen the kit for its task (D-215): skills, fonts, palette, backgrounds.
-    if DESIGN_WRITES.contains(&tool.as_str()) && ctx.client != super::IN_APP && ctx.client != super::CLI_CLIENT {
+    // A word, a colour or a move is not designing: one to three such ops go straight through (D-255).
+    if DESIGN_WRITES.contains(&tool.as_str())
+        && is_substantial_write(&tool, args)
+        && ctx.client != super::IN_APP
+        && ctx.client != super::CLI_CLIENT
+    {
         if !mcp.has_picked(&ctx.session) {
             return Err(
                 "Not yet (once per session): call pick_skills(\"<what you are designing>\") first. One call returns the compact core rules brief, task skills, font pairings, palette and assets and unlocks writing immediately.".into()

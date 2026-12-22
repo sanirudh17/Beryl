@@ -88,7 +88,9 @@ export function PenLayer() {
     const key = (e: KeyboardEvent) => {
       if ((e.key === 'Enter' || e.key === 'Escape') && !onHome()) {
         e.preventDefault()
-        void finish(false)
+        // With no path to keep, Esc goes back to the pointer.
+        if (e.key === 'Escape' && pts.length < 2) useUi.getState().setTool('move')
+        else void finish(false)
       }
     }
     window.addEventListener('keydown', key)

@@ -107,6 +107,8 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
   // A live frame (D-158) takes the pointer like text editing does: no handles over it.
   const liveFrame = useUi((s) => s.liveFrame)
   const editing = textEditing ?? liveFrame
+  // With a drawing tool on, a press means drawing: the handles and labels let it through (D-255).
+  const picking = useUi((s) => s.tool === 'move' || s.tool === 'design')
 
   const toScreen = (r: Rect): Rect => ({ x: panX + r.x * zoom, y: panY + r.y * zoom, w: r.w * zoom, h: r.h * zoom })
   const rectOf = (id: string): Rect | null => {
@@ -230,6 +232,7 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
       )}
 
       {showHandles &&
+        picking &&
         selBox &&
         HANDLES.map((h) => {
           const s = toScreen(selBox)

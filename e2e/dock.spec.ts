@@ -193,6 +193,57 @@ test('design mode: a click picks the layer under the pointer as numbered pick 1,
   expect(after).toBe(before)
 })
 
+test('a working agent shows what it does in plain words; a finished turn folds to a line that opens', async ({
+  page,
+}) => {
+  await openDock(page)
+  await seedConversation(page)
+  await page.evaluate(() => {
+    type T = { messages: { id: string; tools: object[] }[] }
+    type S = { activeId: string; threads: Record<string, T> }
+    const s = (
+      window as never as { __beryl: { useAgentSession: { getState: () => S; setState: (s: object) => void } } }
+    ).__beryl.useAgentSession
+    const st = s.getState()
+    const t = st.threads[st.activeId] as T
+    const messages = t.messages.map((m) =>
+      m.id === 'a1'
+        ? {
+            ...m,
+            text: 'Renamed **Untitled** to `Hello`.\n\n- One\n- Two',
+            thought: 'The user wants a calmer hero.',
+            startedAt: 1_000,
+            endedAt: 15_000,
+            tools: [
+              { id: 'r1', name: 'read_file', summary: 'C:\\x\\mcp\\beryl\\a.json', state: 'ok' },
+              { id: 'r2', name: 'read_file', summary: 'C:\\x\\mcp\\beryl\\b.json', state: 'ok' },
+              { id: 'r3', name: 'call_mcp_tool', summary: 'ServerName=beryl ToolName=get_tree_summary', state: 'ok' },
+              ...m.tools.slice(1),
+            ],
+          }
+        : m.id === 'a2'
+          ? { ...m, startedAt: Date.now() - 4_000 }
+          : m,
+    )
+    s.setState({ threads: { ...st.threads, [st.activeId]: { ...t, messages } } })
+  })
+  const dock = page.getByRole('region', { name: 'Agent', exact: true })
+  const live = dock.locator('[data-activity="live"]')
+  await expect(live.getByRole('status')).toHaveText('Checking for problems')
+  await expect(live.locator('[data-work-dots="look"]')).toBeVisible()
+  await expect(live.getByText(/^\d+ s$/)).toBeVisible()
+  const done = dock.locator('[data-activity="done"]')
+  await expect(done.getByRole('listitem')).toHaveCount(0)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chat.png` })
+  await done.getByRole('button', { name: '4 steps · 14 s' }).click()
+  await expect(done.getByRole('listitem')).toHaveText(['Read tool help×2', 'Read the layers', 'Edited the design'])
+  await expect(done.locator('[data-thought]')).toHaveText('The user wants a calmer hero.')
+  // Replies read as text, not as Markdown marks.
+  await expect(dock.locator('strong', { hasText: 'Untitled' })).toBeVisible()
+  await expect(dock.getByText('**')).toHaveCount(0)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chat-open.png` })
+})
+
 test('a running turn shows its plan; follow-ups queue and can be removed; a finished turn has its card', async ({
   page,
 }) => {

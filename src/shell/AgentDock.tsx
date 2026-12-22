@@ -31,6 +31,7 @@ import { useUi } from '../state/ui'
 import { AgentBusy } from '../ui/AgentBusy'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Tip, useThumb } from '../ui/kit'
+import { Markdown } from '../ui/Markdown'
 import type { Settings } from '../ui/theme'
 import { AgentMark, type AgentModel, effortFor, protocolFor, useAgents } from './agents'
 import {
@@ -45,6 +46,7 @@ import {
   SuggestList,
   TurnCardView,
 } from './DockParts'
+import { TurnActivity } from './TurnActivity'
 
 type Dock = Settings['panels']['dock']
 
@@ -858,15 +860,6 @@ function Composer() {
   )
 }
 
-function selectIdFromSummary(summary: string) {
-  const m = summary.match(/(?:id|frame|parent)=([A-Za-z0-9_-]{6,})/)
-  const id = m?.[1]
-  if (id && useDoc.getState().nodes.has(id)) {
-    useSel.getState().set([id])
-    zoomToIds([id])
-  }
-}
-
 /** A user message with its `@layer` mentions as links that select the layer. */
 function MentionText({ text, mentions }: { text: string; mentions?: { id: string; name: string }[] }) {
   if (!mentions?.length) return <>{text}</>
@@ -971,45 +964,16 @@ function MessageRow({ msg }: { msg: DockMessage }) {
       <div className="flex items-center gap-1.5 text-[11.5px] text-ink-3">
         {msg.agentId && <AgentMark id={msg.agentId} size={14} bare />}
         <span className="font-medium text-ink-2">{msg.modelLabel ?? 'Agent'}</span>
-        {(mcpStatus ?? msg.statusLine) && <span className="truncate text-ink-3">· {mcpStatus ?? msg.statusLine}</span>}
       </div>
 
-      {msg.thought && (
-        <details className="rounded-[8px] bg-surface-2 px-2.5 py-1.5 text-[11.5px] text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)]">
-          <summary className="cursor-pointer font-medium text-ink-2 select-none">Thinking</summary>
-          <p className="mt-1.5 leading-4 whitespace-pre-wrap text-ink-3">{msg.thought}</p>
-        </details>
-      )}
+      <TurnActivity msg={msg} status={mcpStatus} />
 
       {msg.plan && msg.plan.length > 0 && <PlanList plan={msg.plan} />}
-
-      {msg.tools.length > 0 && (
-        <div className="flex flex-col gap-1">
-          {msg.tools.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => selectIdFromSummary(t.summary)}
-              className="flex items-center gap-1.5 rounded-[7px] bg-surface-2 px-2 py-1 text-left text-[11.5px] text-ink-2 shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors motion hover:text-ink"
-            >
-              <span
-                className={cx(
-                  'size-1.5 shrink-0 rounded-full',
-                  t.state === 'running' ? 'bg-accent' : t.state === 'ok' ? 'bg-emerald-500' : 'bg-red-500',
-                )}
-                aria-hidden
-              />
-              <span className="font-mono text-[11px] font-medium text-ink">{t.name}</span>
-              {t.summary && <span className="min-w-0 flex-1 truncate text-ink-3">{t.summary}</span>}
-            </button>
-          ))}
-        </div>
-      )}
 
       {msg.turnId &&
         msg.permissions?.map((p) => <PermissionCard key={p.requestId} turnId={msg.turnId ?? ''} req={p} />)}
 
-      {reply && <div className="text-[12.5px] leading-[19px] whitespace-pre-wrap text-ink">{reply}</div>}
+      {reply && <Markdown text={reply} />}
 
       {msg.state === 'cancelled' && <p className="text-[11.5px] text-ink-3">Stopped.</p>}
 

@@ -30,10 +30,24 @@ test('Ctrl+L opens the ask box under the selection; a click alone does not', asy
   await page.keyboard.press('Control+l')
   await expect(box).toBeVisible()
   await expect(box.getByRole('textbox', { name: 'What should change?' })).toBeFocused()
-  await expect(box.getByRole('button', { name: /^Ask / }).first()).toBeVisible()
+  // One agent shows; the others are in its menu, and picking one puts the keyboard back in the box.
+  await box.getByRole('button', { name: 'Agent: Claude Code' }).click()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ask-menu.png` })
+  await page.getByRole('menuitemradio', { name: /Codex/ }).click()
+  await expect(box.getByRole('button', { name: 'Agent: Codex' })).toBeVisible()
+  await expect(box.getByRole('textbox')).toBeFocused()
+  // Esc in the menu closes only the menu.
+  await box.getByRole('button', { name: 'Agent: Codex' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0)
+  await expect(box).toBeVisible()
+  // The whole box is on screen, whatever the size of the selection.
+  const at = await box.boundingBox()
+  expect(at && at.y > 0 && at.y + at.height < 900 - 50).toBe(true)
   await expect(box.getByRole('button', { name: 'Send' })).toBeDisabled()
   await box.getByRole('textbox').fill('Make the hero calmer')
   await expect(box.getByRole('button', { name: 'Send' })).toBeEnabled()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ask-box.png` })
   // Esc closes it and keeps the selection; Ctrl+L brings it back; another selection closes it for good.
   await page.keyboard.press('Escape')
   await expect(box).toHaveCount(0)
@@ -97,4 +111,16 @@ test("an agent's pointer goes to the layer it touched", async ({ page }) => {
   })
   await expect(page.locator('[data-agent-pointer="claude-a1b2c3"]')).toBeVisible()
   await expect(page.locator('[data-agent-cursor="claude-a1b2c3"]')).toContainText('Editing')
+})
+
+test('a request from the ask box is the chat the panel opens on', async ({ page }) => {
+  await open(page)
+  await page.getByRole('treeitem', { name: /Home — Desktop/ }).click()
+  await page.keyboard.press('Control+l')
+  await page.getByRole('textbox', { name: 'What should change?' }).fill('Make the hero calmer')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-ask-box]')).toHaveCount(0)
+  // The panel was never open; opening it must not start an empty chat over the request.
+  await page.getByRole('button', { name: 'Connect AI' }).first().click()
+  await expect(page.getByRole('region', { name: 'Agent', exact: true })).toContainText('Make the hero calmer')
 })

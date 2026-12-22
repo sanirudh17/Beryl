@@ -42,7 +42,7 @@ test('hold Z: click zooms at the pointer, Alt click zooms out, a drag zooms to t
   await page.keyboard.down('z')
   await expect(page.locator('[data-zoom-key]')).toBeVisible()
   // Holding Z alone says what to do next.
-  await expect(page.getByText('Click to zoom in')).toBeVisible()
+  await expect(page.locator('[data-zoom-hint]')).toContainText('Zoom inClick')
   await page.waitForTimeout(400)
   await shot(page, 'zoom-hint')
   // The wheel zooms and pans as ever while Z is held.
@@ -58,6 +58,17 @@ test('hold Z: click zooms at the pointer, Alt click zooms out, a drag zooms to t
   await page.keyboard.down('Alt')
   await page.mouse.click(x, y)
   await page.keyboard.up('Alt')
+  expect((await ui(page)).zoom).toBeCloseTo(was.zoom, 5)
+  // Right-click zooms out too (Alt often belongs to Windows or an overlay), and opens no menu.
+  await page.mouse.click(x, y, { button: 'right' })
+  expect((await ui(page)).zoom).toBeCloseTo(was.zoom / 2, 5)
+  await expect(page.locator('[data-layer-menu]')).toHaveCount(0)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(x, y)
+  await page.keyboard.up('Shift')
+  expect((await ui(page)).zoom).toBeCloseTo(was.zoom / 4, 5)
+  await page.mouse.click(x, y)
+  await page.mouse.click(x, y)
   expect((await ui(page)).zoom).toBeCloseTo(was.zoom, 5)
   await page.mouse.move(x - 60, y - 40)
   await page.mouse.down()

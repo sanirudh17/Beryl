@@ -20,6 +20,12 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
   every picture linked to its source.
 - The ask box no longer appears beside everything you select. Press Ctrl+L to open it; with
   nothing selected, Ctrl+L opens the agent panel.
+- The ask box has room to write, grows with longer requests, stays on screen, and keeps your agents
+  in one menu.
+- The agent panel shows work as it happens: what the agent is doing in plain words, with a small
+  moving mark and the seconds so far. A finished turn folds to one line, such as "9 steps · 14 s",
+  that opens to every step and its thinking. Replies show bold text, lists and code properly.
+- Small edits take fewer calls: a word, a colour or a name no longer needs the design guides first.
 - create_frame takes a preset, such as iphone-16 or slide-16-9.
 
 ### Git and the web
@@ -34,7 +40,9 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
 
 ### Canvas and design system
 
-- Hold Z and a line says what to do: click to zoom in at the pointer, with Alt to zoom out, or drag to zoom to an area.
+- Hold Z to zoom: click to zoom in at the pointer, right-click to zoom out, or drag to zoom to an
+  area. A small bar says so while you hold it.
+- Esc leaves any tool and goes back to the pointer.
 - Change any shortcut in Settings, Shortcuts. Tooltips and menus follow.
 - Frame presets for desktops, phones, tablets, watches, social posts and print, with a button that
   turns a frame between portrait and landscape.
@@ -66,6 +74,10 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
 - Antigravity no longer stops to ask permission for Beryl's own tools.
 - When an agent fails, the message says why.
 - Imported web pages keep the page's background and text colour.
+- The frame tool shows its sizes when a layer is selected too, and from any tab. Inside a design, a
+  click adds the new frame beside it instead of on top, and a drag draws a box in it.
+- With a drawing tool on, the selected layer's handles no longer catch your clicks.
+- A request sent from the ask box shows in the agent panel even if the panel was never open.
 - F fits the page and no longer starts the frame tool as well. The frame tool is now A.
 - Ctrl + and Ctrl - zoom one step instead of two.
 

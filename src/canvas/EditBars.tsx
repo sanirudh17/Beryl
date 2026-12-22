@@ -160,6 +160,7 @@ function SpacingHandles() {
   const zoom = useUi((s) => s.zoom)
   // A live frame (D-158) takes the pointer: no handles over it, as in the overlay.
   const liveFrame = useUi((s) => s.liveFrame)
+  const picking = useUi((s) => s.tool === 'move' || s.tool === 'design')
   const toScreen = useScreen()
   const drag = useRef<Drag | null>(null)
   const [value, setValue] = useState<{ text: string; x: number; y: number } | null>(null)
@@ -167,6 +168,8 @@ function SpacingHandles() {
 
   const id = ids.length === 1 ? ids[0] : undefined
   const n = id ? nodes.get(id) : undefined
+  // With a drawing tool on, a press means drawing: nothing of the selection takes it (D-255).
+  if (!picking) return null
   if (!id || !n || editing || n.locked || (n.kind !== 'el' && n.kind !== 'frame')) return null
   const declared = styleOf(n)
   const computed = computedAll.get(id) ?? {}

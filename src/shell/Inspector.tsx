@@ -70,7 +70,7 @@ export function Inspector() {
     })),
   )
   const hasSelection = useSel((s) => s.ids.length > 0)
-  // With the frame tool on, the Design tab offers the preset sizes (0.4.0).
+  // With the frame tool on, the Design tab offers the preset sizes (0.4.0), whatever is selected.
   const frameTool = useUi((s) => s.tool === 'frame')
   return (
     <aside data-docked aria-label="Inspector" className="island relative flex flex-col" style={{ width }}>
@@ -81,7 +81,9 @@ export function Inspector() {
       >
         <IslandTabs tabs={TABS} value={rightTab} />
         <Tabs.Content value="design" className="min-h-0 flex-1 overflow-auto outline-none">
-          {hasSelection ? (
+          {frameTool ? (
+            <FrameToolPresets />
+          ) : hasSelection ? (
             <>
               <div className="flex items-center justify-between gap-2 border-b border-hairline px-3 py-2">
                 <Button
@@ -103,8 +105,6 @@ export function Inspector() {
               </div>
               <Design />
             </>
-          ) : frameTool ? (
-            <FrameToolPresets />
           ) : (
             <>
               <Section title="Page">

@@ -131,6 +131,9 @@ import {
   ViewIcon,
   ViewOffSlashIcon,
   WorkflowIcon,
+  ZoomInAreaIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import type { CSSProperties } from 'react'
@@ -189,6 +192,9 @@ export const I = {
   more: make(MoreHorizontalIcon, 'more'),
   rename: make(PencilEdit02Icon, 'rename'),
   search: make(Search01Icon, 'search'),
+  zoomIn: make(ZoomInIcon, 'zoomIn'),
+  zoomOut: make(ZoomOutIcon, 'zoomOut'),
+  zoomArea: make(ZoomInAreaIcon, 'zoomArea'),
   command: make(CommandIcon, 'command'),
 
   import: make(FileImportIcon, 'import'),

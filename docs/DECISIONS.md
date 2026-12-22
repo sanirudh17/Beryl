@@ -1633,3 +1633,19 @@ background and text colour, which were lost with the `<body>` tag.
 - **Antigravity** names Beryl only in a call's input, so its Beryl calls were not recognised and
   waited for permission. They are recognised by that input now.
 - An agent's error shows what went wrong, not just "Internal error".
+
+## D-255 From the first hands-on test of 0.4.0 (2026-12-23)
+
+- **Zoom out is a right-click** while Z is held. Alt and Shift with a click still work, but Windows
+  and overlay apps often keep Alt for themselves.
+- **Esc leaves the tool first**, then climbs the selection. The pen ends its own path before that.
+- **The frame tool never lands on a design.** Its sizes take the Design tab whatever is selected. A
+  click inside a frame adds the new one beside the others; a drag there draws a box in that frame.
+  While a drawing tool is on, handles, spacing bars and frame labels let the press through.
+- **The ask box** names its agent in a menu, not a row of marks, and is clamped to the canvas.
+- **Agent activity** is one live line in plain words (`toolWords.ts`), its nine dots patterned by the
+  kind of work. Wrapped calls (`call_mcp_tool`, `call_tool`) name the tool inside. Finished turns
+  fold. Replies render a small Markdown subset as React nodes, never as HTML.
+- **Small edits skip the guides.** The turn's context asked for `canvas_guide` before anything, and
+  the first write waited for `pick_skills`. Now one to three set_text, set_styles or similar ops go
+  straight through; making or replacing layers still waits (D-213, D-215).

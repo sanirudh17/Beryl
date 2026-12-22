@@ -111,6 +111,9 @@ export interface DockMessage {
   mentions?: Mention[]
   /** The `/` command a user message ran, shown instead of its expansion. */
   command?: string
+  /** When the turn was sent and when it ended (ms), for "9 steps · 14 s". */
+  startedAt?: number
+  endedAt?: number
   /** `acp` or `direct`, once the turn starts. */
   protocol?: string
   /** The turn's MCP client, so its `set_status` lines show here. */
@@ -818,7 +821,8 @@ export function buildContext(item: Pick<QueuedMessage, 'mentions'>): string {
     openComment(pageId),
     `Visible area: ${view}`,
     ...designLines(project?.id ?? null),
-    'Call `canvas_guide` once per thread before other canvas tools. Edit by layer ID. Build one visual group per write. Screenshot, write a verdict, fix.',
+    'Small change (a text, a colour, a size, a name): make it straight away with apply_ops on the layer ID, in one or two calls, no guides. "The title" means the heading in the selected or only frame; with no frames it means the project: call_tool("rename_project", {"name": "…"}).',
+    'New screen or restyle: pick_skills first. Edit by layer ID. Build one visual group per write. Screenshot, write a verdict, fix.',
     '</beryl_context>',
   ]
     .filter(Boolean)
@@ -872,6 +876,7 @@ async function startTurn(threadId: string, item: QueuedMessage) {
     text: '',
     thought: '',
     statusLine: 'Starting…',
+    startedAt: Date.now(),
     tools: [],
     state: 'running',
   }
@@ -1105,6 +1110,7 @@ export function applyTurnEvent(ev: TurnEvent) {
       patchMessage(thread.id, id, (m) => ({
         ...m,
         state,
+        endedAt: Date.now(),
         statusLine: undefined,
         permissions: undefined,
         // The agent already said what went wrong: a bare "Internal error" under it adds nothing.

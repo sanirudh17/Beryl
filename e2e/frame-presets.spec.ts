@@ -55,3 +55,62 @@ test('right-click on a layer opens the layer menu', async ({ page }) => {
   await menu.getByText('Delete').click()
   await expect(copy).toHaveCount(0)
 })
+
+const tool = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as never as { __beryl: { useUi: { getState: () => { tool: string } } } }).__beryl.useUi.getState().tool,
+  )
+const tops = (page: Page) =>
+  page.evaluate(() => {
+    const { nodes } = (
+      window as never as {
+        __beryl: { useDoc: { getState: () => { nodes: Map<string, { parent?: string | null; frame?: Box }> } } }
+      }
+    ).__beryl.useDoc.getState()
+    return [...nodes.values()].filter((n) => !n.parent).map((n) => n.frame as Box)
+  })
+type Box = { x: number; y: number; w: number; h: number }
+
+test('A shows the sizes with a layer selected and from any tab; Esc goes back to the pointer', async ({ page }) => {
+  await page.goto('/')
+  const row = page.getByRole('treeitem', { name: /Home — Desktop/ })
+  await row.click()
+  await page.getByRole('tab', { name: 'Code', exact: true }).click()
+  await page.keyboard.press('a')
+  await expect(page.locator('[data-frame-presets]')).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/frame-tool.png` })
+  await page.keyboard.press('Escape')
+  expect(await tool(page)).toBe('move')
+  await expect(page.locator('[data-frame-presets]')).toHaveCount(0)
+  await expect(row).toHaveAttribute('aria-selected', 'true')
+  for (const key of ['r', 'o', 'p', 't', 'h']) {
+    await page.keyboard.press(key)
+    expect(await tool(page)).not.toBe('move')
+    await page.keyboard.press('Escape')
+    expect(await tool(page)).toBe('move')
+  }
+})
+
+test('the frame tool inside a design: a click adds a frame beside it, a drag draws a box in it', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
+  const tile = await page.locator('iframe[title="Home — Desktop"]').first().boundingBox()
+  if (!tile) throw new Error('no frame')
+  const [x, y] = [tile.x + tile.width / 2, tile.y + tile.height / 2]
+  const was = await tops(page)
+  await page.keyboard.press('a')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 80, y + 60, { steps: 5 })
+  await page.mouse.up()
+  await expect(page.getByRole('treeitem', { name: /^Frame/, selected: true })).toBeVisible()
+  expect((await tops(page)).length).toBe(was.length)
+  await page.keyboard.press('a')
+  await page.mouse.click(x, y)
+  await expect.poll(async () => (await tops(page)).length).toBe(was.length + 1)
+  const now = await tops(page)
+  const made = now.find((f) => !was.some((w) => w.x === f.x && w.y === f.y)) as Box
+  for (const f of was)
+    expect(made.x < f.x + f.w && f.x < made.x + made.w && made.y < f.y + f.h && f.y < made.y + made.h).toBe(false)
+})

@@ -91,7 +91,8 @@ export const useUi = create<UiState>((set) => {
     panX: 0,
     panY: 0,
 
-    setTool: (tool) => set({ tool }),
+    // The frame tool's sizes live in the Design tab, so picking it brings that tab up.
+    setTool: (tool) => set(tool === 'frame' ? { tool, rightTab: 'design' } : { tool }),
     setLeftTab: (leftTab) => set({ leftTab }),
     liveFrame: null,
     pathEditing: null,

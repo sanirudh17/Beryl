@@ -31,6 +31,7 @@ import { DialsPanel } from '../canvas/Dials'
 import { EditBars } from '../canvas/EditBars'
 import { FrameView, Mirrors, sendToFrame } from '../canvas/FrameView'
 import {
+  cancelGesture,
   doubleClick,
   downDraw,
   downFrameLabel,
@@ -113,6 +114,17 @@ function useCanvasKeys() {
       if (k === 'Delete' || k === 'Backspace') {
         if (sel.ids.length) run(deleteSelection)
       } else if (k === 'Escape') {
+        // A menu or box took this Esc; the pen ends its own path.
+        if (e.defaultPrevented || ui.tool === 'pen') return
+        // Out of any tool first, back to the pointer; the selection stays.
+        if (ui.tool !== 'move') {
+          lastEsc = 0
+          run(() => {
+            cancelGesture()
+            ui.setTool('move')
+          })
+          return
+        }
         // With nothing selected, Esc lets go of what was pointed at, and Esc twice stops every
         // agent at work in this window (presses that climb the selection never count).
         if (sel.ids.length) {
@@ -554,7 +566,7 @@ export function Canvas({
       </div>
       <Overlay
         onFrameLabelDown={(id, e) => {
-          if (e.button !== 0) return
+          if (e.button !== 0 || (tool !== 'move' && tool !== 'design')) return
           e.stopPropagation()
           ref.current?.setPointerCapture(e.pointerId)
           downFrameLabel(world(e), id, e.shiftKey)

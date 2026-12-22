@@ -8,6 +8,7 @@
 import { frameBox, useDoc } from '../doc/store'
 import { styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
+import { addPresetFrame } from './commands'
 import { sendToFrame } from './FrameView'
 import { fromPoints, intersects, type Rect, snap, union } from './geometry'
 import { endGesture, useLive } from './live'
@@ -439,7 +440,14 @@ async function finishDraw(p: Pt, click: boolean, cur?: Gesture) {
   const ui = useUi.getState()
   const sel = useSel.getState()
   let r = fromPoints(gs.start.x, gs.start.y, p.x, p.y)
-  if (gs.tool === 'frame') {
+  if (gs.tool === 'frame' && gs.frame && (click || r.w < 2 || r.h < 2)) {
+    // A click inside a design never drops a page on top of it: the new frame goes beside the others.
+    await addPresetFrame({ name: `Frame ${(doc.children.get('') ?? []).length + 1}`, w: 800, h: 600 })
+    ui.setTool('move')
+    return
+  }
+  // Drawn inside a frame, it is a box in that frame (below); on the open canvas, a new frame.
+  if (gs.tool === 'frame' && !gs.frame) {
     if (click || r.w < 2 || r.h < 2) r = { x: Math.round(p.x), y: Math.round(p.y), w: 800, h: 600 }
     const n = (doc.children.get('') ?? []).length + 1
     const id = await doc.createFrame(
@@ -463,8 +471,9 @@ async function finishDraw(p: Pt, click: boolean, cur?: Gesture) {
     html = `<p data-b-name="Text" style="position: absolute; left: ${x}px; top: ${y}px; margin: 0; font-family: Inter, sans-serif; font-size: 16px; line-height: 1.4; color: #111111; white-space: nowrap">Text</p>`
   } else {
     const radius = gs.tool === 'ellipse' ? '; border-radius: 50%' : ''
-    const name = gs.tool === 'ellipse' ? 'Ellipse' : 'Rectangle'
-    html = `<div data-b-name="${name}" style="position: absolute; left: ${x}px; top: ${y}px; width: ${Math.round(r.w)}px; height: ${Math.round(r.h)}px; background: #d9d9d9${radius}"></div>`
+    const name = gs.tool === 'ellipse' ? 'Ellipse' : gs.tool === 'frame' ? 'Frame' : 'Rectangle'
+    const fill = gs.tool === 'frame' ? '#ffffff' : '#d9d9d9'
+    html = `<div data-b-name="${name}" style="position: absolute; left: ${x}px; top: ${y}px; width: ${Math.round(r.w)}px; height: ${Math.round(r.h)}px; background: ${fill}${radius}"></div>`
   }
   const res = await doc.ops(gs.frame, [{ op: 'insert_html', parent: gs.frame, html, position: 'last' }])
   const created = res?.created[0]
@@ -498,6 +507,13 @@ export function hoverAt(p: Pt, ctrl: boolean) {
   const path = hitPath(p.x, p.y)
   const id = pick(path, useSel.getState().ids, ctrl)
   if (useSel.getState().hover !== id) useSel.getState().setHover(id)
+}
+
+/** Esc while drawing: what was being drawn is dropped. */
+export function cancelGesture() {
+  pending = null
+  g = null
+  endGesture()
 }
 
 export const gestureActive = () => !!g
