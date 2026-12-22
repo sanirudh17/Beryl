@@ -7,12 +7,14 @@
  */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
+import { useRef } from 'react'
 import { create } from 'zustand'
 import { commands } from '../bindings'
 import { useDoc } from '../doc/store'
 import { inTauri, useSettings } from '../state/settings'
 import { I } from '../ui/icons'
 import { Kbd } from '../ui/kit'
+import { toggleAsk } from './AskBox'
 import { deleteSelection, duplicateSelection, zoomToSelection } from './commands'
 import { grabSelection } from './grab'
 import { copySelectionForFigma } from './importing'
@@ -65,6 +67,7 @@ export function LayerMenu() {
   const at = useLayerMenu((s) => s.at)
   const close = () => useLayerMenu.getState().set(null)
   const count = useSel((s) => s.ids.length)
+  const asked = useRef(false)
   return (
     <Menu.Root open={!!at} onOpenChange={(o) => !o && close()} modal={false}>
       <Menu.Trigger asChild>
@@ -78,7 +81,25 @@ export function LayerMenu() {
           collisionPadding={8}
           className="pop glass-pop z-[60] w-64 p-1.5"
           data-layer-menu
+          onCloseAutoFocus={(e) => {
+            // Opened once the menu has let go of the keyboard, so the ask box can take it.
+            if (!asked.current) return
+            e.preventDefault()
+            asked.current = false
+            toggleAsk()
+          }}
         >
+          <Menu.Item
+            className="menu-row"
+            onSelect={() => {
+              asked.current = true
+            }}
+          >
+            <I.agent size={15} className="shrink-0 text-ink-2" />
+            <span className="flex-1 whitespace-nowrap">Ask an agent</span>
+            <Kbd>Ctrl L</Kbd>
+          </Menu.Item>
+          <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />
           <Menu.Sub>
             <Menu.SubTrigger className="menu-row" disabled={!inTauri}>
               <I.code size={15} className="shrink-0 text-ink-2" />

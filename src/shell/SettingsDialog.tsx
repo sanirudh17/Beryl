@@ -14,6 +14,7 @@ import { useShallow } from 'zustand/react/shallow'
 import mark from '../../assets/brand/beryl-app-icon.png'
 import { type AccentPreset, type AcpSupport, type CanvasBgPreset, commands } from '../bindings'
 import { backend, type RecentItem } from '../doc/backend'
+import { useHomePrefs } from '../state/homePrefs'
 import { inTauri, useSettings } from '../state/settings'
 import { type SettingsSection, TOOLS, useUi } from '../state/ui'
 import { useWorkspace } from '../state/workspace'
@@ -418,6 +419,10 @@ function Appearance() {
         </Row>
       </Section>
 
+      <Section title="Home">
+        <HomeGreetingRow />
+      </Section>
+
       <Section title="Canvas">
         <Row label="Default background">
           <div className="flex items-center gap-2.5">
@@ -529,6 +534,7 @@ const SHORTCUTS: { title: string; rows: [string, string][] }[] = [
     rows: [
       ['Command palette', 'Ctrl K'],
       ['Agent dock', 'Ctrl J'],
+      ['Ask an agent about the selection', 'Ctrl L'],
       ['Grab layer for agent', 'Ctrl Shift G'],
       ['Live browser mirror', 'Shift Space'],
       ['Hide or show panels', 'Ctrl \\'],
@@ -1149,6 +1155,25 @@ function About() {
       <Updates />
       <p className="mt-5 text-[11.5px] text-ink-3">No accounts · No telemetry · No cloud rendering</p>
     </div>
+  )
+}
+
+/** Home's greeting (0.4.0): All projects is titled by the time of day, or plainly. */
+function HomeGreetingRow() {
+  const { greeting, set } = useHomePrefs()
+  return (
+    <Row label="Title">
+      <Segmented
+        label="Home title"
+        size="sm"
+        value={greeting ? 'greeting' : 'plain'}
+        onChange={(v) => set({ greeting: v === 'greeting' })}
+        options={[
+          { value: 'greeting', label: 'Good morning' },
+          { value: 'plain', label: 'All projects' },
+        ]}
+      />
+    </Row>
   )
 }
 

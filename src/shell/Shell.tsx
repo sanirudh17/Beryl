@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AskDialog, useMcpBridge } from '../agents/bridge'
 import { ensureTaskRunner } from '../agents/taskRunner'
 import { grabSelection } from '../canvas/grab'
+import { LayerMenu } from '../canvas/LayerMenu'
 import { ensureCollab } from '../collab/store'
 import { ensureDesign } from '../design/system'
 import { useDoc } from '../doc/store'
@@ -228,6 +229,7 @@ export function Shell() {
         {FIXED.WebImportDialog}
         {FIXED.Notice}
         {FIXED.UpdatePopup}
+        {FIXED.LayerMenu}
         {FIXED.ChangeReview}
         {FIXED.TitleBar}
         <main
@@ -338,6 +340,8 @@ const FIXED = {
   WebImportDialog: <WebImportDialog />,
   Notice: <Notice />,
   UpdatePopup: <UpdatePopup />,
+  // Outside the canvas: inside it, the canvas captures the pointer and no item gets its click.
+  LayerMenu: <LayerMenu />,
   ChangeReview: <ChangeReview />,
   TitleBar: <TitleBar />,
   Home: <Home />,

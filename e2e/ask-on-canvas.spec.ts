@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Asking where the work is: the "What should change?" box under the selection, Alt-click to
+ * Asking where the work is: Ctrl+L's "What should change?" box under the selection, Alt-click to
  * point at layers, and an agent's pointer that follows what it touches.
  */
 
@@ -20,17 +20,41 @@ async function open(page: Page) {
   await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toBeVisible()
 }
 
-test('the ask box sits under the selection and offers the agents', async ({ page }) => {
+test('Ctrl+L opens the ask box under the selection; a click alone does not', async ({ page }) => {
   await open(page)
   await expect(page.locator('[data-ask-box]')).toHaveCount(0)
   await page.getByRole('treeitem', { name: /Home — Desktop/ }).click()
   const box = page.locator('[data-ask-box]')
+  await page.waitForTimeout(300)
+  await expect(box).toHaveCount(0)
+  await page.keyboard.press('Control+l')
   await expect(box).toBeVisible()
-  await box.getByRole('textbox', { name: 'What should change?' }).click()
+  await expect(box.getByRole('textbox', { name: 'What should change?' })).toBeFocused()
   await expect(box.getByRole('button', { name: /^Ask / }).first()).toBeVisible()
   await expect(box.getByRole('button', { name: 'Send' })).toBeDisabled()
   await box.getByRole('textbox').fill('Make the hero calmer')
   await expect(box.getByRole('button', { name: 'Send' })).toBeEnabled()
+  // Esc closes it and keeps the selection; Ctrl+L brings it back; another selection closes it for good.
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await expect(page.getByRole('treeitem', { name: /Home — Desktop/ })).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Control+l')
+  await expect(box).toBeVisible()
+  await page.keyboard.press('Control+l')
+  await expect(box).toHaveCount(0)
+  await page.keyboard.press('Control+l')
+  await page.getByRole('treeitem', { name: /Today — Mobile/ }).click()
+  await expect(box).toHaveCount(0)
+  await page.getByRole('treeitem', { name: /Home — Desktop/ }).click()
+  await page.waitForTimeout(300)
+  await expect(box).toHaveCount(0)
+})
+
+test('the layer menu opens the ask box with the keyboard in it', async ({ page }) => {
+  await open(page)
+  await page.getByRole('treeitem', { name: /Home — Desktop/ }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /Ask an agent/ }).click()
+  await expect(page.getByRole('textbox', { name: 'What should change?' })).toBeFocused()
 })
 
 test('Alt-click points at a layer, and again lets it go', async ({ page }) => {

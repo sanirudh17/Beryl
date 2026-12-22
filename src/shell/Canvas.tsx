@@ -9,7 +9,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { stopAllTurns, useAgentSession } from '../agents/session'
-import { AskLayer, togglePoint } from '../canvas/AskBox'
+import { AskLayer, toggleAsk, togglePoint } from '../canvas/AskBox'
 import { installClipboard } from '../canvas/clipboard'
 import {
   deleteSelection,
@@ -44,7 +44,7 @@ import {
 import { pickSelection } from '../canvas/grab'
 import { ImageJobs } from '../canvas/ImageJobs'
 import { designFiles, importDesignFiles, pictureFiles } from '../canvas/importing'
-import { LayerMenu, openLayerMenu } from '../canvas/LayerMenu'
+import { openLayerMenu } from '../canvas/LayerMenu'
 import { useLive } from '../canvas/live'
 import { Overlay } from '../canvas/Overlay'
 import { PathEditor, PenLayer } from '../canvas/Pen'
@@ -101,6 +101,7 @@ function useCanvasKeys() {
         else if ((key === 'z' && e.shiftKey) || key === 'y') run(doc.redo)
         else if (key === 'd') run(duplicateSelection)
         else if (key === 'a') run(selectAll)
+        else if (key === 'l' && !e.shiftKey) run(toggleAsk)
         // Zoom from the keyboard, toward the middle of the view (the browser's own zoom never runs).
         else if (key === '=' || key === '+') run(zoomIn)
         else if (key === '-' || key === '_') run(zoomOut)
@@ -569,7 +570,6 @@ export function Canvas({
       <PathEditor />
       <PresenceLayer />
       <AskLayer />
-      <LayerMenu />
       <TasteDropCard />
       <DialsPanel />
       <ImageJobs />
