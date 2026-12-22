@@ -15,7 +15,7 @@ const COMBOS = [
 test('home and title bar stay quiet in every appearance', async ({ page }) => {
   for (const [theme, material] of COMBOS) {
     await page.goto(`/?home=1&theme=${theme}&material=${material}`)
-    await expect(page.getByRole('heading', { name: 'All projects', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^(All projects|Good \w+)$/, level: 1 })).toBeVisible()
     await expect(page.getByText('switches projects from anywhere')).toHaveCount(0)
     await page.waitForTimeout(500)
     if (process.env.SCREENS) await page.screenshot({ path: `docs/screens/05-mcp/home-${theme}-${material}.png` })

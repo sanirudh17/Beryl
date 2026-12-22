@@ -18,6 +18,7 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { backend, type FolderItem, type RecentItem } from '../doc/backend'
 import { useDoc } from '../doc/store'
+import { greeting, type HomeSort, SORT_LABEL, sortProjects, useHomePrefs } from '../state/homePrefs'
 import { inTauri } from '../state/settings'
 import { useWorkspace } from '../state/workspace'
 import { I, type IconType } from '../ui/icons'
@@ -55,6 +56,7 @@ interface HomeCtx {
   renaming: string | null
   setRenaming: (id: string | null) => void
   openFolder: (id: string | null) => void
+  sort: HomeSort
 }
 const Ctx = createContext<HomeCtx | null>(null)
 const useHome = () => {
@@ -83,7 +85,7 @@ function Thumb({ p, className, bare }: { p: RecentItem; className?: string; bare
           alt=""
           // The browser's own image drag would cancel filing by drag.
           draggable={false}
-          className="absolute inset-0 m-auto max-h-[80%] max-w-[84%] object-contain drop-shadow-[0_2px_8px_rgb(0_0_0/0.18)]"
+          className="absolute inset-0 m-auto max-h-[86%] max-w-[90%] object-contain drop-shadow-[0_2px_8px_rgb(0_0_0/0.18)]"
         />
       ) : p.exists ? (
         <div className="absolute inset-0 grid place-items-center">
@@ -100,7 +102,7 @@ function Thumb({ p, className, bare }: { p: RecentItem; className?: string; bare
 
 /** A folder: a back panel with a tab, its newest projects as sheets, and a frosted front. */
 function FolderArt({ items, over, landed }: { items: RecentItem[]; over?: boolean; landed?: boolean }) {
-  const sheets = items.slice(0, 3)
+  const sheets = [...items].sort(byOpened).slice(0, 3)
   return (
     <div
       className="folder-art relative aspect-[16/10]"
@@ -331,17 +333,19 @@ function FolderMenuItems({ f }: { f: FolderItem }) {
   )
 }
 
-/** "Marketing · Opened 5 minutes ago". */
-function projectMeta(p: RecentItem, folders: FolderItem[], showPlace: boolean) {
+/** "Marketing · Edited 5 minutes ago" (Opened, when the sort is by opening or no edit is known). */
+function projectMeta(p: RecentItem, folders: FolderItem[], showPlace: boolean, sort: HomeSort) {
   if (!p.exists) return 'Moved or deleted'
   const place = showPlace && p.folder ? folders.find((f) => f.id === p.folder)?.name : null
-  return place ? `${place} · Opened ${ago(p.openedAt)}` : `Opened ${ago(p.openedAt)}`
+  const when = sort !== 'opened' && p.editedAt ? `Edited ${ago(p.editedAt)}` : `Opened ${ago(p.openedAt)}`
+  return place ? `${place} · ${when}` : when
 }
 
 function folderMeta(items: RecentItem[]) {
   const n = items.length
   const count = `${n} project${n === 1 ? '' : 's'}`
-  const newest = items[0]
+  // The newest open, whatever the sort.
+  const newest = [...items].sort(byOpened)[0]
   return newest ? `${count} · ${ago(newest.openedAt)}` : 'Empty'
 }
 
@@ -382,7 +386,7 @@ function ProjectCard({ p, showPlace }: { p: RecentItem; showPlace: boolean }) {
             {p.name}
           </p>
           <p className="mt-0.5 truncate text-[12px] leading-4 text-ink-3 tabular-nums">
-            {projectMeta(p, h.folders, showPlace)}
+            {projectMeta(p, h.folders, showPlace, h.sort)}
           </p>
         </div>
       </button>
@@ -400,6 +404,75 @@ function ProjectCard({ p, showPlace }: { p: RecentItem; showPlace: boolean }) {
               aria-pressed={p.pinned}
               onClick={() => void pin(p.path, !p.pinned)}
               className="home-chip inline-flex size-7 items-center justify-center rounded-control text-ink-2 transition-colors motion hover:text-ink"
+            >
+              <I.pin size={16} />
+            </button>
+          </Tip>
+        )}
+        <CardMenu label={`More for ${p.name}`} open={menu} onOpenChange={setMenu}>
+          <ProjectMenuItems p={p} />
+        </CardMenu>
+      </div>
+    </li>
+  )
+}
+
+/** A project as a row (list layout, 0.4.0): a small preview, the name and where it is, when. */
+function ProjectRow({ p, showPlace }: { p: RecentItem; showPlace: boolean }) {
+  const h = useHome()
+  const { openProject, pin } = useWorkspace.getState()
+  const [menu, setMenu] = useState(false)
+  const over = h.drag?.over?.kind === 'project' && h.drag.over.path === p.path
+  return (
+    <li
+      className="group relative"
+      data-drop={p.exists ? `project:${p.path}` : undefined}
+      data-over={over || undefined}
+      data-dragged={h.drag?.path === p.path || undefined}
+    >
+      <button
+        type="button"
+        disabled={!p.exists}
+        onClick={() => void openProject(p.path)}
+        onPointerDown={(e) => p.exists && h.startDrag(p, e)}
+        onDragStart={(e) => e.preventDefault()}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setMenu(true)
+        }}
+        aria-label={`Open ${p.name}`}
+        title={p.path.startsWith('preview://') ? undefined : p.path}
+        className="home-row flex h-14 w-full items-center gap-3.5 rounded-[10px] pr-[76px] pl-1.5 text-left transition-[background-color] motion hover:bg-[var(--hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--selection)] disabled:cursor-default"
+      >
+        <Thumb p={p} className="aspect-[16/10] w-[68px] shrink-0 rounded-[6px]" />
+        <span className="min-w-0 flex-1">
+          <span
+            className={cx(
+              'block truncate text-[13.5px] leading-5 font-medium tracking-[-0.01em]',
+              p.exists ? 'text-ink' : 'text-ink-3',
+            )}
+          >
+            {p.name}
+          </span>
+          <span className="block truncate text-[12px] leading-4 text-ink-3 tabular-nums">
+            {projectMeta(p, h.folders, showPlace, h.sort)}
+          </span>
+        </span>
+      </button>
+      <div
+        className={cx(
+          'absolute top-1/2 right-2 flex -translate-y-1/2 gap-1 transition-opacity motion',
+          p.pinned || menu ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
+        )}
+      >
+        {p.exists && (
+          <Tip label={p.pinned ? `Unpin ${p.name}` : `Pin ${p.name}`}>
+            <button
+              type="button"
+              aria-label={p.pinned ? `Unpin ${p.name}` : `Pin ${p.name}`}
+              aria-pressed={p.pinned}
+              onClick={() => void pin(p.path, !p.pinned)}
+              className="inline-flex size-7 items-center justify-center rounded-control text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink"
             >
               <I.pin size={16} />
             </button>
@@ -483,12 +556,90 @@ function FolderCard({ f, items }: { f: FolderItem; items: RecentItem[] }) {
 }
 
 function Grid({ children }: { children: ReactNode }) {
-  return <ul className="home-grid grid grid-cols-[repeat(auto-fill,minmax(208px,1fr))] gap-x-5 gap-y-7">{children}</ul>
+  return <ul className="home-grid grid grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-x-5 gap-y-7">{children}</ul>
+}
+
+/** Projects as cards, or as rows when Home is in list layout (0.4.0). */
+function ProjectList({ children }: { children: ReactNode }) {
+  const layout = useHomePrefs((s) => s.layout)
+  if (layout === 'grid') return <Grid>{children}</Grid>
+  return <ul className="home-list flex flex-col gap-0.5">{children}</ul>
+}
+
+/** The sort menu and the grid or list switch (0.4.0), beside search. */
+function ViewControls() {
+  const { sort, layout, set } = useHomePrefs()
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      <Menu.Root>
+        <Tip label="Sort projects">
+          <Menu.Trigger asChild>
+            <button
+              type="button"
+              aria-label={`Sort: ${SORT_LABEL[sort]}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-control px-2.5 text-[12.5px] text-ink-2 transition-colors motion hover:bg-[var(--hover)] hover:text-ink data-[state=open]:bg-[var(--hover)] data-[state=open]:text-ink"
+            >
+              {SORT_LABEL[sort]}
+              <I.chevronDown size={13} className="text-ink-3" />
+            </button>
+          </Menu.Trigger>
+        </Tip>
+        <Menu.Portal>
+          <Menu.Content align="end" sideOffset={6} className="pop glass-pop z-50 w-44 p-1.5">
+            <Menu.RadioGroup value={sort} onValueChange={(v) => set({ sort: v as HomeSort })}>
+              {(Object.keys(SORT_LABEL) as HomeSort[]).map((k) => (
+                <Menu.RadioItem key={k} value={k} className="menu-row">
+                  <span className="flex-1">{SORT_LABEL[k]}</span>
+                  <Menu.ItemIndicator>
+                    <I.check size={14} className="text-accent" />
+                  </Menu.ItemIndicator>
+                </Menu.RadioItem>
+              ))}
+            </Menu.RadioGroup>
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
+      <fieldset aria-label="Layout" className="home-layout m-0 flex items-center rounded-control border-0 p-0.5">
+        {(
+          [
+            ['grid', I.grid, 'Grid'],
+            ['list', I.list, 'List'],
+          ] as const
+        ).map(([v, Icon, label]) => (
+          <Tip key={v} label={label}>
+            <button
+              type="button"
+              aria-pressed={layout === v}
+              aria-label={label}
+              onClick={() => set({ layout: v })}
+              className={cx(
+                'inline-flex size-7 items-center justify-center rounded-[6px] transition-[background-color,color,box-shadow] motion',
+                layout === v ? 'home-layout-on text-ink' : 'text-ink-3 hover:text-ink',
+              )}
+            >
+              <Icon size={15} />
+            </button>
+          </Tip>
+        ))}
+      </fieldset>
+    </div>
+  )
 }
 
 /** A titled group of cards; its title folds it away (remembered while Home is open). */
 const folded = new Set<string>()
-function Section({ title, children, count }: { title: string; children: ReactNode; count: number }) {
+function Section({
+  title,
+  children,
+  count,
+  projects,
+}: {
+  title: string
+  children: ReactNode
+  count: number
+  /** Holds projects: follows the grid or list layout. */
+  projects?: boolean
+}) {
   const [open, setOpen] = useState(!folded.has(title))
   if (!count) return null
   return (
@@ -508,7 +659,7 @@ function Section({ title, children, count }: { title: string; children: ReactNod
           <I.chevronDown size={13} className="home-section-chevron" />
         </button>
       </h2>
-      {open && <Grid>{children}</Grid>}
+      {open && (projects ? <ProjectList>{children}</ProjectList> : <Grid>{children}</Grid>)}
     </section>
   )
 }
@@ -614,7 +765,8 @@ export function Home() {
     if (inside && !folders.some((f) => f.id === inside)) setInside(null)
   }, [inside, folders])
 
-  const sorted = useMemo(() => [...recent].sort(byOpened), [recent])
+  const { sort, layout, greeting: greet } = useHomePrefs()
+  const sorted = useMemo(() => sortProjects(recent, sort), [recent, sort])
   // Archived projects (D-221) leave every view but the Archive and search.
   const live = useMemo(() => sorted.filter((p) => !p.archived), [sorted])
   const archived = useMemo(() => sorted.filter((p) => p.archived), [sorted])
@@ -721,6 +873,7 @@ export function Home() {
       setQ('')
       setInside(id)
     },
+    sort,
   }
   const go = (v: View) => {
     setQ('')
@@ -751,7 +904,13 @@ export function Home() {
   const folderCards = (list: FolderItem[]) =>
     list.map((f) => <FolderCard key={f.id} f={f} items={inFolder.get(f.id) ?? []} />)
   const projectCards = (list: RecentItem[], showPlace: boolean) =>
-    list.map((p) => <ProjectCard key={p.path} p={p} showPlace={showPlace} />)
+    list.map((p) =>
+      layout === 'list' ? (
+        <ProjectRow key={p.path} p={p} showPlace={showPlace} />
+      ) : (
+        <ProjectCard key={p.path} p={p} showPlace={showPlace} />
+      ),
+    )
 
   const newFolder = async () => {
     const f = await createFolder()
@@ -919,7 +1078,7 @@ export function Home() {
                   </nav>
                 ) : (
                   <h1 className="-ml-1.5 min-w-0 truncate px-1.5 font-display text-[26px] leading-[32px] font-normal tracking-[-0.01em] text-ink">
-                    {VIEW_TITLE[view]}
+                    {view === 'all' && greet ? greeting() : VIEW_TITLE[view]}
                   </h1>
                 )}
                 <p className="mt-0.5 truncate text-[12px] leading-4 text-ink-3 tabular-nums">{summary}</p>
@@ -936,6 +1095,7 @@ export function Home() {
                   />
                 </label>
               )}
+              {recent.length > 0 && <ViewControls />}
               {inTauri && !folder && (
                 <IconButton icon={I.folderOpen} label="Open a project folder" onClick={() => void pickFolder()} />
               )}
@@ -983,7 +1143,7 @@ export function Home() {
                   <Section title="Folders" count={matchedFolders.length}>
                     {folderCards(matchedFolders)}
                   </Section>
-                  <Section title="Projects" count={matchedProjects.length}>
+                  <Section title="Projects" count={matchedProjects.length} projects>
                     {projectCards(matchedProjects, true)}
                   </Section>
                 </>
@@ -1001,23 +1161,23 @@ export function Home() {
                 </div>
               ) : (
                 <section aria-label={folder.name}>
-                  <Grid>
+                  <ProjectList>
                     {projectCards(
                       [...mine].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
                       false,
                     )}
-                  </Grid>
+                  </ProjectList>
                 </section>
               )
             ) : view === 'all' ? (
               <>
-                <Section title="Pinned" count={pinned.length}>
+                <Section title="Pinned" count={pinned.length} projects>
                   {projectCards(pinned, true)}
                 </Section>
                 <Section title="Folders" count={folders.length}>
                   {folderCards(folders)}
                 </Section>
-                <Section title="Projects" count={loose.length}>
+                <Section title="Projects" count={loose.length} projects>
                   {projectCards(loose, false)}
                 </Section>
               </>
@@ -1045,7 +1205,7 @@ export function Home() {
                   )
                 return (
                   <section aria-label={VIEW_TITLE[view]}>
-                    <Grid>{projectCards(list, true)}</Grid>
+                    <ProjectList>{projectCards(list, true)}</ProjectList>
                   </section>
                 )
               })()

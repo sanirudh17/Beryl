@@ -31,6 +31,8 @@ export interface RecentItem {
   folder: string | null
   /** In the home screen's Archive (D-221). */
   archived: boolean
+  /** When its document last changed on disk (0.4.0); null when unknown. */
+  editedAt?: number | null
 }
 
 /** A home-screen folder: Beryl's own grouping of projects; nothing on disk moves (D-195). */

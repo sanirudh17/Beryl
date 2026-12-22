@@ -81,7 +81,7 @@ test('the projects header: title on the left and actions on the grid edges; the 
   await expect(header.getByRole('textbox', { name: 'Search projects' })).toHaveCount(0)
   // Measured once Home has finished arriving (it rises in), so boxes are final.
   const offsets = async () => {
-    const title = await page.getByRole('heading', { name: 'All projects', level: 1 }).boundingBox()
+    const title = await page.getByRole('heading', { name: /^(All projects|Good \w+)$/, level: 1 }).boundingBox()
     const action = await page.getByRole('button', { name: 'New folder' }).boundingBox()
     const grid = await page.getByRole('region', { name: 'Projects' }).getByRole('list').boundingBox()
     if (!title || !action || !grid) return null

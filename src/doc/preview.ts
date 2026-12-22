@@ -473,6 +473,7 @@ export const previewBackend: DocBackend = {
         pinned: p.pinned,
         exists: true,
         thumb: null,
+        editedAt: p.openedAt,
         folder: p.folder ?? null,
         archived: p.archived ?? false,
       }))

@@ -341,6 +341,20 @@ pub struct RecentEntry {
     pub exists: bool,
     /// The project's thumbnail as a `data:image/png` URL, when one was saved.
     pub thumb: Option<String>,
+    /// When its document last changed on disk (ms since the epoch): the home screen's "Edited"
+    /// time and sort (0.4.0). None when the folder is gone.
+    pub edited_at: Option<f64>,
+}
+
+/// The latest write to a project's document: SQLite writes the WAL first and the main file on a
+/// checkpoint, so the newer of the two.
+fn edited_at(dir: &Path) -> Option<f64> {
+    ["beryl.db", "beryl.db-wal"]
+        .iter()
+        .filter_map(|f| std::fs::metadata(dir.join(f)).and_then(|m| m.modified()).ok())
+        .max()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as f64)
 }
 
 const THUMB: &str = "thumbnail.png";
@@ -372,10 +386,12 @@ pub fn project_recent(ws: Ws<'_>) -> Result<Vec<RecentEntry>, String> {
                         base64::engine::general_purpose::STANDARD.encode(b)
                     )
                 });
+            let edited_at = if exists { edited_at(dir) } else { None };
             RecentEntry {
                 project,
                 exists,
                 thumb,
+                edited_at,
             }
         })
         .collect())

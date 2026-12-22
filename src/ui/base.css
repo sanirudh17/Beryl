@@ -3052,6 +3052,19 @@ input.review-field:focus {
   font-size: 12px;
   line-height: 17px;
   color: var(--text-3);
+  /* It wraps inside the sidebar (it was cut off at the edge); folded, it is hidden anyway. */
+  white-space: normal;
+}
+
+/* Home's grid or list switch (0.4.0): a quiet well, the chosen one raised on the window's surface. */
+.home-layout {
+  background: color-mix(in oklab, var(--text) 4%, transparent);
+}
+.home-layout-on {
+  background: var(--surface-2);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 1px 2px rgb(0 0 0 / 0.06);
 }
 
 /* An image being generated into a layer (D-222): a slow light across the layer and a label. */

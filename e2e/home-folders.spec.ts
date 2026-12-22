@@ -69,7 +69,7 @@ test('a new folder is named in place, and a project dragged onto it is filed the
   )
   await expect(page.getByText('This folder is empty')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('heading', { name: 'All projects', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /^(All projects|Good \w+)$/, level: 1 })).toBeVisible()
   await expect(card(page, 'Untitled project 2')).toBeVisible()
 })
 
