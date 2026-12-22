@@ -4,7 +4,7 @@
  * checks the canvas afterwards. It uses your own agent accounts, so it never runs by itself.
  *
  *   node evals/agents.mjs --exe <beryl.exe> --data <config dir> [--agents claude,codex] [--only edit]
- *                         [--protocol acp|direct] [--models codex:<model>] [--json <file>]
+ *                         [--protocol acp|direct] [--models codex:<model>] [--limit <seconds>] [--json <file>]
  *
  * Beryl must be a debug build on the Vite server with --remote-debugging-port=9333 and its own
  * BERYL_DATA_DIR. Every task starts from the same page in a new project, on the agent's default
@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 
 const arg = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : undefined)
-const LIMIT = 240_000
+const LIMIT = Number(arg('--limit') ?? 240) * 1000
 const protocol = arg('--protocol') ?? null
 const models = Object.fromEntries(
   (arg('--models') ?? '')

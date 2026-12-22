@@ -1650,3 +1650,7 @@ background and text colour, which were lost with the `<body>` tag.
 - **Small edits skip the guides.** The turn's context asked for `canvas_guide` before anything, and
   the first write waited for `pick_skills`. Now one to three set_text, set_styles or similar ops go
   straight through; making or replacing layers still waits (D-213, D-215).
+- **Slow Antigravity turns were ours.** The turn's context said one visual group per write while the
+  server said a whole frame in one call, and never said to leave the shell alone, so an agent listed
+  files and waited for permission. Both now say the same thing, apply_ops spells out what `move`
+  takes, and move, delete, duplicate and reparent no longer wait for `pick_skills`.

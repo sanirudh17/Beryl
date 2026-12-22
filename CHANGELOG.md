@@ -26,6 +26,9 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
   moving mark and the seconds so far. A finished turn folds to one line, such as "9 steps · 14 s",
   that opens to every step and its thinking. Replies show bold text, lists and code properly.
 - Small edits take fewer calls: a word, a colour or a name no longer needs the design guides first.
+- New screens take fewer calls too: agents write the whole screen at once and fix what the reply
+  lists. They no longer reach for the shell for canvas work, and moving or removing a layer no
+  longer waits for the design guides.
 - create_frame takes a preset, such as iphone-16 or slide-16-9.
 
 ### Git and the web

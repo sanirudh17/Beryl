@@ -822,7 +822,9 @@ export function buildContext(item: Pick<QueuedMessage, 'mentions'>): string {
     `Visible area: ${view}`,
     ...designLines(project?.id ?? null),
     'Small change (a text, a colour, a size, a name): make it straight away with apply_ops on the layer ID, in one or two calls, no guides. "The title" means the heading in the selected or only frame; with no frames it means the project: call_tool("rename_project", {"name": "…"}).',
-    'New screen or restyle: pick_skills first. Edit by layer ID. Build one visual group per write. Screenshot, write a verdict, fix.',
+    'New screen: pick_skills once, then the whole screen in one create_frame with html. Its reply carries the screenshot and the problems: fix those together in one apply_ops (look: true), write a one-line verdict, and finish when it is clean. Off-scale spacing notes are optional.',
+    'Restyle: pick_skills once, then apply_ops by layer ID, many ops per call.',
+    "Beryl's tools do all canvas work. Leave the shell and the file system alone unless the request is about files or code.",
     '</beryl_context>',
   ]
     .filter(Boolean)

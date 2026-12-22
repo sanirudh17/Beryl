@@ -214,7 +214,7 @@ fn defs() -> Vec<Def> {
           "Stream one large new section in chunks; each element lands as soon as it is complete. Pass start: true with the parent on the first chunk and done: true on the last.",
           schema(json!({"parent": s("Parent id (first chunk)"), "chunk": s("Next piece of HTML"), "start": json!({"type": "boolean"}), "done": json!({"type": "boolean"}), "verdict": s("One-line review verdict after your last screenshot")}), &["chunk"], true)),
         d("apply_ops", "writing", true, false,
-          "Atomic batch: set_styles, set_styles_matching and set_attributes_matching (selector/tag/role/name + styles or attributes), set_text, set_attributes, insert_html, replace_html (a frame: its contents), move, reparent, duplicate, delete, rename, set_role, set_flags, apply_token, set_material, set_link (link: {\"theme\":\"dark\"}). Ops take id or ids. look: true adds screenshot and problems.",
+          "Atomic batch: set_styles, set_styles_matching and set_attributes_matching (selector/tag/role/name + styles or attributes), set_text, set_attributes, insert_html, replace_html (a frame: its contents), move (position: \"first\", \"last\", {\"before\": id} or {\"after\": id}), reparent (parent), duplicate, delete, rename, set_role, set_flags, apply_token, set_material, set_link (link: {\"theme\":\"dark\"}). Ops take id or ids. look: true adds screenshot and problems.",
           schema(json!({"look": json!({"type": "boolean", "description": "Also return the frame's screenshot and layout problems"}), "ops": json!({"type": "array", "items": {"type": "object"}, "description": "Ops like {\"op\":\"set_styles\",\"id\":\"…\",\"styles\":{\"color\":\"#111\"}} or {\"op\":\"set_styles_matching\",\"selector\":\"button\",\"styles\":{\"box-shadow\":\"none\"}}"}), "frame": s("Frame id (default: the first op's frame)"), "rev": n("Frame revision you read"), "mutationId": s("Retry key"), "verdict": s("One-line review verdict after your last screenshot")}), &["ops"], true)),
         d("claim_nodes", "writing", true, false,
           "Hold layers while you edit them; others see your outline. Accepts id or ids. Claims expire (default 5 minutes).",
@@ -1443,7 +1443,7 @@ fn is_substantial_write(tool: &str, args: &Value) -> bool {
             ops.iter().any(|o| {
                 matches!(
                     o.get("op").and_then(Value::as_str),
-                    Some("insert_html" | "replace_html" | "delete" | "duplicate" | "reparent" | "set_styles_matching" | "set_attributes_matching")
+                    Some("insert_html" | "replace_html" | "set_styles_matching" | "set_attributes_matching")
                 )
             })
         }
@@ -2621,7 +2621,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 }
                 for norm in normalize_op(o, i)? {
                     let op: Op = serde_json::from_value(norm).map_err(|e| {
-                        format!("ops[{i}] ({kind}): {e}. Every op accepts id or ids; insert_html takes parent (or id); set_styles_matching takes selector/tag/role/name + styles; set_link takes link: {{\"theme\": \"dark\"}}")
+                        format!("ops[{i}] ({kind}): {e}. Every op accepts id or ids; insert_html takes parent (or id); move takes position: \"first\", \"last\", {{\"before\": id}} or {{\"after\": id}}; set_styles_matching takes selector/tag/role/name + styles; set_link takes link: {{\"theme\": \"dark\"}}")
                     })?;
                     // replace_html on a frame replaces what the frame holds (D-233).
                     if let Op::ReplaceHtml { id, html } = &op {
@@ -5093,7 +5093,9 @@ mod registry_tests {
         assert!(!super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "set_styles", "id": "n1", "styles": {"margin-top": "1px"}}]})));
         // 2 text edits are not substantial
         assert!(!super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "set_text", "id": "n1", "text": "a"}, {"op": "set_text", "id": "n2", "text": "b"}]})));
-        // Structural ops or 4+ ops or write_html/create_frame(html) ARE substantial
+        // Moving and removing layers designs nothing new
+        assert!(!super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "delete", "id": "n1"}, {"op": "move", "id": "n2", "position": "first"}]})));
+        // New markup, 4+ ops or write_html/create_frame(html) ARE substantial
         assert!(super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "replace_html", "id": "n1", "html": "<div/>"}]})));
         assert!(super::is_substantial_write("apply_ops", &json!({"ops": [{"op": "set_styles_matching", "selector": "button", "styles": {"box-shadow": "none"}}]})));
         assert!(super::is_substantial_write("write_html", &json!({"parent": "f1", "html": "<div/>"})));
