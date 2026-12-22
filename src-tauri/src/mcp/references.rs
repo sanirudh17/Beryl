@@ -156,11 +156,20 @@ fn nasa(q: &str, _max: usize) -> Result<Vec<Found>, String> {
 }
 
 fn commons(q: &str, max: usize) -> Result<Vec<Found>, String> {
-    let d = assets::fetch_json(&format!(
+    let url = format!(
         "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit={}&gsrsearch={}&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=960",
         max * 2,
         assets::url_encode(q)
-    ))?;
+    );
+    let mut d = assets::fetch_json(&url)?;
+    // "Too busy" passes within seconds.
+    for wait in [2, 4] {
+        if d["error"].is_null() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(wait));
+        d = assets::fetch_json(&url)?;
+    }
     if let Some(e) = d["error"]["info"].as_str() {
         return Err(e.to_owned());
     }
@@ -430,7 +439,7 @@ pub fn sheet(session: &str, rows: Vec<Row>) -> (String, f64, Value) {
             shown.insert(code, f.clone());
         }
         if items.is_empty() {
-            html.push_str("<p>Nothing found</p>");
+            html.push_str(if row.error.is_some() { "<p>This source did not answer; try again</p>" } else { "<p>Nothing found</p>" });
         }
         html.push_str("</div>");
         h += 40 + row.found.len().div_ceil(COLS).max(1) * (TILE.1 + 34);

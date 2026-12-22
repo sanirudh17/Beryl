@@ -60,12 +60,12 @@ function CompareDialog({ id, project }: { id: string; project: string }) {
     let gone = false
     const urls: string[] = []
     setPics(null)
-    const take = async (page: string, there: boolean) => {
-      const url = there ? await framePicture(project, page, f.id).catch(() => null) : null
+    const take = async (page: string, box: { w: number | null } | null | undefined) => {
+      const url = box ? await framePicture(project, page, f.id, box.w ?? 1440).catch(() => null) : null
       if (url?.startsWith('blob:')) urls.push(url)
       return url
     }
-    void Promise.all([take(c.draft.of, !!f.page), take(c.draft.page, !!f.draft)]).then(([page, draft]) => {
+    void Promise.all([take(c.draft.of, f.page), take(c.draft.page, f.draft)]).then(([page, draft]) => {
       if (!gone) setPics({ page, draft })
     })
     return () => {

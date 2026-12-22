@@ -58,22 +58,28 @@ layer in Layers and the canvas takes you to it, even in a frame an agent just bu
 Several agents can work at once, in the open. A frame an agent is building carries a light in
 its colour, its changes crossfade in, and a pill under the frame shows who it is, what it is
 doing and a stop button; its pointer follows each layer it touches. Ask for a change right under
-the selection, Alt-click layers to point at them, and press Esc twice to stop every agent. Each
+the selection with `Ctrl+L`, Alt-click layers to point at them, and press Esc twice to stop every agent. Each
 agent claims the layers it edits and leaves a turn card you can undo or restore; run `/critique`
 or `/variants 3` and attach images. **Settings › Agents › Permissions** sets how much agents may
 do: Ask first, or Full access, which never asks. A question from an agent never pulls Beryl's
 window in front of you; it waits in the window, and the taskbar button flashes.
 
+An agent can work in a **draft**, a copy of the page. Compare it with the original, then apply or
+discard it; what you changed meanwhile is kept, and you decide where the two disagree.
+
 ### A design system agents follow
 
-Tokens with light and dark values, grouped and foldable, text styles, components with variants,
+Tokens with light, dark and your own modes, renamed everywhere in one step, text styles, components with variants,
 slots and states, a project brief, decisions and style rules. Taste boards measure palettes, type
 and rhythm from pictures, websites and video stills, and agents check their work against them.
+Agents can also search museums, NASA, Wikimedia Commons and app screens for references and lay
+them out on a board, each linked to its source.
 
 ### Review built in
 
 Comments pinned to layers, with boxes, loops, arrows, text and pen drawn on their area; agents
-read the marks and see them painted in. `@agent` requests start a scoped turn, every change has a
+read the marks and see them painted in. Send a comment to Beryl's own agents, or leave it for Claude
+Code, Cursor or any connected agent to pick up. `@agent` requests start a scoped turn, every change has a
 before and after, and lint checks contrast, touch targets, type scale and generic "AI-made"
 patterns, such as cards nested in cards. Kits give agents better starting points: the Borderless
 editorial kit sets sections apart with space, hairlines and type instead of boxes.
@@ -104,7 +110,7 @@ comments.
 
 ### Projects at a glance
 
-Home lists your projects and folders, with Recent, Pinned and an Archive that puts a project
+Home lists your projects and folders as cards or rows, sorted your way, with Recent, Pinned and an Archive that puts a project
 away without deleting it. Drag a project onto another to make a folder; the sidebar folds to a
 rail of icons with `Ctrl+B`, and `Ctrl+N` starts a project.
 

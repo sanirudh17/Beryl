@@ -761,6 +761,10 @@ impl ServerHandler for Server {
         }
         let brief = agent && request.name != "pick_skills" && !NO_BRIEF.contains(&request.name.as_ref()) && mcp.note_briefed(&session);
         let args = serde_json::Value::Object(request.arguments.unwrap_or_default());
+        // What it calls and where, looking through call_tool, for the word about waiting comments.
+        let inner = if request.name == "call_tool" { args.get("arguments") } else { Some(&args) };
+        let asked = inner.and_then(|a| a.get("project")).and_then(|v| v.as_str()).map(str::to_owned);
+        let about_comments = request.name.contains("comment") || (request.name == "call_tool" && args.get("name").and_then(|v| v.as_str()).is_some_and(|n| n.contains("comment")));
         let ctx = tools::Ctx::new(self.app.clone(), client).in_session(session);
         Ok(match tools::call(&ctx, &request.name, args).await {
             Ok(out) => {
@@ -771,10 +775,12 @@ impl ServerHandler for Server {
                 r.content.extend(ctx.take_notes().into_iter().map(ContentBlock::text));
                 // Comments the user left for this agent while it was busy (D-245): said once per
                 // change, so an agent that is not waiting still hears of them.
-                if agent && !request.name.contains("comment") && mcp.first_tip(&ctx.session, &format!("comments-{}", crate::review::change_count())) {
-                    if let Some(t) = mcp.target(&ctx.session) {
+                if agent && !about_comments {
+                    // The project it named, else the one it works in.
+                    let project = asked.or_else(|| mcp.target(&ctx.session).map(|t| t.project));
+                    if let Some(project) = project.filter(|p| mcp.first_tip(&ctx.session, &format!("comments-{p}-{}", crate::review::change_count()))) {
                         let ws = self.app.state::<Arc<crate::documents::Workspace>>().inner().clone();
-                        let list = crate::review::waiting_for(&ws, &t.project, &ctx.client).unwrap_or_default();
+                        let list = crate::review::waiting_for(&ws, &project, &ctx.client).unwrap_or_default();
                         if !list.is_empty() {
                             let which: Vec<String> = list.iter().take(5).map(|c| format!("#{}", c.number)).collect();
                             r.content.push(ContentBlock::text(format!("The user left {} for you on the canvas ({}). When your current step is done: claim_comment(id), make the change, reply_comment.", if list.len() == 1 { "a comment".to_owned() } else { format!("{} comments", list.len()) }, which.join(", "))));

@@ -15,6 +15,9 @@
 - Read: `list_projects`, `open_canvas`, `list_pages`, `get_tree_summary`, `find_nodes`, `query_nodes`, `get_html`, `get_node_info`, `get_selection`.
 - Write: `create_frame`, `write_html`, `stream_html`, `apply_ops`, `update_frame`, `claim_nodes`.
 - Check: `create_frame(html)` returns the screenshot and problems; `apply_ops(look: true)` after a fix; `lint`, `fix_lint`, `analyze`; end with `canvas_guide("polish")`.
+- Comments: the user can leave comments on the canvas for you. Loop `wait_for_comments`, `claim_comment(id)`, make the change, `reply_comment(id, text)`; the user accepts or reverts it.
+- Drafts: `start_draft` puts your work on a copy of the page; `compare_draft` lists changes and conflicts; `apply_draft` or leave it for the user to compare and apply.
+- References: `canvas_guide("find-references")`, `search_references`, `build_reference_board`.
 - Design system: `get_design_system`, `list_components`, `create_instance`, `set_tokens`, `get_guidelines`, `get_brief`, `list_tastes`, `apply_taste`.
 - More tools load on demand through `find_tools` and `call_tool`: assets, Figma/.pen/.sketch import, web import, export (PNG, JPG, WebP, AVIF, SVG, PDF, .fig, PPTX, HTML, JSX, Tailwind, Storybook), the linked code repo, comments and review.
 

@@ -42,7 +42,8 @@ fn adapter(agent_id: &str) -> Option<&'static (&'static str, &'static str, &'sta
 }
 
 fn root(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| d.join("acp-adapters"))
+    // An isolated copy (BERYL_DATA_DIR) keeps its own, away from the installed Beryl's.
+    std::env::var_os("BERYL_DATA_DIR").map(PathBuf::from).or_else(|| app.path().app_data_dir().ok()).map(|d| d.join("acp-adapters"))
 }
 
 pub fn native(agent_id: &str) -> bool {

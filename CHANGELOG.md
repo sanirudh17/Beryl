@@ -2,7 +2,45 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.4.0 (2026-12-22)
+
+Comments your own agents pick up, drafts you compare before they land, token modes, a better Home,
+and an update card that shows up when there is an update.
+
+### Agents
+
+- Leave a comment for Claude Code, Cursor or any other connected agent. It waits for comments,
+  takes one, makes the change and replies; you accept or revert just that change. Two agents never
+  take the same comment, and a busy one is told with its next call.
+- Drafts: an agent works on a copy of a page. Compare the two with a slider or side by side, then
+  apply or discard. What you changed on the page meanwhile is kept, and where both changed the same
+  thing you choose. Settings, Agents, Permissions can make every agent work in drafts.
+- Find references: give an agent a picture or a piece of UI and it searches museums, NASA,
+  Wikimedia Commons, App Store screens and gallery pages, then builds a board on the canvas with
+  every picture linked to its source.
+- The ask box no longer appears beside everything you select. Press Ctrl+L to open it; with
+  nothing selected, Ctrl+L opens the agent panel.
+- create_frame takes a preset, such as iphone-16 or slide-16-9.
+
+### Canvas and design system
+
+- Frame presets for desktops, phones, tablets, watches, social posts and print, with a button that
+  turns a frame between portrait and landscape.
+- Right-click a layer to copy it as HTML, React or Tailwind.
+- Token modes: add High contrast, a second brand or any other mode beside light and dark, and show
+  a page or a frame in it.
+- Rename a token and every layer that uses it follows.
+
+### Home
+
+- Sort by last edited, last opened or name, and switch between cards and a list. Cards have larger
+  previews and say when a project was last edited. A greeting can be turned off in Settings,
+  Appearance.
+
+### Fixes
+
+- The update card shows reliably. It used to look for an update once at launch and give up quietly
+  if that failed. Now it keeps looking, and a version you dismiss stays dismissed until a newer one.
 
 ### Development
 

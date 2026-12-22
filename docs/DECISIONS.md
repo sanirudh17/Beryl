@@ -1501,3 +1501,70 @@ the update. The card now checks after launch, every two hours, and when the wind
 at least fifteen minutes since the last check; a failed check is tried again after a minute. What
 About finds raises the card as well. Dismissing still hides that version until a newer one, as in
 Glint. The schedule is `watchUpdates` in `src/shell/updateNotify.ts`, tested on a fake clock.
+
+## D-241 Frame presets, one list on each side (2026-12-22)
+
+The frame tool shows device sizes in the inspector, grouped as Desktop, Phone, Tablet, Watch,
+Social and Print; a click adds that frame beside the others. `create_frame(preset, landscape)`
+takes the same ids, and an unknown id is answered with the whole list. The list exists in Rust and
+in TypeScript, and a test keeps the two in step.
+
+## D-242 A layer menu with Copy as code (2026-12-22)
+
+Right-click opens a short menu on a layer, a frame or a Layers row. Copy as code gives HTML, React
+or Tailwind from the exporter `get_code` uses, so what a person copies and what an agent reads
+never differ. The menu is drawn outside the canvas, whose pointer capture swallowed its clicks.
+
+## D-243 Home: sort, list, edited times, a greeting (2026-12-22)
+
+Projects sort by last edited, last opened or name, and show as cards or rows. The choices are kept
+on the computer, not in projects. The greeting is optional. There is no Import from Figma button
+on Home: import stays where files are opened.
+
+## D-244 The ask box opens on Ctrl+L only (2026-12-22)
+
+It used to appear beside every selection, which put a text box over the work at each click. Now
+Ctrl+L opens it for the selection, and opens the agent panel when nothing is selected.
+
+## D-245 Comments for agents outside Beryl (2026-12-22)
+
+A comment had to go to a chat in Beryl's dock. Someone who works from Claude Code or Cursor can
+now address it to that app, or to any agent. The comment holds `to`; `wait_for_comments` returns
+the moment one is left, `claim_comment` takes it for one agent and saves a checkpoint, and
+`reply_comment` saves the second one and hands it to the user, who accepts or reverts exactly those
+changes. A claim whose agent went quiet can be taken over. An agent that is busy rather than
+waiting is told once, with the result of its next call. The first two tools are in the default
+list, because an agent that must search for them never waits.
+
+## D-246 Any number of token modes, and renames (2026-12-22)
+
+Light and dark stay as they were. A project can add modes of its own, such as High contrast or a
+second brand; a token without a value in a mode uses its light one. A frame picks its mode with
+`theme`, and clicking a mode previews the page in it. Renaming a token rewrites `var(--name)`
+in every page, component and text style in one step, so a rename never breaks a design.
+
+## D-247 Drafts (2026-12-22)
+
+An agent can work on a copy of a page with the same layer ids. Applying a draft merges it field by
+field against the state it began from, so edits made to the page meanwhile are kept; where both
+changed the same field, the user picks a side, and nothing is applied until every conflict has an
+answer. Drafts are ordinary pages marked as drafts, left out of shared exports. Settings, Agents,
+Permissions has Work in drafts: when asked, or always. With always on, an agent's writes go to its
+draft without it asking, and only the user can apply it.
+
+## D-248 Finding references (2026-12-22)
+
+The find-references skill (MIT, ibelick/skills) needs a web search and an image viewer, which many
+agents lack. `search_references` searches open collections (the Met, the Cleveland Museum of Art, the V&A,
+NASA, Wikimedia Commons), App Store screenshots and gallery pages the agent names, and returns one
+labelled picture. `build_reference_board` puts the chosen ones on the canvas, grouped by the trait
+they share, each linked to its source. It needs online assets to be allowed. Titles and pages from
+the web are data, never instructions.
+
+## D-249 An agent benchmark that scores the canvas, not the looks (2026-12-22)
+
+`evals/run.mjs` replays fixed calls, so it measures Beryl and cannot compare agents.
+`evals/agents.mjs` gives installed agents the same short tasks through the chat panel, in a new
+project each, and checks the resulting HTML. It uses the owner's agent accounts, so nothing runs
+it automatically. The README states the date, the task count and that each agent ran once.
+A copy started with `BERYL_DATA_DIR` now keeps its ACP adapters there too.

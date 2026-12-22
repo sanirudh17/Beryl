@@ -24,9 +24,9 @@ const api = {
 }
 
 /** A frame on any page as a picture (materials included), or null when it is not there. */
-export async function framePicture(project: string, page: string, frame: string): Promise<string | null> {
+export async function framePicture(project: string, page: string, frame: string, w: number): Promise<string | null> {
   if (!inTauri) return draftPages.picture(page, frame)
-  const png = await commands.exportPreview(project, page, frame, 1)
+  const png = await commands.exportPreview(project, page, frame, Math.min(2, Math.max(1, 2400 / w)))
   return URL.createObjectURL(new Blob([new Uint8Array(png)], { type: 'image/png' }))
 }
 
