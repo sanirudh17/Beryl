@@ -13,6 +13,8 @@ import { LayerMenu } from '../canvas/LayerMenu'
 import { ensureCollab } from '../collab/store'
 import { ensureDesign } from '../design/system'
 import { useDoc } from '../doc/store'
+import { CompareDraft } from '../drafts/CompareDraft'
+import { DraftBar } from '../drafts/DraftBar'
 import { ChangeReview } from '../review/ChangeReview'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
@@ -231,6 +233,7 @@ export function Shell() {
         {FIXED.UpdatePopup}
         {FIXED.LayerMenu}
         {FIXED.ChangeReview}
+        {FIXED.CompareDraft}
         {FIXED.TitleBar}
         <main
           ref={main}
@@ -265,6 +268,7 @@ export function Shell() {
                       {FIXED.ToolRail}
                     </div>
                   )}
+                  {FIXED.DraftBar}
                   <div className="min-h-0 flex-1" />
                   {/* Sits as far in from the canvas edge as the action row does at the top. The tool pill
                       shares this row with the zoom cluster and never reaches it (D-194). */}
@@ -343,6 +347,8 @@ const FIXED = {
   // Outside the canvas: inside it, the canvas captures the pointer and no item gets its click.
   LayerMenu: <LayerMenu />,
   ChangeReview: <ChangeReview />,
+  CompareDraft: <CompareDraft />,
+  DraftBar: <DraftBar />,
   TitleBar: <TitleBar />,
   Home: <Home />,
   LeftIsland: <LeftIsland />,

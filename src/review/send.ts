@@ -14,6 +14,7 @@ import { effortFor, protocolFor, useAgents } from '../shell/agents'
 import { inTauri } from '../state/settings'
 import { describeMarks, type Mark, marksOf, paintMarks } from './marks'
 import { type Comment, useReview } from './store'
+import { agentName, useTarget } from './target'
 
 /** Where a comment points, in frame coordinates. */
 export function anchorBox(c: Pick<Comment, 'anchor'>): { x: number; y: number; w: number; h: number } {
@@ -181,7 +182,26 @@ function brief(c: Comment, pictured = false): string {
 }
 
 /**
- * Sends comments to an agent: `sequential` gives them to one agent in order (one turn), `fanout`
+ * Leaves comments for an agent outside Beryl (D-245): they wait as Queued until it claims them.
+ * Returns what to do when that agent is not listening yet.
+ */
+async function leaveFor(to: string, list: Comment[]) {
+  for (const c of list) {
+    const now = useReview.getState().comments.find((x) => x.id === c.id) ?? c
+    await useReview.getState().put({ ...now, to, status: 'queued', agent: null, thread: null })
+  }
+  const live = useTarget.getState().clients.some((c) => c.live && (to === 'any' || c.id === to))
+  return live ? `Waiting for ${agentName(to)}.` : `Waiting for ${agentName(to)}. Tell it: “Watch my Beryl comments.”`
+}
+
+/** Takes comments back from an outside agent; one it is still working on opens again. */
+export async function takeBack(c: Comment) {
+  await useReview.getState().put({ ...c, to: null, agent: null, status: 'open' })
+}
+
+/**
+ * Sends comments where the picker says: to an outside agent, or to one in Beryl's chat panel.
+ * There `sequential` gives them to one agent in order (one turn), `fanout`
  * gives each its own agent working in parallel, each claiming its anchor.
  */
 export async function sendComments(
@@ -192,6 +212,9 @@ export async function sendComments(
   const r = useReview.getState()
   const list = ids.map((id) => r.comments.find((c) => c.id === id)).filter((c): c is Comment => !!c)
   if (!list.length) return 'Nothing to send.'
+  const to = useTarget.getState().to
+  // "@codex" in the text names one of Beryl's own.
+  if (to !== 'beryl' && !agentId) return leaveFor(to, list)
   await agentsKnown()
   if (!outgoing('', agentId)) return 'Connect an agent to send comments.'
   const page = list[0]?.page
@@ -205,7 +228,7 @@ export async function sendComments(
         : `Work through these ${group.length} comments in order:\n\n${group.map((c) => brief(c, has(c))).join('\n\n')}`
     const out = outgoing(text, agentId)
     if (!out) return 'Connect an agent to send comments.'
-    for (const c of group) await r.put({ ...c, status: 'queued', agent: out.agentId })
+    for (const c of group) await r.put({ ...c, to: null, status: 'queued', agent: out.agentId })
     const thread = await useAgentSession.getState().runInBackground({
       title:
         group.length === 1 ? `Comment ${group[0]?.number}: ${group[0]?.text.slice(0, 40)}` : `${group.length} comments`,
@@ -222,11 +245,11 @@ export async function sendComments(
   return null
 }
 
-/** A follow-up in a comment's thread continues the same agent chat. */
+/** A follow-up in a comment's thread continues the same agent chat, or goes back to the outside agent. */
 export async function followUp(c: Comment, text: string) {
   await useReview.getState().put({
     ...c,
-    status: c.thread ? 'working' : c.status,
+    status: c.to ? (c.status === 'working' ? 'working' : 'queued') : c.thread ? 'working' : c.status,
     replies: [...c.replies, { author: 'user:local', text, at: Date.now() }],
   })
   if (!c.thread) return
@@ -245,6 +268,28 @@ export async function revertComment(c: Comment) {
 
 export async function acceptComment(c: Comment) {
   await useReview.getState().put({ ...c, status: 'resolved' })
+}
+
+/**
+ * An outside agent hands a comment back through Rust, which has no renderer for the crop: the
+ * window draws the "after" picture once the reply arrives.
+ */
+const drawing = new Set<string>()
+export function hookOutsideReplies() {
+  return useReview.subscribe((s, was) => {
+    if (s.comments === was.comments) return
+    for (const c of s.comments) {
+      const key = `${c.id}:${c.after}`
+      const before = was.comments.find((x) => x.id === c.id)
+      if (!c.to || c.status !== 'review' || !c.after || drawing.has(key)) continue
+      if (c.afterCrop && before?.after === c.after) continue
+      drawing.add(key)
+      void cropOf(c).then((afterCrop) => {
+        const now = useReview.getState().comments.find((x) => x.id === c.id)
+        if (afterCrop && now?.after === c.after) void useReview.getState().put({ ...now, afterCrop })
+      })
+    }
+  })
 }
 
 /** When a comment's turn ends: its checkpoints, the agent's reply, and the after crop. */

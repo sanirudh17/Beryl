@@ -424,7 +424,8 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
             !/^bp-\d+$/.test(k)
           )
             throw new Error(`"${k}" is not a link`)
-          if (k === 'theme' && v && v !== 'light' && v !== 'dark') throw new Error('theme is light or dark')
+          // Any mode's id (D-246); Rust checks that the project has it.
+          if (k === 'theme' && v && !/^[a-z0-9][a-z0-9-]*$/.test(v)) throw new Error(`"${v}" is not a mode`)
           v == null || v === '' ? link.delete(k) : link.set(k, v)
         }
         n.link = [...link].sort(([a], [b]) => (a < b ? -1 : 1))
@@ -457,6 +458,57 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
       break
     }
   }
+}
+
+/** Every page's node maps, for the preview's drafts (D-247). */
+export const draftPages = {
+  nodes: (id: string) => page(id).nodes,
+  add(of: string, nodes: Map<string, NodeData>): string {
+    const from = pages.get(of)
+    if (!from) throw new Error(`no page ${of}`)
+    const id = `page${++seq}`
+    pages.set(id, {
+      project: from.project,
+      name: `${from.name} draft`,
+      order: `W${pages.size}`,
+      state: { nodes, undo: [], redo: [] },
+    })
+    return id
+  },
+  replace(id: string, next: Map<string, NodeData>) {
+    change(id, (nodes) => {
+      for (const k of [...nodes.keys()]) if (!next.has(k)) nodes.delete(k)
+      for (const [k, v] of next) nodes.set(k, v)
+    })
+  },
+  remove: (id: string) => void pages.delete(id),
+  /** A frame drawn as an SVG picture: the browser has no render window. */
+  picture(id: string, frame: string): string | null {
+    const n = page(id).nodes.get(frame)
+    if (!n?.frame) return null
+    const { w, h } = n.frame
+    const el = new DOMParser().parseFromString(toHtml(page(id), frame, false), 'text/html').body.firstElementChild
+    const body = el ? new XMLSerializer().serializeToString(el) : ''
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="100%" height="100%">${body}</foreignObject></svg>`)}`
+  },
+}
+
+/** A token renamed wherever it is used: other tokens, and every page's layers (D-246). */
+export function renameVar<T extends { light: string; dark?: string | null }>(
+  tokens: T[],
+  old: string,
+  to: string,
+): T[] {
+  const re = new RegExp(`(--)${old}(?=(-tracking)?(?![a-z0-9-]))`, 'g')
+  const swap = <V>(v: V): V => JSON.parse(JSON.stringify(v).replace(re, `$1${to}`)) as V
+  for (const id of pages.keys())
+    change(id, (nodes) => {
+      for (const k of [...nodes.keys()]) {
+        const n = Map.prototype.get.call(nodes, k) as NodeData
+        if (JSON.stringify(n.style).match(re)) nodes.set(k, { ...n, style: swap(n.style) })
+      }
+    })
+  return swap(tokens)
 }
 
 export const previewBackend: DocBackend = {

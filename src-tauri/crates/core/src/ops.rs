@@ -904,9 +904,6 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
                     let v = v.as_deref().map(str::trim).filter(|v| !v.is_empty());
                     let ok_value = |v: &str| v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
                     match (k.as_str(), v) {
-                        ("theme", Some(v)) if v != "light" && v != "dark" => {
-                            return Err(e(format!("theme is light or dark, not {v:?}")));
-                        }
                         ("screen" | "theme" | "taste" | "slot", Some(v)) if !ok_value(v) => {
                             return Err(e(format!("{v:?} is not a {k} id")));
                         }

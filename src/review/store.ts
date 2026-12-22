@@ -128,6 +128,7 @@ export function blankComment(d: Draft, text: string): Comment {
     updated: Date.now(),
     number: 0,
     agent: null,
+    to: null,
     thread: null,
     before: null,
     after: null,

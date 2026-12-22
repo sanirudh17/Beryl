@@ -5,12 +5,14 @@
 import { useState } from 'react'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
+import { draftAuthor, useDrafts } from '../drafts/store'
 import { I } from '../ui/icons'
 import { IconButton } from '../ui/kit'
 
 export function Pages() {
   const pages = useDoc((s) => s.pages)
   const pageId = useDoc((s) => s.pageId)
+  const drafts = useDrafts((s) => s.drafts)
   const { switchPage, addPage, renamePage, deletePage } = useDoc.getState()
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -25,6 +27,7 @@ export function Pages() {
       </div>
       {pages.map((p) => {
         const current = p.id === pageId
+        const draft = drafts.find((d) => d.page === p.id)
         if (deleting === p.id) {
           return (
             <div
@@ -89,7 +92,16 @@ export function Pages() {
               onDoubleClick={() => setRenaming(p.id)}
             >
               <I.page size={15} className={current ? 'text-accent' : 'text-ink-3'} />
-              <span className="flex-1 truncate pr-6">{p.name}</span>
+              <span className={draft ? 'min-w-0 truncate' : 'flex-1 truncate pr-6'}>{p.name}</span>
+              {draft && (
+                <span
+                  data-draft-tag
+                  title={`Draft by ${draftAuthor(draft)}`}
+                  className="mr-auto shrink-0 rounded-[5px] px-1.5 text-[11px] leading-[17px] font-normal text-ink-3 shadow-[inset_0_0_0_1px_var(--hairline)]"
+                >
+                  Draft
+                </span>
+              )}
             </button>
             {pages.length > 1 && (
               <IconButton

@@ -30,16 +30,23 @@ export function Section({
   action,
   count,
   collapsible = false,
+  startOpen = false,
 }: {
   title: string
   children: React.ReactNode
+  /** Opens a closed section, when its action adds a row inside it. */
+  startOpen?: boolean
   action?: React.ReactNode
   /** Shown beside the title of a collapsible section. */
   count?: number
   /** Starts closed; the title opens it. */
   collapsible?: boolean
 }) {
-  const [open, setOpen] = useState(!collapsible)
+  const [opened, setOpen] = useState(!collapsible)
+  const open = opened || !collapsible
+  useEffect(() => {
+    if (startOpen) setOpen(true)
+  }, [startOpen])
   return (
     <section className="border-t border-hairline px-4 pt-4 pb-5">
       <div className={`flex h-5 items-center justify-between ${open ? 'mb-3.5' : ''}`}>

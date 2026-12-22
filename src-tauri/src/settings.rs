@@ -240,6 +240,8 @@ pub struct Settings {
     /// destructive steps included, and the Code tab's consents count as given. Off by default:
     /// each step outside the canvas asks first. (The name dates from D-200's library installs.)
     pub library_without_asking: bool,
+    /// Agents change pages only through drafts the user applies (D-247). Off by default.
+    pub agent_drafts: bool,
     /// Automatic backups when a project opens; never unless chosen (D-204).
     pub auto_backup: AutoBackup,
     /// The skills every agent reads before its first design write (D-214): bundled topics or
@@ -264,6 +266,7 @@ impl Default for Settings {
             onboarded: false,
             scroll_zooms: true,
             library_without_asking: false,
+            agent_drafts: false,
             auto_backup: AutoBackup::Never,
             core_skills: crate::mcp::skills::DEFAULT_CORE.iter().map(|s| (*s).to_owned()).collect(),
         }

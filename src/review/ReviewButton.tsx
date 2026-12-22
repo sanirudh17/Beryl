@@ -5,7 +5,7 @@ import { useEffect } from 'react'
 import { useDoc } from '../doc/store'
 import { I } from '../ui/icons'
 import { Button, Tip } from '../ui/kit'
-import { hookReviewTurns } from './send'
+import { hookOutsideReplies, hookReviewTurns } from './send'
 import { listenReview, useReview } from './store'
 
 export function ReviewButton() {
@@ -14,7 +14,9 @@ export function ReviewButton() {
   const panel = useReview((s) => s.panel)
   useEffect(() => {
     hookReviewTurns()
+    const off = hookOutsideReplies()
     void listenReview()
+    return off
   }, [])
   useEffect(() => {
     if (project) void useReview.getState().load(project)

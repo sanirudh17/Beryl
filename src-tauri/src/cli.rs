@@ -263,9 +263,15 @@ fn offline(a: &Args) -> Outcome {
             if !dark.is_empty() {
                 css.push_str(&format!("\n[data-theme=\"dark\"] {{\n{dark}}}\n"));
             }
+            for m in p.modes() {
+                let own: String = sorted.iter().filter_map(|t| t.modes.get(&m.id).map(|v| format!("  --{prefix}{}: {v};\n", t.name))).collect();
+                if !own.is_empty() {
+                    css.push_str(&format!("\n[data-theme=\"{}\"] {{\n{own}}}\n", m.id));
+                }
+            }
             let list: Vec<Value> = sorted
                 .iter()
-                .map(|t| json!({ "name": format!("{prefix}{}", t.name), "light": t.light, "dark": t.dark, "group": t.group, "use": format!("var(--{prefix}{}, {})", t.name, t.light) }))
+                .map(|t| json!({ "name": format!("{prefix}{}", t.name), "light": t.light, "dark": t.dark, "modes": t.modes, "group": t.group, "use": format!("var(--{prefix}{}, {})", t.name, t.light) }))
                 .collect();
             Ok((json!({ "tokens": list, "css": css }), css, 0))
         }

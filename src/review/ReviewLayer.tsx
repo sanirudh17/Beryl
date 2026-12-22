@@ -22,8 +22,9 @@ import { I } from '../ui/icons'
 import { Button, IconButton } from '../ui/kit'
 import { DraftMarks, isMarkTool, MarkBar, MarkDefs, MarkShape, MarkSurface, markedArea } from './MarkLayer'
 import { marksOf, useMarks } from './marks'
-import { acceptComment, anchorBox, contextOf, cropOf, followUp, revertComment, sendComments } from './send'
+import { acceptComment, anchorBox, contextOf, cropOf, followUp, revertComment, sendComments, takeBack } from './send'
 import { blankComment, type Comment, type Draft, type DrawTool, STATUS_LABEL, useReview } from './store'
+import { agentName, TargetPicker, useTarget } from './target'
 
 type P = { x: number; y: number }
 
@@ -526,6 +527,7 @@ function Composer({ draft, toScreen }: { draft: Draft; toScreen: (p: P) => P }) 
   const input = useRef<HTMLTextAreaElement>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus once per new comment
   useEffect(() => input.current?.focus(), [draft.anchor.frame, draft.anchor.x, draft.anchor.y])
+  useEffect(() => void useTarget.getState().load(), [])
   const marks = draft.marks?.length ?? 0
   const sticky = draft.kind === 'sticky'
   const empty = !text.trim() && !marks
@@ -589,6 +591,7 @@ function Composer({ draft, toScreen }: { draft: Draft; toScreen: (p: P) => P }) 
             {marks} {marks === 1 ? 'mark' : 'marks'}
           </span>
         )}
+        {!sticky && <TargetPicker />}
         <span className="flex-1" />
         {sticky ? (
           <Button size="sm" variant="ghost" onClick={() => void save(false)}>
@@ -633,10 +636,7 @@ export function Compare({ before, after }: { before: string; after: string }) {
         className="absolute inset-0 block w-full"
         style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }}
       />
-      <div
-        className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_4px_rgb(0_0_0/0.4)]"
-        style={{ left: `${at}%` }}
-      />
+      {/* The whole picture drags the line; the range input keeps it on the keyboard. */}
       <input
         type="range"
         aria-label="Before and after"
@@ -644,8 +644,22 @@ export function Compare({ before, after }: { before: string; after: string }) {
         max={100}
         value={at}
         onChange={(e) => setAt(Number(e.currentTarget.value))}
-        className="absolute inset-x-0 bottom-1 w-full opacity-70"
+        className="compare-range peer absolute inset-0 h-full w-full"
       />
+      <div className="compare-line pointer-events-none absolute inset-y-0" style={{ left: `${at}%` }} aria-hidden>
+        <span className="compare-grip">
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+            <path
+              d="M5 4L2 7l3 3M9 4l3 3-3 3"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      </div>
     </div>
   )
 }
@@ -655,11 +669,25 @@ function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
   const notice = useReview((s) => s.notice)
   const [reply, setReply] = useState('')
   const [note, setNote] = useState<string | null>(null)
+  // Names of the agents outside, for who it waits on and who replied.
+  useTarget((s) => s.clients)
+  useEffect(() => void useTarget.getState().load(), [])
   if (!c) return null
-  const shown = note ?? notice
+  const waiting = !!c.to && (c.status === 'queued' || c.status === 'working')
+  const shown =
+    c.to && c.status === 'working'
+      ? `${agentName(c.agent)} is on it.`
+      : c.to && !waiting
+        ? note
+        : (note ?? notice ?? (waiting ? `Waiting for ${agentName(c.to)}.` : null))
   const removed = isRemoved(c)
   const put = (p: Partial<Comment>) => void useReview.getState().put({ ...c, ...p })
-  const author = (a: string) => (a === 'user:local' ? 'You' : a.replace(/^agent:/, '').replace(/^user:/, ''))
+  const author = (a: string) =>
+    a === 'user:local'
+      ? 'You'
+      : c.to && a.startsWith('agent:')
+        ? agentName(a.slice(6))
+        : a.replace(/^(agent|user):/, '')
   return (
     <div
       role="dialog"
@@ -729,10 +757,25 @@ function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
             variant="ghost"
             onClick={async () => {
               useReview.getState().set({ notice: null })
-              setNote(await sendComments([c.id]))
+              setNote(null)
+              const said = await sendComments([c.id])
+              // It stays in the thread only until the agent takes the comment.
+              useReview.getState().set({ notice: said })
             }}
           >
             Send to agent
+          </Button>
+        )}
+        {waiting && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              useReview.getState().set({ notice: null })
+              void takeBack(c)
+            }}
+          >
+            Take back
           </Button>
         )}
         {c.status !== 'resolved' ? (
@@ -748,6 +791,7 @@ function Thread({ id, toScreen }: { id: string; toScreen: (p: P) => P }) {
           <input type="checkbox" checked={c.handoff} onChange={(e) => put({ handoff: e.currentTarget.checked })} />
           Hand-off note
         </label>
+        {(c.status === 'open' || c.status === 'reopened') && c.kind !== 'sticky' && <TargetPicker className="ml-0.5" />}
         <span className="flex-1" />
         <IconButton icon={I.trash} label="Delete comment" onClick={() => void useReview.getState().remove(c.id)} />
       </div>

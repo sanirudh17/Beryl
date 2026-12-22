@@ -16,6 +16,7 @@ pub mod cli;
 pub mod collab;
 pub mod connect;
 pub mod design;
+mod drafts;
 pub mod devserver;
 pub mod documents;
 pub mod export;
@@ -63,6 +64,10 @@ impl AppState {
 
     pub fn library_without_asking(&self) -> bool {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).library_without_asking
+    }
+
+    pub fn agent_drafts(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).agent_drafts
     }
 
     pub fn measure_sites(&self) -> bool {
@@ -507,6 +512,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             design::motion_remove,
             design::token_remove,
             design::screens_set,
+            design::mode_put,
+            design::mode_remove,
+            drafts::draft_list,
+            drafts::draft_compare,
+            drafts::draft_apply,
+            drafts::draft_discard,
             design::theme_copy,
             design::theme_paste,
             design::design_memory,

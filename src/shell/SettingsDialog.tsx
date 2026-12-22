@@ -822,6 +822,18 @@ function Agents() {
             ]}
           />
         </Row>
+        <Row label="Work in drafts" hint="Agents change a copy of the page. You compare it, then apply or discard it.">
+          <Segmented
+            label="Work in drafts"
+            size="sm"
+            value={settings.agentDrafts ? 'always' : 'asked'}
+            onChange={(v) => update((s) => ({ ...s, agentDrafts: v === 'always' }))}
+            options={[
+              { value: 'asked', label: 'When asked' },
+              { value: 'always', label: 'Always' },
+            ]}
+          />
+        </Row>
       </Section>
 
       <Section title="Parallel work">

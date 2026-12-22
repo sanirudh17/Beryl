@@ -13,6 +13,7 @@ pub mod review;
 pub mod taste;
 pub mod css;
 pub mod design;
+pub mod drafts;
 pub mod history;
 pub mod html;
 pub mod id;

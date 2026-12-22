@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::BTreeMap;
 
 /// What a token holds; decides how its value is checked and how the inspector offers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
@@ -52,6 +53,10 @@ pub struct Token {
     pub light: String,
     #[serde(default)]
     pub dark: Option<String>,
+    /// Values in the project's own modes, by mode id (D-246): `{"high-contrast": "#000"}`. A mode
+    /// without a value uses the light one.
+    #[serde(default)]
+    pub modes: BTreeMap<String, String>,
     /// Typography tokens keep their parts here; `light` holds the `font` shorthand.
     #[serde(default)]
     pub typography: Option<TypeStyle>,
@@ -65,6 +70,60 @@ pub struct Token {
     pub updated: i64,
     #[serde(default)]
     pub by: Option<String>,
+}
+
+/// A mode beside light and dark (D-246): "Brand B", "High contrast", "Compact". A frame names one
+/// in its `theme` link, and its tokens take that mode's values.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Mode {
+    /// What frames and tokens hold: `high-contrast`. It stays when the mode is renamed.
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub order: f64,
+}
+
+/// A mode's id from its name: lowercase letters, digits and dashes. Light and dark are built in.
+pub fn mode_id(name: &str) -> Result<String, String> {
+    let mut id = String::new();
+    for c in name.trim().to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            id.push(c);
+        } else if !id.is_empty() && !id.ends_with('-') {
+            id.push('-');
+        }
+    }
+    let id: String = id.trim_end_matches('-').chars().take(40).collect::<String>().trim_end_matches('-').to_owned();
+    match id.as_str() {
+        "" => Err(format!("{name:?} is not a mode name: use letters or digits")),
+        "light" | "dark" => Err(format!("{id} is built in")),
+        _ => Ok(id),
+    }
+}
+
+/// `text` with the custom property `--old` (and its `-tracking` companion) named `--new`, when it
+/// uses it. Longer names that merely start the same are left alone.
+pub fn rename_var(text: &str, old: &str, new: &str) -> Option<String> {
+    let name = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    let find = format!("--{old}");
+    let mut out = String::new();
+    let mut rest = text;
+    let mut hit = false;
+    while let Some(i) = rest.find(&find) {
+        let after = &rest[i + find.len()..];
+        let tail = after.strip_prefix("-tracking").unwrap_or(after);
+        let whole = !rest[..i].ends_with(name) && !tail.starts_with(name);
+        out.push_str(&rest[..i]);
+        out.push_str(if whole { "--" } else { &find });
+        if whole {
+            out.push_str(new);
+            hit = true;
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    hit.then_some(out)
 }
 
 /// A target width the design system declares (Design Studio, D-145). Frames record theirs.
@@ -100,13 +159,15 @@ pub struct Theme {
     pub tokens: Vec<Token>,
     #[serde(default)]
     pub screens: Vec<Screen>,
+    #[serde(default)]
+    pub modes: Vec<Mode>,
 }
 
 pub const THEME_KIND: &str = "beryl-theme";
 
 impl Theme {
     pub fn new(tokens: Vec<Token>, screens: Vec<Screen>) -> Theme {
-        Theme { kind: THEME_KIND.into(), version: 1, tokens, screens }
+        Theme { kind: THEME_KIND.into(), version: 1, tokens, screens, modes: Vec::new() }
     }
 
     /// Parses a theme from text (the clipboard). Refuses anything that is not a Beryl theme.
@@ -195,6 +256,7 @@ pub fn validate(mut t: Token) -> Result<Token, String> {
         }
         t.light = font_shorthand(&ty);
         t.dark = None;
+        t.modes.clear();
         t.typography = Some(ty);
         return Ok(t);
     }
@@ -204,16 +266,24 @@ pub fn validate(mut t: Token) -> Result<Token, String> {
         Some(d) if !d.is_empty() => Some(check_value(t.kind, d)?),
         _ => None,
     };
+    let mut modes = BTreeMap::new();
+    for (m, v) in std::mem::take(&mut t.modes) {
+        if !v.trim().is_empty() {
+            modes.insert(mode_id(&m)?, check_value(t.kind, &v)?);
+        }
+    }
+    t.modes = modes;
     t.group = t.group.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty());
     t.description = t.description.map(|g| g.trim().to_owned()).filter(|g| !g.is_empty());
     Ok(t)
 }
 
 /// The CSS every frame gets (D-156): light values on `:root`, dark values on any element marked
-/// `data-b-theme="dark"` (a frame in dark mode), and `-tracking` companions for type tokens.
+/// `data-b-theme="dark"` (a frame in dark mode), each other mode's the same way, and `-tracking` companions for type tokens.
 pub fn tokens_css(tokens: &[Token]) -> String {
     let mut light = String::new();
     let mut dark = String::new();
+    let mut modes: BTreeMap<&str, String> = BTreeMap::new();
     let mut sorted: Vec<&Token> = tokens.iter().collect();
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     for t in sorted {
@@ -225,6 +295,9 @@ pub fn tokens_css(tokens: &[Token]) -> String {
         if let Some(d) = &t.dark {
             dark.push_str(&format!("--{}:{d};", t.name));
         }
+        for (m, v) in &t.modes {
+            modes.entry(m).or_default().push_str(&format!("--{}:{v};", t.name));
+        }
     }
     let mut css = String::new();
     if !light.is_empty() {
@@ -232,6 +305,9 @@ pub fn tokens_css(tokens: &[Token]) -> String {
     }
     if !dark.is_empty() {
         css.push_str(&format!("[data-b-theme=\"dark\"]{{{dark}}}"));
+    }
+    for (m, v) in modes {
+        css.push_str(&format!("[data-b-theme=\"{m}\"]{{{v}}}"));
     }
     css
 }
@@ -278,6 +354,28 @@ mod tests {
         assert_eq!(validate(t).unwrap().light, "16px");
         let t = Token { name: "alias".into(), kind: TokenKind::Color, light: "var(--ink)".into(), ..Token::default() };
         assert!(validate(t).is_ok());
+    }
+
+    #[test]
+    fn modes_have_ids_values_and_css() {
+        assert_eq!(mode_id(" High contrast! ").unwrap(), "high-contrast");
+        assert!(mode_id("Dark").is_err());
+        assert!(mode_id("…").is_err());
+        let mut t = color("ink", "#111", Some("#eee"));
+        t.modes = [("High contrast".to_owned(), "#000".to_owned()), ("brand-b".to_owned(), " ".to_owned())].into();
+        let t = validate(t).unwrap();
+        assert_eq!(t.modes.len(), 1, "an empty value is no value");
+        assert!(tokens_css(&[t.clone()]).ends_with("[data-b-theme=\"high-contrast\"]{--ink:#000;}"));
+        let mut bad = t;
+        bad.modes.insert("brand-b".into(), "red;}".into());
+        assert!(validate(bad).is_err());
+    }
+
+    #[test]
+    fn renaming_a_variable_leaves_longer_names_alone() {
+        assert_eq!(rename_var("1px solid var(--ink)", "ink", "text").as_deref(), Some("1px solid var(--text)"));
+        assert_eq!(rename_var("var(--ink-strong) var(--my--ink)", "ink", "text"), None);
+        assert_eq!(rename_var("var(--body-tracking) var(--body) var(--body-2)", "body", "copy").as_deref(), Some("var(--copy-tracking) var(--copy) var(--body-2)"));
     }
 
     #[test]

@@ -28,7 +28,38 @@ pub async fn wait_for_answer(id: &str, secs: u64) -> Option<String> {
     out
 }
 
+/// Counts comment changes, so an agent's next call can tell whether to look for new ones.
+static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Wakes agents waiting for comments (`wait_for_comments`).
+static WAKE: LazyLock<tokio::sync::Notify> = LazyLock::new(tokio::sync::Notify::new);
+
+pub fn change_count() -> u64 {
+    CHANGES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Comments left for `client` that nobody has taken yet.
+pub fn waiting_for(ws: &Workspace, project: &str, client: &str) -> Result<Vec<Comment>, String> {
+    let now = beryl_core::store::now_ms() as f64;
+    ws.with(project, |p| Ok(p.comments().into_iter().filter(|c| beryl_core::review::addressed_to(c, client) && c.status != "working" && c.status != "reopened" && beryl_core::review::can_claim(c, client, now).is_ok()).collect()))
+}
+
+/// Waits up to `secs` for a comment left for `client`; returns at once when some are waiting.
+pub async fn wait_for_comments(ws: &Workspace, project: &str, client: &str, secs: u64) -> Result<Vec<Comment>, String> {
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        let list = waiting_for(ws, project, client)?;
+        if !list.is_empty() || tokio::time::Instant::now() >= until {
+            return Ok(list);
+        }
+        // A collaborator's comment arrives by sync, without a wake: look again now and then.
+        let look = until.min(tokio::time::Instant::now() + std::time::Duration::from_secs(2));
+        let _ = tokio::time::timeout_at(look, WAKE.notified()).await;
+    }
+}
+
 pub fn changed(app: &AppHandle, project: &str) {
+    CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    WAKE.notify_waiters();
     crate::design::changed(app, project, "comments");
 }
 

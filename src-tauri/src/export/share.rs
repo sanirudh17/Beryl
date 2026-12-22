@@ -21,7 +21,9 @@ pub fn build(app: &AppHandle, project: &str, page: &str, frames: &[String], whol
     let ws = app.state::<Arc<Workspace>>();
     let (title, tokens, dir, pages) = ws.with(project, |p| {
         let all_tokens = p.tokens();
-        let infos = p.pages();
+        // An agent's draft is not part of the project until it is applied (D-247).
+        let drafts: Vec<String> = p.drafts().into_iter().map(|d| d.page).collect();
+        let infos: Vec<_> = p.pages().into_iter().filter(|i| i.id == page || !drafts.contains(&i.id)).collect();
         let chosen: Vec<_> = if whole { infos } else { infos.into_iter().filter(|i| i.id == page).collect() };
         let mut pages = Vec::new();
         for info in chosen {

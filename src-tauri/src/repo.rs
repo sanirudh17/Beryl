@@ -148,6 +148,8 @@ pub fn import_tokens(ws: &Workspace, project: &str, names: Option<&[String]>, or
                 kind: t.kind,
                 light,
                 dark: t.dark.as_deref().map(repo::css_value),
+                // The project's own modes are not in the code: a re-read keeps them.
+                modes: p.tokens().into_iter().find(|x| x.name == t.name && x.kind == t.kind).map(|x| x.modes).unwrap_or_default(),
                 typography: None,
                 group: Some("repo".into()),
                 description: Some(format!("From {}", t.source)),

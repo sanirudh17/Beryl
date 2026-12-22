@@ -7,7 +7,7 @@
 //! persisted (update log + ops log), compacted, and broadcast as a `DocPatch` to subscribers.
 
 use crate::components::{self as comp, Component, l as cl};
-use crate::design::{self, Screen, Theme, Token};
+use crate::design::{self, Mode, Screen, Theme, Token};
 use crate::memory::{self, Brief, Decision, Pin, Rule, RuleStatus, StyleGuide};
 use crate::history::{self, NodeChange, Snapshot};
 use crate::html::SerializeOpts;
@@ -195,6 +195,8 @@ pub const PROJECT_MAPS: &[&str] = &[
     "tasks",
     "links",
     "screens",
+    "modes",
+    "drafts",
     "brief",
     "pins",
     "rules",
@@ -594,7 +596,7 @@ impl Project {
 
     /// Persists what `page` wrote and tells subscribers. `fallback` labels transactions that
     /// carry no Beryl origin (an UndoManager's own).
-    fn after_write(&mut self, page_id: &str, ch: &Changes, fallback: &str) -> Result<()> {
+    pub(crate) fn after_write(&mut self, page_id: &str, ch: &Changes, fallback: &str) -> Result<()> {
         let page = self
             .pages
             .get(page_id)
@@ -706,6 +708,13 @@ impl Project {
             });
         }
         self.page(page_id)?;
+        for op in &req.ops {
+            if let ops::Op::SetLink { link, .. } = op {
+                for (_, v) in link.0.iter().filter(|(k, _)| k == "theme") {
+                    self.check_mode(v.as_deref())?;
+                }
+            }
+        }
         let owner = author_of(origin).to_owned();
         let marks = self.override_marks(page_id, req);
         // `@keyframes` in written HTML become project motions rather than being dropped (D-160).
@@ -1232,9 +1241,171 @@ impl Project {
         let mut t = design::validate(t).map_err(ProjectError::Invalid)?;
         t.updated = now_ms();
         t.by = Some(author_of(origin).to_owned());
-        let removed: Vec<String> = was.filter(|w| *w != t.name).map(|w| vec![w.trim_start_matches("--").to_owned()]).unwrap_or_default();
-        self.put_entries("tokens", &[(t.name.clone(), &t)], &removed, origin)?;
+        self.ensure_modes(std::slice::from_ref(&t), &[], origin)?;
+        let was = was.map(|w| w.trim_start_matches("--").to_owned()).filter(|w| *w != t.name && self.tokens().iter().any(|x| x.name == *w));
+        if let Some(was) = &was {
+            if self.tokens().iter().any(|x| x.name == t.name) {
+                return Err(ProjectError::Invalid(format!("there is already a token named {}", t.name)));
+            }
+            self.put_entries("tokens", &[(t.name.clone(), &t)], std::slice::from_ref(was), origin)?;
+            self.rename_var(was, &t.name.clone(), origin)?;
+            return Ok(t);
+        }
+        self.put_entries("tokens", &[(t.name.clone(), &t)], &[], origin)?;
         Ok(t)
+    }
+
+    /// Points everything that used the token `old` at `new` (D-246): layers on every page, other
+    /// tokens, components, motions and dials. Each page is one step to undo.
+    fn rename_var(&mut self, old: &str, new: &str, origin: &str) -> Result<()> {
+        for map in ["tokens", "components", "motions", "dials"] {
+            let mut items = Vec::new();
+            for (k, j) in self.entries_json(map)? {
+                if let Some(v) = design::rename_var(&j, old, new).and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok()) {
+                    items.push((k, v));
+                }
+            }
+            if !items.is_empty() {
+                self.put_entries(map, &items, &[], origin)?;
+            }
+        }
+        for info in self.pages() {
+            let page = self.page(&info.id)?;
+            let mut changed: Vec<NodeData> = Vec::new();
+            for mut n in page.snapshot().into_values() {
+                let mut hit = false;
+                for (k, v) in n.style.iter_mut().chain(n.mat.iter_mut()).chain(n.link.iter_mut()) {
+                    for s in [k, v] {
+                        if let Some(x) = design::rename_var(s, old, new) {
+                            *s = x;
+                            hit = true;
+                        }
+                    }
+                }
+                for s in n.attrs.iter_mut().map(|(_, v)| v).chain(n.svg.iter_mut()).filter(|s| s.contains("var(")) {
+                    if let Some(x) = design::rename_var(s, old, new) {
+                        *s = x;
+                        hit = true;
+                    }
+                }
+                if hit {
+                    changed.push(n);
+                }
+            }
+            if changed.is_empty() {
+                continue;
+            }
+            changed.sort_by(|a, b| a.id.cmp(&b.id));
+            let ((), ch) = page.write(origin, |txn, nodes| {
+                for n in &changed {
+                    crate::model::overwrite_node(txn, nodes, n);
+                }
+            });
+            self.after_write(&info.id, &ch, origin)?;
+        }
+        Ok(())
+    }
+
+    /// The project's own modes, beside light and dark (D-246).
+    pub fn modes(&self) -> Vec<Mode> {
+        let mut v: Vec<Mode> = self.entries("modes").unwrap_or_default();
+        v.sort_by(|a, b| a.order.total_cmp(&b.order).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    /// Whether a frame can be in this mode: light, dark or one of the project's own.
+    pub fn check_mode(&self, id: Option<&str>) -> Result<()> {
+        let id = id.map(str::trim).unwrap_or_default();
+        if matches!(id, "" | "light" | "dark") {
+            return Ok(());
+        }
+        let modes = self.modes();
+        if modes.iter().any(|m| m.id == id) {
+            return Ok(());
+        }
+        let own: String = modes.iter().map(|m| format!(", {}", m.id)).collect();
+        Err(ProjectError::Invalid(format!("theme is light or dark{own}, not {id:?} (set_tokens adds a mode)")))
+    }
+
+    /// Adds a mode, or renames the one with `id`.
+    pub fn put_mode(&mut self, id: Option<&str>, name: &str, origin: &str) -> Result<Mode> {
+        let name = name.trim();
+        let made = design::mode_id(name).map_err(ProjectError::Invalid)?;
+        let modes = self.modes();
+        if name.chars().count() > 40 {
+            return Err(ProjectError::Invalid("a mode's name has at most 40 characters".into()));
+        }
+        let m = match id {
+            Some(id) => {
+                let m = modes.iter().find(|m| m.id == id).ok_or_else(|| ProjectError::Invalid(format!("no mode {id}")))?;
+                Mode { name: name.to_owned(), ..m.clone() }
+            }
+            None if modes.iter().any(|m| m.id == made) => return Err(ProjectError::Invalid(format!("there is already a mode named {name}"))),
+            None => Mode { id: made, name: name.to_owned(), order: modes.last().map_or(0.0, |m| m.order + 1.0) },
+        };
+        self.put_entry("modes", &m.id.clone(), &m, origin)?;
+        Ok(m)
+    }
+
+    /// Removes a mode: its values leave the tokens, and frames in it go back to light.
+    pub fn remove_mode(&mut self, id: &str, origin: &str) -> Result<()> {
+        if !self.modes().iter().any(|m| m.id == id) {
+            return Err(ProjectError::Invalid(format!("no mode {id}")));
+        }
+        let tokens: Vec<(String, Token)> = self
+            .tokens()
+            .into_iter()
+            .filter(|t| t.modes.contains_key(id))
+            .map(|mut t| {
+                t.modes.remove(id);
+                (t.name.clone(), t)
+            })
+            .collect();
+        if !tokens.is_empty() {
+            self.put_entries("tokens", &tokens, &[], origin)?;
+        }
+        self.remove_entry("modes", id, origin)?;
+        for info in self.pages() {
+            let page = self.page(&info.id)?;
+            let frames: Vec<NodeData> = page
+                .snapshot()
+                .into_values()
+                .filter(|n| n.link.iter().any(|(k, v)| k == "theme" && v == id))
+                .map(|mut n| {
+                    n.link.retain(|(k, _)| k != "theme");
+                    n
+                })
+                .collect();
+            if frames.is_empty() {
+                continue;
+            }
+            let ((), ch) = page.write(origin, |txn, nodes| {
+                for n in &frames {
+                    crate::model::overwrite_node(txn, nodes, n);
+                }
+            });
+            self.after_write(&info.id, &ch, origin)?;
+        }
+        Ok(())
+    }
+
+    /// Adds the modes these tokens have values in, with the names `named` gives them.
+    fn ensure_modes(&mut self, tokens: &[Token], named: &[Mode], origin: &str) -> Result<()> {
+        let have = self.modes();
+        let mut order = have.last().map_or(0.0, |m| m.order + 1.0);
+        let mut add: Vec<(String, Mode)> = Vec::new();
+        for id in named.iter().map(|m| &m.id).chain(tokens.iter().flat_map(|t| t.modes.keys())) {
+            if have.iter().any(|m| &m.id == id) || add.iter().any(|(k, _)| k == id) || design::mode_id(id).ok().as_ref() != Some(id) {
+                continue;
+            }
+            let name = named.iter().find(|m| &m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| {
+                let s = id.replace('-', " ");
+                s[..1].to_uppercase() + &s[1..]
+            });
+            add.push((id.clone(), Mode { id: id.clone(), name, order }));
+            order += 1.0;
+        }
+        if add.is_empty() { Ok(()) } else { self.put_entries("modes", &add, &[], origin) }
     }
 
     pub fn remove_token(&mut self, name: &str, origin: &str) -> Result<()> {
@@ -1276,7 +1447,7 @@ impl Project {
 
     /// The theme to copy into another project.
     pub fn theme(&self) -> Theme {
-        Theme::new(self.tokens(), self.screens())
+        Theme { modes: self.modes(), ..Theme::new(self.tokens(), self.screens()) }
     }
 
     /// Pastes a theme: tokens merge (or replace), screens are taken when the theme has them.
@@ -1286,6 +1457,7 @@ impl Project {
         for t in &theme.tokens {
             incoming.push(design::validate(t.clone()).map_err(ProjectError::Invalid)?);
         }
+        self.ensure_modes(&incoming, &theme.modes, origin)?;
         let (tokens, removed) = design::merge_tokens(&self.tokens(), &incoming, replace);
         let items: Vec<(String, Token)> = tokens.into_iter().map(|t| (t.name.clone(), t)).collect();
         self.put_entries("tokens", &items, &removed, origin)?;
@@ -2293,7 +2465,7 @@ impl Project {
                 }
             }
             for t in &f.tokens {
-                if tokens.iter().find(|x| x.name == t.name).is_none_or(|x| x.light != t.light || x.dark != t.dark || x.typography != t.typography) {
+                if tokens.iter().find(|x| x.name == t.name).is_none_or(|x| x.light != t.light || x.dark != t.dark || x.modes != t.modes || x.typography != t.typography) {
                     u.tokens.push(t.name.clone());
                 }
             }
@@ -2311,7 +2483,7 @@ impl Project {
     }
 
     fn import_library(&mut self, mut lib: comp::Library, f: &comp::LibraryFile, origin: &str) -> Result<comp::Library> {
-        self.apply_theme(&Theme { kind: design::THEME_KIND.into(), version: 1, tokens: f.tokens.clone(), screens: Vec::new() }, false, origin)?;
+        self.apply_theme(&Theme { kind: design::THEME_KIND.into(), version: 1, tokens: f.tokens.clone(), screens: Vec::new(), modes: Vec::new() }, false, origin)?;
         // The library's page holds one frame for its mains.
         let page_id = lib.page.clone();
         let frame = match self.page(&page_id)?.frames().into_iter().next() {
@@ -2750,6 +2922,38 @@ impl Project {
         self.entry("comments", id)
     }
 
+    /// Takes a comment for an agent outside Beryl (D-245): it becomes `working` under that agent's
+    /// name, so no second agent starts on it, and the page is checkpointed so what the agent
+    /// changes from here can be accepted or reverted on its own.
+    pub fn claim_comment(&mut self, id: &str, client: &str, origin: &str) -> Result<crate::review::Comment> {
+        let mut c = self.comment(id)?.ok_or_else(|| ProjectError::Invalid(format!("no comment {id}")))?;
+        crate::review::can_claim(&c, client, now_ms() as f64).map_err(ProjectError::Invalid)?;
+        if c.status == "working" && c.agent.as_deref() == Some(client) {
+            return Ok(c);
+        }
+        let label = format!("Comment {}", c.number);
+        c.before = Some(self.checkpoint(&c.page.clone(), "comment", Some(&label), Some(origin))?.id);
+        c.after = None;
+        c.after_crop = None;
+        c.status = "working".into();
+        c.agent = Some(client.to_owned());
+        c.to.get_or_insert_with(|| client.to_owned());
+        self.put_comment(c, origin)
+    }
+
+    /// An agent's reply. When the agent claimed the comment and hands it back, the page is
+    /// checkpointed again: before and after are the change the user accepts or reverts.
+    pub fn reply_comment(&mut self, id: &str, text: String, status: &str, client: &str, origin: &str) -> Result<crate::review::Comment> {
+        let mut c = self.comment(id)?.ok_or_else(|| ProjectError::Invalid(format!("no comment {id}")))?;
+        if c.to.is_some() && c.status == "working" && c.agent.as_deref() == Some(client) && status != "working" && c.before.is_some() {
+            let label = format!("Comment {}", c.number);
+            c.after = Some(self.checkpoint(&c.page.clone(), "comment", Some(&label), Some(origin))?.id);
+        }
+        c.replies.push(crate::review::Reply { author: origin.to_owned(), text, at: now_ms() as f64 });
+        c.status = status.to_owned();
+        self.put_comment(c, origin)
+    }
+
     pub fn remove_comment(&mut self, id: &str, origin: &str) -> Result<()> {
         self.remove_entry("comments", id, origin)
     }
@@ -2937,7 +3141,12 @@ impl Project {
             .map(|k| k.name)
             .collect();
         let mut fresh = Vec::new();
+        let now = self.tokens();
         for mut k in taste::tokens(&t) {
+            // A taste holds light and dark values; the project's own modes stay on its tokens.
+            if let Some(old) = now.iter().find(|x| x.name == k.name && x.kind == k.kind) {
+                k.modes = old.modes.clone();
+            }
             k.updated = t.updated;
             k.by = t.by.clone();
             fresh.push((k.name.clone(), design::validate(k).map_err(|e| ProjectError::Invalid(format!("taste value: {e}")))?));

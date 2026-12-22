@@ -658,8 +658,12 @@ pub fn tokens_dtcg_json(app: &AppHandle, project: &str) -> Result<String, String
         if let Some(desc) = t.description.clone().filter(|d| !d.is_empty()) {
             entry.insert("$description".into(), serde_json::Value::String(desc));
         }
-        if let Some(dark) = t.dark.clone().filter(|d| !d.is_empty()) {
-            ext.insert("modes".into(), serde_json::json!({ "light": t.light, "dark": dark }));
+        let dark = t.dark.clone().filter(|d| !d.is_empty());
+        if dark.is_some() || !t.modes.is_empty() {
+            let mut modes = serde_json::Map::from_iter([("light".to_owned(), serde_json::json!(t.light))]);
+            modes.extend(dark.map(|d| ("dark".to_owned(), serde_json::json!(d))));
+            modes.extend(t.modes.iter().map(|(m, v)| (m.clone(), serde_json::json!(v))));
+            ext.insert("modes".into(), serde_json::Value::Object(modes));
         }
         if !ext.is_empty() {
             entry.insert("$extensions".into(), serde_json::json!({ "app.beryl": ext }));

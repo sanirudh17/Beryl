@@ -14,6 +14,8 @@ import { memoryApi, useMemory } from './design/memory'
 import { designApi, previewDials, useDesign } from './design/system'
 import { tasteApi } from './design/taste'
 import { useDoc } from './doc/store'
+import { previewDrafts } from './drafts/preview'
+import { useDrafts } from './drafts/store'
 import { useReview } from './review/store'
 import { keepAlive } from './shell/background'
 import { useImportReport } from './shell/importReportStore'
@@ -178,6 +180,8 @@ if (!inTauri) {
     designApi,
     previewDials,
     useReview,
+    useDrafts,
+    previewDrafts,
     useSel,
     useMeasure,
     useMemory,

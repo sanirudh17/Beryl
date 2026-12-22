@@ -6,16 +6,17 @@
  */
 
 import * as Popover from '@radix-ui/react-popover'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { Token_Deserialize, TokenKind } from '../bindings'
 import { componentsApi, type Library, type LibraryUpdate } from '../design/components'
 import { changeMemory, memoryApi, useProjectMemory } from '../design/memory'
-import { changeDesign, designApi, type Screen, type Token, useSystem } from '../design/system'
+import { changeDesign, designApi, type Mode, type Screen, type Token, useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import type { NodeData } from '../doc/types'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Segmented, SwitchRow } from '../ui/kit'
 import { Choice, Prop, Section } from './fields'
+import { ModesSection } from './Modes'
 import { TastesSection } from './Tastes'
 
 const KINDS: { value: TokenKind; label: string }[] = [
@@ -76,11 +77,16 @@ function TokenEditor({
   const [dark, setDark] = useState(Boolean(token?.dark))
   const [error, setError] = useState<string | null>(null)
   const isType = d.kind === 'typography'
+  const modes = useSystem(project).modes
   const save = async () => {
     try {
       const t: Token_Deserialize = isType
         ? { ...d, typography: ty }
-        : { ...d, dark: dark ? (d.dark ?? '') || null : null }
+        : {
+            ...d,
+            dark: dark ? (d.dark ?? '') || null : null,
+            modes: Object.fromEntries(Object.entries(d.modes ?? {}).filter(([, v]) => v?.trim())),
+          }
       await changeDesign(project, () => designApi.putToken(project, t, token?.name ?? null))
       onDone()
     } catch (e) {
@@ -92,10 +98,13 @@ function TokenEditor({
     await changeDesign(project, () => designApi.removeToken(project, token.name))
     onDone()
   }
+  const wide = !isType && modes.length > 0
   const field = (label: string, el: React.ReactNode) => (
     // biome-ignore lint/a11y/noLabelWithoutControl: the control is the child passed in
-    <label className="grid grid-cols-[64px_1fr] items-center gap-2">
-      <span className="t-secondary text-[11.5px] text-ink-3">{label}</span>
+    <label className={cx('grid items-center gap-2', wide ? 'grid-cols-[84px_1fr]' : 'grid-cols-[64px_1fr]')}>
+      <span className="t-secondary truncate text-[11.5px] text-ink-3" title={label}>
+        {label}
+      </span>
       {el}
     </label>
   )
@@ -218,6 +227,23 @@ function TokenEditor({
                 onChange={(e) => setD({ ...d, dark: e.target.value })}
               />,
             )}
+          {modes.map((m: Mode) => (
+            <Fragment key={m.id}>
+              {field(
+                m.name,
+                <input
+                  className={inputCls}
+                  aria-label={`${m.name} value`}
+                  placeholder={d.light || 'As light'}
+                  value={d.modes?.[m.id] ?? ''}
+                  onChange={(e) => {
+                    setD({ ...d, modes: { ...d.modes, [m.id]: e.target.value } })
+                    setError(null)
+                  }}
+                />,
+              )}
+            </Fragment>
+          ))}
           <label className="flex items-center gap-2 text-[12px] text-ink-2">
             <input
               type="checkbox"
@@ -698,6 +724,7 @@ export function SystemPanel() {
           <p className="text-[12px] leading-[18px] text-ink-3">Named type: family, size, weight, line and tracking.</p>
         )}
       </Section>
+      <ModesSection project={project} modes={system.modes} />
       <ScreensSection project={project} screens={system.screens} />
       <ThemeSection project={project} />
       <TastesSection project={project} tastes={system.tastes} />
@@ -879,18 +906,31 @@ export function FrameSystem({ node }: { node: NodeData }) {
           />
         </Prop>
       )}
-      <Prop label="Theme">
-        <Segmented
-          label="Frame theme"
-          size="sm"
-          stretch
-          value={theme}
-          onChange={(t) => setLink({ theme: t === 'light' ? null : t })}
-          options={[
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-          ]}
-        />
+      <Prop label={system.modes.length ? 'Mode' : 'Theme'}>
+        {system.modes.length ? (
+          <Choice
+            label="Frame mode"
+            value={theme}
+            onChange={(t) => setLink({ theme: t === 'light' ? null : t })}
+            options={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+              ...system.modes.map((m) => ({ value: m.id, label: m.name })),
+            ]}
+          />
+        ) : (
+          <Segmented
+            label="Frame theme"
+            size="sm"
+            stretch
+            value={theme}
+            onChange={(t) => setLink({ theme: t === 'light' ? null : t })}
+            options={[
+              { value: 'light', label: 'Light' },
+              { value: 'dark', label: 'Dark' },
+            ]}
+          />
+        )}
       </Prop>
     </>
   )

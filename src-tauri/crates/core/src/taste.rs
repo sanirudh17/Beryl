@@ -867,6 +867,7 @@ pub fn tokens(t: &Taste) -> Vec<Token> {
                 kind,
                 light: v.value.clone(),
                 dark: None,
+                modes: Default::default(),
                 typography: None,
                 group: Some(format!("taste-{s}")),
                 description: Some(format!("{} · {}", t.name, v.role)),
@@ -1378,9 +1379,13 @@ pub fn design_md(i: &DesignMdInput) -> String {
     }
     let plain: Vec<&Token> = i.tokens.iter().filter(|t| t.kind != TokenKind::Typography).collect();
     if !plain.is_empty() {
-        s.push_str("\n## Tokens\n\nCSS custom properties; use `var(--name)`, never the raw value.\n\n| Token | Light | Dark | Group |\n| --- | --- | --- | --- |\n");
+        let modes: std::collections::BTreeSet<&String> = plain.iter().flat_map(|t| t.modes.keys()).collect();
+        let heads: String = modes.iter().map(|m| format!(" {m} |")).collect();
+        let lines: String = modes.iter().map(|_| " --- |").collect();
+        s.push_str(&format!("\n## Tokens\n\nCSS custom properties; use `var(--name)`, never the raw value.\n\n| Token | Light | Dark |{heads} Group |\n| --- | --- | --- |{lines} --- |\n"));
         for t in plain {
-            s.push_str(&format!("| `--{}` | `{}` | {} | {} |\n", t.name, t.light.replace('|', "\\|"), t.dark.as_deref().map(|d| format!("`{}`", d.replace('|', "\\|"))).unwrap_or_else(|| "same".into()), t.group.as_deref().unwrap_or("")));
+            let own: String = modes.iter().map(|m| format!(" {} |", t.modes.get(*m).map(|d| format!("`{}`", d.replace('|', "\\|"))).unwrap_or_else(|| "as light".into()))).collect();
+            s.push_str(&format!("| `--{}` | `{}` | {} |{own} {} |\n", t.name, t.light.replace('|', "\\|"), t.dark.as_deref().map(|d| format!("`{}`", d.replace('|', "\\|"))).unwrap_or_else(|| "same".into()), t.group.as_deref().unwrap_or("")));
         }
     }
     let styles: Vec<&Token> = i.tokens.iter().filter(|t| t.kind == TokenKind::Typography).collect();

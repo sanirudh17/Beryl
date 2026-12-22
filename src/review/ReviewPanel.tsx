@@ -17,6 +17,7 @@ import { Button, cx, IconButton, Segmented } from '../ui/kit'
 import { isRemoved, pinWorld } from './ReviewLayer'
 import { sendComments } from './send'
 import { type Comment, type Filter, STATUS_LABEL, useReview } from './store'
+import { agentName, TargetPicker, useTarget } from './target'
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'open', label: 'Open' },
@@ -85,6 +86,10 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
   const [cursor, setCursor] = useState(0)
   const [mode, setMode] = useState<'sequential' | 'fanout'>('sequential')
   const [note, setNote] = useState<string | null>(null)
+  const { to, clients } = useTarget()
+  useEffect(() => {
+    if (panel) void useTarget.getState().load()
+  }, [panel])
   const list = visible(comments, filter)
   const unsent = list.filter((c) => (c.status === 'open' || c.status === 'reopened') && c.kind === 'comment')
 
@@ -112,6 +117,18 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
 
   if (!panel) return null
   const open = comments.filter((c) => c.status !== 'resolved').length
+  const how = (
+    <Segmented
+      label="How to send"
+      size="sm"
+      value={mode}
+      options={[
+        { value: 'sequential', label: 'In order' },
+        { value: 'fanout', label: 'In parallel' },
+      ]}
+      onChange={setMode}
+    />
+  )
   return (
     <aside
       aria-label="Review"
@@ -190,6 +207,9 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
                   <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-ink-3">
                     <span className="truncate">{n ? layerName(n) : 'Layer removed'}</span>
                     {c.status !== 'open' && <span className="shrink-0">· {STATUS_LABEL[c.status] ?? c.status}</span>}
+                    {c.to && c.status !== 'resolved' && (
+                      <span className="truncate">· {agentName(c.agent ?? c.to)}</span>
+                    )}
                     {c.page !== pageId && <span className="shrink-0">· other page</span>}
                     {isRemoved(c) && <span className="shrink-0">· removed</span>}
                     {c.handoff && <span className="review-tag shrink-0 rounded-[4px] px-1">hand-off</span>}
@@ -201,17 +221,17 @@ export function ReviewPanel({ right = 0 }: { right?: number }) {
         })}
       </ul>
       {note && <p className="t-secondary px-4 pt-2 text-ink-2">{note}</p>}
-      <div className="flex items-center gap-2 border-t border-[var(--hairline)] px-3 py-2.5">
-        <Segmented
-          label="How to send"
-          size="sm"
-          value={mode}
-          options={[
-            { value: 'sequential', label: 'In order' },
-            { value: 'fanout', label: 'In parallel' },
-          ]}
-          onChange={setMode}
-        />
+      {/* Who it goes to sits beside Send; an outside agent takes comments in its own order. */}
+      {clients.length > 0 && to === 'beryl' && unsent.length > 1 && (
+        <div className="border-t border-[var(--hairline)] px-3 pt-2.5">{how}</div>
+      )}
+      <div
+        className={cx(
+          'flex items-center gap-2 px-3 py-2.5',
+          !(clients.length > 0 && to === 'beryl' && unsent.length > 1) && 'border-t border-[var(--hairline)]',
+        )}
+      >
+        {clients.length > 0 ? <TargetPicker className="ml-0" /> : how}
         <span className="flex-1" />
         <Button
           size="sm"

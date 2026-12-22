@@ -115,7 +115,7 @@ fn http_agent() -> ureq::Agent {
         .into()
 }
 
-fn fetch_bytes(url: &str, max: usize) -> Result<(Vec<u8>, Option<String>), String> {
+pub(super) fn fetch_bytes(url: &str, max: usize) -> Result<(Vec<u8>, Option<String>), String> {
     if !is_http_url(url) {
         return Err("only http:// and https:// URLs are allowed".into());
     }
@@ -133,7 +133,7 @@ fn fetch_bytes(url: &str, max: usize) -> Result<(Vec<u8>, Option<String>), Strin
     Ok((buf, ct))
 }
 
-fn fetch_json(url: &str) -> Result<Value, String> {
+pub(super) fn fetch_json(url: &str) -> Result<Value, String> {
     let (bytes, _) = fetch_bytes(url, MAX_WEB_BYTES)?;
     serde_json::from_slice(&bytes).map_err(|e| format!("invalid JSON from {url}: {e}"))
 }
@@ -711,7 +711,7 @@ pub fn all_backgrounds(mood: Option<&str>) -> Vec<BackgroundItem> {
     serde_json::from_value(val["backgrounds"].clone()).unwrap_or_default()
 }
 
-fn url_encode(s: &str) -> String {
+pub(super) fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
@@ -958,7 +958,7 @@ pub fn vectorize_image(
     }))
 }
 
-fn strip_tags(html: &str) -> String {
+pub(super) fn strip_tags(html: &str) -> String {
     let mut out = String::new();
     let mut in_tag = false;
     let mut space = false;

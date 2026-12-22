@@ -23,6 +23,7 @@ pub mod shim;
 pub(crate) mod skills;
 mod stream;
 mod library_tools;
+mod references;
 mod tools;
 
 use std::collections::HashMap;
@@ -655,6 +656,10 @@ impl Mcp {
         lock(&self.tipped).insert(format!("{session}:{tip}"))
     }
 
+    pub fn had_tip(&self, session: &str, tip: &str) -> bool {
+        lock(&self.tipped).contains(&format!("{session}:{tip}"))
+    }
+
     /// Returns the label of a recently deleted frame or layer id, if known.
     pub fn deleted_label(&self, id: &str) -> Option<String> {
         lock(&self.deleted).get(id).cloned()
@@ -762,6 +767,19 @@ impl ServerHandler for Server {
                 let mut r = out.into_result();
                 if brief {
                     r.content.push(ContentBlock::text(guide::first_brief(&skills::core(&self.app))));
+                }
+                r.content.extend(ctx.take_notes().into_iter().map(ContentBlock::text));
+                // Comments the user left for this agent while it was busy (D-245): said once per
+                // change, so an agent that is not waiting still hears of them.
+                if agent && !request.name.contains("comment") && mcp.first_tip(&ctx.session, &format!("comments-{}", crate::review::change_count())) {
+                    if let Some(t) = mcp.target(&ctx.session) {
+                        let ws = self.app.state::<Arc<crate::documents::Workspace>>().inner().clone();
+                        let list = crate::review::waiting_for(&ws, &t.project, &ctx.client).unwrap_or_default();
+                        if !list.is_empty() {
+                            let which: Vec<String> = list.iter().take(5).map(|c| format!("#{}", c.number)).collect();
+                            r.content.push(ContentBlock::text(format!("The user left {} for you on the canvas ({}). When your current step is done: claim_comment(id), make the change, reply_comment.", if list.len() == 1 { "a comment".to_owned() } else { format!("{} comments", list.len()) }, which.join(", "))));
+                        }
+                    }
                 }
                 r
             }

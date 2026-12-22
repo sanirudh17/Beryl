@@ -203,6 +203,15 @@ export const commands = {
 	motionRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("motion_remove", { project, name }, options),
 	tokenRemove: (project: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("token_remove", { project, name }, options),
 	screensSet: (project: string, screens: Screen_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<Screen_Serialize[]>("screens_set", { project, screens }, options),
+	/**  Adds a mode (D-246), or renames the one with `id`. */
+	modePut: (project: string, id: string | null, name: string, options?: InvokeOptions) => __TAURI_INVOKE<Mode_Serialize>("mode_put", { project, id, name }, options),
+	/**  Removes a mode, its values, and the frames' use of it. */
+	modeRemove: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mode_remove", { project, id }, options),
+	draftList: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<Draft_Serialize[]>("draft_list", { project }, options),
+	draftCompare: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Comparison_Serialize>("draft_compare", { project, id }, options),
+	/**  Merges a draft into its page. Every conflict is in `take_draft` or `keep_page`. */
+	draftApply: (project: string, id: string, takeDraft: string[], keepPage: string[], options?: InvokeOptions) => __TAURI_INVOKE<Applied>("draft_apply", { project, id, takeDraft, keepPage }, options),
+	draftDiscard: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Draft_Serialize>("draft_discard", { project, id }, options),
 	/**  The project's theme as text for the clipboard. */
 	themeCopy: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("theme_copy", { project }, options),
 	/**
@@ -611,6 +620,14 @@ export type AppearanceEnv_Serialize = {
 	glassBlocker: GlassBlocker | null,
 };
 
+/**  What an applied draft did: the page's checkpoints around it (Revert, change review). */
+export type Applied = {
+	page: string,
+	before: string,
+	after: string,
+	changed: number,
+};
+
 /**
  *  How often a project is backed up on its own when it is opened (D-204). Never by default:
  *  backups are made when asked for (Back up now, and before Delete project).
@@ -867,6 +884,11 @@ export type Comment_Deserialize = {
 	/**  The agent it was sent to, and the chat that carries the conversation. */
 	agent?: string | null,
 	thread?: string | null,
+	/**
+	 *  Left for an agent outside Beryl to pick up (D-245): `any`, or the client's name
+	 *  (`claude-code`). It waits as `queued` until one claims it.
+	 */
+	to?: string | null,
 	/**  Checkpoints around the agent's work on it (per-comment Accept / Revert). */
 	before?: string | null,
 	after?: string | null,
@@ -910,6 +932,11 @@ export type Comment_Serialize = {
 	/**  The agent it was sent to, and the chat that carries the conversation. */
 	agent: string | null,
 	thread: string | null,
+	/**
+	 *  Left for an agent outside Beryl to pick up (D-245): `any`, or the client's name
+	 *  (`claude-code`). It waits as `queued` until one claims it.
+	 */
+	to: string | null,
 	/**  Checkpoints around the agent's work on it (per-comment Accept / Revert). */
 	before: string | null,
 	after: string | null,
@@ -933,6 +960,26 @@ export type Comment_Serialize = {
 	 *  design, each in frame coordinates. The crop is taken with them drawn in.
 	 */
 	marks: Mark_Serialize[],
+};
+
+export type Comparison = Comparison_Serialize | Comparison_Deserialize;
+
+export type Comparison_Deserialize = {
+	draft: Draft_Deserialize,
+	/**  Every layer the draft changed since it began. */
+	changes: DraftChange_Deserialize[],
+	/**  Frames the draft added, removed or changed something in. */
+	frames: DraftFrame_Deserialize[],
+	conflicts: DraftConflict_Deserialize[],
+};
+
+export type Comparison_Serialize = {
+	draft: Draft_Serialize,
+	/**  Every layer the draft changed since it began. */
+	changes: DraftChange_Serialize[],
+	/**  Frames the draft added, removed or changed something in. */
+	frames: DraftFrame_Serialize[],
+	conflicts: DraftConflict_Serialize[],
 };
 
 export type Component = Component_Serialize | Component_Deserialize;
@@ -1134,6 +1181,8 @@ export type DesignSystem = DesignSystem_Serialize | DesignSystem_Deserialize;
 export type DesignSystem_Deserialize = {
 	tokens: Token_Deserialize[],
 	screens: Screen_Deserialize[],
+	/**  The project's own modes beside light and dark (D-246). */
+	modes: Mode_Deserialize[],
 	/**  The custom properties and component states every frame gets. */
 	css: string,
 	components: Component_Deserialize[],
@@ -1149,6 +1198,8 @@ export type DesignSystem_Deserialize = {
 export type DesignSystem_Serialize = {
 	tokens: Token_Serialize[],
 	screens: Screen_Serialize[],
+	/**  The project's own modes beside light and dark (D-246). */
+	modes: Mode_Serialize[],
 	/**  The custom properties and component states every frame gets. */
 	css: string,
 	components: Component_Serialize[],
@@ -1313,6 +1364,106 @@ export type DockLayout_Serialize = {
 export type DockMode = "docked" | "floating" | "bubble";
 
 export type DockSide = "right" | "bottom";
+
+export type Draft = Draft_Serialize | Draft_Deserialize;
+
+/**  One layer the draft changed, named as the layers panel names it. */
+export type DraftChange = DraftChange_Serialize | DraftChange_Deserialize;
+
+/**  One layer the draft changed, named as the layers panel names it. */
+export type DraftChange_Deserialize = {
+	id: string,
+	name: string,
+	frame?: string | null,
+	group: Group,
+	fields: string[],
+};
+
+/**  One layer the draft changed, named as the layers panel names it. */
+export type DraftChange_Serialize = {
+	id: string,
+	name: string,
+	frame: string | null,
+	group: Group,
+	fields: string[],
+};
+
+/**  A layer the draft and the page both changed, differently. */
+export type DraftConflict = DraftConflict_Serialize | DraftConflict_Deserialize;
+
+/**  A layer the draft and the page both changed, differently. */
+export type DraftConflict_Deserialize = {
+	id: string,
+	name: string,
+	/**  The frame it is in. */
+	frame?: string | null,
+	/**  The fields both changed; empty when one side deleted the layer. */
+	fields: string[],
+	/**  `page` or `draft` when that side deleted it. */
+	deletedIn?: string | null,
+};
+
+/**  A layer the draft and the page both changed, differently. */
+export type DraftConflict_Serialize = {
+	id: string,
+	name: string,
+	/**  The frame it is in. */
+	frame: string | null,
+	/**  The fields both changed; empty when one side deleted the layer. */
+	fields: string[],
+	/**  `page` or `draft` when that side deleted it. */
+	deletedIn: string | null,
+};
+
+export type DraftFrame = DraftFrame_Serialize | DraftFrame_Deserialize;
+
+export type DraftFrame_Deserialize = {
+	id: string,
+	name: string,
+	/**  Its box on the page as it is now, and in the draft; missing where it is not there. */
+	page?: FrameBox | null,
+	draft?: FrameBox | null,
+	changes: number,
+};
+
+export type DraftFrame_Serialize = {
+	id: string,
+	name: string,
+	/**  Its box on the page as it is now, and in the draft; missing where it is not there. */
+	page: FrameBox | null,
+	draft: FrameBox | null,
+	changes: number,
+};
+
+export type Draft_Deserialize = {
+	id: string,
+	/**  The draft's own page. */
+	page: string,
+	/**  The page it is a draft of. */
+	of: string,
+	/**  `agent:<name>` or `user:local`. */
+	by: string,
+	/**  The draft page's first checkpoint: the page as it was when the draft began. */
+	base: string,
+	/**  What it tries, in the agent's words. */
+	note?: string | null,
+	created: number | null,
+};
+
+export type Draft_Serialize = {
+	id: string,
+	/**  The draft's own page. */
+	page: string,
+	/**  The page it is a draft of. */
+	of: string,
+	/**  `agent:<name>` or `user:local`. */
+	by: string,
+	/**  The draft page's first checkpoint: the page as it was when the draft began. */
+	base: string,
+	/**  What it tries, in the agent's words. */
+	note: string | null,
+	created: number | null,
+};
 
 export type Drawing = Drawing_Serialize | Drawing_Deserialize;
 
@@ -1823,6 +1974,34 @@ export type MissingFont = {
 	count: number,
 };
 
+/**
+ *  A mode beside light and dark (D-246): "Brand B", "High contrast", "Compact". A frame names one
+ *  in its `theme` link, and its tokens take that mode's values.
+ */
+export type Mode = Mode_Serialize | Mode_Deserialize;
+
+/**
+ *  A mode beside light and dark (D-246): "Brand B", "High contrast", "Compact". A frame names one
+ *  in its `theme` link, and its tokens take that mode's values.
+ */
+export type Mode_Deserialize = {
+	/**  What frames and tokens hold: `high-contrast`. It stays when the mode is renamed. */
+	id: string,
+	name: string,
+	order?: number | null,
+};
+
+/**
+ *  A mode beside light and dark (D-246): "Brand B", "High contrast", "Compact". A frame names one
+ *  in its `theme` link, and its tokens take that mode's values.
+ */
+export type Mode_Serialize = {
+	/**  What frames and tokens hold: `high-contrast`. It stays when the mode is renamed. */
+	id: string,
+	name: string,
+	order: number | null,
+};
+
 /**  One named animation: the body of an `@keyframes` rule, every declaration validated. */
 export type Motion = Motion_Serialize | Motion_Deserialize;
 
@@ -2155,6 +2334,11 @@ export type RecentEntry_Deserialize = {
 	exists: boolean,
 	/**  The project's thumbnail as a `data:image/png` URL, when one was saved. */
 	thumb?: string | null,
+	/**
+	 *  When its document last changed on disk (ms since the epoch): the home screen's "Edited"
+	 *  time and sort (0.4.0). None when the folder is gone.
+	 */
+	editedAt?: number | null,
 } & RecentProject_Deserialize;
 
 /**  A recent project as the home screen and switcher show it. */
@@ -2163,6 +2347,11 @@ export type RecentEntry_Serialize = {
 	exists: boolean,
 	/**  The project's thumbnail as a `data:image/png` URL, when one was saved. */
 	thumb: string | null,
+	/**
+	 *  When its document last changed on disk (ms since the epoch): the home screen's "Edited"
+	 *  time and sort (0.4.0). None when the folder is gone.
+	 */
+	editedAt: number | null,
 } & RecentProject_Serialize;
 
 export type RecentProject = RecentProject_Serialize | RecentProject_Deserialize;
@@ -2596,6 +2785,8 @@ export type Settings_Deserialize = {
 	 *  each step outside the canvas asks first. (The name dates from D-200's library installs.)
 	 */
 	libraryWithoutAsking?: boolean,
+	/**  Agents change pages only through drafts the user applies (D-247). Off by default. */
+	agentDrafts?: boolean,
 	/**  Automatic backups when a project opens; never unless chosen (D-204). */
 	autoBackup?: AutoBackup,
 	/**
@@ -2641,6 +2832,8 @@ export type Settings_Serialize = {
 	 *  each step outside the canvas asks first. (The name dates from D-200's library installs.)
 	 */
 	libraryWithoutAsking: boolean,
+	/**  Agents change pages only through drafts the user applies (D-247). Off by default. */
+	agentDrafts: boolean,
 	/**  Automatic backups when a project opens; never unless chosen (D-204). */
 	autoBackup: AutoBackup,
 	/**
@@ -2978,6 +3171,11 @@ export type Token_Deserialize = {
 	/**  The value in light mode (and in every mode when `dark` is empty). */
 	light?: string,
 	dark?: string | null,
+	/**
+	 *  Values in the project's own modes, by mode id (D-246): `{"high-contrast": "#000"}`. A mode
+	 *  without a value uses the light one.
+	 */
+	modes?: { [key in string]: string },
 	/**  Typography tokens keep their parts here; `light` holds the `font` shorthand. */
 	typography?: TypeStyle_Deserialize | null,
 	/**  A folder in the token list: `brand`, `taste-linear`, … */
@@ -2994,6 +3192,11 @@ export type Token_Serialize = {
 	/**  The value in light mode (and in every mode when `dark` is empty). */
 	light: string,
 	dark: string | null,
+	/**
+	 *  Values in the project's own modes, by mode id (D-246): `{"high-contrast": "#000"}`. A mode
+	 *  without a value uses the light one.
+	 */
+	modes: { [key in string]: string },
 	/**  Typography tokens keep their parts here; `light` holds the `font` shorthand. */
 	typography: TypeStyle_Serialize | null,
 	/**  A folder in the token list: `brand`, `taste-linear`, … */

@@ -9,6 +9,7 @@ import { create } from 'zustand'
 import type { Dials } from '../bindings'
 import {
   commands,
+  type Mode,
   type Screen_Serialize as Screen,
   type Token_Serialize as Token,
   type Token_Deserialize,
@@ -20,11 +21,13 @@ import { type Component, type Library, previewComponentList } from './components
 import { BUILTIN_MOTIONS, type Motion, motionsCss } from './motion'
 import { previewTastes, type Taste } from './taste'
 
-export type { Screen, Token, TypeStyle }
+export type { Mode, Screen, Token, TypeStyle }
 
 export interface DesignSystem {
   tokens: Token[]
   screens: Screen[]
+  /** The project's own modes, beside light and dark (D-246). */
+  modes: Mode[]
   css: string
   components: Component[]
   libraries: Library[]
@@ -54,16 +57,22 @@ export function fontShorthand(t: TypeStyle): string {
   return `${t.weight.trim()} ${t.size.trim()}/${t.lineHeight.trim() || 'normal'} ${f}`
 }
 
-/** The custom properties every frame gets: light on `:root`, dark under `[data-b-theme="dark"]`. */
-export function tokensCss(tokens: Token[]): string {
+/** The custom properties every frame gets: light on `:root`, each other mode under `[data-b-theme]`. */
+export function tokensCss(tokens: Token[], modes: Mode[] = []): string {
   let light = ''
   let dark = ''
+  const own = modes.map((m) => ({ id: m.id, css: '' }))
   for (const t of [...tokens].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     light += `--${t.name}:${t.light};`
     if (t.typography) light += `--${t.name}-tracking:${t.typography.tracking.trim() || 'normal'};`
     if (t.dark) dark += `--${t.name}:${t.dark};`
+    for (const m of own) if (t.modes?.[m.id]) m.css += `--${t.name}:${t.modes[m.id]};`
   }
-  return (light ? `:root{${light}}` : '') + (dark ? `[data-b-theme="dark"]{${dark}}` : '')
+  return (
+    (light ? `:root{${light}}` : '') +
+    (dark ? `[data-b-theme="dark"]{${dark}}` : '') +
+    own.map((m) => (m.css ? `[data-b-theme="${m.id}"]{${m.css}}` : '')).join('')
+  )
 }
 
 /** A colour CSS understands (the preview's check; Rust checks with lightningcss). */
@@ -86,6 +95,7 @@ export function checkToken(t: Token_Deserialize): Token {
       kind: 'typography',
       light: fontShorthand(typography),
       dark: null,
+      modes: {},
       typography,
       group: t.group?.trim() || null,
       description: t.description?.trim() || null,
@@ -101,11 +111,21 @@ export function checkToken(t: Token_Deserialize): Token {
     throw new Error(`"${!colourOk(light) ? light : dark}" is not a colour`)
   if (t.kind === 'number' && (Number.isNaN(Number(light)) || (dark && Number.isNaN(Number(dark)))))
     throw new Error(`"${light}" is not a number`)
+  const modes: Record<string, string> = {}
+  for (const [id, raw] of Object.entries(t.modes ?? {})) {
+    const v = raw?.trim()
+    if (!v) continue
+    if (/[{};<>]/.test(v)) throw new Error(`"${v}" is not a token value`)
+    if (t.kind === 'color' && !colourOk(v)) throw new Error(`"${v}" is not a colour`)
+    if (t.kind === 'number' && Number.isNaN(Number(v))) throw new Error(`"${v}" is not a number`)
+    modes[id] = v
+  }
   return {
     name,
     kind: t.kind,
     light,
     dark,
+    modes,
     typography: null,
     group: t.group?.trim() || null,
     description: t.description?.trim() || null,
@@ -116,11 +136,11 @@ export function checkToken(t: Token_Deserialize): Token {
 
 // ---------- the preview's in-memory copy ----------
 
-const memory = new Map<string, { tokens: Token[]; screens: Screen[] | null }>()
+const memory = new Map<string, { tokens: Token[]; screens: Screen[] | null; modes: Mode[] }>()
 const mem = (p: string) => {
   let m = memory.get(p)
   if (!m) {
-    m = { tokens: [], screens: null }
+    m = { tokens: [], screens: null, modes: [] }
     memory.set(p, m)
   }
   return m
@@ -132,7 +152,8 @@ const previewSystem = (p: string): DesignSystem => {
   return {
     tokens,
     screens: m.screens ?? DEFAULT_SCREENS,
-    css: tokensCss(tokens) + statesCss(components) + motionsCss(BUILTIN_MOTIONS),
+    modes: m.modes,
+    css: tokensCss(tokens, m.modes) + statesCss(components) + motionsCss(BUILTIN_MOTIONS),
     components,
     libraries: [],
     tastes: [...previewTastes(p)].sort((a, b) => a.name.localeCompare(b.name)),
@@ -154,6 +175,11 @@ export const designApi = {
     if (inTauri) return commands.tokenPut(project, token, was ?? null)
     const t = checkToken(token)
     const m = mem(project)
+    if (was && was !== t.name) {
+      if (m.tokens.some((x) => x.name === t.name)) throw new Error(`there is already a token named ${t.name}`)
+      const { renameVar } = await import('../doc/preview')
+      m.tokens = renameVar(m.tokens, was, t.name)
+    }
     m.tokens = [...m.tokens.filter((x) => x.name !== t.name && x.name !== was), t]
     return t
   },
@@ -161,6 +187,34 @@ export const designApi = {
     if (inTauri) return commands.tokenRemove(project, name)
     const m = mem(project)
     m.tokens = m.tokens.filter((x) => x.name !== name)
+  },
+  async putMode(project: string, id: string | null, name: string): Promise<Mode> {
+    if (inTauri) return commands.modePut(project, id, name)
+    const m = mem(project)
+    const made = name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    if (!made) throw new Error(`"${name}" is not a mode name: use letters or digits`)
+    if (made === 'light' || made === 'dark') throw new Error(`${made} is built in`)
+    if (!id && m.modes.some((x) => x.id === made)) throw new Error(`there is already a mode named ${name.trim()}`)
+    const mode: Mode = {
+      id: id ?? made,
+      name: name.trim(),
+      order: m.modes.find((x) => x.id === id)?.order ?? m.modes.length,
+    }
+    m.modes = [...m.modes.filter((x) => x.id !== mode.id), mode].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    return mode
+  },
+  async removeMode(project: string, id: string) {
+    if (inTauri) return commands.modeRemove(project, id)
+    const m = mem(project)
+    m.modes = m.modes.filter((x) => x.id !== id)
+    m.tokens = m.tokens.map((t) => {
+      const { [id]: _, ...modes } = t.modes ?? {}
+      return { ...t, modes }
+    })
   },
   async setScreens(project: string, screens: Screen[]): Promise<Screen[]> {
     if (inTauri) return commands.screensSet(project, screens)
@@ -221,6 +275,7 @@ export async function changeDesign<T>(project: string, f: () => Promise<T>): Pro
 const EMPTY: DesignSystem = {
   tokens: [],
   screens: DEFAULT_SCREENS,
+  modes: [],
   css: '',
   components: [],
   libraries: [],

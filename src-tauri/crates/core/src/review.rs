@@ -184,6 +184,10 @@ pub struct Comment {
     pub agent: Option<String>,
     #[serde(default)]
     pub thread: Option<String>,
+    /// Left for an agent outside Beryl to pick up (D-245): `any`, or the client's name
+    /// (`claude-code`). It waits as `queued` until one claims it.
+    #[serde(default)]
+    pub to: Option<String>,
     /// Checkpoints around the agent's work on it (per-comment Accept / Revert).
     #[serde(default)]
     pub before: Option<String>,
@@ -219,6 +223,32 @@ pub struct Comment {
     pub marks: Vec<Mark>,
 }
 
+/// A claimed comment nobody has touched for this long can be claimed again (its agent stopped).
+pub const CLAIM_STALE_MS: f64 = 15.0 * 60.0 * 1000.0;
+
+/// Whether `client` may be handed this comment: it is addressed to it, or to any agent.
+pub fn addressed_to(c: &Comment, client: &str) -> bool {
+    c.to.as_deref().is_some_and(|t| t == "any" || t == client)
+}
+
+/// Whether `client` can take this comment now, or why not. One it already holds is still its own.
+pub fn can_claim(c: &Comment, client: &str, now: f64) -> Result<(), String> {
+    if c.to.is_some() && !addressed_to(c, client) {
+        return Err(format!("comment {} is for {}", c.number, c.to.as_deref().unwrap_or_default()));
+    }
+    let holder = c.agent.as_deref();
+    match c.status.as_str() {
+        "resolved" => Err(format!("comment {} is resolved", c.number)),
+        "review" => Err(format!("comment {} is waiting for the user's review", c.number)),
+        "working" if holder == Some(client) => Ok(()),
+        "working" if c.to.is_some() && now - c.updated > CLAIM_STALE_MS => Ok(()),
+        "working" => Err(format!("comment {} is being worked on by {}", c.number, holder.unwrap_or("another agent"))),
+        // Sent to a chat in Beryl's dock: that chat has it.
+        "queued" if c.to.is_none() => Err(format!("comment {} was sent to {} in Beryl", c.number, holder.unwrap_or("an agent"))),
+        _ => Ok(()),
+    }
+}
+
 /// Checks a comment before it is stored.
 pub fn check(c: &Comment) -> Result<(), String> {
     let ok_id = |s: &str| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
@@ -236,6 +266,9 @@ pub fn check(c: &Comment) -> Result<(), String> {
     }
     if c.anchor.kind == "node" && c.anchor.node.as_deref().is_none_or(str::is_empty) {
         return Err("a node anchor names its layer".into());
+    }
+    if c.to.as_deref().is_some_and(|t| !ok_id(t)) {
+        return Err("a comment is for `any` agent or one by its client name".into());
     }
     if c.text.len() > 20_000 || c.replies.iter().any(|r| r.text.len() > 20_000) {
         return Err("a comment holds up to 20,000 characters".into());

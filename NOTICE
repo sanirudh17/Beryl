@@ -112,6 +112,9 @@ ibelick/skills — https://github.com/ibelick/skills — MIT
   (src-tauri/src/mcp/guides/extract-taste/), and baseline-ui, fixing-accessibility,
   fixing-motion-performance, improve-ui, create-design-md and component-canvas unchanged as
   canvas_guide("ibelick/<skill>") (src-tauri/src/mcp/guides/ibelick/), licence beside them.
+  Bundled and ported (D-248): the find-references SKILL.md unchanged as
+  canvas_guide("find-references"), and find.mjs's open-collection queries and board checks in
+  src-tauri/src/mcp/references.rs.
 
 Emil Kowalski's skills — https://github.com/emilkowalski/skills — MIT
   Copyright (c) 2026 Emil Kowalski. Bundled (D-196): the skill texts and their recipes,

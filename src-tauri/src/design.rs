@@ -18,7 +18,7 @@ type Ws<'a> = tauri::State<'a, Arc<Workspace>>;
 const USER: &str = "user:local";
 
 /// The project maps the design views follow.
-pub const MAPS: &[&str] = &["tokens", "screens", "components", "tastes", "guidelines", "decisions", "brief", "pins", "rules", "libraries"];
+pub const MAPS: &[&str] = &["tokens", "screens", "modes", "drafts", "components", "tastes", "guidelines", "decisions", "brief", "pins", "rules", "libraries"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DesignChanged {
@@ -36,6 +36,8 @@ pub fn changed(app: &AppHandle, project: &str, what: &str) {
 pub struct DesignSystem {
     pub tokens: Vec<Token>,
     pub screens: Vec<Screen>,
+    /// The project's own modes beside light and dark (D-246).
+    pub modes: Vec<beryl_core::design::Mode>,
     /// The custom properties and component states every frame gets.
     pub css: String,
     pub components: Vec<Component>,
@@ -55,6 +57,7 @@ pub fn design_system(ws: Ws<'_>, project: String) -> Result<DesignSystem, String
         Ok(DesignSystem {
             tokens: p.tokens(),
             screens: p.screens(),
+            modes: p.modes(),
             css: p.design_css(),
             components: p.components(),
             libraries: p.libraries(),
@@ -132,6 +135,26 @@ pub fn token_put(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, token:
 pub fn token_remove(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, name: String) -> Result<(), String> {
     cm.ensure_can_edit_nodes(&project)?;
     ws.with(&project, |p| p.remove_token(&name, USER))?;
+    changed(&app, &project, "tokens");
+    Ok(())
+}
+
+/// Adds a mode (D-246), or renames the one with `id`.
+#[tauri::command]
+#[specta::specta]
+pub fn mode_put(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, id: Option<String>, name: String) -> Result<beryl_core::design::Mode, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let m = ws.with(&project, |p| p.put_mode(id.as_deref(), &name, USER))?;
+    changed(&app, &project, "tokens");
+    Ok(m)
+}
+
+/// Removes a mode, its values, and the frames' use of it.
+#[tauri::command]
+#[specta::specta]
+pub fn mode_remove(app: AppHandle, ws: Ws<'_>, cm: Cm<'_>, project: String, id: String) -> Result<(), String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    ws.with(&project, |p| p.remove_mode(&id, USER))?;
     changed(&app, &project, "tokens");
     Ok(())
 }
