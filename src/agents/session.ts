@@ -756,13 +756,14 @@ export function designLines(project: string | null): string[] {
   out.push(
     tokens.length
       ? `Design system: ${tokens.length - styles} tokens, ${styles} text styles; screens ${screens}. Read get_design_system and use tokens, not raw values.`
-      : `Design system: no tokens yet; screens ${screens}. get_guidelines has the project's rules.`,
+      : `Design system: no tokens yet; screens ${screens}.`,
   )
   const rules = (mem?.rules ?? []).filter((r) => r.status === 'approved').slice(0, 8)
   if (rules.length)
     out.push(`Rules (the user approved these; follow them): ${rules.map((r, i) => `${i + 1}) ${r.text}`).join(' ')}`)
   const guides = (mem?.guides ?? []).filter((g) => g.active)
-  if (guides.length) out.push(`Style guides: ${guides.map((g) => g.name).join(', ')} (read with get_guidelines).`)
+  if (guides.length)
+    out.push(`Style guides: ${guides.map((g) => g.name).join(', ')} (read with call_tool("get_guidelines")).`)
   const pins = mem?.pins ?? []
   if (pins.length)
     out.push(

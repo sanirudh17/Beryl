@@ -289,6 +289,18 @@ fn a_status_dot_inside_text_is_kept() {
     assert!(html(&p, &f).contains(">Plain text</p>"), "{}", html(&p, &f));
 }
 
+/// An agent that miscopies the case of an id is told the right one, and nothing changes.
+#[test]
+fn a_layer_id_in_the_wrong_case_is_pointed_out() {
+    let (mut p, f) = setup();
+    let wrong: String = f.chars().map(|c| if c.is_ascii_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() }).collect();
+    let req = |id: &str| OpsRequest { frame: f.clone(), rev: None, ops: vec![Op::Delete { ids: vec![id.into()] }], mutation_id: None };
+    let err = apply_ops(&mut p, &req(&wrong), AGENT, "agent:s1", &NoClaims).unwrap_err();
+    assert!(format!("{err:?}").contains(&format!("did you mean {f}?")), "{err:?}");
+    let err = apply_ops(&mut p, &req("nothere1"), AGENT, "agent:s1", &NoClaims).unwrap_err();
+    assert!(!format!("{err:?}").contains("did you mean"), "{err:?}");
+}
+
 /// create_frame records which agent made a frame (`by`): set_link takes it (D-229, D-233).
 #[test]
 fn set_link_takes_the_agent_that_made_a_frame() {

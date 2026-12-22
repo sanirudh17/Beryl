@@ -56,7 +56,10 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
 - Agents in Direct mode can use the canvas again. Their access ended before they started.
 - Claude Code over ACP starts when its adapter came without its own copy of Claude Code: it uses the
   one you have installed.
-- Codex in Direct mode connects when your Codex config already lists Beryl.
+- Codex works on the project in front of you, in both modes, when your Codex config already lists
+  Beryl. Direct mode did not connect, and ACP could reach a different Beryl.
+- Colours an agent sets right after making a project show at once.
+- An agent that mistypes the case of a layer id is told the right one.
 - Antigravity no longer stops to ask permission for Beryl's own tools.
 - When an agent fails, the message says why.
 - Imported web pages keep the page's background and text colour.

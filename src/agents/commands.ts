@@ -57,7 +57,7 @@ export function expandSlash(text: string): { prompt: string; command: string | n
       return {
         command: '/taste',
         prompt:
-          `Restyle ${TARGET} to follow this project's taste: read get_guidelines and the project's decisions, ` +
+          `Restyle ${TARGET} to follow this project's taste: read call_tool("get_guidelines") and the project's decisions, ` +
           'then apply their palette, type, spacing and rules. Keep the content and structure; change the ' +
           `styling. Screenshot, give a verdict, and fix what still drifts.${extra(rest)}`,
       }

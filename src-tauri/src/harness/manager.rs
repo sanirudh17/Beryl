@@ -392,7 +392,7 @@ impl AgentManager {
         let res = rpc
             .call(
                 "session/new",
-                json!({ "cwd": cwd.display().to_string(), "mcpServers": mcp_servers(mcp.as_ref(), http)? }),
+                json!({ "cwd": cwd.display().to_string(), "mcpServers": mcp_servers(mcp.as_ref(), http && !super::acp::needs_bridge(&spec.env))? }),
                 false,
             )
             .await?;
@@ -906,7 +906,7 @@ async fn run_acp_turn(
         == Some(true);
     let can_load = caps.get("loadSession").and_then(Value::as_bool) == Some(true);
 
-    let mcp_servers = mcp_servers(mcp, http)?;
+    let mcp_servers = mcp_servers(mcp, http && !super::acp::needs_bridge(&spec.env))?;
 
     // A kept session serves the same chat again, or (unused) a new one.
     let mut session_id = None;
@@ -1172,7 +1172,8 @@ async fn initialize<E: Fn(AgentTurnEvent)>(rpc: &mut Rpc<'_, '_, E>) -> Result<V
     ok_result(init)
 }
 
-/// Beryl's MCP server for `session/new`: HTTP if the agent takes it, else the stdio shim.
+/// Beryl's MCP server for `session/new`: HTTP if the agent takes it, else the stdio bridge to this
+/// Beryl, with the turn's own token.
 fn mcp_servers(mcp: Option<&McpInjection>, http: bool) -> Result<Value, String> {
     Ok(match mcp {
         Some(m) if http => json!([{
@@ -1186,8 +1187,8 @@ fn mcp_servers(mcp: Option<&McpInjection>, http: bool) -> Result<Value, String> 
             json!([{
                 "name": "beryl",
                 "command": exe.display().to_string(),
-                "args": ["mcp", "--client", m.client_name],
-                "env": []
+                "args": ["mcp", "--url", m.url, "--client", m.client_name],
+                "env": [{ "name": super::super::mcp::shim::TOKEN_ENV, "value": m.bearer_token }]
             }])
         }
         None => json!([]),
@@ -1584,5 +1585,15 @@ mod tests {
         assert_eq!(err(json!({ "code": -32603, "message": "Internal error" })), "Internal error");
         assert_eq!(err(json!({ "code": 1, "message": "Sign in first", "data": "token expired" })), "Sign in first: token expired");
         assert_eq!(rpc_error(&json!({ "id": 1, "result": {} })), None);
+    }
+
+    #[test]
+    fn the_bridge_goes_to_this_beryl_with_the_turns_token() {
+        let m = McpInjection { url: "http://127.0.0.1:9/mcp".into(), bearer_token: "secret".into(), client_name: "codex".into() };
+        let s = mcp_servers(Some(&m), false).unwrap();
+        assert_eq!(s[0]["args"], json!(["mcp", "--url", "http://127.0.0.1:9/mcp", "--client", "codex"]));
+        assert_eq!(s[0]["env"], json!([{ "name": "BERYL_MCP_TOKEN", "value": "secret" }]));
+        assert!(super::super::acp::needs_bridge(&[("DISABLE_MCP_CONFIG_FILTERING".into(), "true".into())]));
+        assert!(!super::super::acp::needs_bridge(&[]));
     }
 }

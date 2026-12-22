@@ -256,11 +256,16 @@ interface DesignState {
   load: (project: string) => Promise<DesignSystem>
 }
 
+/** The newest load of each project: an earlier one that answers later never replaces it. */
+const loads = new Map<string, number>()
+
 export const useDesign = create<DesignState>((set) => ({
   byProject: {},
   async load(project) {
+    const n = (loads.get(project) ?? 0) + 1
+    loads.set(project, n)
     const sys = await designApi.system(project)
-    set((s) => ({ byProject: { ...s.byProject, [project]: sys } }))
+    if (loads.get(project) === n) set((s) => ({ byProject: { ...s.byProject, [project]: sys } }))
     return sys
   },
 }))
@@ -314,7 +319,9 @@ export async function listenDesign() {
   const { useMemory } = await import('./memory')
   await listen<{ project: string; what: string }>('design-changed', (e) => {
     const { project, what } = e.payload
-    if (!useDesign.getState().byProject[project]) return
+    // Asked for, even if the first answer is still on its way: an agent sets tokens right after it
+    // makes a project, and that change must not be missed.
+    if (!loads.has(project)) return
     if (what === 'tokens' || what === 'screens') void useDesign.getState().load(project)
     else if (MEMORY_MAPS.includes(what)) void useMemory.getState().load(project)
     else void useDesign.getState().load(project)

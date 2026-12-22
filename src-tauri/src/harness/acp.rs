@@ -101,9 +101,22 @@ fn own_claude(exe: &Path) -> Option<PathBuf> {
     lead.is_empty().then_some(program)
 }
 
-/// What an ACP launch needs in its environment: an adapter without a Claude program of its own
-/// uses the Claude Code installed on this computer.
+/// Codex's adapter drops a server the user's Codex config already names, and Connect AI adds
+/// `beryl` there: the chat would then work on another Beryl, or on none. This keeps ours.
+const KEEP_OUR_SERVER: &str = "DISABLE_MCP_CONFIG_FILTERING";
+
+/// Whether this launch gets Beryl's server as a command: Codex merges ours over the user's entry,
+/// which is a command, and refuses an address beside one.
+pub fn needs_bridge(env: &[(String, String)]) -> bool {
+    env.iter().any(|(k, _)| k == KEEP_OUR_SERVER)
+}
+
+/// What an ACP launch needs in its environment: Codex keeps Beryl's server, and an adapter without
+/// a Claude program of its own uses the Claude Code installed on this computer.
 pub fn launch_env(app: &AppHandle, agent_id: &str, exe: &str) -> Vec<(String, String)> {
+    if agent_id == "codex" {
+        return vec![(KEEP_OUR_SERVER.to_owned(), "true".to_owned())];
+    }
     if agent_id != "claude" || root(app).is_none_or(|d| has_claude_program(&d.join(agent_id))) {
         return Vec::new();
     }

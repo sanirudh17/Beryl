@@ -910,8 +910,11 @@ impl Ctx {
     /// The frame a layer belongs to.
     fn frame_of(&self, project: &str, page: &str, id: &str) -> Result<String, String> {
         self.ws()
-            .with(project, |p| Ok(p.page(page)?.frame_of(id)))?
-            .ok_or_else(|| self.missing_error(id, "layer"))
+            .with(project, |p| {
+                let pg = p.page(page)?;
+                Ok(pg.frame_of(id).ok_or_else(|| pg.missing(id)))
+            })?
+            .map_err(|m| if m.contains("did you mean") { m } else { self.missing_error(id, "layer") })
     }
 }
 

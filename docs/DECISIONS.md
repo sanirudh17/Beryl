@@ -1620,6 +1620,9 @@ background and text colour, which were lost with the `<body>` tag.
   was refused. It now lives as long as the turn.
 - **Claude Code over ACP**: the adapter's own copy of Claude Code is an optional download that npm
   may skip. Beryl then points the adapter at the Claude Code already installed.
+- **Codex over ACP** dropped Beryl's server when the user's Codex config already named one, which
+  Connect AI adds. The chat then worked on another Beryl, or on none. Its adapter is told to keep
+  ours, and gets it through the bridge too.
 - **Codex Direct** refuses an address for a server its own config starts as a command. Beryl
   connects through its bridge instead, with the token in the environment, not the command line.
 - **Antigravity** names Beryl only in a call's input, so its Beryl calls were not recognised and

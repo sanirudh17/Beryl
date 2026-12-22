@@ -4,11 +4,11 @@
  * checks the canvas afterwards. It uses your own agent accounts, so it never runs by itself.
  *
  *   node evals/agents.mjs --exe <beryl.exe> --data <config dir> [--agents claude,codex] [--only edit]
- *                         [--protocol acp|direct] [--json <file>]
+ *                         [--protocol acp|direct] [--models codex:<model>] [--json <file>]
  *
  * Beryl must be a debug build on the Vite server with --remote-debugging-port=9333 and its own
  * BERYL_DATA_DIR. Every task starts from the same page in a new project, on the agent's default
- * model. Nothing is scored by looks: each task passes or fails on the resulting HTML.
+ * model unless --models names one. Nothing is scored by looks: each task passes or fails on the resulting HTML.
  */
 
 import { spawn } from 'node:child_process'
@@ -17,6 +17,12 @@ import { writeFileSync } from 'node:fs'
 const arg = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : undefined)
 const LIMIT = 240_000
 const protocol = arg('--protocol') ?? null
+const models = Object.fromEntries(
+  (arg('--models') ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map((m) => m.split(':')),
+)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const START =
@@ -178,14 +184,21 @@ for (const agent of agents) {
     const frame = JSON.parse(
       await mcp.call('create_frame', { project, page, name: 'Home', w: 480, h: 420, look: false, html: START }),
     ).id
+    // The panel works on the project in view: wait until the window shows the new one.
+    for (let i = 0; ; i++) {
+      const shown = await app(`return (await import('/src/doc/store.ts')).useDoc.getState().project?.id`)
+      if (shown === project) break
+      if (i > 50) throw new Error('Beryl did not open the new project')
+      await sleep(200)
+    }
     await app(`await S.getState().setProject(${JSON.stringify(project)})`)
     const t0 = Date.now()
     const thread = await app(`S.getState().newChat(); const id = S.getState().activeId;
-      void S.getState().send(${JSON.stringify({ text: task.ask, agentId: agent, modelId: null, modelLabel: agent, effort: null, protocol })}); return id`)
+      void S.getState().send(${JSON.stringify({ text: task.ask, agentId: agent, modelId: models[agent] ?? null, modelLabel: models[agent] ?? agent, effort: null, protocol })}); return id`)
     let m
     do {
       await sleep(500)
-      m = await app(`const t = S.getState().threads[${JSON.stringify(thread)}]; const m = t.messages.at(-1);
+      m = await app(`const t = S.getState().threads[${JSON.stringify(thread)}]; const m = t?.messages.at(-1);
         return m && { state: m.state, error: m.error, text: m.text, tools: m.tools.map((x) => x.name), protocol: m.protocol, asks: (m.permissions ?? []).length }`)
     } while ((!m || m.state === 'running' || m.state === 'queued') && Date.now() - t0 < LIMIT)
     const seconds = Math.round((Date.now() - t0) / 100) / 10
@@ -194,13 +207,10 @@ for (const agent of agents) {
     let why = m?.error ?? ''
     try {
       const pages = await mcp.call('get_tree_summary', { project, page })
-      const ids = [...new Set([frame, ...[...pages.matchAll(/"id":\s*"([\w-]+)"/g)].map((x) => x[1])])]
       const frames = []
-      for (const id of ids) {
-        const info = await mcp.call('get_node_info', { project, page, id }).catch(() => null)
-        if (info)
-          frames.push({ id, name: JSON.parse(info).name, html: await mcp.call('get_html', { project, page, id }) })
-      }
+      for (const [, name, id] of pages.matchAll(/^frame (.*?) #([\w-]{6,}) \d+×/gm))
+        frames.push({ id, name, html: await mcp.call('get_html', { project, page, id }) })
+      frames.sort((a, b) => Number(b.id === frame) - Number(a.id === frame))
       const style = async (name, prop) => {
         const id = (await mcp.call('find_nodes', { project, page, name, frame })).match(/#([\w-]{6,})/)?.[1]
         const s = await mcp.call('get_computed_styles', { project, page, id, props: [prop] })

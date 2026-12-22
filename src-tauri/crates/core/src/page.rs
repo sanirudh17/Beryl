@@ -343,6 +343,16 @@ impl Page {
         changes
     }
 
+    /// What to say when a layer is missing. Agents copy ids by eye and swap the case of a letter:
+    /// the one layer whose id differs only by case is named, and never changed in its place.
+    pub fn missing(&self, id: &str) -> String {
+        let mut near = self.all_ids().into_iter().filter(|x| x.eq_ignore_ascii_case(id));
+        match (near.next(), near.next()) {
+            (Some(x), None) => format!("no layer {id}; ids are case sensitive, did you mean {x}?"),
+            _ => format!("no layer {id}"),
+        }
+    }
+
     pub fn exists(&self, id: &str) -> bool {
         self.info.contains_key(id)
     }

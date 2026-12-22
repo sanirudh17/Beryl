@@ -619,7 +619,7 @@ fn check_style(id: &str, name: &str, value: Option<&str>, plan: &mut Plan) -> Re
 fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Result<(), OpsError> {
     let e = |m: String| refuse(i, op, m);
     let need = |sim: &Sim, id: &str| -> Result<SimNode, OpsError> {
-        let n = sim.get(id).ok_or_else(|| refuse(i, op, format!("no layer {id}")))?;
+        let n = sim.get(id).ok_or_else(|| refuse(i, op, sim.page.missing(id)))?;
         if sim.frame_of(id).as_deref() != Some(frame) {
             return Err(refuse(i, op, format!("{id} is not in frame {frame}")));
         }
