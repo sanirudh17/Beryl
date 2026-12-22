@@ -53,12 +53,17 @@ gradients, filters and blend modes, breakpoints, prototyping and motion. Pan and
 6400% stay smooth with thousands of layers, and a landscape minimap shows where you are. Pick a
 layer in Layers and the canvas takes you to it, even in a frame an agent just built off screen.
 
+Hold `Z` to zoom in, out or to an area, press `A` for a frame at the size of a phone, desktop,
+watch, slide or post, and right-click any layer to copy it as HTML, React or Tailwind. Every shortcut
+can be changed in **Settings › Shortcuts**.
+
 ### Agents as collaborators
 
 Several agents can work at once, in the open. A frame an agent is building carries a light in
 its colour, its changes crossfade in, and a pill under the frame shows who it is, what it is
 doing and a stop button; its pointer follows each layer it touches. Ask for a change right under
-the selection with `Ctrl+L`, Alt-click layers to point at them, and press Esc twice to stop every agent. Each
+the selection with `Ctrl+L`, Alt-click layers to point at them, and press Esc twice to stop every agent. The agent panel opens on
+the work and says each step in plain words as it happens. Each
 agent claims the layers it edits and leaves a turn card you can undo or restore; run `/critique`
 or `/variants 3` and attach images. **Settings › Agents › Permissions** sets how much agents may
 do: Ask first, or Full access, which never asks. A question from an agent never pulls Beryl's

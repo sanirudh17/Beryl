@@ -2,7 +2,7 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
-## 0.4.0 (2026-12-22)
+## 0.4.0 (2026-12-23)
 
 Comments your own agents pick up, drafts you compare before they land, designs in Git, pages copied
 from Chrome, token modes, shortcuts you can change, a better Home, and agent connections that work.
