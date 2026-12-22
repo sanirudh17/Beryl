@@ -77,6 +77,7 @@ from Chrome, token modes, shortcuts you can change, a better Home, and agent con
 - Antigravity no longer stops to ask permission for Beryl's own tools.
 - When an agent fails, the message says why.
 - Imported web pages keep the page's background and text colour.
+- Reference search finds The Met's pictures again, after the museum changed its search address.
 - The frame tool shows its sizes when a layer is selected too, and from any tab. Inside a design, a
   click adds the new frame beside it instead of on top, and a drag draws a box in it.
 - With a drawing tool on, the selected layer's handles no longer catch your clicks.

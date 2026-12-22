@@ -63,7 +63,7 @@ fn museum(q: &str, max: usize) -> Result<Vec<Found>, String> {
     let q = assets::url_encode(q);
     let (met, cma) = std::thread::scope(|s| {
         let met = s.spawn(|| -> Result<Vec<Found>, String> {
-            let d = assets::fetch_json(&format!("https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q={q}"))?;
+            let d = assets::fetch_json(&format!("https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&q={q}"))?;
             let ids: Vec<u64> = d["objectIDs"].as_array().into_iter().flatten().filter_map(Value::as_u64).take(max * 2).collect();
             let all = each(&ids, |id| assets::fetch_json(&format!("https://collectionapi.metmuseum.org/public/collection/v1/objects/{id}")).ok());
             Ok(all
