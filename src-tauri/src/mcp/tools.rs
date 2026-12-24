@@ -3427,7 +3427,8 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 c.variants.retain(|x| x.when != v.when);
                 c.variants.push(v);
             } else {
-                if let Some(v) = field("props") {
+                if let Some(mut v) = field("props") {
+                    plain_values(&mut v);
                     c.props = serde_json::from_value(v).map_err(|e| format!("props: {e}"))?;
                 }
                 if let Some(v) = field("variants") {
@@ -4704,6 +4705,22 @@ fn distance(a: &FrameBox, b: &FrameBox) -> f64 {
 }
 
 /// How far from the others a frame may be put on purpose.
+/// Agents write a slider's default and range as numbers, and a toggle's default as true or false:
+/// both are kept as text.
+fn plain_values(props: &mut Value) {
+    let text = |v: &mut Value| {
+        if v.is_number() || v.is_boolean() {
+            *v = Value::String(v.to_string());
+        }
+    };
+    for p in props.as_array_mut().into_iter().flatten() {
+        if let Some(d) = p.get_mut("default") {
+            text(d);
+        }
+        p.get_mut("options").and_then(Value::as_array_mut).into_iter().flatten().for_each(text);
+    }
+}
+
 const NEAR: f64 = 400.0;
 
 /// Where a new frame of `w` x `h` goes, and whether a spot asked for was refused. A spot asked
@@ -4957,6 +4974,18 @@ mod placement_tests {
 
 #[cfg(test)]
 mod registry_tests {
+    #[test]
+    fn component_props_take_plain_numbers_and_switches() {
+        let mut v = serde_json::json!([
+            {"name": "Radius", "kind": "number", "default": 12, "options": [0, 40, 0.5, "px"]},
+            {"name": "Badge", "kind": "bool", "default": true},
+        ]);
+        super::plain_values(&mut v);
+        assert_eq!(v[0]["default"], "12");
+        assert_eq!(v[0]["options"], serde_json::json!(["0", "40", "0.5", "px"]));
+        assert_eq!(v[1]["default"], "true");
+    }
+
     #[test]
     fn frame_presets_match_the_canvas() {
         // The canvas list (src/canvas/framePresets.ts) and FRAME_PRESETS name the same sizes.

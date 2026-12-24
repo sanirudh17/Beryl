@@ -25,6 +25,19 @@ function dataUrl(buf: ArrayBuffer, type: string): string {
   return `data:${type};base64,${btoa(bin)}`
 }
 
+/** Library faces as text, made once per session: every picture of a frame carries them. */
+const faceText = new Map<string, Promise<string>>()
+function faceUrl(url: string): Promise<string> {
+  if (url.startsWith('data:')) return Promise.resolve(url)
+  let p = faceText.get(url)
+  if (!p) {
+    p = faceBytes(url).then((b) => dataUrl(b, 'font/woff2'))
+    p.catch(() => faceText.delete(url))
+    faceText.set(url, p)
+  }
+  return p
+}
+
 /** The @font-face rules for the library families an HTML string names (plus the default). */
 async function fontFaces(html: string): Promise<string> {
   const want = new Set<string>([DEFAULT_FONT])
@@ -34,7 +47,7 @@ async function fontFaces(html: string): Promise<string> {
     const font = fontByFamily(family)
     if (!font) continue
     for (const face of font.faces) {
-      const src = dataUrl(await faceBytes(face.url), 'font/woff2')
+      const src = await faceUrl(face.url)
       rules.push(
         `@font-face{font-family:"${font.family}";src:url(${src}) format("woff2");font-weight:${face.weight};font-style:${face.style};font-display:block}`,
       )

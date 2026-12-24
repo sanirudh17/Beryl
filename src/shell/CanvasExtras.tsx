@@ -136,6 +136,10 @@ function Minimap({ onHide }: { onHide: () => void }) {
   const thumbs = useMinimapThumbs(requests)
 
   const canvas = useRef<HTMLCanvasElement>(null)
+  // Drawn again only when something in it changed, not at every step of a pan (D-258).
+  const light = isLight(pageColor)
+  const shape = JSON.stringify([t, size, ratio, light])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `shape` stands for the map's fit, size and tone
   useLayoutEffect(() => {
     const c = canvas.current
     if (!c) return
@@ -158,7 +162,7 @@ function Minimap({ onHide }: { onHide: () => void }) {
         g.fillRect(r.x, r.y, Math.max(1, r.w), Math.max(1, r.h))
       }
     }
-  })
+  }, [shape, frames, thumbs])
 
   const local = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -180,7 +184,6 @@ function Minimap({ onHide }: { onHide: () => void }) {
   }
 
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const light = isLight(pageColor)
 
   return (
     <Menu.Root open={!!menu} onOpenChange={(o) => !o && setMenu(null)}>

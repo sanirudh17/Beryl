@@ -23,19 +23,17 @@ import { useLive } from './live'
 import { useMeasure } from './measure'
 import { type FromFrame, frameSrcdoc, type ToFrame } from './runtime'
 import { useSel } from './selection'
+import { TextCache } from './textCache'
 
 const windows = new Map<string, Window>()
 const SRCDOC = frameSrcdoc()
-const assetCache = new Map<string, Promise<string | null>>()
+/** Pictures as text, for the frames that show them: 64 MB at most. */
+const assets = new TextCache(64_000_000)
 
 function fetchAssetData(projectId: string, filename: string): Promise<string | null> {
-  const key = `${projectId}/${filename}`
-  let p = assetCache.get(key)
-  if (!p) {
-    p = inTauri ? commands.projectAssetData(projectId, filename).catch(() => null) : Promise.resolve(null)
-    assetCache.set(key, p)
-  }
-  return p
+  return assets.get(`${projectId}/${filename}`, () =>
+    inTauri ? commands.projectAssetData(projectId, filename).catch(() => null) : Promise.resolve(null),
+  )
 }
 
 async function resolveNodeAssets(nodes: NodeData[]): Promise<NodeData[]> {

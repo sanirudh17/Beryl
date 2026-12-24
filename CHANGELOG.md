@@ -14,6 +14,13 @@ adds sliders and colours to components and a history of your design in Git.
   own panels ran out. Frames are now painted at the size you see them, and frames off screen are
   not painted at all.
 - Copies of a frame keep its theme. Duplicating or pasting a dark frame gave a light one.
+- Agents can give a slider's default and range as plain numbers.
+
+### Faster
+
+- Moving around right after opening a large page is smoother. The minimap now draws its pictures
+  while the canvas is still, keeps them when you change page, and no longer redraws at every step.
+- Pictures from projects you have left no longer stay in memory without limit.
 
 ### Components
 

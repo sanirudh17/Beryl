@@ -1686,3 +1686,15 @@ full size at 5% zoom.
   included, and D-250 keeps Beryl from doing that.
 - **From Gui.** Looked at, nothing taken: picking, measuring, before and after, and undo per turn
   exist. Recording the screen with a voice note is the one thing Beryl lacks.
+
+## D-258 Lighter minimap, bounded picture cache (2026-12-25)
+
+- **Measured on a real page of 52 frames.** The costliest script while panning was the minimap: it
+  turned the same fonts into text again for every frame's picture, and redrew its canvas at every
+  step. Fonts are now made into text once a session, pictures wait until the canvas is still and are
+  kept by what they show, and the map redraws only when it changes. The first pan after opening
+  takes about a quarter less main-thread work (3.6 to 3.9 s down to 2.7 s for the same moves).
+- **Pictures as text** are kept up to 64 MB, least recently used first out, instead of for ever.
+- **Tried and left out:** moving and scaling the canvas on two nested elements, so that a pan paints
+  nothing. Panning gained about 4% and zooming got rougher (slow frames from 26 to about 41 ms).
+- **At rest** the window runs no timers, animations or frames of its own; nothing to change there.
