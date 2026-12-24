@@ -3,7 +3,7 @@
 
 import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
-import type { Box, Op } from '../doc/types'
+import type { Box, NodeData, Op } from '../doc/types'
 import { styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
 import { type Rect, union } from './geometry'
@@ -206,7 +206,7 @@ export async function duplicateSelection() {
     const b = frameBox(n)
     // A frame copy lands to the right of the original.
     const id = await cloneFrame(
-      { name: `${n.name ?? 'Frame'} copy`, style: n.style, html: await copyChildrenHtml(f) },
+      { name: `${n.name ?? 'Frame'} copy`, style: n.style, html: await copyChildrenHtml(f), ...frameLinks(n) },
       { ...b, x: b.x + b.w + 80 },
     )
     if (id) made.push(id)
@@ -219,7 +219,16 @@ export interface FrameCopy {
   name: string
   style: [string, string][]
   html: string
+  /** Its theme, style and breakpoint links, and the project they belong to. */
+  link?: [string, string][]
+  from?: string
 }
+
+/** What a copy needs to look the same: without its theme, a dark frame's copy came out light. */
+export const frameLinks = (n: NodeData): Pick<FrameCopy, 'link' | 'from'> => ({
+  link: (n.link ?? []).filter(([k]) => ['theme', 'taste', 'screen'].includes(k) || k.startsWith('bp-')),
+  from: useDoc.getState().project?.id,
+})
 
 /** Makes a new frame at `box` from a copy; returns its id. */
 export async function cloneFrame(src: FrameCopy, box: Box): Promise<string | null> {
@@ -229,7 +238,15 @@ export async function cloneFrame(src: FrameCopy, box: Box): Promise<string | nul
   if (src.html) await doc.ops(id, [{ op: 'insert_html', parent: id, html: src.html, position: 'last' }])
   const style = src.style.filter(([k]) => k !== 'background')
   const bg = src.style.find(([k]) => k === 'background')?.[1] ?? '#ffffff'
-  await doc.ops(id, [{ op: 'set_styles', id, styles: Object.fromEntries([...style, ['background', bg]]) }])
+  // Another project knows light and dark, not this one's own modes and styles.
+  const home = src.from === doc.project?.id
+  const link = (src.link ?? []).filter(
+    ([k, v]) => home || k.startsWith('bp-') || (k === 'theme' && ['light', 'dark'].includes(v)),
+  )
+  await doc.ops(id, [
+    { op: 'set_styles', id, styles: Object.fromEntries([...style, ['background', bg]]) },
+    ...(link.length ? [{ op: 'set_link', ids: [id], link: Object.fromEntries(link) } as Op] : []),
+  ])
   return id
 }
 

@@ -16,6 +16,8 @@ import { type NodeData, toBox } from '../doc/types'
 import { frameAtLaunch } from '../shell/launch'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
+import { inView } from './budget'
+import { viewport } from './commands'
 import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily, useProjectFonts } from './fonts'
 import { useLive } from './live'
 import { useMeasure } from './measure'
@@ -331,9 +333,11 @@ export const FrameView = memo(function FrameView({
     windows.get(wkey)?.postMessage({ t: 'play', on: selectedHere || liveHere } satisfies ToFrame, '*')
   }, [wkey, selectedHere, liveHere])
 
-  if (!node) return null
-  const own = live ?? toBox(node.frame)
+  const own = live ?? toBox(node?.frame)
   const box = mirror ? { x: mirror.x, y: mirror.y, w: mirror.w, h: Math.max(mirrorH, 200) } : own
+  // Off screen it keeps its document but paints nothing (D-256).
+  const seen = useUi((s) => inView(box, s, viewport))
+  if (!node) return null
   return (
     <iframe
       ref={ref}
@@ -349,7 +353,7 @@ export const FrameView = memo(function FrameView({
         width: Math.max(1, box.w),
         height: Math.max(1, box.h),
         pointerEvents: !mirror && (editingHere || liveHere) ? 'auto' : 'none',
-        visibility: node.hidden ? 'hidden' : 'visible',
+        visibility: node.hidden || !seen ? 'hidden' : 'visible',
         // A frame shows once it has drawn its content, never as a blank white box first.
         opacity: painted ? 1 : 0,
         transition: 'opacity 120ms ease-out',

@@ -14,7 +14,15 @@ import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { onHome } from '../state/workspace'
-import { byFrame, cloneFrame, copyChildrenHtml, deleteSelection, type FrameCopy, viewport } from './commands'
+import {
+  byFrame,
+  cloneFrame,
+  copyChildrenHtml,
+  deleteSelection,
+  type FrameCopy,
+  frameLinks,
+  viewport,
+} from './commands'
 import {
   importCapturedPage,
   importFigmaClipboardHtml,
@@ -51,7 +59,7 @@ async function copy(cut: boolean) {
     const n = nodes.get(f)
     if (!n) continue
     const html = await copyChildrenHtml(f)
-    items.push({ kind: 'frame', box: frameBox(n), name: n.name ?? 'Frame', style: n.style, html })
+    items.push({ kind: 'frame', box: frameBox(n), name: n.name ?? 'Frame', style: n.style, html, ...frameLinks(n) })
     text.push(await backend.html(project.id, pageId, f, false))
   }
   for (const [f, list] of els) {

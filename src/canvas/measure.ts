@@ -28,7 +28,7 @@ export const useMeasure = create<MeasureState>((set) => ({
   setComputed: (id, values) =>
     set((s) => {
       const computed = new Map(s.computed)
-      computed.set(id, values)
+      computed.set(id, { ...computed.get(id), ...values })
       return { computed }
     }),
   set: (frame, rects, height) =>

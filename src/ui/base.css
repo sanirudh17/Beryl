@@ -1084,6 +1084,11 @@
 }
 /* The palette's shortcuts use the same raised keycaps as Settings › Shortcuts (plain .kbd). */
 
+/* The world is a layer of its own only while it moves (D-256, canvas/budget.ts). */
+:root[data-canvas-moving] .canvas-world {
+  will-change: transform;
+}
+
 /* ---- Canvas overlay (step 3). Screen-space marks drawn over the frames. ---------------------- */
 
 .frame-view {

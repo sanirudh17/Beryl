@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { stopAllTurns, useAgentSession } from '../agents/session'
 import { AskLayer, toggleAsk, togglePoint } from '../canvas/AskBox'
+import { stale } from '../canvas/budget'
 import { installClipboard } from '../canvas/clipboard'
 import {
   deleteSelection,
@@ -409,6 +410,22 @@ export function Canvas({
     return { x: (l.x - s.panX) / s.zoom, y: (l.y - s.panY) / s.zoom }
   }
 
+  // The world is its own layer only while it moves: held as one, the browser keeps every frame
+  // painted at full size however small it looks, and runs out of room for the panels (D-256).
+  // A long zoom lets go for a moment each time the size has doubled or halved.
+  const worldRef = useRef<HTMLDivElement>(null)
+  const painted = useRef(zoom)
+  useLayoutEffect(() => {
+    const el = worldRef.current
+    if (!el) return
+    if (!('canvasMoving' in document.documentElement.dataset)) painted.current = zoom
+    else if (stale(zoom, painted.current)) {
+      painted.current = zoom
+      el.style.willChange = 'auto'
+      requestAnimationFrame(() => requestAnimationFrame(() => el.style.removeProperty('will-change')))
+    }
+  }, [zoom])
+
   // Dots strengthen with zoom (from about half at 30% and below to full at 100%); the step grows
   // fourfold whenever they crowd, so a far-out canvas still shows a sparse grid when Dots is on.
   let step = GRID * zoom
@@ -554,7 +571,8 @@ export function Canvas({
         }
       />
       <div
-        className="canvas-world absolute top-0 left-0 origin-top-left will-change-transform"
+        ref={worldRef}
+        className="canvas-world absolute top-0 left-0 origin-top-left"
         style={{ transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})` }}
       >
         {frames.map((id) => (
