@@ -1099,6 +1099,8 @@ pub fn generate_component(
 
     let mut iface_lines: Vec<String> = Vec::new();
     let mut param_lines: Vec<String> = Vec::new();
+    // Sliders and colours: the CSS variable on the root, and the expression it gets.
+    let mut dials: Vec<(String, String)> = Vec::new();
 
     for p in &c.props {
         let Some(ident) = prop_names.get(&p.name).cloned() else { continue };
@@ -1134,6 +1136,18 @@ pub fn generate_component(
             PropKind::Swap => {
                 iface_lines.push(format!("  {ident}?: React.ReactNode;"));
                 param_lines.push(format!("  {ident},"));
+            }
+            PropKind::Number => {
+                iface_lines.push(format!("  {ident}?: number;"));
+                param_lines.push(format!("  {ident} = {},", p.default));
+                let unit = p.range().3;
+                let v = if unit.is_empty() { ident.clone() } else { format!("`${{{ident}}}{unit}`") };
+                dials.push((p.css_var(), v));
+            }
+            PropKind::Color => {
+                iface_lines.push(format!("  {ident}?: string;"));
+                param_lines.push(format!("  {ident} = {},", js_str(&p.default)));
+                dials.push((p.css_var(), ident.clone()));
             }
         }
     }
@@ -1206,7 +1220,7 @@ pub fn generate_component(
                 PropKind::Swap => {
                     swap_target.insert(t.as_str(), ident);
                 }
-                PropKind::Variant => {}
+                PropKind::Variant | PropKind::Number | PropKind::Color => {}
             }
         }
     }
@@ -1240,6 +1254,7 @@ pub fn generate_component(
         slot_idents: &'a HashMap<String, String>,
         var_helpers: &'a [(String, String, &'a crate::components::Variant)],
         root_id: &'a str,
+        dials: &'a [(String, String)],
         tailwind: bool,
     }
 
@@ -1294,7 +1309,7 @@ pub fn generate_component(
         let mut base_styles: Vec<(String, String)> = n
             .style
             .iter()
-            .filter(|(k, _)| !(is_root && matches!(k.as_str(), "left" | "top" | "translate")))
+            .filter(|(k, _)| !(is_root && (matches!(k.as_str(), "left" | "top" | "translate") || ctx.dials.iter().any(|(v, _)| v == k))))
             .cloned()
             .collect();
         base_styles = compact(base_styles);
@@ -1363,9 +1378,13 @@ pub fn generate_component(
                 .collect();
             style_parts.extend(var_inline_exprs);
             if is_root {
+                style_parts.extend(ctx.dials.iter().map(|(k, v)| format!("{}: {v}", js_str(k))));
                 style_parts.push("...style".into());
             }
-            if style_parts.iter().any(|p| p != "...style") {
+            if is_root && !ctx.dials.is_empty() {
+                // React's style type has no custom properties.
+                attr_str.push_str(&format!(" style={{{{ {} }} as React.CSSProperties}}", style_parts.join(", ")));
+            } else if style_parts.iter().any(|p| p != "...style") {
                 attr_str.push_str(&format!(" style={{{{ {} }}}}", style_parts.join(", ")));
             } else if is_root {
                 attr_str.push_str(" style={style}");
@@ -1454,6 +1473,7 @@ pub fn generate_component(
         slot_idents: &slot_idents,
         var_helpers: &var_helpers,
         root_id: &root.id,
+        dials: &dials,
         tailwind,
     };
     emit_node(root, 2, &ctx, &mut out);
@@ -1502,7 +1522,8 @@ pub fn generate_instance_usage(
                 let b = val != "false";
                 props_out.push(format!("{ident}={{{b}}}"));
             }
-            PropKind::Variant | PropKind::Text => {
+            PropKind::Number => props_out.push(format!("{ident}={{{val}}}")),
+            PropKind::Variant | PropKind::Text | PropKind::Color => {
                 if !val.is_empty() {
                     props_out.push(format!("{ident}={}", js_str(val)));
                 }
@@ -1867,6 +1888,8 @@ mod tests {
                 prop("default", PropKind::Boolean, "true", &[], &[]),
                 prop("Is Sm", PropKind::Boolean, "true", &[], &[]),
                 prop("Icon", PropKind::Swap, "", &[], &["m_icon"]),
+                prop("Dot size", PropKind::Number, "12", &["0", "40", "1", "px"], &[]),
+                prop("Ink", PropKind::Color, "#111111", &[], &[]),
             ],
             variants: vec![when("Size", "sm"), when("Density", "sm")],
             states: vec![],
@@ -1897,6 +1920,8 @@ mod tests {
         let names = |id: &str| (id == "c_star").then(|| "Star icon".to_owned());
         let usage = generate_instance_usage(&comp, &[inst], Format::Jsx, &names);
         assert!(usage.contains("styleValue=\"outline\""), "{usage}");
+        assert!(usage.contains("dotSize={12}") && usage.contains("ink=\"#111111\""), "{usage}");
+        assert!(code.contains("dotSize?: number;") && code.contains("\"--dot-size\": `${dotSize}px`") && code.contains("\"--ink\": ink"), "{code}");
         assert!(usage.contains("icon={<StarIcon />}"), "{usage}");
         assert!(!usage.contains(" style=\"outline\""), "{usage}");
     }

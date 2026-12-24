@@ -21,10 +21,13 @@ import { inTauri } from '../state/settings'
 import {
   addOverrides,
   capture,
+  cssVar,
+  dialCss,
   instanceValues,
   link,
   materialize,
   mergeDeltas,
+  range,
   reconcile,
   resolve,
   STATES,
@@ -217,7 +220,10 @@ function previewCheck(c: Component) {
       throw new Error(`${p.name}: the default ${p.default} is not one of its values`)
     if (p.kind === 'boolean' && !['true', 'false'].includes(p.default))
       throw new Error(`${p.name}: a boolean defaults to true or false`)
-    if (p.kind !== 'variant' && !p.targets.length) throw new Error(`${p.name}: choose the layers it acts on`)
+    if (p.kind === 'number' && range(p).min >= range(p).max)
+      throw new Error(`${p.name}: the range needs a min below its max`)
+    if (!['variant', 'number', 'color'].includes(p.kind) && !p.targets.length)
+      throw new Error(`${p.name}: choose the layers it acts on`)
     for (const t of p.targets) if (!ids.has(t)) throw new Error(`${p.name}: ${t} is not a layer of the main component`)
   }
   for (const s of c.states) if (!STATES.includes(s.state)) throw new Error(`${s.state} is not a state`)
@@ -263,6 +269,18 @@ export const componentsApi = {
     const next = { ...c, page: cur.page, main: cur.main, library: cur.library, updated: Date.now() }
     previewCheck(next)
     comps.set(c.id, next)
+    // The main shows its sliders and colours at their defaults.
+    previewPages.change(next.page, (m) => {
+      const x = m.get(next.main)
+      if (!x) return
+      const set = new Map(x.style)
+      for (const p of [...cur.props, ...next.props])
+        if (p.kind === 'number' || p.kind === 'color') {
+          if (next.props.includes(p)) set.set(cssVar(p.name), dialCss(p, p.default))
+          else set.delete(cssVar(p.name))
+        }
+      x.style = [...set]
+    })
     syncComponent(c.id)
     return next
   },

@@ -201,3 +201,50 @@ for (const [theme, material] of [
     await page.screenshot({ path: `docs/screens/${STEP}/component-assets-${theme}-${material}.png` })
   })
 }
+
+test('a slider and a colour property drive a layer through a CSS variable (D-257)', async ({ page }) => {
+  await open(page)
+  const { card, inst } = await makeCard(page)
+  const add = async (kind: string, name: string) => {
+    await select(page, card)
+    await page.getByRole('button', { name: 'Add a property' }).click()
+    const form = page.locator('[data-add-prop]')
+    await form.getByRole('button', { name: /^Property kind/ }).click()
+    await page
+      .getByRole('menuitemradio', { name: kind })
+      .or(page.getByRole('menuitem', { name: kind }))
+      .click()
+    await form.getByLabel('Property name').fill(name)
+    await expect(form.getByRole('button', { name: 'Add', exact: true })).toBeDisabled()
+    await form.getByRole('button', { name: /^Acts on/ }).click()
+    await page
+      .getByRole('menuitemradio', { name: /^Card/ })
+      .or(page.getByRole('menuitem', { name: /^Card/ }))
+      .first()
+      .click()
+    await form.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(form).toHaveCount(0)
+  }
+  await add('Slider', 'Roundness')
+  await add('Colour', 'Surface tone')
+  // Adding a property keeps the look: its default is what the layer showed.
+  await expect.poll(() => style(page, card, 'background')).toBe('var(--surface-tone)')
+  expect(await style(page, inst, '--surface-tone')).toBe('#f3f6f8')
+  await expect.poll(() => style(page, card, 'border-radius')).toBe('var(--roundness)')
+  await expect.poll(() => style(page, inst, 'border-radius')).toBe('var(--roundness)')
+  const was = await style(page, inst, '--roundness')
+  expect(was).toMatch(/^\d+px$/)
+
+  await select(page, inst)
+  const thumb = page.getByRole('slider', { name: 'Roundness' })
+  await thumb.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => style(page, inst, '--roundness')).toBe(`${Number.parseInt(was as string, 10) + 1}px`)
+  await page.getByLabel('Roundness value').fill('999')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => style(page, inst, '--roundness')).toBe('40px')
+  // The main keeps its default.
+  expect(await style(page, card, '--roundness')).toBe(was)
+  await expect(page.getByLabel('Surface tone', { exact: true }).first()).toBeVisible()
+  if (process.env.SCREENS) await page.screenshot({ path: 'docs/screens/10-design-system/dials.png' })
+})

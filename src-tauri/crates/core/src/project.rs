@@ -1623,6 +1623,28 @@ impl Project {
                 return Err(ProjectError::Invalid(format!("{}: a component cannot swap in itself", p.name)));
             }
         }
+        // The main shows its sliders and colours at their defaults (D-257).
+        let mut dials: Vec<(String, Option<String>)> = Vec::new();
+        let mut dial_frame = String::new();
+        for p in cur.props.iter().filter(|p| p.kind.is_dial()) {
+            if !c.props.iter().any(|n| n.kind.is_dial() && n.css_var() == p.css_var()) {
+                dials.push((p.css_var(), None));
+            }
+        }
+        for p in c.props.iter_mut().filter(|p| p.kind.is_dial()) {
+            p.default = p.dial_value(&p.default).map_err(ProjectError::Invalid)?;
+            dials.push((p.css_var(), Some(p.css_value(&p.default))));
+        }
+        if !dials.is_empty() {
+            let main = self.page(&c.page)?.node(&c.main);
+            dial_frame = main.as_ref().and_then(|n| n.root.clone()).unwrap_or_default();
+            let main = main.map(|n| n.style).unwrap_or_default();
+            dials.retain(|(k, v)| main.iter().find(|(n, _)| n == k).map(|(_, v)| v) != v.as_ref());
+        }
+        if !dials.is_empty() {
+            let op = crate::ops::Op::SetStyles { id: c.main.clone(), styles: crate::ops::Entries(dials) };
+            self.apply_ops(&c.page.clone(), &OpsRequest { frame: dial_frame, rev: None, ops: vec![op], mutation_id: None }, origin)?;
+        }
         c.updated = now_ms();
         c.by = Some(author_of(origin).to_owned());
         self.put_entry("components", &c.id.clone(), &c, origin)?;
@@ -1809,6 +1831,9 @@ impl Project {
                     }
                     comp::PropKind::Swap if !v.is_empty() && (self.component(v).is_none() || self.uses(v, &cid, 0)?) => {
                         return Err(ProjectError::Invalid(format!("{v} cannot be swapped into {}", c.name)));
+                    }
+                    comp::PropKind::Number | comp::PropKind::Color => {
+                        p.dial_value(v).map_err(ProjectError::Invalid)?;
                     }
                     _ => {}
                 }

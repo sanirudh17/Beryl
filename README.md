@@ -75,7 +75,7 @@ discard it; what you changed meanwhile is kept, and you decide where the two dis
 ### A design system agents follow
 
 Tokens with light, dark and your own modes, renamed everywhere in one step, text styles, components with variants,
-slots and states, a project brief, decisions and style rules. Taste boards measure palettes, type
+sliders, colours, slots and states, a project brief, decisions and style rules. Taste boards measure palettes, type
 and rhythm from pictures, websites and video stills, and agents check their work against them.
 Agents can also search museums, NASA, Wikimedia Commons and app screens for references and lay
 them out on a board, each linked to its source.
@@ -96,8 +96,8 @@ section of it onto the canvas as editable layers, and push changes back with you
 safe undo. Components sync to real code, with their props, slots and variants, and never
 overwrite a file you wrote by hand.
 
-Save the design itself into the repo as readable files, and compare the canvas with any branch,
-frame by frame, before you merge.
+Save the design itself into the repo as readable files, and compare the canvas with any branch
+or earlier commit, frame by frame, before you merge.
 
 ### Import and export
 

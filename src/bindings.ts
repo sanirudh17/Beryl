@@ -1129,6 +1129,14 @@ export type DesignChange = {
 	w: number | null,
 };
 
+/**  A commit that touched the design's folder. */
+export type DesignCommit = {
+	id: string,
+	subject: string,
+	/**  "3 days ago". */
+	when: string,
+};
+
 /**  A frame from the repo, to place beside the current one. */
 export type DesignFrame = {
 	name: string,
@@ -1225,6 +1233,8 @@ export type DesignRepo_Deserialize = {
 	refs: string[],
 	/**  Frames that differ from the saved files. */
 	unsaved: number,
+	/**  Commits that changed this design, latest first. */
+	commits: DesignCommit[],
 };
 
 export type DesignRepo_Serialize = {
@@ -1238,6 +1248,8 @@ export type DesignRepo_Serialize = {
 	refs: string[],
 	/**  Frames that differ from the saved files. */
 	unsaved: number,
+	/**  Commits that changed this design, latest first. */
+	commits: DesignCommit[],
 };
 
 export type DesignSaved = {
@@ -2410,7 +2422,7 @@ export type PropDef_Deserialize = {
 	name: string,
 	kind: PropKind,
 	default?: string,
-	/**  A variant property's values. */
+	/**  A variant property's values, or a number's min, max, step and unit. */
 	options?: string[],
 	/**  The main's layers it acts on (boolean, text, swap). */
 	targets?: string[],
@@ -2420,7 +2432,7 @@ export type PropDef_Serialize = {
 	name: string,
 	kind: PropKind,
 	default: string,
-	/**  A variant property's values. */
+	/**  A variant property's values, or a number's min, max, step and unit. */
 	options: string[],
 	/**  The main's layers it acts on (boolean, text, swap). */
 	targets: string[],
@@ -2434,7 +2446,14 @@ export type PropKind =
 /**  Replaces the targets' text. */
 "text" | 
 /**  A component id: the target (a nested instance in the main) becomes that component. */
-"swap";
+"swap" | 
+/**
+ *  A slider (D-257). `options` are its min, max, step and unit; the layers read it as a CSS
+ *  variable named after the property (`Dot size` is `var(--dot-size)`).
+ */
+"number" | 
+/**  A colour, read the same way. */
+"color";
 
 export type Published = {
 	path: string,

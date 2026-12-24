@@ -448,7 +448,8 @@ const COLOR: &str = r#"# Color
 const COMPONENTS: &str = r#"# Components (Agent-Native Components)
 
 **Reuse first, sync with real code.** `list_components` before writing markup: place existing ones with `create_instance` and set their properties with `set_instance_overrides`.
-- **Create & structure:** Make any repeating layer a main component with `create_component(id, name)`. Add typed `props` (`variant`, `boolean`, `text`, `swap`), `variants` (`add_variant`), interaction `states`, and live `behaviour` (`button`, `switch`, `tabs`, `dialog`, …).
+- **Create & structure:** Make any repeating layer a main component with `create_component(id, name)`. Add typed `props` (`variant`, `boolean`, `text`, `swap`, `number`, `color`), `variants` (`add_variant`), interaction `states`, and live `behaviour` (`button`, `switch`, `tabs`, `dialog`, …).
+- **Sliders and colours:** a `number` prop (`options: ["0", "40", "1", "px"]` = min, max, step, unit) or a `color` prop sets a CSS variable on the component: "Dot size" is `var(--dot-size)`. Read it in any layer, with `calc()` where useful, so one component gives many looks from its panel.
 - **Intuitive slots:** Mark any container inside a main component as a named slot with `set_component_slot(id, "actions")` (or `"children"`, `"media"`, `"footer"`). Instances keep their own custom content inside slots even when the main component updates.
 - **Explore variations without detaching:** Edit any layer inside an instance with `apply_ops` — changes are automatically tracked as overrides without detaching. Keep them local, reset them (`reset_instance`), promote them to a new variant/state (`capture_variant`), push them to the main (`push_instance_overrides`), or detach (`detach_instance`).
 - **Variant matrix:** Call `create_variant_matrix(component)` to lay out every variant and state side-by-side in a labeled showcase frame.

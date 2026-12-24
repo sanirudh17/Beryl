@@ -2,6 +2,33 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.4.1 (2026-12-24)
+
+Fixes the canvas, the panels and the window buttons going blank in projects with many frames, and
+adds sliders and colours to components and a history of your design in Git.
+
+### Fixed
+
+- Large projects no longer lose the panels, the title bar or other frames. Beryl kept every frame
+  painted at full size, however small it looked, until the graphics memory they share with Beryl's
+  own panels ran out. Frames are now painted at the size you see them, and frames off screen are
+  not painted at all.
+- Copies of a frame keep its theme. Duplicating or pasting a dark frame gave a light one.
+
+### Components
+
+- Two new properties: Slider and Colour. A slider changes corner radius, padding, gap, text size,
+  width, height, opacity or rotation; a colour changes a fill, text or border. The design follows
+  as you drag.
+- Agents can use the same properties anywhere in a component, so one component gives many looks
+  from its panel. The React code Beryl writes has them as typed props.
+
+### Git
+
+- History: the Code tab lists the commits that changed your design. Click one to see it beside the
+  canvas, frame by frame, and place an older frame back on the canvas. Agents can compare with a
+  commit too. Beryl still never commits or switches branches.
+
 ## 0.4.0 (2026-12-23)
 
 Comments your own agents pick up, drafts you compare before they land, designs in Git, pages copied

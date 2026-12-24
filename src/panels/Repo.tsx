@@ -328,6 +328,7 @@ function DesignFiles({ project }: { project: string }) {
   const [against, setAgainst] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [all, setAll] = useState(false)
   const load = useCallback(
     () =>
       commands.designRepoStatus(project).then(setS, (e) => {
@@ -403,6 +404,31 @@ function DesignFiles({ project }: { project: string }) {
           <Button size="sm" variant="secondary" disabled={!pick} onClick={() => useRepoCompare.getState().show(pick)}>
             Compare
           </Button>
+        </div>
+      )}
+      {s.commits.length > 0 && (
+        <div className="space-y-1" data-design-history>
+          <p className="t-secondary text-ink-3">History</p>
+          <ul className="-mx-2">
+            {(all ? s.commits : s.commits.slice(0, 4)).map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  aria-label={`Compare with ${c.subject}`}
+                  onClick={() => useRepoCompare.getState().show(c.id, c.subject)}
+                  className="flex h-7 w-full items-center gap-2 rounded-control px-2 text-left text-[12px] outline-none transition-colors motion hover:bg-[var(--hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--selection)]"
+                >
+                  <span className="min-w-0 flex-1 truncate text-ink">{c.subject}</span>
+                  <span className="shrink-0 text-[11px] text-ink-3">{c.when}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {s.commits.length > 4 && (
+            <Button size="sm" variant="ghost" className="-ml-2.5" onClick={() => setAll(!all)}>
+              {all ? 'Show fewer' : `Show all ${s.commits.length}`}
+            </Button>
+          )}
         </div>
       )}
       {note && (

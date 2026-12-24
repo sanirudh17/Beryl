@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The canvas beside the design on a branch (D-250): every frame that differs, with a slider or side
+ * The canvas beside the design on a branch or in a commit (D-250, D-257): every frame that differs, with a slider or side
  * by side, so a design change is looked at before it is merged. The branch's frame can be placed
  * next to the current one; nothing on the canvas is replaced.
  */
@@ -16,9 +16,15 @@ import { Button, cx, IconButton, Segmented } from '../ui/kit'
 import { Pictures } from './CompareDraft'
 import { framePicture } from './store'
 
-export const useRepoCompare = create<{ against: string | null; show: (against: string | null) => void }>((set) => ({
+/** `label` names a commit by its message; a branch names itself. */
+export const useRepoCompare = create<{
+  against: string | null
+  label: string | null
+  show: (against: string | null, label?: string) => void
+}>((set) => ({
   against: null,
-  show: (against) => set({ against }),
+  label: null,
+  show: (against, label) => set({ against, label: label ?? null }),
 }))
 
 const WORD: Record<string, string> = { added: 'New', removed: 'Removed', changed: 'Changed' }
@@ -38,7 +44,8 @@ function CompareDialog({ project, against }: { project: string; against: string 
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const close = () => useRepoCompare.getState().show(null)
-  const there = against === 'saved' ? 'Saved' : against
+  const label = useRepoCompare((s) => s.label)
+  const there = against === 'saved' ? 'Saved' : (label ?? against)
 
   useEffect(() => {
     commands.designRepoCompare(project, against).then(
@@ -122,7 +129,7 @@ function CompareDialog({ project, against }: { project: string; against: string 
         >
           <div className="flex h-13 shrink-0 items-center gap-3 border-b border-[var(--hairline)] pr-2.5 pl-5">
             <Dialog.Title className="min-w-0 truncate text-[14px] font-semibold">
-              {against === 'saved' ? 'Canvas and the saved design' : `Canvas and ${against}`}
+              {against === 'saved' ? 'Canvas and the saved design' : `Canvas and ${there}`}
             </Dialog.Title>
             <span className="flex-1" />
             <Segmented

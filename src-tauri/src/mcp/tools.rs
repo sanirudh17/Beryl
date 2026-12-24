@@ -353,7 +353,7 @@ fn defs() -> Vec<Def> {
           "Add, change or remove design tokens. Define shared tokens once on multi-screen projects and reference var(--name) across frames. kind: color, dimension, number, font, shadow, typography or other. dark and modes are optional: modes: {\"high-contrast\": \"#000\"} adds a mode beyond light and dark, which a frame shows with theme: \"high-contrast\". rename updates every layer using the token.",
           schema(json!({"rename": json!({"type": "object", "description": "Tokens to rename, old name to new: {\"ink\": \"text\"}"}), "modes": ids("Modes to add by name, even before any token has a value in them"), "remove_modes": ids("Mode ids to remove"), "tokens": json!({"type": "array", "items": {"type": "object"}, "description": "Tokens: {name, kind, light, dark?, modes?, group?, description?, typography?}"}), "remove": ids("Token names to remove")}), &[], true)),
         d("list_components", "system", true, true,
-          "The project's components: id, name, properties (variant, boolean, text, swap), slots, variants, states, behaviour, code link, library, and how many instances. Use them before writing new markup.",
+          "The project's components: id, name, properties (variant, boolean, text, swap, number, color), slots, variants, states, behaviour, code link, library, and how many instances. Use them before writing new markup.",
           schema(json!({}), &[], true)),
         d("get_component", "system", true, true,
           "One component in full: its definition, slots, generated real component code, JSX invocation example, and its main's HTML (data-b-id on each layer, for property targets and deltas).",
@@ -362,8 +362,8 @@ fn defs() -> Vec<Def> {
           "Make a layer (not a frame) a main component. Its instances then follow every change to it.",
           schema(json!({"id": s("The layer"), "name": s("Component name")}), &["id"], true)),
         d("set_component_props", "system", true, false,
-          "Change a component: props [{name, kind: variant|boolean|text|swap, default, options?, targets?}], variants [{when: [[prop, value]], deltas: [{node, styles: [[k, v]], text?, hidden?}]}], states [{state: hover|focus|pressed|disabled|…, deltas}], behaviour (button, switch, tabs, dialog… or null), description, code {path, export, props}. Omitted fields stay; see canvas_guide(\"components\").",
-          schema(json!({"id": s("Component id or name"), "props": json!({"type": "array", "items": {"type": "object"}, "description": "Props: {name, kind: variant|boolean|text|swap, default, options?, targets?}"}), "variants": json!({"type": "array", "items": {"type": "object"}, "description": "Variants: {when: [[prop, value]], deltas: [{node, styles: [[k, v]], text?, hidden?}]}"}), "states": json!({"type": "array", "items": {"type": "object"}, "description": "States: {state: hover|focus|pressed|disabled|…, deltas}"}), "behaviour": s("A behaviour or null"), "description": s("What it is for"), "code": json!({"type": "object"}), "name": s("New name")}), &["id"], true)),
+          "Change a component: props (variant, boolean, text, swap, number for a slider, color), variants [{when, deltas}], states [{state, deltas}], behaviour (button, switch, tabs, dialog… or null), description, code {path, export, props}. Omitted fields stay; see canvas_guide(\"components\").",
+          schema(json!({"id": s("Component id or name"), "props": json!({"type": "array", "items": {"type": "object"}, "description": "Props: {name, kind: variant|boolean|text|swap|number|color, default, options?, targets?}. number: options [min, max, step, unit?]; number and color set a CSS variable named after the prop, so use var(--dot-size) in the layers for \"Dot size\""}), "variants": json!({"type": "array", "items": {"type": "object"}, "description": "Variants: {when: [[prop, value]], deltas: [{node, styles: [[k, v]], text?, hidden?}]}"}), "states": json!({"type": "array", "items": {"type": "object"}, "description": "States: {state: hover|focus|pressed|disabled|…, deltas}"}), "behaviour": s("A behaviour or null"), "description": s("What it is for"), "code": json!({"type": "object"}), "name": s("New name")}), &["id"], true)),
         d("add_variant", "system", false, false,
           "Add what a combination of variant values changes: when [[prop, value]], deltas [{node, styles: [[k, v]], text?, hidden?}] on the main's layers.",
           schema(json!({"id": s("Component id or name"), "when": json!({"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "[[prop, value]]"}), "deltas": json!({"type": "array", "items": {"type": "object"}, "description": "[{node, styles: [[k, v]], text?, hidden?}]"})}), &["id", "when", "deltas"], true)),
@@ -492,7 +492,7 @@ fn defs() -> Vec<Def> {
           schema(json!({}), &[], true)),
         d("compare_design", "repo", false, true,
           "What differs between the canvas and the design saved in the linked repo: frames added, removed or changed since `against` (a branch, HEAD, or \"saved\" for the files on disk). With `id`, a picture of that frame as it is there, to set beside get_screenshot. Use it before merging a branch that changes designs.",
-          schema(json!({"against": s("A branch (e.g. main, origin/pricing), HEAD, or saved (default)"), "id": s("Frame id from the list: returns its picture in that version")}), &[], true)),
+          schema(json!({"against": s("A branch (e.g. main, origin/pricing), a commit id, HEAD, or saved (default)"), "id": s("Frame id from the list: returns its picture in that version")}), &[], true)),
         d("link_repo", "repo", false, false,
           "Link this project to a local code repo (read-only until the user allows running its dev server or writing to it). Returns its frameworks, styling, dev scripts and token and component counts.",
           schema(json!({"path": s("The repo folder on this machine"), "devCommand": s("Command that starts its dev server (default: the package manager's `dev` script)")}), &["path"], true)),
@@ -3958,7 +3958,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             }
             let list = crate::design_repo::design_repo_compare(ctx.app.clone(), project.clone(), against.clone()).await?;
             let status = crate::design_repo::design_repo_status(ctx.app.clone(), project).await?;
-            Ok(Out::Json(json!({"against": against, "folder": status.folder, "branch": status.branch, "branches": status.refs, "frames": list})))
+            Ok(Out::Json(json!({"against": against, "folder": status.folder, "branch": status.branch, "branches": status.refs, "commits": status.commits.iter().take(10).collect::<Vec<_>>(), "frames": list})))
         }
 
         "preview_app" => {

@@ -160,7 +160,22 @@ fn refs(root: &Path) -> Vec<String> {
     list.lines().map(str::trim).filter(|r| !r.is_empty() && !r.ends_with("/HEAD")).map(str::to_owned).collect()
 }
 
-/// The design's files in `against`: a branch, `HEAD`, or the saved files on disk.
+/// The commits that changed the design, on the branch checked out now.
+fn commits(root: &Path, folder: &str) -> Vec<DesignCommit> {
+    let list = git(root, &["log", "--max-count=50", "--format=%H%x1f%s%x1f%cr", "--", folder]).unwrap_or_default();
+    let row = |l: &str| {
+        let mut f = l.split('\u{1f}');
+        Some(DesignCommit { id: f.next()?.to_owned(), subject: f.next()?.chars().take(140).collect(), when: f.next()?.to_owned() })
+    };
+    list.lines().filter_map(row).collect()
+}
+
+/// A full or short commit id: nothing else reaches Git as one.
+fn is_commit(s: &str) -> bool {
+    (7..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The design's files in `against`: a commit, a branch, `HEAD`, or the saved files on disk.
 fn version(root: &Path, folder: &str, against: &str) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     if against == SAVED {
@@ -174,8 +189,8 @@ fn version(root: &Path, folder: &str, against: &str) -> Result<BTreeMap<String, 
         }
         return Ok(out);
     }
-    if against != "HEAD" && !refs(root).iter().any(|r| r == against) {
-        return Err(format!("{against} is not a branch of this repo"));
+    if against != "HEAD" && !is_commit(against) && !refs(root).iter().any(|r| r == against) {
+        return Err(format!("{against} is not a branch or commit of this repo"));
     }
     let list = git(root, &["ls-tree", "-r", "-z", "--name-only", against, "--", folder])?;
     for path in list.split('\0').filter(|p| p.ends_with(".html") || p.ends_with("design.css")) {
@@ -204,6 +219,18 @@ pub struct DesignRepo {
     pub refs: Vec<String>,
     /// Frames that differ from the saved files.
     pub unsaved: u32,
+    /// Commits that changed this design, latest first.
+    pub commits: Vec<DesignCommit>,
+}
+
+/// A commit that touched the design's folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignCommit {
+    pub id: String,
+    pub subject: String,
+    /// "3 days ago".
+    pub when: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -254,6 +281,7 @@ pub fn status(ws: &Workspace, project: &str) -> Result<DesignRepo, String> {
     Ok(DesignRepo {
         branch: git(&root, &["rev-parse", "--abbrev-ref", "HEAD"]).ok().map(|b| b.trim().to_owned()),
         refs: refs(&root),
+        commits: commits(&root, &d.folder),
         unsaved: compare(&d.files, &saved).len() as u32,
         saved: !saved.is_empty(),
         folder: d.folder,
@@ -463,6 +491,10 @@ mod tests {
             let main = version(root, "design/site", "main").unwrap();
             assert!(main.contains_key("home/a-a1.html") && main.contains_key("design.css"), "{:?}", main.keys());
             assert_eq!(compare(&d.files, &main).len(), 2);
+            let log = commits(root, "design/site");
+            assert_eq!((log.len(), log[0].subject.as_str()), (1, "one"));
+            assert_eq!(version(root, "design/site", &log[0].id).unwrap(), main, "a commit reads like a branch");
+            assert!(version(root, "design/site", "--output=x").is_err() && version(root, "design/site", "HEAD~1").is_err());
             assert!(version(root, "design/site", "--output=x").is_err(), "only a listed branch reaches git");
         }
         d.id = "p2".into();

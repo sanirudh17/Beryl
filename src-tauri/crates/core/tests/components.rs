@@ -104,6 +104,37 @@ fn instances_follow_their_main_and_keep_their_overrides() {
 }
 
 #[test]
+fn numbers_and_colours_are_css_variables() {
+    let Fixture { mut p, page, b, main, .. } = fixture();
+    let mut c = p.create_component(&page, &main, Some("Dial"), USER).unwrap();
+    let dial = |name: &str, kind, default: &str, options: &[&str]| PropDef { name: name.into(), kind, default: default.into(), options: options.iter().map(|s| (*s).to_owned()).collect(), targets: vec![] };
+    c.props = vec![dial("Dot size", PropKind::Number, "12", &["0", "40", "1", "px"]), dial("Ink", PropKind::Color, "#112233", &[])];
+    let mut c = p.put_component(c, USER).unwrap();
+    assert_eq!(style(&mut p, &page, &main, "--dot-size").as_deref(), Some("12px"), "the main shows the default");
+    let inst = p.create_instance(&page, &b, &c.id, None, &[("Dot size".into(), "20".into())], USER).unwrap();
+    assert_eq!(style(&mut p, &page, &inst, "--dot-size").as_deref(), Some("20px"));
+    assert_eq!(style(&mut p, &page, &inst, "--ink").as_deref(), Some("#112233"));
+    // Out of range is held at the end; not a number, not a colour is refused.
+    p.set_instance_props(&page, &inst, &[("Dot size".into(), Some("99".into()))], None, USER).unwrap();
+    assert_eq!(style(&mut p, &page, &inst, "--dot-size").as_deref(), Some("40px"));
+    assert!(p.set_instance_props(&page, &inst, &[("Dot size".into(), Some("big".into()))], None, USER).is_err());
+    assert!(p.set_instance_props(&page, &inst, &[("Ink".into(), Some("12px".into()))], None, USER).is_err());
+    // A new default reaches instances that never chose; a removed property leaves nothing behind.
+    c.props[1].default = "#445566".into();
+    let mut c = p.put_component(c, USER).unwrap();
+    assert_eq!(style(&mut p, &page, &inst, "--ink").as_deref(), Some("#445566"));
+    c.props.remove(1);
+    let mut c = p.put_component(c, USER).unwrap();
+    assert_eq!(style(&mut p, &page, &main, "--ink"), None);
+    assert_eq!(style(&mut p, &page, &inst, "--ink"), None);
+    // Two names that make one variable, and an empty range, are refused.
+    c.props.push(dial("dot-size", PropKind::Number, "1", &["0", "2", "1"]));
+    assert!(p.put_component(c.clone(), USER).is_err());
+    c.props[1] = dial("Gap", PropKind::Number, "1", &["2", "2", "1"]);
+    assert!(p.put_component(c, USER).is_err());
+}
+
+#[test]
 fn properties_variants_states_and_behaviour() {
     let Fixture { mut p, page, b, main, label, icon, .. } = fixture();
     let mut c = p.create_component(&page, &main, Some("Button"), USER).unwrap();

@@ -8,8 +8,10 @@
 
 import { useEffect, useState } from 'react'
 import { zoomToIds } from '../canvas/commands'
+import { sendToFrame } from '../canvas/FrameView'
+import { useMeasure } from '../canvas/measure'
 import { useSel } from '../canvas/selection'
-import { BEHAVIOURS, link, overrides, STATES } from '../design/componentEngine'
+import { BEHAVIOURS, cssVar, dialCss, link, overrides, range, STATES } from '../design/componentEngine'
 import { type Component, type ComponentCodeSync, componentsApi } from '../design/components'
 import { changeDesign, useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
@@ -18,9 +20,38 @@ import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { Button, cx, IconButton, Kbd, Segmented } from '../ui/kit'
-import { Choice, Prop, Section, TextField } from './fields'
+import { Choice, ColorField, Prop, Section, SliderField, TextField } from './fields'
 
-type PropKind = 'variant' | 'boolean' | 'text' | 'swap'
+type PropKind = 'variant' | 'boolean' | 'text' | 'swap' | 'number' | 'color'
+
+const KINDS: { value: PropKind; label: string; hint: string; name: string }[] = [
+  { value: 'variant', label: 'Variant', hint: 'a set of looks', name: 'Size' },
+  { value: 'boolean', label: 'Toggle', hint: 'shows or hides', name: 'Show icon' },
+  { value: 'text', label: 'Text', hint: 'changes the words', name: 'Label' },
+  { value: 'number', label: 'Slider', hint: 'a number in a range', name: 'Roundness' },
+  { value: 'color', label: 'Colour', hint: 'any colour', name: 'Accent' },
+  { value: 'swap', label: 'Swap', hint: 'another component', name: 'Icon' },
+]
+
+/** What a slider or colour can drive on a layer. Agents can use the variable anywhere else. */
+const DRIVES: Record<'number' | 'color', { value: string; label: string; range?: [number, number, number, string] }[]> =
+  {
+    number: [
+      { value: 'border-radius', label: 'Corner radius', range: [0, 40, 1, 'px'] },
+      { value: 'padding', label: 'Padding', range: [0, 64, 1, 'px'] },
+      { value: 'gap', label: 'Gap', range: [0, 64, 1, 'px'] },
+      { value: 'font-size', label: 'Text size', range: [10, 96, 1, 'px'] },
+      { value: 'width', label: 'Width', range: [16, 800, 1, 'px'] },
+      { value: 'height', label: 'Height', range: [16, 800, 1, 'px'] },
+      { value: 'opacity', label: 'Opacity', range: [0, 1, 0.01, ''] },
+      { value: 'rotate', label: 'Rotation', range: [-180, 180, 1, 'deg'] },
+    ],
+    color: [
+      { value: 'background-color', label: 'Fill' },
+      { value: 'color', label: 'Text and icons' },
+      { value: 'border-color', label: 'Border' },
+    ],
+  }
 
 const errorText = (e: unknown) => String(e instanceof Error ? e.message : e)
 const toast = (text: string) => useDoc.getState().say(text, 'error')
@@ -254,7 +285,7 @@ function MainSection({ project, c, node }: { project: string; c: Component; node
         <div className="space-y-1.5" data-props>
           {c.props.length === 0 && !adding && (
             <p className="text-[12px] leading-[18px] text-ink-3">
-              Variants, toggles, text and swaps instances can change, like Figma's.
+              What an instance can change: looks, toggles, text, sliders, colours and swaps.
             </p>
           )}
           {c.props.map((p) => (
@@ -264,7 +295,13 @@ function MainSection({ project, c, node }: { project: string; c: Component; node
             >
               <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{p.name}</span>
               <span className="t-secondary shrink-0 truncate text-ink-3">
-                {p.kind === 'variant' ? p.options.join(' · ') : `${p.kind} · ${p.targets.map(nameOf).join(', ')}`}
+                {p.kind === 'variant'
+                  ? p.options.join(' · ')
+                  : p.kind === 'number'
+                    ? `${range(p).min} to ${range(p).max}${range(p).unit}`
+                    : p.kind === 'color'
+                      ? p.default
+                      : `${p.kind} · ${p.targets.map(nameOf).join(', ')}`}
               </span>
               <IconButton
                 icon={I.close}
@@ -285,8 +322,14 @@ function MainSection({ project, c, node }: { project: string; c: Component; node
               layers={layers}
               components={[]}
               onCancel={() => setAdding(false)}
-              onAdd={async (p) => {
+              onAdd={async (p, drives) => {
                 const ok = await put({ props: [...c.props, p] })
+                if (ok && drives && node.root)
+                  await useDoc
+                    .getState()
+                    .ops(node.root, [
+                      { op: 'set_styles', id: drives.layer, styles: { [drives.css]: `var(${cssVar(p.name)})` } },
+                    ])
                 if (ok) setAdding(false)
               }}
             />
@@ -572,6 +615,17 @@ function CodeSyncSection({
   )
 }
 
+/** `rgb(1, 2, 3)` as `#010203`; anything see-through or wider stays as it is. */
+const asHex = (c: string) => {
+  const m = c.match(/^rgb\((\d+), (\d+), (\d+)\)$/)
+  return m
+    ? `#${m
+        .slice(1)
+        .map((n) => Number(n).toString(16).padStart(2, '0'))
+        .join('')}`
+    : c
+}
+
 function AddProp({
   layers,
   onAdd,
@@ -579,13 +633,47 @@ function AddProp({
 }: {
   layers: NodeData[]
   components: Component[]
-  onAdd: (p: Component['props'][number]) => void
+  onAdd: (p: Component['props'][number], drives?: { layer: string; css: string }) => void
   onCancel: () => void
 }) {
   const [kind, setKind] = useState<PropKind>('variant')
   const [name, setName] = useState('')
   const [options, setOptions] = useState('')
   const [target, setTarget] = useState<string | null>(null)
+  const dial = kind === 'number' || kind === 'color' ? kind : null
+  const [drives, setDrives] = useState('')
+  const [ends, setEnds] = useState<[string, string]>(['', ''])
+  const drive = dial ? (DRIVES[dial].find((d) => d.value === drives) ?? DRIVES[dial][0]) : null
+  const r = drive?.range ?? [0, 100, 1, '']
+  const layer = target ? layers.find((l) => l.id === target) : undefined
+  // What the layer shows now becomes the default, so adding the property changes nothing.
+  const now = useMeasure((s) => (layer && drive ? s.computed.get(layer.id)?.[drive.value] : undefined))
+  const [askId, askFrame, askCss] = [layer?.id, layer?.root, drive?.value]
+  useEffect(() => {
+    if (askId && askFrame && askCss) sendToFrame(askFrame, { t: 'computed', id: askId, props: [askCss] })
+  }, [askId, askFrame, askCss])
+  const addDial = () => {
+    if (!dial || !drive || !layer || now == null) return
+    const cur = Math.round((Number.parseFloat(now) || 0) * 100) / 100
+    const end = (i: 0 | 1) => {
+      const v = Number.parseFloat(ends[i])
+      return Number.isFinite(v) ? v : r[i]
+    }
+    // A plain `background` holds the fill itself; a picture or gradient there stays.
+    const fill = layer.style.find(([k]) => k === 'background')?.[1]
+    const css = drive.value === 'background-color' && fill && !/gradient|url\(/.test(fill) ? 'background' : drive.value
+    onAdd(
+      {
+        name: name.trim(),
+        kind: dial,
+        default: dial === 'number' ? String(cur) : asHex(now),
+        options:
+          dial === 'number' ? [String(Math.min(end(0), cur)), String(Math.max(end(1), cur)), String(r[2]), r[3]] : [],
+        targets: [],
+      },
+      { layer: layer.id, css },
+    )
+  }
   const textLayers = layers.filter((l) => kind !== 'text' || l.kind === 'text')
   const submit = () => {
     const opts = options
@@ -607,27 +695,14 @@ function AddProp({
       data-add-prop
       onSubmit={(e) => {
         e.preventDefault()
-        submit()
+        if (dial) addDial()
+        else submit()
       }}
     >
-      <Segmented
-        label="Property kind"
-        size="sm"
-        stretch
-        value={kind}
-        options={[
-          { value: 'variant', label: 'Variant' },
-          { value: 'boolean', label: 'Toggle' },
-          { value: 'text', label: 'Text' },
-          { value: 'swap', label: 'Swap' },
-        ]}
-        onChange={setKind}
-      />
+      <Choice label="Property kind" value={kind} options={KINDS} onChange={setKind} />
       <input
         aria-label="Property name"
-        placeholder={
-          kind === 'variant' ? 'Size' : kind === 'boolean' ? 'Show icon' : kind === 'text' ? 'Label' : 'Icon'
-        }
+        placeholder={KINDS.find((k) => k.value === kind)?.name}
         className="h-7 w-full rounded-control bg-surface px-2 text-[12px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none focus:shadow-[inset_0_0_0_1px_var(--selection)]"
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -653,11 +728,31 @@ function AddProp({
           onChange={setTarget}
         />
       )}
+      {dial && drive && (
+        <Choice
+          label="Changes"
+          value={drive.value}
+          options={DRIVES[dial].map((d) => ({ value: d.value, label: d.label }))}
+          onChange={setDrives}
+        />
+      )}
+      {dial === 'number' && (
+        <div className="grid grid-cols-2 gap-1.5">
+          {(['From', 'To'] as const).map((l, i) => (
+            <TextField
+              key={l}
+              label={l}
+              value={ends[i] || String(r[i])}
+              onCommit={(v) => setEnds((e) => (i ? [e[0], v ?? ''] : [v ?? '', e[1]]))}
+            />
+          ))}
+        </div>
+      )}
       <div className="flex justify-end gap-1.5">
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-        <Button size="sm" variant="accent" type="submit" disabled={!name.trim()}>
+        <Button size="sm" variant="accent" type="submit" disabled={!name.trim() || (!!dial && now == null)}>
           Add
         </Button>
       </div>
@@ -759,6 +854,27 @@ function InstanceSection({
                 />
               </Prop>
             )
+          if (p.kind === 'number' || p.kind === 'color') {
+            const show = (x: string) =>
+              node.root &&
+              sendToFrame(node.root, { t: 'preview', id: node.id, style: [[cssVar(p.name), dialCss(p, x)]] })
+            if (p.kind === 'number')
+              return (
+                <SliderField
+                  key={p.name}
+                  label={p.name}
+                  value={Number.parseFloat(v) || 0}
+                  {...range(p)}
+                  onPreview={(x) => show(String(x))}
+                  onCommit={(x) => void setProp(p.name, String(x))}
+                />
+              )
+            return (
+              <Prop key={p.name} label={p.name}>
+                <ColorField label={p.name} value={v} onPreview={show} onCommit={(x) => void setProp(p.name, x)} />
+              </Prop>
+            )
+          }
           if (p.kind === 'text')
             return (
               <TextField

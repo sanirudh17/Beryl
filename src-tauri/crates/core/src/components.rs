@@ -25,6 +25,54 @@ pub enum PropKind {
     Text,
     /// A component id: the target (a nested instance in the main) becomes that component.
     Swap,
+    /// A slider (D-257). `options` are its min, max, step and unit; the layers read it as a CSS
+    /// variable named after the property (`Dot size` is `var(--dot-size)`).
+    Number,
+    /// A colour, read the same way.
+    Color,
+}
+
+impl PropKind {
+    /// Set as a CSS variable on the instance's root rather than on target layers.
+    pub fn is_dial(self) -> bool {
+        matches!(self, PropKind::Number | PropKind::Color)
+    }
+}
+
+impl PropDef {
+    /// The CSS variable a number or colour property sets.
+    pub fn css_var(&self) -> String {
+        let mut out = String::from("--");
+        for c in self.name.trim().chars() {
+            if c.is_ascii_alphanumeric() {
+                out.push(c.to_ascii_lowercase());
+            } else if !out.ends_with('-') {
+                out.push('-');
+            }
+        }
+        if out.len() > 2 { out.trim_end_matches('-').to_owned() } else { out }
+    }
+
+    /// A slider's min, max, step and unit.
+    pub fn range(&self) -> (f64, f64, f64, &str) {
+        let n = |i: usize, or: f64| self.options.get(i).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(or);
+        (n(0, 0.0), n(1, 100.0), n(2, 1.0), self.options.get(3).map_or("", |u| u.trim()))
+    }
+
+    /// Checks a number or colour value and writes it the way it is kept.
+    pub fn dial_value(&self, v: &str) -> Result<String, String> {
+        if self.kind == PropKind::Color {
+            return css::validate("color", v).map(|(_, v)| v).map_err(|e| format!("{}: {}", self.name, e.describe("color", v)));
+        }
+        let (min, max, _, unit) = self.range();
+        let n: f64 = v.trim().trim_end_matches(unit).trim().parse().ok().filter(|n: &f64| n.is_finite()).ok_or_else(|| format!("{} is a number from {min} to {max}", self.name))?;
+        Ok(n.clamp(min, max).to_string())
+    }
+
+    /// What the CSS variable is set to.
+    pub fn css_value(&self, v: &str) -> String {
+        if self.kind == PropKind::Number { format!("{v}{}", self.range().3) } else { v.to_owned() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -34,7 +82,7 @@ pub struct PropDef {
     pub kind: PropKind,
     #[serde(default)]
     pub default: String,
-    /// A variant property's values.
+    /// A variant property's values, or a number's min, max, step and unit.
     #[serde(default)]
     pub options: Vec<String>,
     /// The main's layers it acts on (boolean, text, swap).
@@ -434,6 +482,7 @@ pub fn validate(c: &Component, main_ids: &[String]) -> Result<(), String> {
     }
     let main: HashSet<&str> = main_ids.iter().map(String::as_str).collect();
     let mut seen = HashSet::new();
+    let mut vars = HashSet::new();
     for p in &c.props {
         if !name_ok(&p.name) {
             return Err(format!("“{}” is not a property name (letters, digits, spaces, - and _)", p.name));
@@ -459,8 +508,19 @@ pub fn validate(c: &Component, main_ids: &[String]) -> Result<(), String> {
                 }
             }
             PropKind::Text | PropKind::Swap => {}
+            PropKind::Number | PropKind::Color => {
+                let var = p.css_var();
+                if var == "--" || !vars.insert(var.clone()) {
+                    return Err(format!("{}: its CSS variable {var} is empty or taken, choose another name", p.name));
+                }
+                let (min, max, step, unit) = p.range();
+                if p.kind == PropKind::Number && (min >= max || step <= 0.0 || unit.len() > 4 || !unit.chars().all(|c| c.is_ascii_alphabetic() || c == '%')) {
+                    return Err(format!("{}: options are min, max, step and a unit, e.g. [\"0\", \"40\", \"1\", \"px\"]", p.name));
+                }
+                p.dial_value(&p.default)?;
+            }
         }
-        if p.kind != PropKind::Variant && p.targets.is_empty() {
+        if !matches!(p.kind, PropKind::Variant | PropKind::Number | PropKind::Color) && p.targets.is_empty() {
             return Err(format!("{}: choose the layers it acts on", p.name));
         }
         if let Some(t) = p.targets.iter().find(|t| !main.contains(t.as_str())) {
@@ -535,6 +595,12 @@ pub fn resolve(main: &[NodeData], c: &Component, values: &[(String, String)]) ->
     }
     for p in &c.props {
         let v = value(p, values);
+        if p.kind.is_dial() {
+            if let (Some(root), Ok(v)) = (nodes.first_mut(), p.dial_value(v)) {
+                css::set_decl(&mut root.style, p.css_var(), p.css_value(&v));
+            }
+            continue;
+        }
         for t in &p.targets {
             let Some(&i) = at.get(t) else { continue };
             match p.kind {

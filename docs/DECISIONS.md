@@ -1658,3 +1658,31 @@ background and text colour, which were lost with the `<body>` tag.
   closed left a dead address while the installed app ran on. A bridge that finds nobody opens Beryl;
   the running copy hears that through single-instance and writes its address again. The bridge opens
   the copy it reads: an inherited `BERYL_DATA_DIR` made every try a new, separate copy.
+
+## D-256 Frames share the graphics budget with Beryl's own panels (2026-12-24)
+
+A 52-frame project blanked the panels, the title bar and the close button. Frames, sandboxed or
+not, are painted by the same compositor as the app, from one budget; over it, the browser skips
+tiles anywhere in the window. `will-change: transform` on the world made it paint every frame at
+full size at 5% zoom.
+
+- The world is a layer of its own only while it moves (`data-canvas-moving`). With none at all,
+  zooming repaints on each step and drops frames; with it always on, memory runs out. In a long zoom
+  it lets go briefly each time the size doubles or halves.
+- A frame more than 160 px outside the view is `visibility: hidden`. It keeps its document, so
+  measuring, selecting and agents' edits work as before.
+- To check: open a large project with `--force-gpu-mem-available-mb=128` in
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, zoom in and out, and look for blank panels. 0.4.0 fails
+  with 52 frames; this holds with 104.
+
+## D-257 Slider and colour properties, and design history (2026-12-24)
+
+- **From Paper's components.** Their panel has sliders and colours; ours had variant, toggle, text
+  and swap. A `number` or `color` property sets one CSS variable on the instance's root, named after
+  the property, and layers read it with `var()` and `calc()`. No new way of targeting layers, and it
+  exports as it is. A number's min, max, step and unit reuse `options`, so older files load.
+- **From Sheet's Git.** The commits that touched the design folder are listed and compared the way
+  branches are. Creating and switching branches is left out: it changes the whole checkout, code
+  included, and D-250 keeps Beryl from doing that.
+- **From Gui.** Looked at, nothing taken: picking, measuring, before and after, and undo per turn
+  exist. Recording the screen with a voice note is the one thing Beryl lacks.

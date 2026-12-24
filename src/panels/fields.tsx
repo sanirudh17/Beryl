@@ -7,6 +7,7 @@
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
+import * as Slider from '@radix-ui/react-slider'
 import { useEffect, useRef, useState } from 'react'
 import { ColorPicker } from './ColorPicker'
 
@@ -405,5 +406,76 @@ export function Choice<T extends string>({
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
+  )
+}
+
+/** A slider with its number beside it: the design follows the drag, and is written on release. */
+export function SliderField({
+  label,
+  value,
+  min,
+  max,
+  step,
+  unit,
+  onPreview,
+  onCommit,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  unit: string
+  onPreview: (v: number) => void
+  onCommit: (v: number) => void
+}) {
+  const [drag, setDrag] = useState<number | null>(null)
+  const [typed, setTyped] = useState<string | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the document's value ends a drag
+  useEffect(() => setDrag(null), [value])
+  const shown = drag ?? value
+  const commitTyped = () => {
+    const n = Number.parseFloat(typed ?? '')
+    setTyped(null)
+    if (Number.isFinite(n)) onCommit(Math.max(min, Math.min(max, n)))
+  }
+  return (
+    <div className="space-y-1" data-dial={label}>
+      <span className="t-secondary block truncate text-ink-3">{label}</span>
+      <div className="flex h-[30px] items-center gap-3">
+        <Slider.Root
+          className="relative flex h-5 min-w-0 flex-1 touch-none items-center"
+          min={min}
+          max={max}
+          step={step}
+          value={[shown]}
+          onValueChange={([v]) => {
+            if (v == null) return
+            setDrag(v)
+            onPreview(v)
+          }}
+          onValueCommit={([v]) => v != null && v !== value && onCommit(v)}
+        >
+          <Slider.Track className="slider-track relative h-1 flex-1 rounded-full">
+            <Slider.Range className="slider-range absolute h-full rounded-full" />
+          </Slider.Track>
+          <Slider.Thumb
+            aria-label={label}
+            className="block size-3.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.16),0_1px_3px_rgb(0_0_0/0.25)] outline-none focus-visible:shadow-[0_0_0_2px_var(--selection)]"
+          />
+        </Slider.Root>
+        <input
+          aria-label={`${label} value`}
+          className="t-num h-[30px] w-[62px] shrink-0 rounded-control bg-surface-2 px-2 text-right text-[12px] text-ink shadow-[inset_0_0_0_1px_var(--hairline)] outline-none focus:shadow-[inset_0_0_0_1px_var(--selection)]"
+          value={typed ?? `${shown}${unit}`}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setTyped(e.target.value)}
+          onBlur={commitTyped}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+        />
+      </div>
+    </div>
   )
 }

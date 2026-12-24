@@ -90,6 +90,31 @@ export const textOf = (n: NodeData) => n.text.map((r) => r.text).join('')
 
 export const value = (p: PropDef, values: [string, string][]) => values.find(([k]) => k === p.name)?.[1] ?? p.default
 
+/** The CSS variable a number or colour property sets on the instance (D-257): "Dot size" is --dot-size. */
+export const cssVar = (name: string) =>
+  `--${name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/-$/, '')}`
+
+/** A number property's min, max, step and unit. */
+export function range(p: PropDef): { min: number; max: number; step: number; unit: string } {
+  const n = (i: number, or: number) => {
+    const v = Number.parseFloat(p.options[i] ?? '')
+    return Number.isFinite(v) ? v : or
+  }
+  return { min: n(0, 0), max: n(1, 100), step: n(2, 1), unit: p.options[3]?.trim() ?? '' }
+}
+
+/** What that variable is set to. */
+export function dialCss(p: PropDef, v: string): string {
+  if (p.kind !== 'number') return v
+  const { min, max, unit } = range(p)
+  const n = Number.parseFloat(v)
+  return `${Math.max(min, Math.min(max, Number.isFinite(n) ? n : min))}${unit}`
+}
+
 function applyDelta(n: NodeData, d: Delta) {
   for (const [k, v] of d.styles) {
     if (!v) n.style = n.style.filter(([name]) => name !== k)
@@ -111,6 +136,10 @@ export function resolve(main: NodeData[], c: Component, values: [string, string]
   }
   for (const p of c.props) {
     const v = value(p, values)
+    if (p.kind === 'number' || p.kind === 'color') {
+      if (nodes[0]) setDecl(nodes[0].style, cssVar(p.name), dialCss(p, v))
+      continue
+    }
     for (const t of p.targets) {
       const i = at.get(t)
       if (i == null) continue
