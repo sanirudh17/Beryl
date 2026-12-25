@@ -8,12 +8,16 @@ pub mod components;
 pub mod diagram;
 pub mod material;
 pub mod motion;
+pub mod replace;
 pub mod repo;
 pub mod review;
 pub mod taste;
 pub mod css;
 pub mod design;
 pub mod drafts;
+pub mod files;
+pub mod fill;
+pub mod habits;
 pub mod history;
 pub mod html;
 pub mod id;
@@ -24,10 +28,12 @@ pub mod order;
 pub mod page;
 pub mod project;
 pub mod sanitize;
+pub mod scale;
 pub mod scene;
 pub mod store;
 pub mod tailwind;
 pub mod tasks;
+pub mod versions;
 
 /// The engine lives behind a Mutex in the app and moves between IPC threads.
 #[cfg(test)]

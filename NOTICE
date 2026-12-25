@@ -226,3 +226,7 @@ screen and title bar):
   Hallmark (Nutlope/hallmark), Monocode (hardbeat920/monocode), Paper (paper.design), Zeron,
   Design Studio (itspatmorgan/design-studio, MIT: the dials, screens, states, brief, diagram,
   still-frame and one-file sharing ideas planned for steps 10–13).
+
+Speech recognition runs on Transformers.js (Apache License 2.0, Copyright Hugging Face) and
+ONNX Runtime Web (MIT License, Copyright (c) Microsoft Corporation). The model is Whisper base
+(MIT License, Copyright (c) 2022 OpenAI), downloaded on request and not part of the installer.

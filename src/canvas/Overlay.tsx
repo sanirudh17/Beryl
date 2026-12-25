@@ -108,7 +108,7 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
   const liveFrame = useUi((s) => s.liveFrame)
   const editing = textEditing ?? liveFrame
   // With a drawing tool on, a press means drawing: the handles and labels let it through (D-255).
-  const picking = useUi((s) => s.tool === 'move' || s.tool === 'design')
+  const picking = useUi((s) => s.tool === 'move' || s.tool === 'scale' || s.tool === 'design')
 
   const toScreen = (r: Rect): Rect => ({ x: panX + r.x * zoom, y: panY + r.y * zoom, w: r.w * zoom, h: r.h * zoom })
   const rectOf = (id: string): Rect | null => {
@@ -272,7 +272,7 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
             top: toScreen(selBox).y + toScreen(selBox).h + 8,
           }}
         >
-          {fmt(selBox.w)} × {fmt(selBox.h)}
+          {live.scale ? `${Math.round(live.scale * 100)}%` : `${fmt(selBox.w)} × ${fmt(selBox.h)}`}
         </div>
       )}
 

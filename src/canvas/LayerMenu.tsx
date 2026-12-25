@@ -11,6 +11,7 @@ import { useRef } from 'react'
 import { create } from 'zustand'
 import { commands } from '../bindings'
 import { useDoc } from '../doc/store'
+import { openData } from '../shell/DataDialog'
 import { inTauri, useSettings } from '../state/settings'
 import { I } from '../ui/icons'
 import { Kbd } from '../ui/kit'
@@ -19,6 +20,7 @@ import { deleteSelection, duplicateSelection, zoomToSelection } from './commands
 import { grabSelection } from './grab'
 import { copySelectionForFigma } from './importing'
 import { hitPath, pick, useSel } from './selection'
+import { addVersion } from './VersionBar'
 
 type MenuAt = { x: number; y: number } | null
 export const useLayerMenu = create<{ at: MenuAt; set: (at: MenuAt) => void }>((set) => ({
@@ -67,6 +69,7 @@ export function LayerMenu() {
   const at = useLayerMenu((s) => s.at)
   const close = () => useLayerMenu.getState().set(null)
   const count = useSel((s) => s.ids.length)
+  const onFrame = useSel((s) => useDoc.getState().nodes.get(s.ids[0] ?? '')?.kind === 'frame')
   const asked = useRef(false)
   return (
     <Menu.Root open={!!at} onOpenChange={(o) => !o && close()} modal={false}>
@@ -140,6 +143,22 @@ export function LayerMenu() {
             <I.copy size={15} className="shrink-0 text-ink-2" />
             <span className="flex-1 whitespace-nowrap">Duplicate</span>
             <Kbd>Ctrl D</Kbd>
+          </Menu.Item>
+          <Menu.Item
+            className="menu-row"
+            disabled={!inTauri || count !== 1 || onFrame}
+            onSelect={() => void addVersion()}
+          >
+            <I.layers size={15} className="shrink-0 text-ink-2" />
+            <span className="flex-1 whitespace-nowrap">Add a version</span>
+          </Menu.Item>
+          <Menu.Item
+            className="menu-row"
+            disabled={!inTauri || count !== 1 || onFrame}
+            onSelect={() => openData(useSel.getState().ids[0])}
+          >
+            <I.table size={15} className="shrink-0 text-ink-2" />
+            <span className="flex-1 whitespace-nowrap">Fill with data…</span>
           </Menu.Item>
           <Menu.Item className="menu-row" onSelect={() => zoomToSelection()}>
             <I.search size={15} className="shrink-0 text-ink-2" />

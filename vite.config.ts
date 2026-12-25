@@ -10,6 +10,9 @@ const devPort = Number(process.env.BERYL_DEV_PORT ?? 5180)
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
+  // The speech model needs only the plain engine (14 MB), not the one with WebGPU (27 MB).
+  resolve: { alias: { 'onnxruntime-web/webgpu': 'onnxruntime-web/wasm' } },
+  worker: { format: 'es' },
   server: {
     port: devPort,
     strictPort: true,

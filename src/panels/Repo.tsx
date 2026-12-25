@@ -13,6 +13,7 @@ import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
 import { Button, cx, SwitchRow, Tip } from '../ui/kit'
 import { Choice } from './fields'
+import { LiveFiles, useLiveOn } from './LiveFiles'
 
 /** One full-bleed section of the Code inspector, separated cleanly by the parent divide-y. */
 function Block({
@@ -329,6 +330,7 @@ function DesignFiles({ project }: { project: string }) {
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [all, setAll] = useState(false)
+  const live = useLiveOn(project)
   const load = useCallback(
     () =>
       commands.designRepoStatus(project).then(setS, (e) => {
@@ -379,23 +381,28 @@ function DesignFiles({ project }: { project: string }) {
       title="Designs in Git"
       data="designs"
       action={
-        <Button size="sm" variant="secondary" disabled={busy || (s.saved && !s.unsaved)} onClick={() => void save()}>
-          {busy ? 'Saving…' : 'Save to repo'}
-        </Button>
+        live ? undefined : (
+          <Button size="sm" variant="secondary" disabled={busy || (s.saved && !s.unsaved)} onClick={() => void save()}>
+            {busy ? 'Saving…' : 'Save to repo'}
+          </Button>
+        )
       }
     >
       <div className="space-y-1">
         <p className="t-body font-medium text-ink" data-design-state>
-          {!s.saved
-            ? 'Not saved in this repo yet'
-            : s.unsaved
-              ? `${s.unsaved} ${s.unsaved === 1 ? 'frame differs' : 'frames differ'} from the saved files`
-              : 'Saved files match the canvas'}
+          {live
+            ? 'The files follow the canvas'
+            : !s.saved
+              ? 'Not saved in this repo yet'
+              : s.unsaved
+                ? `${s.unsaved} ${s.unsaved === 1 ? 'frame differs' : 'frames differ'} from the saved files`
+                : 'Saved files match the canvas'}
         </p>
         <p className="truncate font-mono text-[11px] leading-[15px] text-ink-2" title={s.folder}>
           {s.folder}
         </p>
       </div>
+      <LiveFiles project={project} onChange={() => void load()} />
       {options.length > 0 && (
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">

@@ -10,7 +10,15 @@ import * as Popover from '@radix-ui/react-popover'
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { SlashCommand } from '../agents/commands'
-import { type DockMessage, type PlanItem, ROLES, type RoleId, useAgentSession, useThread } from '../agents/session'
+import {
+  canTell,
+  type DockMessage,
+  type PlanItem,
+  ROLES,
+  type RoleId,
+  useAgentSession,
+  useThread,
+} from '../agents/session'
 import { zoomToIds } from '../canvas/commands'
 import { useGrab } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
@@ -18,7 +26,7 @@ import { useDoc } from '../doc/store'
 import { useChangeReview } from '../review/ChangeReview'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
-import { Button, cx, IconButton, Segmented } from '../ui/kit'
+import { Button, cx, IconButton, Segmented, Tip } from '../ui/kit'
 import { hasBothModes, useAgents } from './agents'
 
 /** "just now", "5 min", "3 h", "Mon", "12 Mar". */
@@ -330,7 +338,8 @@ export function TurnCardView({ msg }: { msg: DockMessage }) {
 /** Follow-ups written while the agent works; each goes when the turn before it ends. */
 export function QueueList() {
   const queue = useThread((t) => t.queue)
-  const unqueue = useAgentSession((s) => s.unqueue)
+  const { unqueue, tell } = useAgentSession.getState()
+  const running = useThread((t) => !!t.messages.find((m) => m.turnId === t.activeTurnId)?.client)
   if (queue.length === 0) return null
   return (
     <ul aria-label="Queued messages" className="flex flex-col gap-1 px-3 pt-2.5">
@@ -341,11 +350,30 @@ export function QueueList() {
         >
           <I.clock size={12} className="shrink-0 text-ink-3" />
           <span className="min-w-0 flex-1 truncate text-ink-2">{q.text}</span>
+          {q.told ? (
+            <span role="status" className="shrink-0 px-1.5 text-ink-3">
+              With its next step
+            </span>
+          ) : (
+            running &&
+            canTell(q) && (
+              <Tip label="The agent hears it with its next step, without stopping">
+                <button
+                  type="button"
+                  onClick={() => void tell(q.id)}
+                  className="h-5 shrink-0 rounded-[5px] px-1.5 text-ink-2 hover:bg-[var(--hover)] hover:text-ink"
+                >
+                  Tell now
+                </button>
+              </Tip>
+            )
+          )}
           <button
             type="button"
             aria-label="Remove queued message"
+            disabled={q.told}
             onClick={() => unqueue(q.id)}
-            className="flex size-5 shrink-0 items-center justify-center rounded-[5px] text-ink-3 hover:bg-[var(--hover)] hover:text-ink"
+            className="flex size-5 shrink-0 items-center justify-center rounded-[5px] text-ink-3 hover:bg-[var(--hover)] hover:text-ink disabled:hidden"
           >
             <I.close size={10} />
           </button>

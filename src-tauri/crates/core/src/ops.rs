@@ -926,6 +926,13 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
                         // States of a screen (D-163): which state a frame's child container is.
                         ("screen-state", Some(v)) if !ok_value(v) => return Err(e(format!("{v:?} is not a state name (letters, digits, - and _)"))),
                         ("screen-state", _) => {}
+                        // Versions of one element (D-263): `<group>.<number>`, the same group for all.
+                        ("version", Some(v)) if !v.split_once('.').is_some_and(|(g, n)| ok_value(g) && n.parse::<u32>().is_ok()) => return Err(e(format!("{v:?} is not a version (group.number)"))),
+                        ("version", _) => {}
+                        // Rows filled from data (D-266): which row, what each layer shows, and the source.
+                        ("row", Some(v)) if !v.split_once('.').is_some_and(|(g, n)| ok_value(g) && n.parse::<u32>().is_ok()) => return Err(e(format!("{v:?} is not a row (group.number)"))),
+                        ("cell" | "rows", Some(v)) if v.len() > 2000 => return Err(e(format!("{k} is too long"))),
+                        ("row" | "cell" | "rows", _) => {}
                         // "Show at every screen" (D-162): live mirrors of a frame at each screen width.
                         ("mirrors", Some(v)) if v != "on" => return Err(e("mirrors is on (or empty to turn it off)".into())),
                         ("mirrors", _) => {}

@@ -25,6 +25,8 @@ pub struct RepoLink {
     pub allow_dev: bool,
     /// The user allowed agent turns to change files in the repo (push to code).
     pub allow_write: bool,
+    /// Frames follow their files in the repo, and the files follow them (D-261).
+    pub live_files: bool,
     #[specta(type = f64)]
     pub linked: i64,
 }

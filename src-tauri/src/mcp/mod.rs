@@ -9,6 +9,7 @@
 //! - Tools that reach outside Beryl ask the user first (`ask`).
 
 mod asset_hub;
+mod checks;
 mod design_data;
 pub mod assets;
 pub mod frame;
@@ -18,6 +19,9 @@ pub(crate) mod guide;
 pub(crate) mod icons;
 pub mod kits;
 mod lint;
+mod matching;
+mod motion_shots;
+mod recording;
 pub mod mirror;
 pub mod shim;
 pub(crate) mod skills;
@@ -186,9 +190,13 @@ pub struct Mcp {
     bridge: String,
     /// Clients that live for one agent turn: never saved, revoked when the turn ends.
     sessions: Mutex<std::collections::HashSet<String>>,
+    /// What the user said to an agent at work, by its client, until its next call (D-265).
+    steers: Mutex<HashMap<String, Vec<(String, String)>>>,
     focus: Mutex<Focus>,
     assets: Mutex<RenderAssets>,
     targets: Mutex<HashMap<String, Target>>,
+    /// What each session has worked on, for the word about the user's edits (D-260).
+    worked: Mutex<HashMap<(String, String), Worked>>,
     asks: Mutex<HashMap<u32, tokio::sync::oneshot::Sender<bool>>>,
     next_ask: Mutex<u32>,
     /// Clients whose last question to the user went unanswered (the error says so, not "no").
@@ -316,9 +324,11 @@ impl Mcp {
             file,
             bridge,
             sessions: Mutex::default(),
+            steers: Mutex::default(),
             focus: Mutex::default(),
             assets: Mutex::default(),
             targets: Mutex::default(),
+            worked: Mutex::default(),
             asks: Mutex::default(),
             next_ask: Mutex::new(1),
             unanswered: Mutex::default(),
@@ -480,11 +490,13 @@ impl Mcp {
     /// A turn ended but its agent is kept for the next message: the token stays, the turn's
     /// own state goes.
     pub fn end_turn(&self, client: &str) {
+        lock(&self.steers).remove(client);
         lock(&self.verdict_owed).remove(client);
     }
 
     /// Revokes a turn's token when the turn ends.
     pub fn end_session(&self, client: &str) {
+        lock(&self.steers).remove(client);
         lock(&self.full_access).remove(client);
         if lock(&self.sessions).remove(client) {
             lock(&self.tokens).retain(|_, c| c != client);
@@ -765,14 +777,18 @@ impl ServerHandler for Server {
         let inner = if request.name == "call_tool" { args.get("arguments") } else { Some(&args) };
         let asked = inner.and_then(|a| a.get("project")).and_then(|v| v.as_str()).map(str::to_owned);
         let about_comments = request.name.contains("comment") || (request.name == "call_tool" && args.get("name").and_then(|v| v.as_str()).is_some_and(|n| n.contains("comment")));
+        let named = inner.map(named_ids).unwrap_or_default();
         let ctx = tools::Ctx::new(self.app.clone(), client).in_session(session);
-        Ok(match tools::call(&ctx, &request.name, args).await {
+        // Read before the call, so its own writes cannot hide what the user did.
+        let edits = if ctx.client == CLI_CLIENT { None } else { user_edits_note(&mcp, &ctx, asked.as_deref(), &named) };
+        let mut result = match tools::call(&ctx, &request.name, args).await {
             Ok(out) => {
                 let mut r = out.into_result();
                 if brief {
                     r.content.push(ContentBlock::text(guide::first_brief(&skills::core(&self.app))));
                 }
                 r.content.extend(ctx.take_notes().into_iter().map(ContentBlock::text));
+                r.content.extend(edits.map(ContentBlock::text));
                 // Comments the user left for this agent while it was busy (D-245): said once per
                 // change, so an agent that is not waiting still hears of them.
                 if agent && !about_comments {
@@ -792,8 +808,16 @@ impl ServerHandler for Server {
             Err(e) if mcp.take_unseen(&ctx.client) => CallToolResult::error(vec![ContentBlock::text(format!("{UNSEEN} ({e})"))]),
             Err(e) if mcp.take_unanswered(&ctx.client) => CallToolResult::error(vec![ContentBlock::text(format!("{UNANSWERED} ({e})"))]),
             Err(e) => CallToolResult::error(vec![ContentBlock::text(e)]),
+        };
+        // After the call, so a word said while it ran is heard too.
+        let said = lock(&mcp.steers).remove(&ctx.client).unwrap_or_default();
+        if !said.is_empty() {
+            let text: Vec<&str> = said.iter().map(|s| s.1.as_str()).collect();
+            result.content.push(ContentBlock::text(format!("The user says, while you work:\n{}\nThis comes before your earlier plan. Take it into account now, without starting over.", text.join("\n"))));
+            let ids: Vec<&str> = said.iter().map(|s| s.0.as_str()).collect();
+            let _ = self.app.emit("agent-steered", serde_json::json!({ "client": ctx.client, "ids": ids }));
         }
-        .into())
+        Ok(result.into())
     }
 }
 
@@ -806,6 +830,85 @@ impl Mcp {
         let _ = std::fs::create_dir_all(dir);
         let _ = std::fs::write(shim::discovery_file(dir), serde_json::json!({ "url": url, "bridge": self.bridge }).to_string());
     }
+}
+
+/// Says something to an agent at work: it hears it with its next Beryl call (D-265). False when
+/// that turn is over, and the message goes as an ordinary one. Empty words take it back.
+#[tauri::command]
+#[specta::specta]
+pub fn agent_steer(mcp: tauri::State<'_, Arc<Mcp>>, client: String, id: String, text: String) -> bool {
+    if text.trim().is_empty() {
+        if let Some(said) = lock(&mcp.steers).get_mut(&client) {
+            said.retain(|s| s.0 != id);
+        }
+        return true;
+    }
+    if !lock(&mcp.sessions).contains(&client) {
+        return false;
+    }
+    lock(&mcp.steers).entry(client).or_default().push((id, text.trim().chars().take(8000).collect()));
+    true
+}
+
+/// The frames a session has worked on in one project page, and the user's edits it knows of.
+#[derive(Default)]
+struct Worked {
+    frames: std::collections::HashSet<String>,
+    seen: Option<u64>,
+}
+
+/// Every short string in a call's arguments that could be a layer or frame id.
+fn named_ids(a: &serde_json::Value) -> Vec<String> {
+    fn walk(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::String(s) if (2..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') => out.push(s.clone()),
+            serde_json::Value::Array(l) => l.iter().for_each(|v| walk(v, out)),
+            serde_json::Value::Object(m) => m.values().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    walk(a, &mut out);
+    out.truncate(400);
+    out
+}
+
+/// What the user changed since this session's last call, in frames it works on. It is told, never
+/// stopped: the call goes through either way, and the agent decides (D-260).
+fn user_edits_note(mcp: &Mcp, ctx: &tools::Ctx, asked: Option<&str>, named: &[String]) -> Option<String> {
+    let t = mcp.target(&ctx.session)?;
+    if asked.is_some_and(|p| p != t.project) {
+        return None;
+    }
+    let page = t.page?;
+    let mut all = lock(&mcp.worked);
+    let w = all.entry((ctx.session.clone(), page.clone())).or_default();
+    let (lines, rest) = ctx
+        .ws()
+        .with(&t.project, |p| {
+            let (now, edits) = p.user_edits(&page, w.seen.unwrap_or(0));
+            let first = w.seen.replace(now).is_none();
+            let pg = p.page(&page)?;
+            w.frames.extend(named.iter().filter_map(|id| pg.frame_of(id)));
+            let mine: Vec<_> = if first { vec![] } else { edits.into_iter().filter(|e| e.frame.as_ref().is_none_or(|f| w.frames.contains(f))).collect() };
+            let lines: Vec<String> = mine
+                .iter()
+                .rev()
+                .take(6)
+                .map(|e| {
+                    let line = if e.frame.is_some() { pg.tree_summary(&e.id, 0, 1).into_iter().next().map(|l| l.line.trim().to_owned()) } else { None };
+                    let also = if named.contains(&e.id) { " (you are changing this one too)" } else { "" };
+                    format!("- {}{also}", line.unwrap_or_else(|| format!("{} (removed)", e.id)))
+                })
+                .collect();
+            Ok((lines, mine.len().saturating_sub(6)))
+        })
+        .ok()?;
+    if lines.is_empty() {
+        return None;
+    }
+    let more = if rest > 0 { format!("\n- and {rest} more") } else { String::new() };
+    Some(format!("The user edited this since your last call:\n{}{more}\nYour call went through. Build on their edits unless your change is better for what they asked; nothing is locked.", lines.join("\n")))
 }
 
 /// Starts the server on a random loopback port.

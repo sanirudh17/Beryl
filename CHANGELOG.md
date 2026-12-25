@@ -4,6 +4,45 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 ## Unreleased
 
+### Added
+
+- Edit designs as files. Turn it on under Designs in Git and change frames in any editor: saving a
+  file changes the canvas, and the canvas writes its files. When both changed the same thing, you
+  pick which one to keep.
+- Find and replace (Ctrl+F) across texts, layer names, frames and pages, with each change shown
+  before you make it.
+- Versions of one element. Keep a few takes of a hero or a card in the same place, flip between them
+  on the canvas and keep one. Right-click a layer and choose Add a version.
+- A scale tool (K). Everything inside a layer or a frame grows together: type, spacing, corners and
+  shadows.
+- Tell an agent something while it works. Press Ctrl+Enter, or Tell now on a queued message, and it
+  hears you with its next step instead of after it is done.
+- Fill a design with real content from a CSV, Excel or JSON file, a Google Sheets link or an API.
+  One card becomes one for every row, and filling again brings in what changed.
+- Beryl learns from your edits. Make the same style change a few times and it offers it as a rule for
+  your agents. You approve it first.
+- Talk instead of typing. Press the microphone in the chat, say what you want and click the layers
+  you mean; the message names them where you pointed. Speech is recognized on your computer, with a
+  79 MB model that Beryl downloads once if you say yes.
+- Drop a screen recording in the chat and your agent can watch it, to rebuild a flow, copy a motion
+  or find a bug.
+- A timeline for motion (Shift+T). Move and stretch animations, add keyframes for opacity, position,
+  scale, rotation, blur and colour, and scrub through a frame.
+
+### Agents
+
+- One call checks every frame on a page and returns only the frames with problems.
+- Agents can stress a screen: other widths, each theme and state, long text and large numbers. They
+  see what breaks, with pictures, and the canvas does not change.
+- Agents can test a prototype. They find dead ends, covered links and buttons that do nothing, and
+  click and type through it like a person.
+- When you change something an agent is working on, it is told on its next call. Nothing is locked:
+  its work goes through, and it builds on yours.
+- Agents can check the running app against the design and get the exact values that differ.
+- Agents can replace words everywhere at once, give an element versions, scale layers, fill designs
+  with real data, and publish or use component libraries.
+- Agents can see the motion they make, moment by moment.
+
 ### Fixed
 
 - The update card appears as soon as Beryl opens once a release is known, and Beryl looks for new

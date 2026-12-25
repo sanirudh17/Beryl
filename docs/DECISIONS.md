@@ -1710,3 +1710,135 @@ full size at 5% zoom.
   when the last check failed or is a minute old (was 15).
 - **Still open.** The first time a release is found, with a large project reopening, the answer still
   waits for that load (about 7 s). Moving the load off the main thread fixes it.
+
+## D-260 Agents check their own work (2026-12-25)
+
+- **Many frames.** `inspect_frame` takes `ids` or `all`, three frames at a time, and returns only
+  frames with problems, eight each, the rest counted. No new listed tool.
+- **`stress_test`** loads a frame once in the render window and changes it there: widths, themes,
+  states, and text grown 1.5 to 2.5 times (numbers become large ones). It reports only problems a
+  variant adds, so what was already there does not repeat, and only kinds that variant can cause.
+  Widths, themes and states are tried one by one, and long text also at the narrowest width.
+- **`test_prototype`** reads the links for broken targets, dead ends and screens nobody reaches, then
+  looks at each screen for links that are covered, tiny or outside, and for buttons that do nothing.
+  With steps it clicks and types, keeping what was typed when it returns to a screen.
+- **The user's edits.** An agent's next call says what the user changed since its last one, in frames
+  it works on, once. It never refuses a write: the user asked for a word, not a lock. Undoing an
+  agent's step counts as the user's edit.
+
+## D-261 Designs edited as files (2026-12-25)
+
+- **What it is.** A switch under Designs in Git, off by default. While on, the frames in
+  `design/<project>/` and the canvas follow each other: a saved file reaches the canvas in a second
+  or two, and work on the canvas is written to its file once it holds still.
+- **Only what changed moves.** Beryl keeps the text it last agreed on with each file
+  (`design-files/` in its own data, never in the repo). An edit is the difference between that and
+  the file, applied as ordinary operations, so ids, prototype links, materials and work done on the
+  canvas in the meantime stay (`beryl_core::files`).
+- **Both sides changed the same thing:** the canvas stays, the file's version waits in the panel, and
+  the user picks one of the two values. Everything else in that file still lands.
+- **Nothing is lost quietly.** A file Beryl cannot read is named and left as it is. A deleted file
+  asks before its frame goes. A page gets a version before its first edit from files, and Ctrl+Z
+  takes an edit back.
+- A new `.html` file in a page's folder becomes a frame. A frame that comes with another branch keeps
+  its id. Tokens stay Beryl's: `design.css` is written, not read.
+- Files are looked at every 0.7 s by date and size, and frames by revision, only for projects that
+  have it on.
+
+## D-262 Find and replace (2026-12-25)
+
+- **Ctrl+F** opens a small bar over the canvas: words in texts (labels, placeholders and alt text
+  too), layer, frame and page names, on this page or all of them. Replace shows each change before it
+  is made, one at a time or all, as one step of undo.
+- A replace keeps the formatting around it: the new words take the look of the first letter they
+  replace. Locked layers are left alone and counted. Agents have `find_replace`.
+
+## D-263 Versions of one element (2026-12-25)
+
+- Siblings linked `version: <group>.<number>`, one shown and the others hidden, so undo, sync, files
+  and export see ordinary layers. A new version without a place of its own takes over the first one's.
+- **On the canvas** a selected version has a small bar: its name, arrows to flip through them in
+  place, and Keep, which asks once before it deletes the others. Agents: `add_versions`,
+  `show_version`. Up to eight.
+
+## D-264 The scale tool (2026-12-25)
+
+- **K**, then drag a corner or side: everything inside grows in proportion, where resizing changes
+  only the box. Absolute lengths in styles are multiplied (type, spacing, corners, strokes, shadows,
+  breakpoint styles, spans, picture sizes); percentages, `em`, `fr` and plain numbers follow by
+  themselves, and a bare token becomes `calc(var() * k)`.
+- The drag previews with CSS `zoom`, which lays out like the result, and one step is written on
+  release. K takes Move's place in the rail while it is on, so the rail stays as short as it was.
+  Agents: `scale_nodes`.
+- **Undo steps can be joined** (`Project::as_one`): several writes that are one action undo as one.
+
+## D-265 Steering an agent at work (2026-12-25)
+
+- A message sent while an agent works still queues. **Tell now** on it, or Ctrl+Enter, reaches the
+  agent with its next Beryl call: the words ride on that call's reply, so the turn is not stopped and
+  nothing it did is lost. It works with every agent, since it needs nothing of theirs.
+- A turn that ends first gives the message back to the queue, taken back from the agent, so it is
+  heard once. Messages with pictures or files wait for the next turn.
+
+## D-266 Real content (2026-12-25)
+
+- **`fill_with_data`** and "Fill with data" on a layer's menu repeat one card, row or list item for
+  every row of a CSV, Excel or JSON file, a Google Sheets link or an API's answer. Layers named like
+  a field take it; a text can hold `{{fields}}`; pictures are fetched into the project.
+- What each layer shows is kept on the layer (`cell`), the rows' order (`row`) and the source on the
+  first one (`rows`). Filling again changes the rows there are, adds or removes the rest, and keeps
+  work done on them. It is one step of undo. At most 200 rows.
+- Reading only. Beryl keeps no keys, so an address that needs one is out: the agent can fetch it
+  itself and pass the rows. Every file or address is asked for first when an agent wants it.
+- Excel is read by a small reader of our own (sheets, shared texts, dates) over the `zip` we ship.
+
+## D-267 Does the app match the design (2026-12-25)
+
+- **`match_app`** reads a frame and a page of the running app with the same script at the same width,
+  pairs texts by what they say, and tells only what differs, as `[design, app]`: size, weight, font,
+  colour, corners, fill, border, spacing, and texts missing or added. A section that moved is told
+  once. Two small pictures and one likeness figure go with it.
+
+## D-268 Libraries for agents (2026-12-25)
+
+- Publishing and subscribing (D-158) were in the panel only. Agents get `publish_library` and
+  `use_library`, which also takes an update.
+
+## D-269 Rules learned from edits (2026-12-25)
+
+- The same change of style made by hand on three layers, at more than one moment, is proposed in the
+  Brief as a rule ("Use corner radius 8px, not 16px"). The user approves it or not; agents only see
+  approved ones, and one turned down is not proposed again.
+- Only choices of style count, not sizes or positions, and trying values on one layer counts as one
+  change from where it began. Nothing leaves the project's own database.
+
+## D-270 Talk while you point (2026-12-25)
+
+- The microphone in the chat box, or Ctrl+Shift+Space: say what should change and click the layers
+  you mean. Each click lands on the word that points nearest to it ("make this @Card bigger"), and
+  the message waits in the box to be read before it is sent. Esc drops it. Three minutes at most.
+- **Speech stays on the computer.** Whisper base (MIT, 79 MB) is fetched once, after asking, from one
+  fixed revision, and its weights are checked. It runs on WebAssembly in a worker that has no
+  network, loads while you talk and is let go after two quiet minutes.
+- `wasm-unsafe-eval` joins the window's policy: WebAssembly needs it, and it does not allow `eval`.
+- **`beryl-media:`** carries large files (the model, recordings) to Beryl's own windows without
+  JSON. The preview window, which shows pages from the web, gets nothing from it.
+
+## D-271 Learn from a screen recording (2026-12-25)
+
+- A recording dropped in the chat is kept in Beryl's data, and the agent gets **`watch_recording`**:
+  the moments where the picture changed and came to rest, as numbered pictures, each with when the
+  change ran and where. `from`, `to` and `even` go closer, to copy a motion's timing.
+- It is read by the web view's own video decoder in a render window, so there is nothing to install.
+  Files the user did not give are asked for.
+
+## D-272 The timeline (2026-12-25)
+
+- **Shift+T**, or the button in Motion: one frame's motion along its time. A bar for every animated
+  layer; the selected one opens into its properties, each with its keyframes. The playhead holds the
+  frame at that moment, and a value typed there is a keyframe.
+- **It writes plain CSS**, a project motion and the layer's `animation`, so export, code and agents
+  need nothing new. A built-in or shared motion becomes the layer's own at its first edit, and a
+  `transform` is split into `translate`, `rotate` and `scale`, which can have times of their own.
+- Keyframes live in the project, not the page, so undo in the panel is the panel's.
+- Screenshots show motion at its end. **`watch_motion`** gives agents the moments between.

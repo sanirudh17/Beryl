@@ -227,6 +227,35 @@ export const commands = {
 	designRepoPage: (project: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("design_repo_page", { project, id }, options),
 	/**  A frame of a version as a PNG, drawn like the canvas draws it. */
 	designRepoPicture: (project: string, against: string, id: string, scale: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("design_repo_picture", { project, against, id, scale }, options),
+	findText: (project: string, query: Query_Deserialize, put: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Found_Serialize>("find_text", { project, query, put }, options),
+	replaceText: (project: string, query: Query_Deserialize, put: string, picks: Pick_Deserialize[] | null, options?: InvokeOptions) => __TAURI_INVOKE<Replaced>("replace_text", { project, query, put, picks }, options),
+	versionList: (project: string, page: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Version[]>("version_list", { project, page, id }, options),
+	versionAdd: (project: string, page: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Version[]>("version_add", { project, page, id }, options),
+	/**  Shows a version, or with `keep` makes it the only one. */
+	versionShow: (project: string, page: string, id: string, keep: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("version_show", { project, page, id, keep }, options),
+	/**
+	 *  Scales layers or frames with everything in them. `at` places frames, `extra` is written in the
+	 *  same step.
+	 */
+	scaleLayers: (project: string, page: string, ids: string[], by: number | null, at: ([string, number | null, number | null])[], extra: Op_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<number>("scale_layers", { project, page, ids, by, at, extra }, options),
+	/**
+	 *  Says something to an agent at work: it hears it with its next Beryl call (D-265). False when
+	 *  that turn is over, and the message goes as an ordinary one. Empty words take it back.
+	 */
+	agentSteer: (client: string, id: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_steer", { client, id, text }, options),
+	speechModel: (options?: InvokeOptions) => __TAURI_INVOKE<SpeechModel>("speech_model", undefined, options),
+	/**  Fetches the model, telling `speech-model` how far it is in percent. */
+	speechFetch: (options?: InvokeOptions) => __TAURI_INVOKE<null>("speech_fetch", undefined, options),
+	/**  The system file picker for a data file; None when cancelled. */
+	dataPickFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("data_pick_file", undefined, options),
+	dataRead: (source: Source_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Table>("data_read", { source }, options),
+	dataSource: (project: string, page: string, id: string, options?: InvokeOptions) => __TAURI_INVOKE<Source_Serialize | null>("data_source", { project, page, id }, options),
+	/**  Fills a layer from a source; with no map, layers named like fields take them. */
+	dataFill: (project: string, page: string, id: string, source: Source_Deserialize, map: ([string, string])[], options?: InvokeOptions) => __TAURI_INVOKE<Filling>("data_fill", { project, page, id, source, map }, options),
+	liveFilesStatus: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<LiveStatus_Serialize>("live_files_status", { project }, options),
+	liveFilesSet: (project: string, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<LiveStatus_Serialize>("live_files_set", { project, on }, options),
+	/**  `n` is one waiting change, or none for all of them. */
+	liveFilesChoose: (project: string, n: number | null, file: boolean, options?: InvokeOptions) => __TAURI_INVOKE<LiveStatus_Serialize>("live_files_choose", { project, n, file }, options),
 	/**  The project's theme as text for the clipboard. */
 	themeCopy: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("theme_copy", { project }, options),
 	/**
@@ -333,7 +362,10 @@ export const commands = {
 	disconnectClient: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ClientStatus_Serialize>("disconnect_client", { id }, options),
 	/**  Opens a client's official install page in the browser. Only the pages in Beryl's own table. */
 	connectInstall: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("connect_install", { id }, options),
-	/**  Asks the release feed whether a newer Beryl is out. */
+	/**
+	 *  Asks the release feed whether a newer Beryl is out. The first call gets the answer to the check
+	 *  that started with Beryl, unless that one failed.
+	 */
 	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo_Serialize>("update_check", undefined, options),
 	/**  Downloads the newer Beryl, checks its signature and runs its installer (which closes Beryl). */
 	updateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("update_install", undefined, options),
@@ -1657,6 +1689,42 @@ export type FigmaClipboard_Serialize = {
 	report: SceneReport_Serialize,
 };
 
+export type FileChoice = {
+	n: number,
+	frame: string,
+	page: string,
+	/**  The layer's name or text. */
+	layer: string,
+	node: string,
+	/**  `text`, a CSS property, an attribute… */
+	what: string,
+	file: string,
+	canvas: string,
+};
+
+/**  The last edit that came from a file. */
+export type FileEdit = {
+	frame: string,
+	page: string,
+	name: string,
+	changes: number,
+	at: number | null,
+};
+
+export type FileProblem = {
+	file: string,
+	detail: string,
+};
+
+/**  What a fill did. */
+export type Filling = {
+	ids: string[],
+	cells: ([string, string])[],
+	unused: string[],
+	/**  Pictures that could not be fetched; their layers keep the address. */
+	missing: string[],
+};
+
 /**  Where the user is looking, as the main window reports it. */
 export type Focus = Focus_Serialize | Focus_Deserialize;
 
@@ -1711,6 +1779,20 @@ export type FontUse_Serialize = {
 
 export type Format = "png" | "jpg" | "webp" | "avif" | "svg" | "pdf" | "html" | "jsx" | "tailwind" | "pptx" | "storybook" | "share" | "fig" | "tokens";
 
+export type Found = Found_Serialize | Found_Deserialize;
+
+export type Found_Deserialize = {
+	hits: Hit_Deserialize[],
+	/**  Matches in all, the ones not listed included. */
+	total: number,
+};
+
+export type Found_Serialize = {
+	hits: Hit_Serialize[],
+	/**  Matches in all, the ones not listed included. */
+	total: number,
+};
+
 export type FrameAt = {
 	html: string,
 	w: number | null,
@@ -1733,6 +1815,44 @@ export type GlassBlocker = "windows10" | "transparencyOff" | "batterySaver" | "h
 
 /**  How a change reads to a person (BUILD §11 change review). */
 export type Group = "added" | "removed" | "text" | "layout" | "colour" | "other";
+
+export type Hit = Hit_Serialize | Hit_Deserialize;
+
+export type Hit_Deserialize = {
+	place: Place,
+	page: string,
+	pageName: string,
+	/**  None for a page's own name. */
+	frame?: string | null,
+	frameName: string,
+	/**  The layer, frame or page. */
+	id: string,
+	/**  The attribute the words are in, when they are not the layer's text. */
+	attr?: string | null,
+	text: string,
+	/**  What it becomes, when a replacement was given. */
+	after?: string | null,
+	/**  Matches in it. */
+	n: number,
+};
+
+export type Hit_Serialize = {
+	place: Place,
+	page: string,
+	pageName: string,
+	/**  None for a page's own name. */
+	frame: string | null,
+	frameName: string,
+	/**  The layer, frame or page. */
+	id: string,
+	/**  The attribute the words are in, when they are not the layer's text. */
+	attr: string | null,
+	text: string,
+	/**  What it becomes, when a replacement was given. */
+	after: string | null,
+	/**  Matches in it. */
+	n: number,
+};
 
 export type HostRoomRequest = HostRoomRequest_Serialize | HostRoomRequest_Deserialize;
 
@@ -2022,6 +2142,26 @@ export type Library_Serialize = {
 	page: string,
 	/**  Each component's fingerprint at that version. */
 	hashes: ([string, string])[],
+};
+
+export type LiveStatus = LiveStatus_Serialize | LiveStatus_Deserialize;
+
+export type LiveStatus_Deserialize = {
+	on: boolean,
+	/**  The folder in the repo. */
+	folder: string,
+	waiting: FileChoice[],
+	problems: FileProblem[],
+	last?: FileEdit | null,
+};
+
+export type LiveStatus_Serialize = {
+	on: boolean,
+	/**  The folder in the repo. */
+	folder: string,
+	waiting: FileChoice[],
+	problems: FileProblem[],
+	last: FileEdit | null,
 };
 
 /**
@@ -2357,6 +2497,23 @@ export type PeerInfo = {
 	online: boolean,
 };
 
+/**  One place to replace in: a layer (and its attribute), a frame or a page. */
+export type Pick = Pick_Serialize | Pick_Deserialize;
+
+/**  One place to replace in: a layer (and its attribute), a frame or a page. */
+export type Pick_Deserialize = {
+	place: Place,
+	id: string,
+	attr?: string | null,
+};
+
+/**  One place to replace in: a layer (and its attribute), a frame or a page. */
+export type Pick_Serialize = {
+	place: Place,
+	id: string,
+	attr: string | null,
+};
+
 /**  A frame the user pinned as an exemplar. */
 export type Pin = Pin_Serialize | Pin_Deserialize;
 
@@ -2383,6 +2540,8 @@ export type Pin_Serialize = {
 	by: string | null,
 	at: number | null,
 };
+
+export type Place = "text" | "layer" | "frame" | "page";
 
 export type Point = {
 	x: number | null,
@@ -2461,6 +2620,36 @@ export type Published = {
 	components: number,
 };
 
+export type Query = Query_Serialize | Query_Deserialize;
+
+export type Query_Deserialize = {
+	text?: string,
+	/**  Where to look; everywhere when empty. */
+	places?: Place[],
+	case?: boolean,
+	/**  Whole words only. */
+	word?: boolean,
+	regex?: boolean,
+	/**  One page, or the whole project. */
+	page?: string | null,
+	/**  Only in these layers and what is in them. */
+	ids?: string[],
+};
+
+export type Query_Serialize = {
+	text: string,
+	/**  Where to look; everywhere when empty. */
+	places: Place[],
+	case: boolean,
+	/**  Whole words only. */
+	word: boolean,
+	regex: boolean,
+	/**  One page, or the whole project. */
+	page: string | null,
+	/**  Only in these layers and what is in them. */
+	ids: string[],
+};
+
 export type RasterLine = RasterLine_Serialize | RasterLine_Deserialize;
 
 export type RasterLine_Deserialize = {
@@ -2526,6 +2715,13 @@ export type RecentProject_Serialize = {
 	folder: string | null,
 	/**  Put away in the home screen's Archive (D-221): out of the views, never off the disk. */
 	archived: boolean,
+};
+
+/**  What a replace did. */
+export type Replaced = {
+	total: number,
+	/**  Locked layers with a match, left as they are. */
+	locked: number,
 };
 
 export type Reply = {
@@ -2614,6 +2810,8 @@ export type RepoLink_Deserialize = {
 	allowDev?: boolean,
 	/**  The user allowed agent turns to change files in the repo (push to code). */
 	allowWrite?: boolean,
+	/**  Frames follow their files in the repo, and the files follow them (D-261). */
+	liveFiles?: boolean,
 	linked?: number | null,
 };
 
@@ -2628,6 +2826,8 @@ export type RepoLink_Serialize = {
 	allowDev: boolean,
 	/**  The user allowed agent turns to change files in the repo (push to code). */
 	allowWrite: boolean,
+	/**  Frames follow their files in the repo, and the files follow them (D-261). */
+	liveFiles: boolean,
 	linked: number | null,
 };
 
@@ -3000,7 +3200,35 @@ export type SlotInfo = {
 	tag: string,
 };
 
+/**  Where rows come from, kept on the first row's layer so they can be read again. */
+export type Source = Source_Serialize | Source_Deserialize;
+
 export type SourceKind = "image" | "url" | "video" | "frame";
+
+/**  Where rows come from, kept on the first row's layer so they can be read again. */
+export type Source_Deserialize = {
+	/**  A file path or an http(s) address. */
+	from: string,
+	/**  The sheet's name, or where the list sits in JSON (`data.items`). */
+	at?: string | null,
+	limit?: number | null,
+};
+
+/**  Where rows come from, kept on the first row's layer so they can be read again. */
+export type Source_Serialize = {
+	/**  A file path or an http(s) address. */
+	from: string,
+	/**  The sheet's name, or where the list sits in JSON (`data.items`). */
+	at?: string,
+	limit?: number,
+};
+
+export type SpeechModel = {
+	ready: boolean,
+	busy: boolean,
+	/**  Megabytes to fetch. */
+	mb: number,
+};
 
 /**  Where a client stands, for its row and status dot. */
 export type State = 
@@ -3074,6 +3302,13 @@ export type Swatch = {
 	lum: number,
 	/**  Saturation 0–100. */
 	sat: number,
+};
+
+export type Table = {
+	fields: string[],
+	rows: { [key in string]: string }[],
+	/**  Every row the source has; `rows` holds at most as many as a fill takes. */
+	total: number,
 };
 
 export type Task = Task_Serialize | Task_Deserialize;
@@ -3439,6 +3674,12 @@ export type Variant_Deserialize = {
 export type Variant_Serialize = {
 	when: ([string, string])[],
 	deltas: Delta_Serialize[],
+};
+
+export type Version = {
+	id: string,
+	name: string,
+	shown: boolean,
 };
 
 /**  Motion and stills from a video (the editor samples it at 10 fps). */

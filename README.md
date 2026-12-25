@@ -57,6 +57,11 @@ Hold `Z` to zoom in, out or to an area, press `A` for a frame at the size of a p
 watch, slide or post, and right-click any layer to copy it as HTML, React or Tailwind. Every shortcut
 can be changed in **Settings › Shortcuts**.
 
+Find and replace words across every page (`Ctrl+F`), scale a layer with everything in it (`K`), keep
+several versions of one element and flip between them in place, and set motion on a timeline with
+keyframes (`Shift+T`). Fill a card or a table with real content from CSV, Excel, JSON, Google Sheets
+or an API, and fill it again when the data changes.
+
 ### Agents as collaborators
 
 Several agents can work at once, in the open. A frame an agent is building carries a light in
@@ -69,6 +74,11 @@ or `/variants 3` and attach images. **Settings › Agents › Permissions** sets
 do: Ask first, or Full access, which never asks. A question from an agent never pulls Beryl's
 window in front of you; it waits in the window, and the taskbar button flashes.
 
+Tell an agent something while it works, and it hears you with its next step. Talk instead of typing
+and click the layers you mean; speech is recognized on your computer. Drop in a screen recording and
+the agent watches it. Agents check their own work too: every frame at once, under stress (narrow,
+dark, long text), clicking through a prototype, and moment by moment for motion.
+
 An agent can work in a **draft**, a copy of the page. Compare it with the original, then apply or
 discard it; what you changed meanwhile is kept, and you decide where the two disagree.
 
@@ -78,7 +88,8 @@ Tokens with light, dark and your own modes, renamed everywhere in one step, text
 sliders, colours, slots and states, a project brief, decisions and style rules. Taste boards measure palettes, type
 and rhythm from pictures, websites and video stills, and agents check their work against them.
 Agents can also search museums, NASA, Wikimedia Commons and app screens for references and lay
-them out on a board, each linked to its source.
+them out on a board, each linked to its source. Make the same style change a few times and Beryl
+offers it as a rule, which you approve first.
 
 ### Review built in
 
@@ -97,7 +108,9 @@ safe undo. Components sync to real code, with their props, slots and variants, a
 overwrite a file you wrote by hand.
 
 Save the design itself into the repo as readable files, and compare the canvas with any branch
-or earlier commit, frame by frame, before you merge.
+or earlier commit, frame by frame, before you merge. Turn on live files and edit designs in any code
+editor: saving changes the canvas. Agents can check the running app against the design and list the
+values that differ.
 
 ### Import and export
 
@@ -246,8 +259,8 @@ docs/                setup guide, build spec, plan, decisions and screenshots
 
 Beryl runs on your computer. Agents run under your own accounts, and Beryl never sees their
 credentials. The MCP server listens on `127.0.0.1` only, and every app needs its own key. Online
-asset search (Iconify, svgl, Openverse) and website import are optional and keyless. There is no
-telemetry.
+asset search (Iconify, svgl, Openverse) and website import are optional and keyless. Speech is
+recognized on your computer, by a model downloaded once when you ask for it. There is no telemetry.
 
 ## License
 

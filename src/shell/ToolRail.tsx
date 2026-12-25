@@ -13,6 +13,7 @@ import { cx, IconButton, useThumb } from '../ui/kit'
 
 const ICONS: Record<Tool, IconType> = {
   move: I.move,
+  scale: I.expand,
   hand: I.hand,
   frame: I.frame,
   rect: I.rect,
@@ -60,12 +61,14 @@ export function ToolRail({ orientation = 'vertical' }: { orientation?: 'vertical
           {i > 0 && (
             <div aria-hidden className={across ? 'mx-1.5 h-5 w-px bg-hairline' : 'my-1.5 h-px w-6 bg-hairline'} />
           )}
-          {group.map((id) => {
+          {group.map((own) => {
+            // Scale (K) works on the selection like Move does, and takes its place while it is on.
+            const id = own === 'move' && tool === 'scale' ? 'scale' : own
             const t = TOOLS.find((x) => x.id === id)
             if (!t) return null
             return (
               <IconButton
-                key={id}
+                key={own}
                 icon={ICONS[id]}
                 iconSize={across ? 17 : 18}
                 label={t.label}
@@ -73,7 +76,7 @@ export function ToolRail({ orientation = 'vertical' }: { orientation?: 'vertical
                 tipSide={across ? 'top' : 'right'}
                 tone="fill"
                 active={tool === id}
-                onClick={() => setTool(id)}
+                onClick={() => setTool(own)}
                 className={cx('relative z-[1]', across ? 'size-8' : 'size-9')}
               />
             )

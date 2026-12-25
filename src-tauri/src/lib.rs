@@ -15,11 +15,14 @@ pub mod board;
 pub mod cli;
 pub mod collab;
 pub mod connect;
-pub mod design;
+pub mod data;
+mod design;
 mod design_repo;
+mod live_files;
 mod drafts;
 pub mod devserver;
 pub mod documents;
+mod edits;
 pub mod export;
 pub mod figma;
 pub mod import;
@@ -29,6 +32,8 @@ pub mod harness;
 pub mod mcp;
 pub mod render;
 pub mod shader;
+mod speech;
+mod media;
 pub mod repo;
 pub mod review;
 pub mod settings;
@@ -527,6 +532,22 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             design_repo::design_repo_frame,
             design_repo::design_repo_page,
             design_repo::design_repo_picture,
+            edits::find_text,
+            edits::replace_text,
+            edits::version_list,
+            edits::version_add,
+            edits::version_show,
+            edits::scale_layers,
+            mcp::agent_steer,
+            speech::speech_model,
+            speech::speech_fetch,
+            data::data_pick_file,
+            data::data_read,
+            data::data_source,
+            data::data_fill,
+            live_files::live_files_status,
+            live_files::live_files_set,
+            live_files::live_files_choose,
             design::theme_copy,
             design::theme_paste,
             design::design_memory,
@@ -666,7 +687,11 @@ pub fn run() {
             }
         }));
     }
-    app.plugin(tauri_plugin_dialog::init())
+    app.register_asynchronous_uri_scheme_protocol(media::SCHEME, |ctx, req, done| {
+        let (app, window) = (ctx.app_handle().clone(), ctx.webview_label().to_owned());
+        tauri::async_runtime::spawn_blocking(move || done.respond(media::handle(&app, &window, &req)));
+    })
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
@@ -711,6 +736,8 @@ pub fn run() {
             let library = Arc::new(library::Library::at(config_dir.join("library")));
             library::set_global(library.clone());
             app.manage(library);
+            app.manage(Arc::new(live_files::LiveFiles::at(config_dir.join("design-files"))));
+            live_files::start(app.handle());
             app.manage(Arc::new(mcp::Mcp::new(config_dir)));
             let manager = Arc::new(harness::AgentManager::new());
             manager.set_limit(state.settings.lock().unwrap_or_else(|e| e.into_inner()).agent_limit);

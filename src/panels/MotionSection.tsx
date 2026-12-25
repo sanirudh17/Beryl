@@ -7,7 +7,9 @@
 import { type Animation, animationValue, defaultRepeat, parseAnimation, type Repeat } from '../design/motion'
 import { useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
-import { Segmented } from '../ui/kit'
+import { toggleTimeline } from '../motion/Timeline'
+import { I } from '../ui/icons'
+import { IconButton, Segmented } from '../ui/kit'
 import { Choice, NumField, Prop, Row, Section } from './fields'
 
 const EASES = [
@@ -39,7 +41,12 @@ export function MotionSection({
   ]
   if (a && !eases.some((e) => e.value === a.easing)) eases.push({ value: a.easing, label: a.easing })
   return (
-    <Section title="Motion">
+    <Section
+      title="Motion"
+      action={
+        <IconButton icon={I.timeline} label="Timeline" keys="Shift T" className="size-7" onClick={toggleTimeline} />
+      }
+    >
       <Prop label="Motion">
         <Choice
           label="Motion"

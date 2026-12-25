@@ -6,13 +6,14 @@
 
 import { create } from 'zustand'
 
-export type Tool = 'move' | 'hand' | 'frame' | 'rect' | 'ellipse' | 'pen' | 'text' | 'comment' | 'design'
+export type Tool = 'move' | 'scale' | 'hand' | 'frame' | 'rect' | 'ellipse' | 'pen' | 'text' | 'comment' | 'design'
 export type LeftTab = 'pages' | 'layers' | 'assets' | 'brief'
 export type RightTab = 'design' | 'prototype' | 'code'
 export type SettingsSection = 'appearance' | 'agents' | 'connect' | 'library' | 'projects' | 'shortcuts' | 'about'
 
 export const TOOLS: { id: Tool; key: string; label: string }[] = [
   { id: 'move', key: 'V', label: 'Move' },
+  { id: 'scale', key: 'K', label: 'Scale' },
   { id: 'hand', key: 'H', label: 'Hand' },
   { id: 'frame', key: 'A', label: 'Frame' },
   { id: 'rect', key: 'R', label: 'Rectangle' },

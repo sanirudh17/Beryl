@@ -292,6 +292,19 @@ impl Claims for ClaimView<'_> {
     }
 }
 
+/// A layer the user changed or removed on the canvas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UserEdit {
+    pub seq: u64,
+    pub page: String,
+    pub id: String,
+    /// The frame it is in; none once it is gone.
+    pub frame: Option<String>,
+}
+
+/// How many of the user's edits are remembered.
+const USER_EDITS: usize = 400;
+
 pub struct Project {
     pub dir: PathBuf,
     file: ProjectFile,
@@ -303,6 +316,9 @@ pub struct Project {
     sync_sinks: Vec<(u64, SyncSink)>,
     next_sub: u64,
     since_snapshot: HashMap<String, u32>,
+    /// The user's latest edits, newest last, so an agent hears of them (D-260). Not saved.
+    user_edits: std::collections::VecDeque<UserEdit>,
+    edit_seq: u64,
     /// Components being synced right now (their instance writes do not trigger them again).
     syncing: Vec<String>,
 }
@@ -433,6 +449,8 @@ impl Project {
             sync_sinks: Vec::new(),
             next_sub: 1,
             since_snapshot: HashMap::new(),
+            user_edits: Default::default(),
+            edit_seq: 0,
             syncing: Vec::new(),
         }
     }
@@ -626,6 +644,9 @@ impl Project {
             }
         }
         if !ch.is_empty() {
+            if fallback.starts_with("user:") {
+                self.note_user_edit(page_id, ch);
+            }
             self.broadcast(page_id, ch);
             // A local edit inside a main component reaches its instances (peers sync their own).
             if !fallback.starts_with("remote:") && !fallback.starts_with("system:load") {
@@ -633,6 +654,23 @@ impl Project {
             }
         }
         Ok(())
+    }
+
+    fn note_user_edit(&mut self, page_id: &str, ch: &Changes) {
+        self.edit_seq += 1;
+        for id in ch.put.iter().chain(&ch.del) {
+            self.user_edits.retain(|e| e.id != *id);
+            let frame = self.pages.get(page_id).and_then(|p| p.frame_of(id));
+            self.user_edits.push_back(UserEdit { seq: self.edit_seq, page: page_id.to_owned(), id: id.clone(), frame });
+        }
+        while self.user_edits.len() > USER_EDITS {
+            self.user_edits.pop_front();
+        }
+    }
+
+    /// The user's edits on a page after `since`, oldest first, and the number to ask from next time.
+    pub fn user_edits(&self, page_id: &str, since: u64) -> (u64, Vec<UserEdit>) {
+        (self.edit_seq, self.user_edits.iter().filter(|e| e.page == page_id && e.seq > since).cloned().collect())
     }
 
     fn broadcast(&mut self, page_id: &str, ch: &Changes) {
@@ -778,7 +816,12 @@ impl Project {
         name: Option<&str>,
         b: FrameBox,
     ) -> Result<String> {
-        let (id, ch) = self.page(page_id)?.create_frame(origin, name, b);
+        self.create_frame_as(page_id, origin, None, name, b)
+    }
+
+    /// Like `create_frame`, with the id the frame had in its file when that one is free.
+    pub fn create_frame_as(&mut self, page_id: &str, origin: &str, want: Option<&str>, name: Option<&str>, b: FrameBox) -> Result<String> {
+        let (id, ch) = self.page(page_id)?.create_frame_as(origin, want, name, b);
         self.store.log(
             page_id,
             origin,
@@ -833,6 +876,10 @@ impl Project {
             return Ok(false);
         };
         self.store.log(page_id, &author, "undo", "{}")?;
+        // The user took back an agent's step: theirs to hear about.
+        if !author.starts_with("user:") {
+            self.note_user_edit(page_id, &ch);
+        }
         self.after_write(page_id, &ch, &format!("{author}/undo"))?;
         Ok(true)
     }
@@ -843,6 +890,9 @@ impl Project {
             return Ok(false);
         };
         self.store.log(page_id, &author, "redo", "{}")?;
+        if !author.starts_with("user:") {
+            self.note_user_edit(page_id, &ch);
+        }
         self.after_write(page_id, &ch, &format!("{author}/redo"))?;
         Ok(true)
     }
@@ -2648,6 +2698,15 @@ impl Project {
                 Some((id, name, !n.hidden))
             })
             .collect())
+    }
+
+    /// Runs several writes on a page as one step of undo.
+    pub fn as_one<T>(&mut self, page_id: &str, origin: &str, f: impl FnOnce(&mut Project) -> Result<T>) -> Result<T> {
+        let mark = self.page(page_id)?.step_mark();
+        let r = f(self);
+        let author = author_of(origin).to_owned();
+        self.page(page_id)?.join_steps(&author, mark);
+        r
     }
 
     /// Adds a state to a frame as a copy of the one shown, and shows it. The first call wraps the

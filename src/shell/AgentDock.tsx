@@ -26,7 +26,8 @@ import { zoomToIds } from '../canvas/commands'
 import { useGrab } from '../canvas/grab'
 import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
-import { useSettings } from '../state/settings'
+import { TalkButton, TalkLine } from '../speech/TalkButton'
+import { inTauri, useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { AgentBusy } from '../ui/AgentBusy'
 import { I } from '../ui/icons'
@@ -687,7 +688,7 @@ function Composer() {
   // While the agent works, a message joins the queue instead.
   const canSend = !!currentAgent && draft.trim().length > 0
 
-  const submit = () => {
+  const submit = (now = false) => {
     if (!canSend || !currentAgent) return
     const text = draft
     setDraft('')
@@ -701,6 +702,12 @@ function Composer() {
       effort: effortFor({ efforts }, currentAgent.id, currentModel),
       protocol: protocolFor({ acp, protocols }, currentAgent.id),
     })
+    // Ctrl+Enter while it works: say it now instead of after the turn (D-265).
+    if (now && activeTurnId) {
+      const { threads, activeId, tell } = useAgentSession.getState()
+      const last = threads[activeId]?.queue.at(-1)
+      if (last) void tell(last.id)
+    }
   }
 
   // Settings → Library hands a paste to the agent: send it once the agent list is in.
@@ -735,6 +742,7 @@ function Composer() {
     >
       <SuggestList items={suggestions} index={Math.min(pickIndex, suggestions.length - 1)} onPick={pickSuggestion} />
       <QueueList />
+      <TalkLine />
       <PickChips />
       <AttachmentStrip />
       <textarea
@@ -776,7 +784,7 @@ function Composer() {
           }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault()
-            submit()
+            submit(e.ctrlKey || e.metaKey)
           }
         }}
         onPaste={(e) => {
@@ -807,7 +815,7 @@ function Composer() {
         <input
           ref={filePick}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif,text/*,.md,.mdx,.json,.css,.scss,.html,.svg,.xml,.yaml,.yml,.toml,.csv,.ts,.tsx,.js,.jsx,.vue,.svelte"
+          accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,text/*,.md,.mdx,.json,.css,.scss,.html,.svg,.xml,.yaml,.yml,.toml,.csv,.ts,.tsx,.js,.jsx,.vue,.svelte"
           multiple
           hidden
           onChange={(e) => {
@@ -815,7 +823,7 @@ function Composer() {
             e.target.value = ''
           }}
         />
-        <Tip label="Attach images or text files (or paste or drop them)" side="top">
+        <Tip label="Attach images, recordings or text files (or paste or drop them)" side="top">
           <button
             type="button"
             aria-label="Attach files"
@@ -825,6 +833,15 @@ function Composer() {
             <I.plus size={16} />
           </button>
         </Tip>
+        {inTauri && (
+          <TalkButton
+            onText={(t) => {
+              const d = useUi.getState().draft
+              setDraft(`${d}${d && !/\s$/.test(d) ? ' ' : ''}${t} `)
+              input.current?.focus()
+            }}
+          />
+        )}
         <AccessPicker agentId={currentAgent?.id} />
         <div className="flex-1" />
         <AgentPicker />
@@ -840,12 +857,20 @@ function Composer() {
             </button>
           </Tip>
         ) : (
-          <Tip label={!currentAgent ? 'No installed agent' : activeTurnId ? 'Queue (Enter)' : 'Send (Enter)'}>
+          <Tip
+            label={
+              !currentAgent
+                ? 'No installed agent'
+                : activeTurnId
+                  ? 'Queue (Enter), tell now (Ctrl+Enter)'
+                  : 'Send (Enter)'
+            }
+          >
             <button
               type="button"
               aria-label={activeTurnId ? 'Queue message' : 'Send message'}
               disabled={!canSend}
-              onClick={submit}
+              onClick={() => submit()}
               className={cx(
                 'flex size-7 shrink-0 items-center justify-center rounded-full transition-opacity motion',
                 canSend ? 'btn-ink' : 'send-disc opacity-45',

@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from 'react'
 import { useDoc } from '../doc/store'
+import { followLiveFiles } from '../panels/LiveFiles'
 import { Button } from '../ui/kit'
 import { applyOrCompare, discardDraft, draftAuthor, listenDrafts, useDrafts } from './store'
 
@@ -17,6 +18,7 @@ export function DraftBar() {
   const { drafts, compare } = useDrafts()
   const [sure, setSure] = useState(false)
   useEffect(() => void listenDrafts(), [])
+  useEffect(() => void followLiveFiles(), [])
   // biome-ignore lint/correctness/useExhaustiveDependencies: another page starts over
   useEffect(() => setSure(false), [pageId])
   if (!project || !pageId) return null

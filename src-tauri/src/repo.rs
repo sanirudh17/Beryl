@@ -71,6 +71,7 @@ pub fn link(ws: &Workspace, project: &str, path: &str, dev_command: Option<Strin
         // Consent belongs to the folder: a new folder asks again.
         allow_dev: same && was.as_ref().is_some_and(|w| w.allow_dev),
         allow_write: same && was.as_ref().is_some_and(|w| w.allow_write),
+        live_files: same && was.as_ref().is_some_and(|w| w.live_files),
         linked: beryl_core::store::now_ms(),
     };
     ws.set_repo_link(project, Some(&link))?;

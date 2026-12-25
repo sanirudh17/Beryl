@@ -81,8 +81,11 @@ pub struct Page {
     node_rev: HashMap<String, u64>,
     undo: HashMap<String, UndoManager<()>>,
     /// The author of each undo step, oldest first, across authors; and of each undone step.
-    steps: Vec<String>,
-    redos: Vec<String>,
+    /// `true` belongs to the step before it: one action in several writes (D-262).
+    steps: Vec<(String, bool)>,
+    redos: Vec<(String, bool)>,
+    /// How many writes each of an author's own undos took back.
+    undone: HashMap<String, Vec<usize>>,
 }
 
 impl Page {
@@ -145,6 +148,7 @@ impl Page {
             undo: HashMap::new(),
             steps: Vec::new(),
             redos: Vec::new(),
+            undone: HashMap::new(),
         }
     }
 
@@ -174,7 +178,8 @@ impl Page {
             f(&mut txn, &self.nodes)
         };
         if self.undo.get(&author).map_or(0, |m| m.undo_stack().len()) > before {
-            self.steps.push(author);
+            self.undone.remove(&author);
+            self.steps.push((author, false));
         }
         (r, self.refresh())
     }
@@ -246,37 +251,81 @@ impl Page {
 
     /// Undoes `author`'s last change, leaving everyone else's alone.
     pub fn undo(&mut self, author: &str) -> Option<Changes> {
-        let done = self.undo.get_mut(author).is_some_and(UndoManager::undo_blocking);
-        done.then(|| self.refresh())
+        let mut n = 0;
+        loop {
+            // Taken off the shared list too, so Ctrl+Z does not count it again.
+            let joined = self.steps.iter().rposition(|s| s.0 == author).is_some_and(|i| self.steps.remove(i).1);
+            if !self.undo.get_mut(author).is_some_and(UndoManager::undo_blocking) {
+                break;
+            }
+            n += 1;
+            if !joined {
+                break;
+            }
+        }
+        if n == 0 {
+            return None;
+        }
+        self.undone.entry(author.to_owned()).or_default().push(n);
+        Some(self.refresh())
     }
 
     pub fn redo(&mut self, author: &str) -> Option<Changes> {
-        let done = self.undo.get_mut(author).is_some_and(UndoManager::redo_blocking);
-        done.then(|| self.refresh())
+        let n = self.undone.get_mut(author).and_then(Vec::pop).unwrap_or(1);
+        let mut done = 0;
+        while done < n && self.undo.get_mut(author).is_some_and(UndoManager::redo_blocking) {
+            self.steps.push((author.to_owned(), done > 0));
+            done += 1;
+        }
+        (done > 0).then(|| self.refresh())
     }
 
     /// Undoes the most recent step by any author `mine` accepts (the person here and the agents
     /// working for them), whoever made it. Returns the author and the changes.
     pub fn undo_latest(&mut self, mine: impl Fn(&str) -> bool) -> Option<(String, Changes)> {
         // Steps whose author has nothing left to undo (after a restore, say) are dropped.
-        self.steps.retain(|a| self.undo.get(a).is_some_and(UndoManager::can_undo));
-        let i = self.steps.iter().rposition(|a| mine(a))?;
-        let a = self.steps.remove(i);
-        let ch = self.undo(&a)?;
-        self.redos.push(a.clone());
-        Some((a, ch))
+        self.steps.retain(|s| self.undo.get(&s.0).is_some_and(UndoManager::can_undo));
+        let author = self.steps.iter().rfind(|s| mine(&s.0))?.0.clone();
+        let mut done = false;
+        while let Some(i) = self.steps.iter().rposition(|s| s.0 == author) {
+            let (a, joined) = self.steps.remove(i);
+            if !self.undo.get_mut(&a).is_some_and(UndoManager::undo_blocking) {
+                break;
+            }
+            done = true;
+            self.redos.push((a, joined));
+            if !joined {
+                break;
+            }
+        }
+        done.then(|| (author, self.refresh()))
     }
 
     /// Redoes the most recently undone step (see `undo_latest`).
     pub fn redo_latest(&mut self) -> Option<(String, Changes)> {
-        while let Some(a) = self.redos.pop() {
-            if self.can_redo(&a) {
-                let ch = self.redo(&a)?;
-                self.steps.push(a.clone());
-                return Some((a, ch));
+        while let Some((a, _)) = self.redos.pop() {
+            if !self.can_redo(&a) || !self.undo.get_mut(&a).is_some_and(UndoManager::redo_blocking) {
+                continue;
             }
+            self.steps.push((a.clone(), false));
+            while self.redos.last().is_some_and(|r| r.0 == a && r.1) && self.undo.get_mut(&a).is_some_and(UndoManager::redo_blocking) {
+                self.redos.pop();
+                self.steps.push((a.clone(), true));
+            }
+            return Some((a, self.refresh()));
         }
         None
+    }
+
+    /// How many steps there are; `join_steps` with it makes everything `author` did since one.
+    pub fn step_mark(&self) -> usize {
+        self.steps.len()
+    }
+
+    pub fn join_steps(&mut self, author: &str, mark: usize) {
+        for s in self.steps.iter_mut().skip(mark).filter(|s| s.0 == author).skip(1) {
+            s.1 = true;
+        }
     }
 
     // ---------- index ----------
@@ -498,7 +547,12 @@ impl Page {
 
     /// Creates a frame at the end of the page.
     pub fn create_frame(&mut self, origin: &str, name: Option<&str>, b: FrameBox) -> (String, Changes) {
-        let id = self.fresh_id();
+        self.create_frame_as(origin, None, name, b)
+    }
+
+    /// `want` is the id a frame had in its file; one in use, or not an id, gets a new one.
+    pub fn create_frame_as(&mut self, origin: &str, want: Option<&str>, name: Option<&str>, b: FrameBox) -> (String, Changes) {
+        let id = want.filter(|w| crate::id::is_id(w) && self.kind(w).is_none()).map_or_else(|| self.fresh_id(), str::to_owned);
         let last = self.child_orders(None).last().map(|(o, _)| o.clone());
         let order = crate::order::between_jittered(last.as_deref(), None);
         let mut n = NodeData::new(id.clone(), Kind::Frame, "frame");

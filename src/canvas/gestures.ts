@@ -5,8 +5,9 @@
  * engine call, so one gesture is one undo step.
  */
 
+import { commands } from '../bindings'
 import { frameBox, useDoc } from '../doc/store'
-import { styleOf } from '../doc/types'
+import { type Op, styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
 import { addPresetFrame } from './commands'
 import { sendToFrame } from './FrameView'
@@ -28,7 +29,7 @@ type Gesture =
   | { kind: 'frames'; start: Pt; orig: Map<string, Rect> }
   | { kind: 'abs'; start: Pt; id: string; frame: string; orig: Rect; left: number; top: number }
   | { kind: 'reorder'; start: Pt; id: string; frame: string; target: { before?: string; after?: string } | null }
-  | { kind: 'resize'; start: Pt; handle: Handle; orig: Rect; ids: string[]; el: string | null }
+  | { kind: 'resize'; start: Pt; handle: Handle; orig: Rect; ids: string[]; el: string | null; scale: boolean }
   | { kind: 'draw'; start: Pt; tool: 'frame' | 'rect' | 'ellipse' | 'text'; frame: string | null }
 
 let g: Gesture | null = null
@@ -170,7 +171,7 @@ export function downHandle(p: Pt, screen: Pt, handle: Handle) {
   const allFrames = ids.every((id) => nodes.get(id)?.kind === 'frame' && !nodes.get(id)?.parent)
   const el = !allFrames && ids.length === 1 ? (ids[0] ?? null) : null
   if (!allFrames && !el) return
-  g = { kind: 'resize', start: p, handle, orig, ids, el }
+  g = { kind: 'resize', start: p, handle, orig, ids, el, scale: useUi.getState().tool === 'scale' }
   void screen
 }
 
@@ -285,6 +286,23 @@ export function move(p: Pt, screen: Pt, mods: { shift: boolean; alt: boolean }) 
       break
     }
     case 'resize': {
+      if (g.scale) {
+        const out = scaled(g.orig, g.handle, dx, dy)
+        const k = out.w / Math.max(1, g.orig.w)
+        const doc = useDoc.getState()
+        if (g.el) {
+          const frame = rootOf(doc.nodes, g.el)
+          // `zoom` lays out exactly like the scaled layer will. It counts for left and top too.
+          const at = placeStyle(g, out).map(([p, v]): [string, string] => [p, px((num(v) ?? 0) / k)])
+          if (frame) sendToFrame(frame, { t: 'preview', id: g.el, style: [['zoom', String(k)], ...at] })
+        } else {
+          for (const id of g.ids) sendToFrame(id, { t: 'preview', id, style: [['zoom', String(k)]] })
+          live.set({ boxes: scaleBoxes(g, out) })
+        }
+        live.set({ scale: k })
+        ;(g as { last?: Rect }).last = out
+        break
+      }
       const r = resized(g.orig, g.handle, dx, dy, mods.shift)
       let out = r
       let guides: ReturnType<typeof snap>['guides'] = []
@@ -338,6 +356,49 @@ function resized(o: Rect, h: Handle, dx: number, dy: number, keepRatio: boolean)
     if (h.includes('n')) y0 = y1 - hh
   }
   return { x: Math.min(x0, x1), y: Math.min(y0, y1), w, h: hh }
+}
+
+/** Like `resized`, always in proportion; a side handle scales by its own side. */
+function scaled(o: Rect, h: Handle, dx: number, dy: number): Rect {
+  const kx = h.includes('e') ? (o.w + dx) / o.w : h.includes('w') ? (o.w - dx) / o.w : null
+  const ky = h.includes('s') ? (o.h + dy) / o.h : h.includes('n') ? (o.h - dy) / o.h : null
+  const raw = kx !== null && ky !== null ? (Math.abs(kx - 1) > Math.abs(ky - 1) ? kx : ky) : (kx ?? ky ?? 1)
+  const k = Math.min(20, Math.max(0.05, raw))
+  const [w, hh] = [o.w * k, o.h * k]
+  return { x: h.includes('w') ? o.x + o.w - w : o.x, y: h.includes('n') ? o.y + o.h - hh : o.y, w, h: hh }
+}
+
+/** Where an absolute layer stands after a drag from its left or top side. */
+function placeStyle(gs: Extract<Gesture, { kind: 'resize' }>, out: Rect): [string, string][] {
+  if (!gs.el || !isAbsolute(gs.el)) return []
+  const st = styleOf(useDoc.getState().nodes.get(gs.el))
+  const at: [string, string][] = []
+  if (st.left !== undefined) at.push(['left', px((num(st.left) ?? 0) + (out.x - gs.orig.x))])
+  if (st.top !== undefined) at.push(['top', px((num(st.top) ?? 0) + (out.y - gs.orig.y))])
+  return at
+}
+
+/** Writes a finished scale: the selection and everything in it, one step of undo. */
+async function finishScale(cur: Extract<Gesture, { kind: 'resize' }>, out: Rect, boxes: Map<string, Rect>) {
+  const { project, pageId, nodes, say } = useDoc.getState()
+  if (!project || !pageId) return
+  const k = out.w / Math.max(1, cur.orig.w)
+  const extra: Op[] = []
+  if (cur.el) {
+    const n = nodes.get(cur.el)
+    const styles = Object.fromEntries(placeStyle(cur, out))
+    // A layer as wide as its column keeps the width it was scaled to.
+    if (n?.kind === 'el' && !isAbsolute(cur.el) && num(styleOf(n).width) === null) styles.width = px(Math.round(out.w))
+    if (Object.keys(styles).length) extra.push({ op: 'set_styles', id: cur.el, styles })
+  }
+  const at = [...boxes].map(([id, b]): [string, number, number] => [id, b.x, b.y])
+  await commands
+    .scaleLayers(project.id, pageId, cur.ids, Math.round(k * 1000) / 1000, at, extra)
+    .catch((e) => say(String(e), 'error'))
+  for (const id of cur.ids) {
+    const frame = cur.el ? rootOf(nodes, id) : id
+    if (frame) sendToFrame(frame, { t: 'preview', id, style: null })
+  }
 }
 
 function scaleBoxes(gs: Extract<Gesture, { kind: 'resize' }>, out: Rect): Map<string, Rect> {
@@ -410,6 +471,10 @@ export async function up(p: Pt) {
       case 'resize': {
         const out = (cur as { last?: Rect }).last
         if (!out) break
+        if (cur.scale) {
+          await finishScale(cur, out, live.boxes)
+          break
+        }
         if (cur.el) {
           const frame = rootOf(doc.nodes, cur.el)
           if (frame) {

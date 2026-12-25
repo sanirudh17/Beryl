@@ -16,7 +16,7 @@ use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotation
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{AgentStatus, Mcp, Target, asset_hub, assets, frame, guide, icons, kits, lint, references, skills, stream};
+use super::{AgentStatus, Mcp, Target, asset_hub, assets, checks, frame, guide, icons, kits, lint, references, skills, stream};
 use crate::AppState;
 use crate::documents::Workspace;
 
@@ -226,8 +226,14 @@ fn defs() -> Vec<Def> {
           "A PNG of a frame or a single layer, at most 1280 px on the long edge by default. A tall frame comes back small: pass region (part of the frame, in its CSS pixels) or scale to read small text. After every screenshot write one line: \"Verdict: …\".",
           schema(json!({"id": s("Frame or layer id"), "scale": n("Device pixels per CSS pixel"), "region": json!({"type": "object", "description": "Part of the frame, e.g. {\"x\":0,\"y\":1200,\"w\":1440,\"h\":800}", "properties": {"x": n("x"), "y": n("y"), "w": n("width"), "h": n("height")}})}), &["id"], true)),
         d("inspect_frame", "quality", true, true,
-          "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast, broken images, a heading's last word alone on its line, empty bands in space-between columns, and generated-UI tells such as purple gradients) with ids, plus the design in use: fonts, text styles, colours, fills, radii.",
-          schema(json!({"id": s("Frame id, or a layer inside it")}), &["id"], true)),
+          "Problems a person would see (overflow, clipped text, overlaps, tiny text, low contrast, broken images, a heading's last word alone on its line, empty bands in space-between columns, and generated-UI tells) with ids, plus the fonts, text styles and colours in use. Many frames at once: ids, or all: true for the page; only those with problems come back.",
+          schema(json!({"id": s("Frame id, or a layer inside it"), "ids": ids("Frame ids (several)"), "all": json!({"type": "boolean", "description": "Every frame on the page"})}), &[], true)),
+        d("stress_test", "quality", false, true,
+          "Show a frame the ways real use will: other widths, each theme and state, long text and large numbers. Returns only the problems each adds (cut or overlapping text, wrapped buttons, low contrast), with pictures of the worst. The canvas does not change. Run it before calling a screen done.",
+          schema(json!({"id": s("Frame id"), "widths": {"type": "array", "items": {"type": "number"}, "description": "Widths in px (default: common ones for the frame's kind)"}, "themes": ids("Theme or mode ids (default: all the tokens have)"), "states": ids("State names (default: all)"), "text": json!({"type": "boolean", "description": "Try long text (default true)"}), "pictures": n("Pictures of the worst, 0-4 (default 2)")}), &["id"], true)),
+        d("test_prototype", "prototype", false, true,
+          "Test the page's clickable prototype. Without steps: every link, with broken ones, dead ends, screens nobody reaches, covered or tiny targets and buttons that do nothing. With steps: click and type through it like a person, with a picture of each screen. The canvas does not change.",
+          schema(json!({"start": s("Frame id or name to start on"), "steps": {"type": "array", "items": {"type": "object"}, "description": "In order: {\"click\": text or id}, {\"type\": text, \"into\": field}, {\"state\": name}, {\"back\": true}"}, "pictures": n("Most pictures returned, 0-6 (default 3)")}), &[], true)),
         d("search_assets", "assets", true, true,
           "Search everything the Assets panel holds: design-kit patterns (Keyline & Frost, Apple HIG, shadcn, OpenUI, AI Canvas…), the project's components and its own images (projectImages: beryl-asset: URLs for HTML), icons, brand logos, backgrounds and materials. Returns ids for insert_asset.",
           schema(json!({"query": s("What you need, e.g. \"frost navbar\", \"pricing\", \"warm ground\""), "kinds": json!({"type": "array", "items": {"type": "string"}, "description": "Only these: pattern, component, image, icon, logo, background, material"}), "limit": n("Max results (default 12)")}), &[], true)),
@@ -427,6 +433,12 @@ fn defs() -> Vec<Def> {
         d("add_motion", "system", false, false,
           "Add or replace a project motion: name (lowercase-dashes) and keyframes (the body of @keyframes, e.g. `from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}`). Every declaration is checked like any style.",
           schema(json!({"name": s("Motion name"), "keyframes": s("Body of @keyframes"), "note": s("What it is for (optional)")}), &["name", "keyframes"], true)),
+        d("watch_motion", "seeing", false, true,
+          "See a frame's or a layer's own motion: pictures at moments of its animations (evenly spread, or `at` in ms), with who moves, when and in which properties. Screenshots only show motion at its end, so check every animation you make with this.",
+          schema(json!({"id": s("Frame or layer id"), "at": {"type": "array", "items": {"type": "number"}, "description": "Moments in ms (up to 12)"}, "frames": n("How many when `at` is left out (default 6)")}), &["id"], true)),
+        d("watch_recording", "seeing", false, true,
+          "Look at a screen recording (mp4, webm, mov): Beryl finds the moments where the picture changed and returns them as numbered pictures, with when each change ran and where (box: left, top, right, bottom in %). Use it to rebuild a flow, copy a motion's timing or see a bug. For one motion, pass from and to around it with even.",
+          schema(json!({"path": s("Absolute path of the recording"), "from": n("Start, in seconds"), "to": n("End, in seconds"), "frames": n("Pictures at most (default 8, up to 16)"), "even": {"type": "boolean", "description": "Evenly spaced pictures instead of the moments of change"}}), &["path"], false)),
         d("list_comments", "review", false, true,
           "The review layer: the user's comments, annotations and sticky notes, and agents' notes and questions, with their anchor (a layer id, or a point or region of a frame), status, replies, context and whether the layer was removed. Filter by status (open, queued, working, review, resolved, reopened).",
           schema(json!({"status": s("Only this status (optional)")}), &[], true)),
@@ -488,8 +500,8 @@ fn defs() -> Vec<Def> {
           "Take back repo writes: the given ids, or else your latest run of writes. A file goes back only if nobody changed it since; those are listed as kept.",
           schema(json!({"ids": {"type": "array", "items": {"type": "number"}, "description": "Change ids from list_repo_changes"}}), &[], true)),
         d("save_design_to_repo", "repo", false, false,
-          "Save the project's frames and tokens into the linked repo as readable files (design/<project>/, one HTML file per frame), so designs are committed and reviewed with the code. Needs the user's consent. Writes only what changed and removes files of deleted frames. Never commits: do that yourself, with Git.",
-          schema(json!({}), &[], true)),
+          "Save the project's frames and tokens into the linked repo as readable files (design/<project>/, one HTML file per frame), so designs are committed and reviewed with the code. Needs the user's consent. Writes only what changed and removes files of deleted frames. Never commits: do that yourself, with Git. With live: true the files and the canvas follow each other, so you can edit the HTML files directly.",
+          schema(json!({"live": {"type": "boolean", "description": "true: from now on, edits to the files change the canvas, and edits on the canvas change the files. false: stop"}}), &[], true)),
         d("compare_design", "repo", false, true,
           "What differs between the canvas and the design saved in the linked repo: frames added, removed or changed since `against` (a branch, HEAD, or \"saved\" for the files on disk). With `id`, a picture of that frame as it is there, to set beside get_screenshot. Use it before merging a branch that changes designs.",
           schema(json!({"against": s("A branch (e.g. main, origin/pricing), a commit id, HEAD, or saved (default)"), "id": s("Frame id from the list: returns its picture in that version")}), &[], true)),
@@ -524,9 +536,60 @@ fn defs() -> Vec<Def> {
         d("show_state", "system", false, false,
           "Show one state of a frame (the others hide).",
           schema(json!({"frame": s("Frame id"), "name": s("State name")}), &["frame", "name"], true)),
+        d("find_replace", "writing", false, false,
+          "Find words across a page or the whole project, and replace them when `with` is given: text on the canvas (placeholders and labels too), layer names, frame names, page names. Formatting inside a text stays. Without `with` it only lists. Use it for renames and copy changes instead of editing each layer.",
+          schema(json!({
+              "find": s("The words to look for"),
+              "with": s("What to put instead; leave out to only list"),
+              "in": {"type": "array", "items": {"type": "string", "enum": ["text", "layer", "frame", "page"]}, "description": "Where to look (default text)"},
+              "everywhere": {"type": "boolean", "description": "Every page of the project, not only this one"},
+              "ids": {"type": "array", "items": {"type": "string"}, "description": "Only in these frames or layers"},
+              "case": {"type": "boolean", "description": "Match upper and lower case"},
+              "word": {"type": "boolean", "description": "Whole words only"},
+              "regex": {"type": "boolean", "description": "`find` is a regular expression; `with` may use $1"}
+          }), &["find"], true)),
+        d("add_versions", "writing", false, false,
+          "Give one element (a hero, a card, a nav) other versions in the same place on the same screen, so the user can flip between them on the canvas and keep one. Pass each version's HTML (one element) and a short name. Better than extra frames when only one part differs. Up to 8 in all.",
+          schema(json!({
+              "id": s("The element"),
+              "versions": {"type": "array", "items": {"type": "object", "properties": {"name": s("Two or three words, e.g. Big photo"), "html": s("The version's HTML; leave out for a copy to edit")}}, "description": "The new versions; the element itself stays as the first"}
+          }), &["id", "versions"], true)),
+        d("show_version", "writing", false, false,
+          "Show one version of an element (its id from add_versions) and hide the others; keep: true makes it the only one and deletes the others, when the user has chosen.",
+          schema(json!({"id": s("The version's id"), "keep": {"type": "boolean"}}), &["id"], true)),
+        d("scale_nodes", "writing", false, false,
+          "Make layers or whole frames larger or smaller with everything in them: type, spacing, corners, strokes and shadows scale together. Resizing with set_styles or update_frame changes only the box.",
+          schema(json!({"ids": {"type": "array", "items": {"type": "string"}}, "by": {"type": "number", "description": "1.5 for half as large again, 0.5 for half"}}), &["ids", "by"], true)),
         d("list_libraries", "system", false, true,
           "Libraries this project subscribes to, and updates waiting for the user.",
           schema(json!({}), &[], true)),
+        d("publish_library", "system", false, false,
+          "Share this project's components and tokens so other projects can use them. Publish again after changing a component; the projects using it then see the update.",
+          schema(json!({}), &[], true)),
+        d("use_library", "system", false, false,
+          "Bring another project's published components and tokens into this one, or take its update. Then create_instance places them; change the components in their own project, not here.",
+          schema(json!({"from": s("The other project's id or name, its folder or its library.json"), "update": s("Instead: a library id from list_libraries, to take its update")}), &[], true)),
+        d("fill_with_data", "assets", false, false,
+          "Put real content in a design: one card, table row or list item is repeated for every row of a CSV, Excel or JSON file, a Google Sheets link, or an API address (or rows you pass), and its texts and pictures filled in. Calling it again updates what is there; with only `id` it reads the same source again.",
+          schema(json!({
+              "id": s("The one element to repeat"),
+              "source": s("A file path or http(s) address"),
+              "at": s("The sheet's name, or where the list is in the JSON, e.g. data.items"),
+              "rows": {"type": "array", "items": {"type": "object"}, "description": "Instead of source: the rows themselves"},
+              "map": {"type": "object", "description": "Layer id or name to field, or to a text with fields: {\"Price\": \"{{price}} a month\"}. Left out, layers named like fields take them"},
+              "limit": {"type": "number", "description": "At most this many rows (200)"},
+              "preview": {"type": "boolean", "description": "Only show the fields and first rows"}
+          }), &[], true)),
+        d("match_app", "repo", false, true,
+          "Does the running app look like the design? Reads a frame and an app page at the same width and lists what differs: sizes, weights, colours, corners, spacing, texts missing or added, with the design's value and the app's. Use it after writing code for a design, until nothing differs.",
+          schema(json!({
+              "frame": s("The frame"),
+              "path": s("The app's page, e.g. /pricing"),
+              "url": s("The app's address, when Beryl does not run its dev server"),
+              "width": {"type": "number", "description": "Default: the frame's width"},
+              "ignore": {"type": "array", "items": {"type": "string"}, "description": "Skip texts holding these words, e.g. live data"},
+              "pictures": {"type": "boolean", "description": "false for the list alone"}
+          }), &["frame"], true)),
         d("save_decision", "memory", false, false,
           "Record a design decision the user made, so later threads follow it.",
           schema(json!({"what": s("The decision"), "why": s("The reason")}), &["what"], true)),
@@ -823,10 +886,10 @@ impl Ctx {
         t.changed.extend(r.changed.iter().cloned());
         t.deleted.extend(r.deleted.iter().cloned());
     }
-    fn ws(&self) -> Arc<Workspace> {
+    pub(super) fn ws(&self) -> Arc<Workspace> {
         self.app.state::<Arc<Workspace>>().inner().clone()
     }
-    fn mcp(&self) -> Arc<Mcp> {
+    pub(super) fn mcp(&self) -> Arc<Mcp> {
         self.app.state::<Arc<Mcp>>().inner().clone()
     }
     pub(super) fn online_assets(&self) -> bool {
@@ -1099,7 +1162,7 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
 const LAYER_WRITES: &[&str] = &[
     "create_frame", "update_frame", "delete_frames", "duplicate_frames", "write_html", "stream_html", "apply_ops", "insert_asset", "build_reference_board", "fix_lint", "import_webpage", "import_code_component",
     "create_component", "create_instance", "set_instance_overrides", "swap_instance", "detach_instance", "reset_instance", "set_component_slot", "push_instance_overrides", "capture_variant",
-    "create_variant_matrix", "create_diagram", "add_state", "show_state", "pull_section_from_app", "undo", "redo", "restore_version",
+    "create_variant_matrix", "create_diagram", "add_state", "show_state", "find_replace", "add_versions", "show_version", "scale_nodes", "fill_with_data", "use_library", "pull_section_from_app", "undo", "redo", "restore_version",
 ];
 /// Reads that choose their own page.
 const OWN_PAGE: &[&str] = &["start_draft", "list_drafts", "compare_draft", "list_pages", "show_page", "find_tools", "call_tool", "get_selection"];
@@ -2770,9 +2833,37 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
 
         "inspect_frame" => {
             let (project, page) = ctx.target(a)?;
-            let id = req(a, "id")?;
-            let f = ctx.frame_of(&project, &page, &id)?;
-            Ok(Out::Json(inspect(ctx, &project, &page, &f).await?))
+            let ids = id_or_ids(a);
+            let all = a.get("all").and_then(Value::as_bool).unwrap_or(false);
+            if !all && ids.len() == 1 {
+                let f = ctx.frame_of(&project, &page, &ids[0])?;
+                return Ok(Out::Json(inspect(ctx, &project, &page, &f).await?));
+            }
+            let mut frames: Vec<String> = Vec::new();
+            if all {
+                frames = ws.with(&project, |p| Ok(p.page(&page)?.frames()))?;
+            }
+            for id in &ids {
+                let f = ctx.frame_of(&project, &page, id)?;
+                if !frames.contains(&f) {
+                    frames.push(f);
+                }
+            }
+            if frames.is_empty() {
+                return Err(if all { "this page has no frames yet" } else { "missing id (or ids, or all: true for every frame on the page)" }.into());
+            }
+            Ok(Out::Json(checks::many(ctx, &project, &page, frames).await?))
+        }
+
+        "stress_test" => {
+            let (project, page) = ctx.target(a)?;
+            let f = ctx.frame_of(&project, &page, &req(a, "id")?)?;
+            checks::stress(ctx, &project, &page, &f, a).await
+        }
+
+        "test_prototype" => {
+            let (project, page) = ctx.target(a)?;
+            checks::prototype(ctx, &project, &page, a).await
         }
 
         "search_icons" => {
@@ -3946,6 +4037,16 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if !link.allow_write && !mcp.full_access(&ctx.app, &ctx.client) {
                 return Err("the user has not allowed agents to change this repo. Ask them to press Save to repo under Designs in Git in the Code tab, or to tick \"Let agents change code\" there.".into());
             }
+            let on = link.live_files;
+            if let Some(live) = a.get("live").and_then(Value::as_bool).or(on.then_some(true)) {
+                let s = crate::live_files::live_files_set(ctx.app.clone(), project.clone(), live).await?;
+                crate::design::changed(&ctx.app, &project, "files");
+                return Ok(Out::Json(if live {
+                    json!({"live": true, "folder": s.folder, "waiting": s.waiting, "problems": s.problems, "how": "Edit the .html files in this folder; each save reaches the canvas in about 2 s and Beryl then writes the file back with ids for new layers, so read it again before the next edit. Keep the first lines and data-b-id. A new .html file in a page's folder becomes a frame. Tokens (design.css) change with set_tokens. compare_design lists edits that did not land."})
+                } else {
+                    json!({"live": false})
+                }));
+            }
             let r = crate::design_repo::design_repo_save(ctx.app.clone(), project).await?;
             Ok(Out::Json(json!(r)))
         }
@@ -3958,8 +4059,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 return Ok(Out::Image { png, note: format!("{id} in {against}") });
             }
             let list = crate::design_repo::design_repo_compare(ctx.app.clone(), project.clone(), against.clone()).await?;
+            let files = crate::live_files::live_files_status(ctx.app.clone(), project.clone()).await?;
             let status = crate::design_repo::design_repo_status(ctx.app.clone(), project).await?;
-            Ok(Out::Json(json!({"against": against, "folder": status.folder, "branch": status.branch, "branches": status.refs, "commits": status.commits.iter().take(10).collect::<Vec<_>>(), "frames": list})))
+            Ok(Out::Json(json!({"files": files, "against": against, "folder": status.folder, "branch": status.branch, "branches": status.refs, "commits": status.commits.iter().take(10).collect::<Vec<_>>(), "frames": list})))
         }
 
         "preview_app" => {
@@ -4201,6 +4303,65 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(Out::Json(json!({"shown": name})))
         }
 
+        "find_replace" => {
+            use beryl_core::replace::{Place, Query};
+            let (project, page) = ctx.target(a)?;
+            let list = |k: &str| a.get(k).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+            let on = |k: &str| a.get(k).and_then(Value::as_bool).unwrap_or(false);
+            let mut places: Vec<Place> = list("in").iter().filter_map(|p| serde_json::from_value(json!(p)).ok()).collect();
+            if places.is_empty() {
+                places.push(Place::Text);
+            }
+            let q = Query { text: req(a, "find")?, places, case: on("case"), word: on("word"), regex: on("regex"), page: (!on("everywhere")).then(|| page.clone()), ids: list("ids") };
+            let with = a.get("with").and_then(Value::as_str);
+            let (found, locked) = match with {
+                Some(w) => ws.with(&project, |p| p.replace_text(&q, w, None, &ctx.origin()))??,
+                None => (ws.with(&project, |p| p.find_text(&q, None))??, vec![]),
+            };
+            let rows: Vec<Value> = found.hits.iter().take(60).map(|h| {
+                let mut r = json!({"id": h.id, "in": h.attr.clone().unwrap_or_else(|| json!(h.place).as_str().unwrap_or_default().to_owned()), "frame": h.frame_name, "text": h.text.chars().take(120).collect::<String>()});
+                if q.page.is_none() {
+                    r["page"] = json!(h.page_name);
+                }
+                if let Some(t) = &h.after {
+                    r["now"] = json!(t.chars().take(120).collect::<String>());
+                }
+                r
+            }).collect();
+            let mut out = json!({(if with.is_some() { "replaced" } else { "found" }): found.total, "places": rows});
+            if found.hits.len() > 60 {
+                out["more"] = json!(found.hits.len() - 60);
+            }
+            if !locked.is_empty() {
+                out["lockedLeftAlone"] = json!(locked);
+            }
+            Ok(Out::Json(out))
+        }
+
+        "add_versions" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let add: Vec<(Option<String>, Option<String>)> = a.get("versions").and_then(Value::as_array).map(|l| l.iter().map(|v| (opt(v, "name"), opt(v, "html"))).collect()).unwrap_or_default();
+            let all = ws.with(&project, |p| p.add_versions(&page, &id, &add, &ctx.origin()))?;
+            Ok(Out::Json(json!({"versions": all, "next": "The first new one is shown. Look at each with show_version and get_screenshot. The user flips between them on the canvas and keeps one."})))
+        }
+
+        "show_version" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let keep = a.get("keep").and_then(Value::as_bool).unwrap_or(false);
+            ws.with(&project, |p| if keep { p.keep_version(&page, &id, &ctx.origin()) } else { p.show_version(&page, &id, &ctx.origin()) })?;
+            Ok(Out::Json(if keep { json!({"kept": id}) } else { json!({"shown": id}) }))
+        }
+
+        "scale_nodes" => {
+            let (project, page) = ctx.target(a)?;
+            let ids: Vec<String> = a.get("ids").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+            let by = num(a, "by").ok_or("by is a number, e.g. 1.5")?;
+            let n = ws.with(&project, |p| p.scale(&page, &ids, by, &[], &[], &ctx.origin()))?;
+            Ok(Out::Json(json!({"scaled": ids, "by": by, "layers": n})))
+        }
+
         "add_motion" => {
             let (project, _) = ctx.target(a)?;
             let (name, keyframes) = (req(a, "name")?, req(a, "keyframes")?);
@@ -4208,6 +4369,32 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let m = ws.with(&project, |p| p.put_motion(&name, &keyframes, &note, &ctx.origin()))?;
             crate::design::changed(&ctx.app, &project, "motions");
             Ok(Out::Json(json!({"name": m.name, "keyframes": m.keyframes, "use": format!("animation: {} 400ms ease-out both", m.name)})))
+        }
+
+        "watch_motion" => {
+            let (project, page) = ctx.target(a)?;
+            let id = req(a, "id")?;
+            let f = ctx.frame_of(&project, &page, &id)?;
+            super::motion_shots::watch(ctx, &project, &page, &f, &id, a).await
+        }
+
+        "watch_recording" => {
+            let path = std::path::PathBuf::from(req(a, "path")?);
+            let path = path.canonicalize().map_err(|_| format!("no recording at {}", path.display()))?;
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+            if !path.is_file() || !["mp4", "webm", "mov", "m4v"].contains(&ext.as_str()) {
+                return Err("a recording is an mp4, webm or mov file".into());
+            }
+            // The user gave Beryl these themselves; any other file is asked for.
+            let given = crate::media::recordings(&ctx.app).and_then(|d| d.canonicalize().ok()).is_some_and(|d| path.starts_with(d));
+            if !given && !ctx.mcp().ask(&ctx.app, &ctx.client, "Watch a recording".into(), path.display().to_string().trim_start_matches(r"\\?\").to_owned()).await {
+                return Err("the user did not allow reading that recording".into());
+            }
+            let num = |k: &str| a.get(k).and_then(Value::as_f64).filter(|v| v.is_finite() && *v >= 0.0);
+            let loaded = crate::render::load(&ctx.app, "<!doctype html><html><body></body></html>", 400.0, 300.0, 1.0).await?;
+            let frames = num("frames").map_or(8, |v| v as u32).clamp(1, 16);
+            let seen = super::recording::watch(&loaded, &path, num("from"), num("to"), frames, a.get("even").and_then(Value::as_bool) == Some(true)).await?;
+            Ok(Out::Images { pngs: seen.sheets, note: seen.info.to_string() })
         }
 
         "list_tastes" => {
@@ -4328,6 +4515,88 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let (project, _) = ctx.target(a)?;
             let (libs, ups) = ws.with(&project, |p| Ok((p.libraries(), p.library_updates())))?;
             Ok(Out::Json(json!({"libraries": libs.iter().map(|l| json!({"id": l.id, "name": l.name, "version": l.version})).collect::<Vec<_>>(), "updates": ups})))
+        }
+
+        "publish_library" => {
+            let (project, _) = ctx.target(a)?;
+            let (path, version, n) = ws.with(&project, |p| {
+                let n = p.components().iter().filter(|c| c.library.is_none()).count();
+                let (path, version) = p.publish_library()?;
+                Ok((path, version, n))
+            })?;
+            Ok(Out::Json(json!({"published": path, "version": version, "components": n, "next": "In another project: use_library with this project's id."})))
+        }
+
+        "use_library" => {
+            let (project, _) = ctx.target(a)?;
+            let lib = if let Some(id) = opt(a, "update") {
+                ws.with(&project, |p| p.accept_library_update(&id, &ctx.origin()))?
+            } else {
+                let from = req(a, "from")?;
+                let known = ws.open_projects().into_iter().find(|p| p.id == from || p.name.eq_ignore_ascii_case(&from)).map(|p| p.path).or_else(|| ws.recent_projects().ok()?.into_iter().find(|p| p.name.eq_ignore_ascii_case(&from)).map(|p| p.path));
+                let path = std::path::PathBuf::from(known.unwrap_or(from));
+                if !path.join("library.json").is_file() && !path.is_file() {
+                    return Err(format!("{} has no published library; call publish_library in that project first", path.display()));
+                }
+                ws.with(&project, |p| p.subscribe_library(&path, &ctx.origin()))?
+            };
+            crate::design::changed(&ctx.app, &project, "libraries");
+            crate::design::changed(&ctx.app, &project, "components");
+            crate::design::changed(&ctx.app, &project, "tokens");
+            let have: Vec<Value> = ws.with(&project, |p| Ok(p.components().into_iter().filter(|c| c.library.as_ref().is_some_and(|l| l.library == lib.id)).map(|c| json!({"id": c.id, "name": c.name})).collect()))?;
+            Ok(Out::Json(json!({"library": lib.name, "version": lib.version, "components": have})))
+        }
+
+        "fill_with_data" => {
+            use crate::data::{self, Source};
+            let (project, page) = ctx.target(a)?;
+            let id = opt(a, "id");
+            let limit = num(a, "limit").map(|n| n.clamp(1.0, 200.0) as u32);
+            let (table, source) = if let Some(rows) = a.get("rows").filter(|r| r.is_array()) {
+                let mut t = data::from_json(rows, None)?;
+                t.rows.truncate(limit.unwrap_or(200) as usize);
+                (t, None)
+            } else {
+                let source = match opt(a, "source") {
+                    Some(from) => Source { from, at: opt(a, "at"), limit },
+                    None => {
+                        let id = id.as_deref().ok_or("pass source or rows")?;
+                        let mut s = data::source_of(&ws, &project, &page, id)?.ok_or("this was never filled from a source; pass source or rows")?;
+                        s.at = opt(a, "at").or(s.at);
+                        s.limit = limit.or(s.limit);
+                        s
+                    }
+                };
+                // Asked first, like every file and address (an agent steered by text in a design
+                // must not read the user's files unseen).
+                let title = if assets::is_http_url(&source.from) { "Read data from this address?" } else { "Read data from this file?" };
+                if !mcp.ask(&ctx.app, &ctx.client, title.into(), source.from.clone()).await {
+                    return Err("the user did not allow reading that".into());
+                }
+                let s = source.clone();
+                (tokio::task::spawn_blocking(move || data::read(&s)).await.map_err(|e| e.to_string())??, Some(source))
+            };
+            let look = a.get("preview").and_then(Value::as_bool).unwrap_or(false);
+            let Some(id) = id.filter(|_| !look) else {
+                return Ok(Out::Json(json!({"fields": table.fields, "rows": table.total, "first": table.rows.iter().take(3).collect::<Vec<_>>()})));
+            };
+            let map: Vec<(String, String)> = a.get("map").and_then(Value::as_object).map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect()).unwrap_or_default();
+            let (total, origin) = (table.total, ctx.origin());
+            let ws2 = ws.clone();
+            let f = tokio::task::spawn_blocking(move || data::fill(&ws2, &project, &page, &id, &map, table, source.as_ref(), &origin)).await.map_err(|e| e.to_string())??;
+            let mut out = json!({"filled": f.ids.len(), "of": total, "ids": f.ids, "shows": f.cells.iter().map(|(l, c)| format!("{l}: {c}")).collect::<Vec<_>>()});
+            if !f.unused.is_empty() {
+                out["unusedFields"] = json!(f.unused);
+            }
+            if !f.missing.is_empty() {
+                out["picturesNotFetched"] = json!(f.missing);
+            }
+            Ok(Out::Json(out))
+        }
+
+        "match_app" => {
+            let (project, page) = ctx.target(a)?;
+            super::matching::check(ctx, &project, &page, a).await
         }
 
         "set_tokens" => {
@@ -4821,7 +5090,7 @@ fn apply(
 const SHOT_EDGE: f64 = 1280.0;
 
 /// inspect_frame's checks on a frame: the layout problems and the slop rules, in one list.
-async fn inspect(ctx: &Ctx, project: &str, page: &str, f: &str) -> Result<Value, String> {
+pub(super) async fn inspect(ctx: &Ctx, project: &str, page: &str, f: &str) -> Result<Value, String> {
     let (loaded, _) = frame::load(&ctx.app, project, page, f, 0.5).await?;
     let mut v = frame::eval(&loaded, frame::INSPECT, &Value::Null).await?;
     // The generated-UI tells (purple gradients, emoji, glow text…) on the same layout, so

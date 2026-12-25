@@ -115,7 +115,7 @@ fn http_agent() -> ureq::Agent {
         .into()
 }
 
-pub(super) fn fetch_bytes(url: &str, max: usize) -> Result<(Vec<u8>, Option<String>), String> {
+pub(crate) fn fetch_bytes(url: &str, max: usize) -> Result<(Vec<u8>, Option<String>), String> {
     if !is_http_url(url) {
         return Err("only http:// and https:// URLs are allowed".into());
     }

@@ -54,15 +54,18 @@ import { PresenceLayer } from '../canvas/PresenceLayer'
 import { Rulers } from '../canvas/Rulers'
 import { hitPath, useSel } from '../canvas/selection'
 import { useAgentReveal } from '../canvas/useAgentReveal'
+import { VersionBar } from '../canvas/VersionBar'
 import { ZoomKey } from '../canvas/ZoomKey'
 import { reportLocalCursor, useCollab } from '../collab/store'
 import { useDoc } from '../doc/store'
+import { toggleTimeline } from '../motion/Timeline'
 import { placeComponent } from '../panels/ComponentPanel'
 import { ReviewLayer } from '../review/ReviewLayer'
 import { ReviewPanel } from '../review/ReviewPanel'
 import { useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
 import { firstVisit, onHome } from '../state/workspace'
+import { openFind } from './FindBar'
 import { canDropTaste, TasteDropCard, tasteSource, useTasteDrop } from './TasteDrop'
 
 const NONE: string[] = []
@@ -104,6 +107,7 @@ function useCanvasKeys() {
         else if ((key === 'z' && e.shiftKey) || key === 'y') run(doc.redo)
         else if (key === 'd') run(duplicateSelection)
         else if (key === 'a') run(selectAll)
+        else if (key === 'f' && !e.shiftKey) run(openFind)
         else if (key === 'l' && !e.shiftKey) run(toggleAsk)
         // Zoom from the keyboard, toward the middle of the view (the browser's own zoom never runs).
         else if (key === '=' || key === '+') run(zoomIn)
@@ -151,6 +155,7 @@ function useCanvasKeys() {
       // the physical key, so keyboards whose Shift 1 is not "!" reach them too.
       else if (e.code === 'KeyF' && !e.shiftKey) run(zoomToFit)
       else if (e.code === 'KeyF' && e.shiftKey) run(zoomToSelection)
+      else if (e.code === 'KeyT' && e.shiftKey) run(toggleTimeline)
       else if (e.shiftKey && (e.code === 'Digit1' || k === '!')) run(zoomToFit)
       else if (e.shiftKey && (e.code === 'Digit2' || k === '@')) run(zoomToSelection)
       else if (e.shiftKey && (k === 'R' || k === 'r')) run(ui.toggleRulers)
@@ -397,7 +402,7 @@ export function Canvas({
     reportLocalCursor(p)
     const t = useUi.getState().tool
     if (e.buttons & 1) move(p, local(e), { shift: e.shift, alt: e.alt })
-    else if (t === 'move' || t === 'design') hoverAt(p, e.ctrl)
+    else if (t === 'move' || t === 'scale' || t === 'design') hoverAt(p, e.ctrl)
   }
 
   const local = (e: { clientX: number; clientY: number }): Pt => {
@@ -505,11 +510,11 @@ export function Canvas({
         e.currentTarget.setPointerCapture(e.pointerId)
         const p = world(e)
         // Alt-click points: the layer under the pointer joins the agent request (again lets it go).
-        if (e.altKey && (tool === 'move' || tool === 'design')) {
+        if (e.altKey && (tool === 'move' || tool === 'scale' || tool === 'design')) {
           altPoint.current = { x: e.clientX, y: e.clientY, p }
           return
         }
-        if (tool === 'move' || tool === 'design')
+        if (tool === 'move' || tool === 'scale' || tool === 'design')
           downMove(p, local(e), { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, design: tool === 'design' })
         else if (drawing) downDraw(p, local(e), tool)
       }}
@@ -553,7 +558,7 @@ export function Canvas({
         reportLocalCursor(null)
       }}
       onDoubleClick={(e) => {
-        if (tool === 'move' || tool === 'design') doubleClick(world(e))
+        if (tool === 'move' || tool === 'scale' || tool === 'design') doubleClick(world(e))
       }}
     >
       <div
@@ -597,6 +602,7 @@ export function Canvas({
         }}
       />
       <EditBars />
+      <VersionBar />
       <PenLayer />
       <PathEditor />
       <PresenceLayer />

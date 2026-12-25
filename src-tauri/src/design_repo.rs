@@ -20,28 +20,28 @@ use crate::mcp::{assets, frame};
 type Ws<'a> = tauri::State<'a, Arc<Workspace>>;
 
 /// Compared with the files on disk rather than a commit.
-const SAVED: &str = "saved";
+pub(crate) const SAVED: &str = "saved";
 const MARK: &str = "<!--beryl-frame ";
 
 /// The first line of a frame's file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Head {
-    id: String,
-    name: String,
-    page: String,
-    w: f64,
-    h: f64,
+pub(crate) struct Head {
+    pub id: String,
+    pub name: String,
+    pub page: String,
+    pub w: f64,
+    pub h: f64,
 }
 
 /// `design.json`: whose folder it is, and the files Beryl wrote there (all it may delete).
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct Manifest {
-    project: String,
-    name: String,
-    files: Vec<String>,
+pub(crate) struct Manifest {
+    pub project: String,
+    pub name: String,
+    pub files: Vec<String>,
 }
 
-fn slug(s: &str) -> String {
+pub(crate) fn slug(s: &str) -> String {
     let mut out = String::new();
     for c in s.to_lowercase().chars().take(48) {
         if c.is_alphanumeric() {
@@ -85,7 +85,7 @@ fn file(head: &Head, css: &str, body: &str) -> String {
 }
 
 /// A frame's file taken apart: its head, its own CSS and its layers.
-fn read(text: &str) -> Option<(Head, String, String)> {
+pub(crate) fn read(text: &str) -> Option<(Head, String, String)> {
     let text = text.replace("\r\n", "\n");
     let (json, rest) = text.strip_prefix(MARK)?.split_once("-->\n")?;
     let (_, rest) = rest.split_once("<style>")?;
@@ -94,16 +94,40 @@ fn read(text: &str) -> Option<(Head, String, String)> {
 }
 
 /// The design as files, by path inside its folder.
-struct Design {
-    folder: String,
-    files: BTreeMap<String, String>,
-    pictures: Vec<String>,
-    dir: PathBuf,
-    id: String,
-    name: String,
+pub(crate) struct Design {
+    pub folder: String,
+    pub files: BTreeMap<String, String>,
+    pub pictures: Vec<String>,
+    pub dir: PathBuf,
+    pub id: String,
+    pub name: String,
 }
 
-fn design(ws: &Workspace, project: &str) -> Result<Design, String> {
+/// The pictures some files use.
+pub(crate) fn pictures<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let re = regex::Regex::new(r"beryl-asset:([A-Za-z0-9._-]+)").unwrap_or_else(|_| unreachable!());
+    let mut out: Vec<String> = texts.into_iter().flat_map(|t| re.captures_iter(t).map(|c| c[1].to_owned()).collect::<Vec<_>>()).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A frame as a file: its path in the folder and its text.
+pub(crate) fn frame_file(pg: &beryl_core::page::Page, page: &str, id: &str, tokens: &[beryl_core::design::Token]) -> Option<(String, String)> {
+    let node = pg.node(id)?;
+    let b = node.frame?;
+    let nodes: Vec<_> = pg.subtree(id).into_iter().filter_map(|i| pg.node(&i).map(|n| (i, n))).collect();
+    let css = format!(
+        "{}{}",
+        beryl_core::motion::responsive_css(nodes.iter().map(|(i, n)| (i.as_str(), n.link.as_slice()))),
+        beryl_core::material::css(nodes.iter().filter(|(_, n)| !n.mat.is_empty()).map(|(i, n)| (i.as_str(), n.mat.as_slice())), tokens)
+    );
+    let name = node.name.clone().unwrap_or_else(|| "Frame".into());
+    let head = Head { id: id.to_owned(), name: name.clone(), page: page.to_owned(), w: b.w, h: b.h };
+    Some((format!("{}/{}-{id}.html", slug(page), slug(&name)), file(&head, &css, &pg.html(id, SerializeOpts { meta: true }))))
+}
+
+pub(crate) fn design(ws: &Workspace, project: &str) -> Result<Design, String> {
     ws.with(project, |p| {
         let info = p.info();
         let drafts: Vec<String> = p.drafts().into_iter().map(|d| d.page).collect();
@@ -114,26 +138,12 @@ fn design(ws: &Workspace, project: &str) -> Result<Design, String> {
         for page in p.pages().into_iter().filter(|x| !drafts.contains(&x.id)) {
             let pg = p.page(&page.id)?;
             for id in pg.frames() {
-                let Some(node) = pg.node(&id) else { continue };
-                let Some(b) = node.frame else { continue };
-                let sub = pg.subtree(&id);
-                let nodes: Vec<_> = sub.iter().filter_map(|i| pg.node(i).map(|n| (i.clone(), n))).collect();
-                let css = format!(
-                    "{}{}",
-                    beryl_core::motion::responsive_css(nodes.iter().map(|(i, n)| (i.as_str(), n.link.as_slice()))),
-                    beryl_core::material::css(nodes.iter().filter(|(_, n)| !n.mat.is_empty()).map(|(i, n)| (i.as_str(), n.mat.as_slice())), &tokens)
-                );
-                let name = node.name.clone().unwrap_or_else(|| "Frame".into());
-                let body = pg.html(&id, SerializeOpts { meta: true });
-                all.push_str(&body);
-                let head = Head { id: id.clone(), name: name.clone(), page: page.name.clone(), w: b.w, h: b.h };
-                files.insert(format!("{}/{}-{id}.html", slug(&page.name), slug(&name)), file(&head, &css, &body));
+                let Some((rel, text)) = frame_file(pg, &page.name, &id, &tokens) else { continue };
+                all.push_str(&text);
+                files.insert(rel, text);
             }
         }
-        let re = regex::Regex::new(r"beryl-asset:([A-Za-z0-9._-]+)").unwrap_or_else(|_| unreachable!());
-        let mut pictures: Vec<String> = re.captures_iter(&all).map(|c| c[1].to_owned()).collect();
-        pictures.sort();
-        pictures.dedup();
+        let pictures = pictures([all.as_str()]);
         Ok(Design { folder: format!("design/{}", slug(&info.name)), files, pictures, dir: PathBuf::from(info.path), id: info.id, name: info.name })
     })
 }
@@ -202,7 +212,7 @@ fn version(root: &Path, folder: &str, against: &str) -> Result<BTreeMap<String, 
 }
 
 /// A path from the manifest that stays inside the design's folder.
-fn inside(rel: &str) -> bool {
+pub(crate) fn inside(rel: &str) -> bool {
     !rel.is_empty() && !rel.contains(['\\', ':']) && rel.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
 }
 
@@ -302,7 +312,7 @@ pub fn save(ws: &Workspace, project: &str) -> Result<DesignSaved, String> {
     write(&root, &d)
 }
 
-fn write(root: &Path, d: &Design) -> Result<DesignSaved, String> {
+pub(crate) fn write(root: &Path, d: &Design) -> Result<DesignSaved, String> {
     let io = |e: std::io::Error| e.to_string();
     let manifest = beryl_core::repo::writable(root, &format!("{}/design.json", d.folder))?;
     let base = manifest.parent().map(Path::to_path_buf).unwrap_or_default();

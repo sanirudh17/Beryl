@@ -565,6 +565,19 @@ async fn similarity_of(app: &AppHandle, run: &CaptureRun, original: &[u8]) -> Re
     similarity(original, &render_draft(app, run).await?)
 }
 
+/// Runs `script` (which returns JSON text) on the page at `url`, and pictures it (D-267).
+pub async fn read(app: &AppHandle, url: &str, width: u32, height: u32, script: &str) -> Result<(serde_json::Value, Vec<u8>), String> {
+    let _guard = PREVIEW.lock().await;
+    let w = open(app, url, width, height).await?;
+    let result = async {
+        let v = json_str(&render::platform::eval_json(&w, script).await?)?;
+        Ok::<_, String>((v, render::platform::capture(&w).await?))
+    }
+    .await;
+    let _ = w.destroy();
+    result
+}
+
 /// Opens `url` in a hidden window and captures it at each width (the first screen, or the whole
 /// page up to 8000 px with `full`).
 pub async fn preview(app: &AppHandle, url: &str, widths: &[u32], height: u32, full: bool) -> Result<Preview, String> {

@@ -12,6 +12,7 @@
  *   tool rows, plans, permission cards and the end of the turn.
  */
 
+import { convertFileSrc } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { create } from 'zustand'
 import { commands, type ThreadSummary } from '../bindings'
@@ -155,6 +156,8 @@ export interface QueuedMessage extends Outgoing {
   mentions: Mention[]
   /** The page the turn works on, when it is not the one in view (task-board cards). */
   page?: string
+  /** Said to the agent at work; it hears it with its next step (D-265). */
+  told?: boolean
 }
 
 /** Roles (BUILD §9): a short brief that shapes how the agent works in a chat or on a card. */
@@ -267,9 +270,27 @@ export async function toAttachment(file: File): Promise<ImageAttachment | string
 
 /** Reads a text file (code, markdown, JSON, CSS, SVG…), or says why it cannot be sent. */
 export async function toFile(file: File): Promise<FileAttachment | string> {
+  if (/\.(mp4|webm|mov)$/i.test(file.name)) return toRecording(file)
   if (!TEXT_TYPES.test(file.type) && !TEXT_EXT.test(file.name)) return `${file.name} is not a text file.`
   if (file.size > MAX_FILE_BYTES) return `${file.name} is larger than 200 KB.`
   return { id: nextId('f'), name: file.name, text: await file.text() }
+}
+
+/** Keeps a screen recording in Beryl's data and tells the agent where to look at it (D-271). */
+async function toRecording(file: File): Promise<FileAttachment | string> {
+  if (!inTauri) return 'Recordings need the Beryl app.'
+  if (file.size > 300 * 1024 * 1024) return `${file.name} is larger than 300 MB.`
+  const r = await fetch(`${convertFileSrc('', 'beryl-media')}recording/${file.name.replace(/[^\w.]+/g, '-')}`, {
+    method: 'POST',
+    body: await file.arrayBuffer(),
+  }).catch(() => null)
+  const said = await r?.text()
+  if (!r?.ok || !said) return said || `${file.name} could not be read.`
+  return {
+    id: nextId('f'),
+    name: file.name,
+    text: `A screen recording the user gave you, at ${said}\nLook at it with Beryl's watch_recording tool (through call_tool if it is not listed).`,
+  }
 }
 
 type TurnEvent =
@@ -340,6 +361,8 @@ interface AgentSessionState {
   answerPermission: (turnId: string, request: PermissionRequest, choice: PermissionChoice | null) => Promise<void>
   send: (out: Outgoing) => Promise<void>
   unqueue: (id: string) => void
+  /** Tells the agent at work now, instead of after its turn (D-265). */
+  tell: (id: string) => Promise<void>
   cancel: () => Promise<void>
   undoTurn: (messageId: string) => Promise<string | null>
   restoreTurn: (messageId: string) => Promise<string | null>
@@ -557,6 +580,21 @@ export const useAgentSession = create<AgentSessionState>((set, get) => ({
       return
     }
     await startTurn(t.id, item)
+  },
+
+  async tell(id) {
+    const t = active()
+    const item = t.queue.find((q) => q.id === id)
+    const client = t.messages.find((m) => m.turnId === t.activeTurnId)?.client
+    if (!item || item.told || !canTell(item)) return
+    if (!inTauri || !client) return
+    const mark = (told: boolean) =>
+      patch(t.id, (x) => ({ ...x, queue: x.queue.map((q) => (q.id === id ? { ...q, told } : q)) }))
+    mark(true)
+    const refs = [...item.mentions, ...item.chips].map((m) => `${m.name} = ${m.id}`)
+    const text = refs.length ? `${item.text}\n(Layers: ${refs.join(', ')})` : item.text
+    // Refused when the turn just ended: the message stays queued and goes as the next one.
+    if (!(await commands.agentSteer(client, id, text).catch(() => false))) mark(false)
   },
 
   unqueue(id) {
@@ -971,11 +1009,45 @@ async function afterTurn(threadId: string, messageId: string) {
   await drain(threadId)
 }
 
+/** Only words can reach an agent mid-turn; pictures and files wait for the next message. */
+export const canTell = (q: QueuedMessage) => q.images.length === 0 && q.files.length === 0
+
+/** The agent heard these: they leave the queue and stand in the chat, above the reply at work. */
+export function heard(client: string, ids: string[]) {
+  for (const t of Object.values(useAgentSession.getState().threads)) {
+    const said = t.queue.filter((q) => ids.includes(q.id))
+    if (!said.length) continue
+    patch(t.id, (x) => {
+      const at = x.messages.findIndex((m) => m.client === client && m.turnId === x.activeTurnId)
+      const words: DockMessage[] = said.map((q) => ({
+        id: q.id,
+        role: 'user',
+        text: q.text,
+        thought: '',
+        tools: [],
+        state: 'done',
+        chips: q.chips,
+        mentions: q.mentions,
+      }))
+      const cut = at < 0 ? x.messages.length : at
+      return {
+        ...x,
+        queue: x.queue.filter((q) => !ids.includes(q.id)),
+        messages: [...x.messages.slice(0, cut), ...words, ...x.messages.slice(cut)],
+      }
+    })
+    persist(t.id)
+  }
+}
+
 async function drain(threadId: string) {
   const t = useAgentSession.getState().threads[threadId]
   const next = t?.queue[0]
   if (!t || !next || t.activeTurnId) return
   patch(threadId, (x) => ({ ...x, queue: x.queue.slice(1) }))
+  // Told, but the turn ended before it was heard: take it back, or the agent hears it twice.
+  const client = next.told && t.messages.findLast((m) => m.client)?.client
+  if (client) await commands.agentSteer(client, next.id, '').catch(() => false)
   await startTurn(threadId, next)
 }
 
@@ -1010,6 +1082,7 @@ export function ensureAgentSessionListener() {
   if (listenerStarted || !inTauri) return
   listenerStarted = true
   void listen<TurnEvent>('agent-turn-event', (e) => applyTurnEvent(e.payload))
+  void listen<{ client: string; ids: string[] }>('agent-steered', (e) => heard(e.payload.client, e.payload.ids))
 }
 
 /**

@@ -183,6 +183,30 @@ fn ctrl_z_undoes_the_latest_change_by_user_or_agent() {
 }
 
 #[test]
+fn an_agent_can_ask_what_the_user_changed_since_it_last_looked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(tmp.path(), "Edits").unwrap();
+    let page = p.pages()[0].id.clone();
+    let frame = p.create_frame(&page, "agent:claude", Some("F"), FrameBox { x: 0.0, y: 0.0, w: 400.0, h: 300.0 }).unwrap();
+    let add = |p: &mut Project, text: &str, who: &str| {
+        p.apply_ops(&page, &req(&frame, vec![Op::InsertHtml { parent: frame.clone(), html: format!("<p>{text}</p>"), position: Position::Last }]), who).unwrap();
+        p.page(&page).unwrap().child_ids(Some(&frame)).pop().unwrap()
+    };
+    let theirs = add(&mut p, "agent", "agent:claude/turn:1");
+    let (seen, edits) = p.user_edits(&page, 0);
+    assert!(edits.is_empty(), "an agent's own work is not news");
+    let mine = add(&mut p, "mine", USER);
+    let (now, edits) = p.user_edits(&page, seen);
+    assert!(edits.iter().any(|e| e.id == mine && e.frame.as_ref() == Some(&frame)) && !edits.iter().any(|e| e.id == theirs), "{edits:?}");
+    assert!(p.user_edits(&page, now).1.is_empty(), "told once");
+    // Taking back an agent's step is the user's doing too.
+    p.apply_ops(&page, &req(&frame, vec![Op::Delete { ids: vec![mine] }]), "agent:claude/turn:2").unwrap();
+    assert!(p.user_edits(&page, now).1.is_empty());
+    assert!(p.undo_latest(&page, USER).unwrap());
+    assert!(!p.user_edits(&page, now).1.is_empty());
+}
+
+#[test]
 fn delete_page_keeps_at_least_one() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = beryl_core::project::Project::create(dir.path(), "Pages").unwrap();

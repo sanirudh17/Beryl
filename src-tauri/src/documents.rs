@@ -608,6 +608,7 @@ pub fn frames_delete(
 #[tauri::command]
 #[specta::specta]
 pub fn doc_apply_ops(
+    app: tauri::AppHandle,
     ws: Ws<'_>,
     cm: Cm<'_>,
     project: String,
@@ -615,7 +616,14 @@ pub fn doc_apply_ops(
     request: OpsRequest,
 ) -> Result<OpsResult, String> {
     cm.ensure_can_edit_nodes(&project)?;
-    ws.with(&project, |p| p.apply_ops(&page, &request, LOCAL_USER))
+    let (result, learned) = ws.with(&project, |p| {
+        let learned = p.learn(&page, &request.ops, LOCAL_USER);
+        Ok((p.apply_ops(&page, &request, LOCAL_USER)?, learned))
+    })?;
+    if learned {
+        crate::design::changed(&app, &project, "rules");
+    }
+    Ok(result)
 }
 
 #[tauri::command]

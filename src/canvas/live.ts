@@ -17,6 +17,8 @@ interface LiveState {
   /** A frame being drawn with the frame tool, or a shape with the rectangle tools. */
   draft: Rect | null
   alt: boolean
+  /** How much the scale tool has grown the selection so far; null when it is not scaling. */
+  scale: number | null
   set: (p: Partial<Omit<LiveState, 'set' | 'reset'>>) => void
   reset: () => void
 }
@@ -28,8 +30,9 @@ export const useLive = create<LiveState>((set) => ({
   drop: null,
   draft: null,
   alt: false,
+  scale: null,
   set: (p) => set(p),
-  reset: () => set({ guides: [], marquee: null, drop: null, draft: null }),
+  reset: () => set({ guides: [], marquee: null, drop: null, draft: null, scale: null }),
 }))
 
 /**

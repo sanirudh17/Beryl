@@ -26,6 +26,8 @@ export type ToFrame =
   | { t: 'live'; on: boolean }
   /** Still frames (D-160): a frame plays its motion while selected and holds it 1 s after it settles otherwise. */
   | { t: 'play'; on: boolean }
+  /** The timeline (D-272): the frame at one moment of its motion; null gives it back. */
+  | { t: 'seek'; ms: number | null }
   /** Rich text while editing (D-161): a mark on the selection; `keep` holds the edit while the host takes focus. */
   | {
       t: 'format'
@@ -641,10 +643,19 @@ export function frameRuntime(): void {
       }
     } else if (m.t === 'play') {
       playing = !!m.on
-      if (playing) {
+      if (at !== null) seek()
+      else if (playing) {
         clearTimeout(holdTimer)
         for (const a of document.getAnimations()) a.play()
       } else hold()
+    } else if (m.t === 'seek') {
+      at = m.ms as number | null
+      if (at !== null) seek()
+      else {
+        sought.clear()
+        if (playing) for (const a of document.getAnimations()) a.play()
+        else hold()
+      }
     } else if (m.t === 'preview') {
       const el = els.get(m.id as string)
       const n = nodes.get(m.id as string)
@@ -791,9 +802,26 @@ export function frameRuntime(): void {
     })
   }
 
+  /** The moment the timeline shows, and the animations it has moved: a finished one is no longer listed. */
+  let at: number | null = null
+  const sought = new Set<Animation>()
+  function seek() {
+    clearTimeout(holdTimer)
+    for (const a of document.getAnimations()) if (a instanceof CSSAnimation) sought.add(a)
+    for (const a of sought) {
+      if (a.playState === 'idle') {
+        sought.delete(a)
+        continue
+      }
+      a.pause()
+      a.currentTime = at
+    }
+  }
+
   let holdTimer = 0
   function hold() {
     clearTimeout(holdTimer)
+    if (at !== null) return seek()
     if (playing) return
     holdTimer = window.setTimeout(() => {
       if (playing || crossing) return

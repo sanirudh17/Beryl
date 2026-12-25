@@ -16,6 +16,7 @@ import { useDoc } from '../doc/store'
 import { CompareDraft } from '../drafts/CompareDraft'
 import { CompareRepo } from '../drafts/CompareRepo'
 import { DraftBar } from '../drafts/DraftBar'
+import { Timeline } from '../motion/Timeline'
 import { ChangeReview } from '../review/ChangeReview'
 import { useSettings } from '../state/settings'
 import { TOOLS, useUi } from '../state/ui'
@@ -28,8 +29,10 @@ import { BackupsDialog } from './Backups'
 import { Canvas } from './Canvas'
 import { CanvasExtras } from './CanvasExtras'
 import { CommandPalette } from './CommandPalette'
+import { DataDialog } from './DataDialog'
 import { DiagramDialog } from './DiagramDialog'
 import { ExportDialog } from './ExportDialog'
+import { FindBar } from './FindBar'
 import { Home } from './Home'
 import { ImportReportDialog } from './ImportReportDialog'
 import { Inspector } from './Inspector'
@@ -220,6 +223,7 @@ export function Shell() {
       <div className="flex h-full flex-col bg-window">
         {FIXED.Player}
         {FIXED.DiagramDialog}
+        {FIXED.DataDialog}
         {FIXED.ExportDialog}
         {FIXED.BackupsDialog}
         {FIXED.ImportReportDialog}
@@ -265,6 +269,7 @@ export function Shell() {
                     </div>
                   )}
                   {FIXED.DraftBar}
+                  {FIXED.FindBar}
                   <div className="min-h-0 flex-1" />
                   {/* Sits as far in from the canvas edge as the action row does at the top. The tool pill
                       shares this row with the zoom cluster and never reaches it (D-194). */}
@@ -282,6 +287,7 @@ export function Shell() {
                       {FIXED.CanvasExtras}
                     </div>
                   </div>
+                  {FIXED.Timeline}
                   {bottom$.mounted && (
                     <div
                       className="dock-presence pointer-events-auto overflow-hidden"
@@ -333,6 +339,7 @@ export function Shell() {
 const FIXED = {
   Player: <Player />,
   DiagramDialog: <DiagramDialog />,
+  DataDialog: <DataDialog />,
   ExportDialog: <ExportDialog />,
   // Opened from Settings › Projects or the palette, from any tab (D-204).
   BackupsDialog: <BackupsDialog />,
@@ -346,6 +353,8 @@ const FIXED = {
   CompareDraft: <CompareDraft />,
   CompareRepo: <CompareRepo />,
   DraftBar: <DraftBar />,
+  FindBar: <FindBar />,
+  Timeline: <Timeline />,
   TitleBar: <TitleBar />,
   Home: <Home />,
   LeftIsland: <LeftIsland />,

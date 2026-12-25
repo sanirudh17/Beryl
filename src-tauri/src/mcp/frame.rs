@@ -429,6 +429,36 @@ const top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n).
 return { size: `${Math.round(fr.width)}×${Math.round(fr.height)}`, layers: els.length, problems: problems.slice(0, 60), design: { fonts: top(fonts, 6), textStyles: top(sizes, 10), textColors: top(colors, 8), fills: top(fills, 8), radii: top(radii, 6) } };
 "#;
 
+/// `png` with its long side at most `edge`.
+pub fn shrink(png: &[u8], edge: f64) -> Result<Vec<u8>, String> {
+    let img = image::load_from_memory(png).map_err(|e| e.to_string())?;
+    if img.width().max(img.height()) as f64 <= edge {
+        return Ok(png.to_vec());
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.resize(edge as u32, edge as u32, image::imageops::FilterType::Triangle).write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
+/// A picture on white, as a browser shows a page with no ground of its own. The preview window
+/// captures such a page see-through.
+pub fn on_white(png: &[u8]) -> Result<Vec<u8>, String> {
+    let mut img = image::load_from_memory(png).map_err(|e| e.to_string())?.to_rgba8();
+    if img.pixels().all(|p| p[3] == 255) {
+        return Ok(png.to_vec());
+    }
+    for p in img.pixels_mut() {
+        let a = p[3] as u32;
+        for c in 0..3 {
+            p[c] = ((p[c] as u32 * a + 255 * (255 - a)) / 255) as u8;
+        }
+        p[3] = 255;
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
 /// Crops PNG bytes to a box in CSS pixels at `scale`.
 pub fn crop(png: &[u8], x: f64, y: f64, w: f64, h: f64, scale: f64) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_err(|e| e.to_string())?;

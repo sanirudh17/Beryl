@@ -33,8 +33,10 @@ static LOCKS: [tokio::sync::Mutex<()>; MAX_SLOTS] = [const { tokio::sync::Mutex:
 /// Bumped by every render in a slot; the idle closer checks it did not move.
 static GENERATION: [std::sync::atomic::AtomicU64; MAX_SLOTS] = [const { std::sync::atomic::AtomicU64::new(0) }; MAX_SLOTS];
 
+/// Every render window's label starts with this.
+pub const LABEL: &str = "render";
 fn label(slot: usize) -> String {
-    if slot == 0 { "render".into() } else { format!("render-{slot}") }
+    if slot == 0 { LABEL.into() } else { format!("{LABEL}-{slot}") }
 }
 /// With no render for this long the window closes: its renderer process (about 90 MB) and its
 /// last surface (up to 8192 px a side) are freed. An agent's next screenshot opens it again in
