@@ -2,7 +2,7 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
-## 0.4.1 (2026-12-24)
+## 0.4.1 (2026-12-25)
 
 Fixes the canvas, the panels and the window buttons going blank in projects with many frames, and
 adds sliders and colours to components and a history of your design in Git.
