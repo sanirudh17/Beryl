@@ -1751,3 +1751,24 @@ Measured over four runs on the 52-frame page: mount-to-all-shown dropped from 1,
 (median 1,527 ms) to 1,103–1,194 ms (median 1,144 ms); open-phase script dropped from 813 ms to
 318 ms (-61%), total task time from 2,704 ms to 1,115 ms (-59%), long tasks from 567 ms to 186 ms
 (-67%), and max frame stall from 660 ms to 403 ms (-39%), with no regression on pan, zoom or hover.
+
+## D-261 Narrow UI selectors, gated overlays and incremental patch indexing (2026-12-25)
+
+- **Narrow subscriptions and gated overlays.** `Canvas`, `Overlay`, `Rulers`, `PresenceLayer`,
+  `EditBars`, `ImageJobs` and `Pen` previously read the entire `useUi` store, and `Mirrors`
+  followed `zoom` for all 52 frames even with mirrors off. All seven now use `useShallow` selectors
+  for the exact fields they read, and `Mirrors`, `PresenceLayer`, `TextBar`, `SpacingHandles`,
+  `ImageJobs`, `PenLayer` and `PathEditor` gate their zoom/measure subscriptions behind lightweight
+  guards so inactive overlays do zero React work during pan and zoom.
+- **Incremental `applyPatch` child indexing (`src/doc/store.ts`).** Previously each touched parent
+  re-scanned every node on the page (`[...nodes.values()].filter(...)`). Tracking added and removed
+  ids per touched parent updates only those parents' existing child lists in O(|patch| + |children|).
+  Measured over four runs on an 8,300-node streaming workload (200 patches × 8 parents): 429–524 ms
+  (median 490 ms) down to 201–254 ms (median 228 ms, 2.1× faster), with identical child order.
+- **Measured on the 52-frame page (`ab.mjs`, four runs each):** zoom p95 dropped from 24–31 ms
+  (median 28 ms) to 22–26 ms (median 22.5 ms, -20%), zoom task duration from 1,541 ms to 1,427 ms,
+  and pan task duration from 1,506 ms to 1,458 ms (compared to 0.4.1 baseline zoom p95 37–42 ms and
+  task 2,686 ms).
+- **Skipped (risk not worth the gain):** swapping live iframes for static pictures below 10% zoom
+  (visual flashes, stale images during edits, seconds to render 52 PNGs) and unloading off-screen
+  iframe documents (saves 0 MB at fit, causes pan pop-in flashes and loses layout rects).

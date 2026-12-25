@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { clientColour, clientLabel } from '../agents/presence'
 import { commands } from '../bindings'
 import { link } from '../design/componentEngine'
@@ -41,7 +42,7 @@ interface Props {
 }
 
 export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
-  const { zoom, panX, panY } = useUi()
+  const { zoom, panX, panY } = useUi(useShallow((s) => ({ zoom: s.zoom, panX: s.panX, panY: s.panY })))
   // Re-render when layout, the document or a gesture changes.
   useMeasure((s) => s.v)
   const top = useDoc((s) => s.children.get('') ?? NONE)
@@ -51,7 +52,11 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
   const project = useDoc((s) => s.project?.id ?? null)
   const pageId = useDoc((s) => s.pageId)
   const system = useSystem(project)
-  const { ids, hover, editing: textEditing } = useSel()
+  const {
+    ids,
+    hover,
+    editing: textEditing,
+  } = useSel(useShallow((s) => ({ ids: s.ids, hover: s.hover, editing: s.editing })))
   // Before anything below reads live boxes (the slot outlines do).
   const live = useLive()
   const [codeFlipId, setCodeFlipId] = useState<string | null>(null)

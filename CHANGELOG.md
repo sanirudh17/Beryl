@@ -10,6 +10,9 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
   projects while loading. Stored snapshots are now compacted without deleted undo history.
 - Mounting pages with many frames uses less main-thread work by routing iframe messages through one
   handler and batching layout reports per animation frame.
+- Panning, zooming and streaming agent edits on large pages do less interface work: inactive canvas
+  overlays and frames without mirrors no longer re-render on every zoom step, and incoming patches
+  update only the affected parents instead of scanning every layer.
 
 ## 0.4.1 (2026-12-25)
 

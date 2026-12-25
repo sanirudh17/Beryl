@@ -4,6 +4,7 @@
  * The selection's extent is shaded on both. Toggle with Shift+R.
  */
 
+import { useShallow } from 'zustand/react/shallow'
 import { useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { rulerStep, union } from './geometry'
@@ -26,7 +27,7 @@ export function Rulers({
   width: number
   height: number
 }) {
-  const { zoom, panX, panY } = useUi()
+  const { zoom, panX, panY } = useUi(useShallow((s) => ({ zoom: s.zoom, panX: s.panX, panY: s.panY })))
   useMeasure((s) => s.v)
   useDoc((s) => s.version)
   const ids = useSel((s) => s.ids)

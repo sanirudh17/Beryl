@@ -408,13 +408,23 @@ export const FrameView = memo(function FrameView({
 })
 
 /** "Show at every screen" (D-162): a frame with `mirrors` on shows live copies at each other
- * screen width to its right. They are views, not layers: nothing is copied into the document. */
-export function Mirrors({ id }: { id: string }) {
+ * screen width to its right. They are views, not layers: nothing is copied into the document.
+ * Frames with mirrors off do not subscribe to zoom or screens. */
+export const Mirrors = memo(function Mirrors({ id }: { id: string }) {
+  const on = useDoc((s) => {
+    const n = s.nodes.get(id)
+    return Boolean(n?.frame && (n.link ?? []).some(([k, v]) => k === 'mirrors' && v === 'on'))
+  })
+  if (!on) return null
+  return <MirrorsActive id={id} />
+})
+
+function MirrorsActive({ id }: { id: string }) {
   const node = useDoc((s) => s.nodes.get(id))
   const project = useDoc((s) => s.project?.id)
   const zoom = useUi((s) => s.zoom)
   const screens = useDesign((s) => (project ? s.byProject[project]?.screens : undefined))
-  if (!node?.frame || !(node.link ?? []).some(([k, v]) => k === 'mirrors' && v === 'on')) return null
+  if (!node?.frame) return null
   const fb = toBox(node.frame)
   const own = fb.w
   const list = (screens ?? []).filter((s) => s.width && Math.abs(s.width - own) > 1)
