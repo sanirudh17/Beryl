@@ -671,6 +671,7 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
+            updates::check_early(app.handle());
             let custom_dir = std::env::var_os("BERYL_DATA_DIR").map(std::path::PathBuf::from);
             let dir = match &custom_dir {
                 Some(d) => d.clone(),

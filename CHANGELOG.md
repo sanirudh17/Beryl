@@ -2,6 +2,13 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- The update card appears as soon as Beryl opens once a release is known, and Beryl looks for new
+  releases as it starts instead of after a few seconds. A failed check is tried again in seconds.
+
 ## 0.4.1 (2026-12-25)
 
 Fixes the canvas, the panels and the window buttons going blank in projects with many frames, and

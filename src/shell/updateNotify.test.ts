@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   compareVersions,
   EVERY_MS,
-  FIRST_CHECK_MS,
+  knownUpdate,
   onUpdateReport,
   RETRY_MS,
+  rememberUpdate,
   reportUpdate,
   STALE_MS,
   shouldNotify,
@@ -56,13 +57,11 @@ describe('update watcher (D-240)', () => {
     }
   }
 
-  it('checks after launch and finds a release', async () => {
+  it('checks at launch and finds a release', async () => {
     const clock = fakeClock()
     const found = vi.fn()
     watchUpdates(async () => ({ current: '0.3.2', available: '0.4.0' }), found, clock)
-    await clock.advance(FIRST_CHECK_MS - 1)
-    expect(found).not.toHaveBeenCalled()
-    await clock.advance(1)
+    await clock.advance(0)
     expect(found).toHaveBeenCalledWith({ current: '0.3.2', available: '0.4.0' })
   })
 
@@ -71,14 +70,14 @@ describe('update watcher (D-240)', () => {
     const found = vi.fn()
     let available: string | null = null
     watchUpdates(async () => ({ current: '0.3.2', available }), found, clock)
-    await clock.advance(FIRST_CHECK_MS)
-    expect(found).not.toHaveBeenCalled()
+    await clock.advance(0)
+    expect(found).toHaveBeenLastCalledWith({ current: '0.3.2', available: null })
     available = '0.4.0'
     await clock.advance(EVERY_MS)
-    expect(found).toHaveBeenCalledOnce()
+    expect(found).toHaveBeenLastCalledWith({ current: '0.3.2', available: '0.4.0' })
   })
 
-  it('tries again a minute after a failed check', async () => {
+  it('tries again seconds after a failed check', async () => {
     const clock = fakeClock()
     const found = vi.fn()
     let calls = 0
@@ -90,9 +89,9 @@ describe('update watcher (D-240)', () => {
       found,
       clock,
     )
-    await clock.advance(FIRST_CHECK_MS)
+    await clock.advance(0)
     expect(found).not.toHaveBeenCalled()
-    await clock.advance(RETRY_MS)
+    await clock.advance(RETRY_MS[0])
     expect(calls).toBe(2)
     expect(found).toHaveBeenCalledOnce()
   })
@@ -101,7 +100,7 @@ describe('update watcher (D-240)', () => {
     const clock = fakeClock()
     const check = vi.fn(async () => ({ current: '0.3.2', available: null }))
     const w = watchUpdates(check, () => {}, clock)
-    await clock.advance(FIRST_CHECK_MS)
+    await clock.advance(0)
     w.wake()
     await clock.advance(0)
     expect(check).toHaveBeenCalledTimes(1)
@@ -109,6 +108,32 @@ describe('update watcher (D-240)', () => {
     w.wake()
     await clock.advance(0)
     expect(check).toHaveBeenCalledTimes(2)
+  })
+
+  it('a window that comes back after a failed check looks at once', async () => {
+    const clock = fakeClock()
+    const check = vi.fn(async () => {
+      throw new Error('offline')
+    })
+    const w = watchUpdates(check, () => {}, clock)
+    await clock.advance(0)
+    w.wake()
+    await clock.advance(0)
+    expect(check).toHaveBeenCalledTimes(2)
+  })
+
+  it('remembers a release for the next launch until it is installed or gone', () => {
+    const kept = new Map<string, string>()
+    const store = {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    }
+    rememberUpdate({ current: '0.4.0', available: '0.4.1' }, store)
+    expect(knownUpdate('0.4.0', store)).toEqual({ current: '0.4.0', available: '0.4.1' })
+    expect(knownUpdate('0.4.1', store)).toBeNull()
+    rememberUpdate({ current: '0.4.0', available: null }, store)
+    expect(knownUpdate('0.4.0', store)).toBeNull()
   })
 
   it('stops', async () => {

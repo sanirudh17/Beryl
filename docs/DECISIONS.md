@@ -1698,3 +1698,15 @@ full size at 5% zoom.
 - **Tried and left out:** moving and scaling the canvas on two nested elements, so that a pan paints
   nothing. Panning gained about 4% and zooming got rougher (slow frames from 26 to about 41 ms).
 - **At rest** the window runs no timers, animations or frames of its own; nothing to change there.
+
+## D-259 The update card at launch (2026-12-25)
+
+- **What was slow.** Beryl waited 3 s before asking GitHub, and the answer then waited behind a large
+  project loading on the main thread: 8.5 s to the card on a real 52-frame project.
+- **Now.** Rust asks as the app starts, and the window asks for that answer before it loads
+  anything. A release once found is remembered (`beryl.knownUpdate`), so the next launch shows it at
+  once (about 0.5 s) and the check only confirms it; one that is installed or withdrawn is forgotten.
+- A failed check is tried again after 3 s, 10 s, then every minute. A window that comes back checks
+  when the last check failed or is a minute old (was 15).
+- **Still open.** The first time a release is found, with a large project reopening, the answer still
+  waits for that load (about 7 s). Moving the load off the main thread fixes it.

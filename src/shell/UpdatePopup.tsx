@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * "An update is available", once per release (after Glint). Beryl asks GitHub Releases quietly a
- * few seconds after launch, every two hours after that, and when the window comes back after a
- * while (D-240); the card appears only for a newer version the user has not dismissed. Dismissing
+ * "An update is available", once per release (after Glint). Beryl asks GitHub Releases quietly as
+ * it starts, every two hours after that, and when the window comes back (D-240, D-259); a release
+ * found earlier shows at once. The card appears only for a newer version the user has not dismissed. Dismissing
  * remembers that version, so it stays away until the next release. A release Settings › About finds
- * shows the card too. A failed check says nothing and is tried again in a minute. The card wears
+ * shows the card too. A failed check says nothing and is tried again. The card wears
  * the window's material.
  *
  * Both versions are real: "You're on" is the running app's own version (package.json, through
@@ -16,7 +16,20 @@ import { commands } from '../bindings'
 import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
 import { Button, IconButton } from '../ui/kit'
-import { DISMISS_KEY, onUpdateReport, shouldNotify, type UpdateFound, watchUpdates } from './updateNotify'
+import {
+  DISMISS_KEY,
+  knownUpdate,
+  onUpdateReport,
+  rememberUpdate,
+  shouldNotify,
+  type UpdateFound,
+  watchUpdates,
+} from './updateNotify'
+
+/** Asked as this module loads, before a remembered project does: while a large one opens, answers
+ * from Rust wait for seconds (D-259). Rust started looking when the app did, so it is usually there. */
+let first = inTauri ? commands.updateCheck() : null
+first?.catch(() => {})
 
 export type UpdateState =
   | { kind: 'hidden' }
@@ -36,9 +49,13 @@ export function UpdatePopup() {
       return
     }
     // It sits in the bottom-right corner above the zoom, as wide as its one-line message.
-    // The first check waits for the launch to settle; then Beryl keeps looking (watchUpdates).
     const show = (r: UpdateFound) => {
-      if (!r.available) return
+      rememberUpdate(r)
+      if (!r.available) {
+        // Installed or withdrawn since it was remembered.
+        setState((s) => (s.kind === 'available' ? { kind: 'hidden' } : s))
+        return
+      }
       let dismissed: string | null = null
       try {
         dismissed = localStorage.getItem(DISMISS_KEY)
@@ -46,9 +63,19 @@ export function UpdatePopup() {
       if (!shouldNotify(r.available, r.current, dismissed)) return
       const latest = r.available
       // Never interrupt an install, an error the user is reading, or the same card.
-      setState((s) => (s.kind === 'hidden' ? { kind: 'available', current: r.current, latest } : s))
+      setState((s) =>
+        s.kind === 'hidden' || (s.kind === 'available' && s.latest !== latest)
+          ? { kind: 'available', current: r.current, latest }
+          : s,
+      )
     }
-    const watch = watchUpdates(() => commands.updateCheck(), show)
+    const known = knownUpdate(String(import.meta.env.VITE_APP_VERSION ?? ''))
+    if (known) show(known)
+    const watch = watchUpdates(() => {
+      const asked = first ?? commands.updateCheck()
+      first = null
+      return asked
+    }, show)
     const wake = () => {
       if (document.visibilityState === 'visible') watch.wake()
     }
