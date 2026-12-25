@@ -162,12 +162,15 @@ function groupFaces(
 
 export const useLibraryFonts = create<{ fonts: Font[]; version: number }>(() => ({ fonts: [], version: 0 }))
 
+const familiesCache = new Map<string, string[]>()
+
 /** Loads the app-wide library's fonts (D-200) for the font picker's Library group. */
 export async function loadLibraryFonts() {
   if (!inTauri) return
   try {
     const list = groupFaces(await commands.libraryFonts(), 'Library')
     libraryByName.clear()
+    familiesCache.clear()
     for (const f of list) libraryByName.set(f.family.toLowerCase(), f)
     useLibraryFonts.setState((s) => ({ fonts: list, version: s.version + 1 }))
   } catch {
@@ -191,6 +194,7 @@ export function pickerFonts(project: Font[], library: Font[], bundled: Font[]): 
 /** Loads `<project>/assets/fonts/` for the active project so designs and the font picker use them. */
 export async function loadProjectFonts(projectId: string | null) {
   projectByName.clear()
+  familiesCache.clear()
   if (!projectId || !inTauri) {
     useProjectFonts.setState((s) => ({ projectId, fonts: [], version: s.version + 1 }))
     return
@@ -206,6 +210,8 @@ export async function loadProjectFonts(projectId: string | null) {
 
 /** Library and project families named in a CSS value (`font-family` or the `font` shorthand). */
 export function familiesIn(value: string): string[] {
+  const hit = familiesCache.get(value)
+  if (hit) return hit
   const out: string[] = []
   for (const part of value.split(',')) {
     // The shorthand puts weight, size and line-height before the first family: keep the words
@@ -223,6 +229,8 @@ export function familiesIn(value: string): string[] {
     const f = projectByName.get(name) ?? libraryByName.get(name) ?? byName.get(name)
     if (f) out.push(f.family)
   }
+  if (familiesCache.size > 512) familiesCache.clear()
+  familiesCache.set(value, out)
   return out
 }
 
@@ -244,10 +252,9 @@ function decodeDataUrl(url: string): ArrayBuffer {
 
 /** A face's bytes, read once per session. */
 export function faceBytes(url: string): Promise<ArrayBuffer> {
-  if (url.startsWith('data:')) return Promise.resolve(decodeDataUrl(url))
   let p = bytes.get(url)
   if (!p) {
-    p = fetch(url).then((r) => r.arrayBuffer())
+    p = url.startsWith('data:') ? Promise.resolve(decodeDataUrl(url)) : fetch(url).then((r) => r.arrayBuffer())
     bytes.set(url, p)
   }
   return p

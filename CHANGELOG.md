@@ -8,6 +8,8 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 - Opening large pages is several times faster and no longer freezes the window or blocks other open
   projects while loading. Stored snapshots are now compacted without deleted undo history.
+- Mounting pages with many frames uses less main-thread work by routing iframe messages through one
+  handler and batching layout reports per animation frame.
 
 ## 0.4.1 (2026-12-25)
 

@@ -26,6 +26,35 @@ import { useSel } from './selection'
 import { TextCache } from './textCache'
 
 const windows = new Map<string, Window>()
+/** One window-level message router instead of N listeners (52+ iframes checked e.source on every message). */
+const frameHandlers = new Map<Window, (m: FromFrame) => void>()
+const pendingFrames = new Set<{ iframe: HTMLIFrameElement; fn: (m: FromFrame) => void }>()
+let routerInstalled = false
+
+function ensureMessageRouter() {
+  if (routerInstalled || typeof window === 'undefined') return
+  routerInstalled = true
+  window.addEventListener('message', (e: MessageEvent) => {
+    const src = e.source as Window | null
+    if (!src) return
+    const fn = frameHandlers.get(src)
+    if (fn) {
+      fn(e.data as FromFrame)
+      return
+    }
+    if (pendingFrames.size) {
+      for (const entry of pendingFrames) {
+        if (entry.iframe.contentWindow === src) {
+          pendingFrames.delete(entry)
+          frameHandlers.set(src, entry.fn)
+          entry.fn(e.data as FromFrame)
+          return
+        }
+      }
+    }
+  })
+}
+
 const SRCDOC = frameSrcdoc()
 /** Pictures as text, for the frames that show them: 64 MB at most. */
 const assets = new TextCache(64_000_000)
@@ -157,10 +186,14 @@ export const FrameView = memo(function FrameView({
     }
     /** Materials (D-165): glass filters, frost, grain and shaders, at the layers' measured sizes. */
     let matTimer = 0
+    let paintTimer = 0
     let lastMat = ''
+    let hasMaterials = false
     const sendMaterials = (t = 0) => {
+      if (!lastMat && !hasMaterials) return
       const nodes = subtreeNodes(id)
-      if (!lastMat && !nodes.some((n) => n.mat?.length)) return
+      hasMaterials = nodes.some((n) => n.mat?.length)
+      if (!lastMat && !hasMaterials) return
       const project = useDoc.getState().project?.id
       const tokens = project ? (useDesign.getState().byProject[project]?.tokens ?? []) : []
       const sizes = useMeasure.getState().frames.get(id) ?? new Map()
@@ -176,6 +209,7 @@ export const FrameView = memo(function FrameView({
       })
     }
     const scheduleMaterials = () => {
+      if (!lastMat && !hasMaterials) return
       clearTimeout(matTimer)
       matTimer = window.setTimeout(() => sendMaterials(), 40)
     }
@@ -185,7 +219,11 @@ export const FrameView = memo(function FrameView({
       windows.set(wkey, w)
       const nodes = subtreeNodes(id)
       known.clear()
-      for (const n of nodes) known.add(n.id)
+      hasMaterials = false
+      for (const n of nodes) {
+        known.add(n.id)
+        if (n.mat?.length) hasMaterials = true
+      }
       sentFonts.clear()
       void resolveNodeAssets(nodes).then((resolved) => {
         const enter = agentMade(id)
@@ -196,13 +234,13 @@ export const FrameView = memo(function FrameView({
       lastMat = ''
       scheduleMaterials()
       // Shown when it first reports its layout; this only guards a frame that never does.
-      setTimeout(() => setPainted(true), 600)
+      clearTimeout(paintTimer)
+      paintTimer = window.setTimeout(() => setPainted(true), 600)
     }
-    const onMessage = (e: MessageEvent) => {
-      if (e.source !== iframe.contentWindow) return
-      const m = e.data as FromFrame
+    const onFrameMessage = (m: FromFrame) => {
       if (m.t === 'ready') init()
       else if (m.t === 'rects') {
+        clearTimeout(paintTimer)
         if (isMirror) setMirrorH(m.height)
         else useMeasure.getState().set(id, m.rects, m.height)
         setPainted(true)
@@ -221,7 +259,11 @@ export const FrameView = memo(function FrameView({
         window.focus()
       }
     }
-    window.addEventListener('message', onMessage)
+    ensureMessageRouter()
+    // Register without reading `iframe.contentWindow` eagerly (touching it during mount forces
+    // synchronous iframe window creation); the router promotes this entry to O(1) on `ready`.
+    const pendingEntry = { iframe, fn: onFrameMessage }
+    pendingFrames.add(pendingEntry)
     const off = onPatch((p) => {
       const w = windows.get(wkey)
       if (!w) return
@@ -231,6 +273,7 @@ export const FrameView = memo(function FrameView({
         if (n.id === id || n.root === id) {
           put.push(n)
           known.add(n.id)
+          if (n.mat?.length) hasMaterials = true
         } else if (known.has(n.id)) {
           del.push(n.id)
           known.delete(n.id)
@@ -250,7 +293,7 @@ export const FrameView = memo(function FrameView({
       if (put.length || del.length) scheduleMaterials()
     })
     const offMeasure = useMeasure.subscribe((st, prev) => {
-      if (st.frames.get(id) !== prev.frames.get(id)) scheduleMaterials()
+      if ((hasMaterials || lastMat) && st.frames.get(id) !== prev.frames.get(id)) scheduleMaterials()
     })
     const offFonts = useProjectFonts.subscribe(() => {
       void sendFonts(subtreeNodes(id))
@@ -264,12 +307,15 @@ export const FrameView = memo(function FrameView({
       }
     })
     return () => {
-      window.removeEventListener('message', onMessage)
+      pendingFrames.delete(pendingEntry)
+      const storedWin = windows.get(wkey)
+      if (storedWin && frameHandlers.get(storedWin) === onFrameMessage) frameHandlers.delete(storedWin)
       off()
       offFonts()
       offTokens()
       offMeasure()
       clearTimeout(matTimer)
+      clearTimeout(paintTimer)
       windows.delete(wkey)
       if (!isMirror) useMeasure.getState().drop(id)
     }

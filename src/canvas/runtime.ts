@@ -728,16 +728,15 @@ export function frameRuntime(): void {
       }
     } else if (m.t === 'fonts') {
       // Faces arrive as bytes: the frame itself never fetches anything.
-      for (const f of m.faces as { family: string; weight: string; style: string; data: ArrayBuffer }[]) {
-        const ff = new FontFace(f.family, f.data, { weight: f.weight, style: f.style })
-        ff.load().then(
-          (loaded) => {
-            document.fonts.add(loaded)
-            measure()
-          },
-          () => {},
-        )
-      }
+      const list = m.faces as { family: string; weight: string; style: string; data: ArrayBuffer }[]
+      void Promise.allSettled(
+        list.map((f) => {
+          const ff = new FontFace(f.family, f.data, { weight: f.weight, style: f.style })
+          return ff.load().then((loaded) => document.fonts.add(loaded))
+        }),
+      ).then(() => {
+        if (list.length) measure()
+      })
     } else if (m.t === 'format') format(m.cmd as string, m.value as string | undefined)
     else if (m.t === 'keep') {
       const sel = getSelection()

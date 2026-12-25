@@ -1724,3 +1724,30 @@ Measured in release mode on the 52-frame page (four runs): loading and reading a
 dropped from 4.8–6.3 s to 0.97–1.18 s on the untouched 19.5 MB snapshot, and to 0.33 s once
 compacted to 6.6 MB, with identical nodes, order, state vector, undo/redo, checkpoints and
 multiplayer sync.
+
+## D-260 Batched frame measurements and single message router (2026-12-25)
+
+Profiling the 52-frame page open with unminified symbols showed ~200–266 ms spent inside
+`FrameView`'s `onMessage` handler alone: each of the 52 frames registered its own `window`
+`message` listener checking `e.source !== iframe.contentWindow` on every frame's messages, and each
+`rects` report copied the measurement maps synchronously and re-rendered all subscribers 52+ times.
+
+- **Single message router (`FrameView.tsx`).** One module-level `window` `message` listener
+  dispatches by `e.source` in O(1), lazily promoting each iframe on its first `ready` message so
+  mounting never forces synchronous `contentWindow` creation. Frames with no materials skip
+  redundant `subtreeNodes` walks and material timers, and the 600 ms fallback paint timer is
+  cleared on first layout or unmount.
+- **Batched measurements (`measure.ts`).** Frame `rects` reports arriving within the same animation
+  frame coalesce into a single Zustand store update; dropping a frame cancels any queued report.
+- **Font lookups (`fonts.ts`, `runtime.ts`).** `familiesIn` is memoized (cleared on project/library
+  font reloads), `data:` font URLs are cached after decoding, and font loads inside a frame call
+  `measure()` once after all faces settle.
+- **Tried and dropped:** progressive staggered mounting (8 frames per animation frame, visible
+  first). Measured over four runs on the 52-frame page, staggering slowed time-to-all-frames-shown
+  from 1.53 s to 2.98 s because interleaved batches delayed later iframes and collided with the
+  600 ms minimap thumbnail timer.
+
+Measured over four runs on the 52-frame page: mount-to-all-shown dropped from 1,418–1,719 ms
+(median 1,527 ms) to 1,103–1,194 ms (median 1,144 ms); open-phase script dropped from 813 ms to
+318 ms (-61%), total task time from 2,704 ms to 1,115 ms (-59%), long tasks from 567 ms to 186 ms
+(-67%), and max frame stall from 660 ms to 403 ms (-39%), with no regression on pan, zoom or hover.
