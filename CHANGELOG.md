@@ -2,6 +2,13 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.4.2 (unreleased)
+
+### Faster
+
+- Opening large pages is several times faster and no longer freezes the window or blocks other open
+  projects while loading. Stored snapshots are now compacted without deleted undo history.
+
 ## 0.4.1 (2026-12-25)
 
 Fixes the canvas, the panels and the window buttons going blank in projects with many frames, and

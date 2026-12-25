@@ -1698,3 +1698,29 @@ full size at 5% zoom.
 - **Tried and left out:** moving and scaling the canvas on two nested elements, so that a pan paints
   nothing. Panning gained about 4% and zooming got rougher (slow frames from 26 to about 41 ms).
 - **At rest** the window runs no timers, animations or frames of its own; nothing to change there.
+
+## D-259 Faster first open of large pages (2026-12-25)
+
+Timed step by step on a real 52-frame page (8,312 layers; 19.5 MB stored snapshot + 79 updates),
+opening the page spent 3.2 to 5.4 s in `doc_subscribe` alone (4.8 to 6.3 s in `beryl-core`).
+Three causes compounded:
+
+- **Uncompacted snapshots.** Writing a snapshot from a live `Page` encoded deleted blocks pinned by
+  active `UndoManager`s, tripling snapshot size (19.5 MB vs 6.6 MB after GC, up to 36x on heavy
+  edit churn). `Page::compact_state` now re-encodes snapshots through a clean GC-enabled `Doc`
+  without `UndoManager`s when `SNAPSHOT_EVERY` triggers, keeping the exact live state and
+  `StateVector`.
+- **yrs 0.28 O(n^2) GC squash on load.** Replaying an existing uncompacted snapshot with GC enabled
+  spent 2.8 to 5.8 s inside `yrs`'s `squash_left` draining a 500k-block vector repeatedly.
+  `Page::load_updates` now decodes and applies the snapshot and all tail updates in one transaction
+  before attaching observers (skipping yrs's bulk-load GC squash), builds the structural index in a
+  single pass, and attaches `observe_deep` and `observe_update_v1` afterwards. `ProjectDoc::load`
+  does the same for the project doc, and `model::read_all_nodes` reads every node in one map pass.
+- **Main-thread lock across all open projects.** `Workspace` now locks each open project
+  independently (`Arc<Mutex<Project>>`), and `doc_subscribe` is an async command that decodes and
+  indexes stored page updates off the main thread without holding any project lock.
+
+Measured in release mode on the 52-frame page (four runs): loading and reading all 8,312 nodes
+dropped from 4.8–6.3 s to 0.97–1.18 s on the untouched 19.5 MB snapshot, and to 0.33 s once
+compacted to 6.6 MB, with identical nodes, order, state vector, undo/redo, checkpoints and
+multiplayer sync.

@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use yrs::types::{Event, PathSegment};
 use yrs::undo::{Options as UndoOptions, UndoManager};
 use yrs::updates::decoder::Decode;
-use yrs::{DeepObservable, Doc, Map, MapRef, OffsetKind, Options, ReadTxn, StateVector, Transact, Transaction, TransactionMut, Update};
+use yrs::{DeepObservable, Doc, Map, MapRef, OffsetKind, Options, Out, ReadTxn, StateVector, Transact, Transaction, TransactionMut, Update};
 
 /// The encoded update of one transaction, waiting to be written to the store.
 #[derive(Debug, Clone)]
@@ -90,17 +90,12 @@ impl Page {
         Page::with_client(id, None)
     }
 
-    /// A page with a fixed client id (tests use this to make replicas reproducible).
-    pub fn with_client(id: impl Into<String>, client_id: Option<u64>) -> Page {
-        let mut opts = Options { offset_kind: OffsetKind::Utf16, ..Options::default() };
-        if let Some(c) = client_id {
-            opts.client_id = yrs::block::ClientID::new(c);
-        }
-        let doc = Doc::with_options(opts);
-        let nodes = doc.get_or_insert_map(NODES);
-        let meta = doc.get_or_insert_map(META);
-        let touched: Arc<Mutex<BTreeSet<String>>> = Arc::default();
-        let pending: Arc<Mutex<Vec<Pending>>> = Arc::default();
+    fn attach_observers(
+        doc: &Doc,
+        nodes: &MapRef,
+        touched: &Arc<Mutex<BTreeSet<String>>>,
+        pending: &Arc<Mutex<Vec<Pending>>>,
+    ) {
         {
             let t = touched.clone();
             nodes.observe_deep("beryl-index", move |txn, events| {
@@ -129,8 +124,22 @@ impl Page {
                 let origin = txn.origin().and_then(|o| std::str::from_utf8(o.as_ref()).ok().map(str::to_owned));
                 p.lock().expect("pending lock").push(Pending { origin, update: e.update.clone() });
             })
-            .expect("no transaction is open while the page is created");
+            .expect("no transaction is open while observers are attached");
         }
+    }
+
+    /// A page with a fixed client id (tests use this to make replicas reproducible).
+    pub fn with_client(id: impl Into<String>, client_id: Option<u64>) -> Page {
+        let mut opts = Options { offset_kind: OffsetKind::Utf16, ..Options::default() };
+        if let Some(c) = client_id {
+            opts.client_id = yrs::block::ClientID::new(c);
+        }
+        let doc = Doc::with_options(opts);
+        let nodes = doc.get_or_insert_map(NODES);
+        let meta = doc.get_or_insert_map(META);
+        let touched: Arc<Mutex<BTreeSet<String>>> = Arc::default();
+        let pending: Arc<Mutex<Vec<Pending>>> = Arc::default();
+        Page::attach_observers(&doc, &nodes, &touched, &pending);
         Page {
             id: id.into(),
             doc,
@@ -145,6 +154,116 @@ impl Page {
             undo: HashMap::new(),
             steps: Vec::new(),
             redos: Vec::new(),
+        }
+    }
+
+    /// Loads stored updates into a page in one transaction before attaching observers, then builds
+    /// the structural index in a single pass. Uses `skip_gc: true` when replaying non-empty stored
+    /// state so yrs does not hit its O(n^2) GC squash loop on legacy uncompacted snapshots; newly
+    /// written snapshots are compacted separately with `compact_state`.
+    pub fn load_updates(
+        id: impl Into<String>,
+        client_id: Option<u64>,
+        snapshot: Option<&[u8]>,
+        updates: &[&[u8]],
+    ) -> Result<Page, String> {
+        let has_data = snapshot.is_some() || !updates.is_empty();
+        let snap_u = snapshot.map(Update::decode_v1).transpose().map_err(|e| e.to_string())?;
+        let mut tail_u = Vec::with_capacity(updates.len());
+        for u in updates {
+            tail_u.push(Update::decode_v1(u).map_err(|e| e.to_string())?);
+        }
+        let mut opts = Options {
+            offset_kind: OffsetKind::Utf16,
+            skip_gc: has_data,
+            ..Options::default()
+        };
+        if let Some(c) = client_id {
+            opts.client_id = yrs::block::ClientID::new(c);
+        }
+        let doc = Doc::with_options(opts);
+        let nodes = doc.get_or_insert_map(NODES);
+        let meta = doc.get_or_insert_map(META);
+        if has_data {
+            let mut txn = doc.transact_mut_with("system:load");
+            if let Some(u) = snap_u {
+                txn.apply_update(u).map_err(|e| e.to_string())?;
+            }
+            for u in tail_u {
+                txn.apply_update(u).map_err(|e| e.to_string())?;
+            }
+        }
+        let touched: Arc<Mutex<BTreeSet<String>>> = Arc::default();
+        let pending: Arc<Mutex<Vec<Pending>>> = Arc::default();
+        let mut page = Page {
+            id: id.into(),
+            doc,
+            nodes,
+            meta,
+            touched,
+            pending,
+            info: HashMap::new(),
+            children: HashMap::new(),
+            revs: HashMap::new(),
+            node_rev: HashMap::new(),
+            undo: HashMap::new(),
+            steps: Vec::new(),
+            redos: Vec::new(),
+        };
+        if has_data {
+            page.rebuild_index();
+        }
+        Page::attach_observers(&page.doc, &page.nodes, &page.touched, &page.pending);
+        Ok(page)
+    }
+
+    /// Re-encodes an encoded page state through a clean GC-enabled Doc (with no UndoManagers
+    /// pinning deleted blocks), shrinking stored snapshots while preserving the exact live state
+    /// and StateVector.
+    pub fn compact_state(raw: &[u8]) -> Result<Vec<u8>, String> {
+        let u = Update::decode_v1(raw).map_err(|e| e.to_string())?;
+        let doc = Doc::with_options(Options {
+            offset_kind: OffsetKind::Utf16,
+            skip_gc: false,
+            ..Options::default()
+        });
+        let _ = doc.get_or_insert_map(NODES);
+        let _ = doc.get_or_insert_map(META);
+        {
+            let mut txn = doc.transact_mut_with("system:compact");
+            txn.apply_update(u).map_err(|e| e.to_string())?;
+        }
+        Ok(doc.transact().encode_state_as_update_v1(&StateVector::default()))
+    }
+
+    /// Builds `info`, `children`, `revs` and `node_rev` in one pass over the CRDT map.
+    fn rebuild_index(&mut self) {
+        self.info.clear();
+        self.children.clear();
+        self.revs.clear();
+        self.node_rev.clear();
+        {
+            let txn = self.doc.transact();
+            self.info.reserve(self.nodes.len(&txn) as usize);
+            for (id, v) in self.nodes.iter(&txn) {
+                if let Out::YMap(m) = v
+                    && let Some((kind, tag, parent, order)) = model::read_struct_map(&txn, &m)
+                {
+                    let key = parent.clone().unwrap_or_default();
+                    let id_owned = id.to_owned();
+                    self.children.entry(key).or_default().insert((order.clone(), id_owned.clone()));
+                    if kind == Kind::Frame && parent.is_none() {
+                        self.revs.insert(id_owned.clone(), 1);
+                    }
+                    self.info.insert(id_owned, Info { kind, tag, parent, order });
+                }
+            }
+        }
+        for id in self.info.keys() {
+            if let Some(f) = self.frame_via(&self.info, id) {
+                let r = self.revs.get(&f).copied().unwrap_or(0);
+                self.node_rev.insert(id.clone(), r);
+            }
         }
     }
 
@@ -439,7 +558,10 @@ impl Page {
     /// Every node's content, for diffs (restore, revert, change review).
     pub fn snapshot(&self) -> HashMap<String, NodeData> {
         let txn = self.read();
-        self.info.keys().filter_map(|id| model::read_node(&txn, &self.nodes, id).map(|n| (id.clone(), n))).collect()
+        model::read_all_nodes(&txn, &self.nodes)
+            .into_iter()
+            .map(|n| (n.id.clone(), n))
+            .collect()
     }
 
     pub fn view(&self) -> View<'_> {
