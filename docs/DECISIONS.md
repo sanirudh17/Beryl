@@ -1811,3 +1811,20 @@ On the 52-frame legacy project, compaction shrinks the stored snapshot from 19,5
 (3.0× smaller, 79 → 0 tail updates) and reduces subsequent `Project::subscribe` loads from
 643–788 ms (median 662 ms) to 505–722 ms (median 608 ms), while shrinking multiplayer sync diffs
 by 3×.
+
+## D-264 Referenced token fonts, fast iframe init and indexed render subtrees (2026-12-26)
+
+- **Only referenced token fonts (`system.ts`, `FrameView.tsx`, `render.ts`).** `usedTokenFamilies`
+  inspects styles, attrs, rich-text `span` marks and inline SVGs for `var(--...)` references (with
+  cycle-safe alias expansion) instead of sending every project font/typography token to every frame.
+  `FrameView` also skips redundant empty `tokens` messages on projects without tokens.
+- **Fast initial DOM attributes (`runtime.ts`).** On newly created elements (`remake === true`),
+  `setAttrs` skips scanning existing DOM attributes and empty link/style lists, and `responsive()`
+  skips creating an empty `<style id="b-bp">` element when a frame has no breakpoint links.
+- **Indexed `subtree` in `render.ts`.** `frameDocument` now walks `useDoc.getState().children` from
+  the target frame (O(frame_nodes)) instead of scanning all page nodes (`[...nodes.values()].filter`,
+  which ran 48 times across 8,312 nodes during minimap and thumbnail capture).
+
+Measured over four runs on the 52-frame page: median mount-to-all-shown dropped from 1,393 ms to
+1,307 ms (-6.2%), open-phase script/task in `prof.mjs` dropped from 517/1,919 ms to 471/1,693 ms
+(-9%/-12%), and `subtree` disappeared from the `hover`/`idle` profiles with no pan/zoom regression.

@@ -8,7 +8,7 @@
 import { commands } from '../bindings'
 import { materialsFor } from '../design/materials'
 import { responsiveCss } from '../design/responsive'
-import { tokenFamilies, useDesign } from '../design/system'
+import { useDesign, usedTokenFamilies } from '../design/system'
 import { backend } from '../doc/backend'
 import { frameBox, useDoc } from '../doc/store'
 import type { NodeData } from '../doc/types'
@@ -60,8 +60,18 @@ async function fontFaces(html: string): Promise<string> {
 const SETTLED =
   '*,*::before,*::after{animation-delay:-60s!important;animation-play-state:paused!important;transition:none!important}'
 
-function subtree(nodes: Map<string, NodeData>, root: string): NodeData[] {
-  return [...nodes.values()].filter((n) => n.id === root || n.root === root)
+function subtree(nodes: Map<string, NodeData>, children: Map<string, string[]>, root: string): NodeData[] {
+  const out: NodeData[] = []
+  const stack = [root]
+  while (stack.length) {
+    const id = stack.pop() as string
+    const n = nodes.get(id)
+    if (!n) continue
+    out.push(n)
+    const kids = children.get(id)
+    if (kids) for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i] as string)
+  }
+  return out
 }
 
 /** A frame as one static document, ready for the render window or an export. */
@@ -69,19 +79,19 @@ export async function frameDocument(
   frameId: string,
   opts: { still?: boolean; meta?: boolean } = {},
 ): Promise<{ html: string; w: number; h: number }> {
-  const { project, pageId, nodes } = useDoc.getState()
+  const { project, pageId, nodes, children } = useDoc.getState()
   if (!project || !pageId) throw new Error('no document open')
   const box = frameBox(nodes.get(frameId))
   const body = await backend.html(project.id, pageId, frameId, opts.meta ?? false)
   const system = useDesign.getState().byProject[project.id]
   const tokens = system?.css ?? ''
+  const sub = subtree(nodes, children, frameId)
   const fonts = await fontFaces(
     body +
-      tokenFamilies(system?.tokens ?? [])
+      usedTokenFamilies(sub, system?.tokens ?? [])
         .map((f) => ` font-family: ${f};`)
         .join(''),
   )
-  const sub = subtree(nodes, frameId)
   const responsive = responsiveCss(sub)
   // Materials as drawn on the canvas (D-165), at the layers' measured sizes.
   const mats = await materialsFor(sub, useMeasure.getState().frames.get(frameId) ?? new Map(), system?.tokens ?? [])

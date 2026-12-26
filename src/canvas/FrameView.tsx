@@ -10,7 +10,7 @@ import { agentMade, frameBuilding } from '../agents/presence'
 import { commands } from '../bindings'
 import { materialsFor, type PlayingShader, playingShaders } from '../design/materials'
 import { renderShaderBitmap } from '../design/shaders'
-import { tokenFamilies, useDesign } from '../design/system'
+import { useDesign, usedTokenFamilies } from '../design/system'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
 import { frameAtLaunch } from '../shell/launch'
@@ -158,7 +158,10 @@ export const FrameView = memo(function FrameView({
     const sendFonts = async (nodes: NodeData[]) => {
       const want = new Set<string>([DEFAULT_FONT])
       const project = useDoc.getState().project?.id
-      if (project) for (const f of tokenFamilies(useDesign.getState().byProject[project]?.tokens ?? [])) want.add(f)
+      if (project) {
+        const tokens = useDesign.getState().byProject[project]?.tokens
+        if (tokens?.length) for (const f of usedTokenFamilies(nodes, tokens)) want.add(f)
+      }
       for (const n of nodes) {
         for (const [k, val] of n.style)
           if (k === 'font-family' || k === 'font') for (const f of familiesIn(val)) want.add(f)
@@ -179,9 +182,12 @@ export const FrameView = memo(function FrameView({
       if (faces.length) windows.get(wkey)?.postMessage({ t: 'fonts', faces } satisfies ToFrame, '*')
     }
     /** The project's tokens as custom properties (D-156). */
+    let lastTokensCss = ''
     const sendTokens = () => {
       const project = useDoc.getState().project?.id
       const css = project ? (useDesign.getState().byProject[project]?.css ?? '') : ''
+      if (css === lastTokensCss) return
+      lastTokensCss = css
       windows.get(wkey)?.postMessage({ t: 'tokens', css } satisfies ToFrame, '*')
     }
     /** Materials (D-165): glass filters, frost, grain and shaders, at the layers' measured sizes. */
@@ -225,6 +231,7 @@ export const FrameView = memo(function FrameView({
         if (n.mat?.length) hasMaterials = true
       }
       sentFonts.clear()
+      lastTokensCss = ''
       void resolveNodeAssets(nodes).then((resolved) => {
         const enter = agentMade(id)
         windows.get(wkey)?.postMessage({ t: 'init', frame: id, nodes: resolved, enter } satisfies ToFrame, '*')

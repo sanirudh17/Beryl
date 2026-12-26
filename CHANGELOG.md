@@ -18,6 +18,8 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 - Existing projects created by earlier versions automatically compact their stored snapshots in the
   background once opened, shrinking project files and speeding up subsequent opens and multiplayer
   joins.
+- Frames now load only the project token fonts they actually reference, skip redundant attribute
+  work during initial render, and walk only their own subtree when rendering previews.
 
 ## 0.4.1 (2026-12-25)
 
