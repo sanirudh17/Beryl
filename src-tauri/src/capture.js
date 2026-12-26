@@ -585,6 +585,17 @@
     return out.filter(([, v]) => v !== '')
   }
 
+  // As wide as its parent although its flex or grid parent would let it shrink: it asked to be
+  // (pull.js has the same rule).
+  function fills(own, up) {
+    if (!/flex|grid/.test(up.display) || own.float !== 'none') return false
+    if (up.display.includes('flex') && !up.flexDirection.startsWith('column')) return own.flexGrow === '0'
+    const grid = up.display.includes('grid')
+    const self = grid ? own.justifySelf : own.alignSelf
+    const align = self === 'auto' ? (grid ? up.justifyItems : up.alignItems) : self
+    return !/^(normal|stretch|legacy)/.test(align)
+  }
+
   function sizeOf(el, cs, isRoot) {
     const r = el.getBoundingClientRect()
     const tag = el.tagName
@@ -607,7 +618,7 @@
         (pcs?.display.endsWith('flex') && !pcs.flexDirection.startsWith('column') && cs.flexGrow === '0'))
     ) {
       out.push(['width', `${round(r.width)}px`])
-    }
+    } else if (!inline && pr && fills(cs, pcs)) out.push(['width', '100%'])
     // A box whose children are all positioned (a chart's sized wrapper) or that keeps its height
     // by aspect-ratio would collapse on the canvas: it keeps its drawn height.
     const flowKids = [...el.children].filter((k) => !['absolute', 'fixed'].includes(getComputedStyle(k).position))
