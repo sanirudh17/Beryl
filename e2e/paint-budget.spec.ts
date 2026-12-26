@@ -27,7 +27,17 @@ test('frames off screen paint nothing and come back; the world is a layer only w
   const box = await page.getByRole('application', { name: 'Canvas' }).boundingBox()
   if (!box) throw new Error('no canvas')
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  // The layer lasts a moment, so what it was is noted as the canvas starts and stops moving.
+  await world.evaluate((el) => {
+    const seen: string[] = []
+    Object.assign(window, { __seen: seen })
+    new MutationObserver(() => seen.push(getComputedStyle(el).willChange)).observe(document.documentElement, {
+      attributeFilter: ['data-canvas-moving'],
+    })
+  })
   await page.mouse.wheel(0, 40)
-  expect(await world.evaluate((el) => getComputedStyle(el).willChange)).toBe('transform')
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __seen: string[] }).__seen))
+    .toEqual(['transform', 'auto'])
   await expect(world).toHaveCSS('will-change', 'auto')
 })

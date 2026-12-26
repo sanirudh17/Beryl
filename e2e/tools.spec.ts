@@ -57,6 +57,19 @@ test('on a narrow canvas the pill moves aside, and then stands on the left edge'
   }
 })
 
+test('fitting a page on a narrow canvas keeps its frames clear of the tools', async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 800 })
+  await open(page)
+  await page.waitForTimeout(150)
+  await expect(page.getByRole('toolbar', { name: 'Tools' })).toHaveAttribute('aria-orientation', 'vertical')
+  await page.keyboard.press('f')
+  await page.waitForTimeout(150)
+  const { tools } = await boxes(page)
+  const frames = await page.locator('iframe.frame-view').all()
+  const lefts = await Promise.all(frames.map(async (f) => (await f.boundingBox())?.x ?? 0))
+  expect(Math.min(...lefts)).toBeGreaterThanOrEqual(tools.x + tools.width)
+})
+
 test('the Tools setting puts them back in the left rail', async ({ page }) => {
   await open(page)
   await page.keyboard.press('Control+,')

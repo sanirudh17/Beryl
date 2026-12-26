@@ -206,10 +206,12 @@ export function Shell() {
   const sheet = glass && !full
   const left = GAP + (panels.leftOpen ? panels.leftWidth + GAP : 0) + (toolsLeft ? RAIL + GAP : 0)
   const right = GAP + (panels.rightOpen ? panels.rightWidth + GAP : 0) + (dockedRight ? dock.width + GAP : 0)
+  // Tools standing on the canvas's left edge (a narrow canvas) cover it: fitting stays clear of them.
+  const clear = left + (!toolsLeft && !place.fits ? RAIL + GAP : 0)
   // Made again only when the canvas's edges move, so other shell re-renders skip it.
   const canvas = useMemo(
-    () => <Canvas inset={sheet ? { left, right, y: GAP } : undefined} free={{ left, right }} />,
-    [sheet, left, right],
+    () => <Canvas inset={sheet ? { left, right, y: GAP } : undefined} free={{ left: clear, right }} />,
+    [sheet, left, clear, right],
   )
   const actionRow = useMemo(
     () => (

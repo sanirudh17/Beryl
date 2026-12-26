@@ -20,7 +20,7 @@ import { useSel } from '../canvas/selection'
 import { useDoc } from '../doc/store'
 import { inTauri, useSettings } from '../state/settings'
 import { useUi } from '../state/ui'
-import { useWorkspace } from '../state/workspace'
+import { firstVisit, useWorkspace } from '../state/workspace'
 import { Button } from '../ui/kit'
 
 interface Ask {
@@ -135,7 +135,15 @@ const onPage = (project: string, page: string) => {
   return d.project?.id === project && d.pageId === page
 }
 
-export async function runAppCommand(c: AppCommand) {
+/** One at a time: an agent's `zoom_to` right after `show_page` waits for that page, but never for long. */
+let last: Promise<void> = Promise.resolve()
+export function runAppCommand(c: AppCommand): Promise<void> {
+  const soon = new Promise<void>((done) => setTimeout(done, 6000))
+  last = last.then(() => Promise.race([run(c), soon])).catch(() => {})
+  return last
+}
+
+async function run(c: AppCommand) {
   const doc = useDoc.getState()
   // An agent filed or created a project: the home screen's folders and cards follow (D-195).
   if (c.kind === 'projects') {
@@ -170,7 +178,11 @@ export async function runAppCommand(c: AppCommand) {
   await until(() => c.ids.every((id) => useDoc.getState().nodes.has(id)), 1500)
   const ids = c.ids.filter((id) => useDoc.getState().nodes.has(id))
   if (c.kind === 'select') useSel.getState().set(ids)
-  else requestAnimationFrame(() => zoomToIds(ids))
+  else {
+    // The page has its view now: opening it must not fit the whole page over this.
+    firstVisit()
+    requestAnimationFrame(() => zoomToIds(ids))
+  }
 }
 
 function answer(id: number, allow: boolean) {
