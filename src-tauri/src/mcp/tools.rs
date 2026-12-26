@@ -2260,7 +2260,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                     }
                     None => pg.snapshot().into_values().collect(),
                 };
-                let mut hits: Vec<(String, String)> = nodes
+                let mut hits: Vec<(bool, String, String)> = nodes
                     .into_iter()
                     .filter(|n| text.as_ref().is_none_or(|t| runs_text(&n.text).to_lowercase().contains(t)))
                     .filter(|n| nm.as_ref().is_none_or(|t| n.name.as_deref().unwrap_or("").to_lowercase().contains(t)))
@@ -2272,14 +2272,19 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                             n.style.iter().any(|(sk, sv)| sk.to_lowercase() == k && v.is_none_or(|v| sv.to_lowercase().contains(v)))
                         })
                     })
-                    .map(|n| (n.root.clone().unwrap_or_default(), n.id))
+                    .map(|n| {
+                        // The layer called exactly that comes before the ones that only contain it.
+                        let exact = nm.as_ref().is_none_or(|t| n.name.as_deref().unwrap_or("").to_lowercase() == *t)
+                            && text.as_ref().is_none_or(|t| runs_text(&n.text).trim().to_lowercase() == *t);
+                        (!exact, n.root.clone().unwrap_or_default(), n.id)
+                    })
                     .collect();
                 hits.sort();
                 let total = hits.len();
                 let lines: Vec<String> = hits
                     .iter()
                     .take(limit)
-                    .flat_map(|(_, id)| pg.tree_summary(id, 0, 1))
+                    .flat_map(|(_, _, id)| pg.tree_summary(id, 0, 1))
                     .map(|l| l.line)
                     .collect();
                 Ok(json!({"count": total, "nodes": lines}))

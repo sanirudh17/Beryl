@@ -1992,11 +1992,12 @@ its size and its layers; the body is not a layer, so it never reaches code expor
 and SVG stay plain. The status bar is the opposite: an ordinary layer, because its time and colour
 are part of the design. The shapes are generic drawings, not a maker's artwork.
 
-## D-281 Zoom in repaints later (2026-12-26)
+## D-281 Repainting later while zooming in: tried and left out (2026-12-26)
 
-A frame painted for one zoom is repainted once the zoom has grown 3 times (it was 2): on the way in
-it is only soft for a moment. On the way out it still repaints at half. Waiting longer there keeps
-more frames painted large at once, which is how video memory ran out before (D-256).
+Frames are repainted when the zoom passes twice what they were painted for. Three times was tried
+for zooming in. On the 52-frame project it was no smoother (about 1,069 ms of work for each run
+against 1,040 ms), so the limit stays at two. Waiting longer on the way out is unsafe: more frames
+stay painted large at once, which is how video memory ran out before (D-256).
 
 ## D-282 Component registries (2026-12-26)
 
