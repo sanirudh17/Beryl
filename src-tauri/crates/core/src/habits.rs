@@ -131,7 +131,7 @@ mod tests {
         let html = r#"<div style="border-radius: 16px; width: 10px">a</div>"#.repeat(5);
         let r = p.apply_ops(&page, &OpsRequest { frame: f.clone(), rev: None, ops: vec![Op::InsertHtml { parent: f.clone(), html, position: Position::Last }], mutation_id: None }, "agent:a").unwrap();
         let ids = r.created;
-        let mut set = |p: &mut Project, id: &str, prop: &str, v: &str, who: &str| {
+        let set = |p: &mut Project, id: &str, prop: &str, v: &str, who: &str| {
             let ops = vec![Op::SetStyles { id: id.into(), styles: Entries(vec![(prop.into(), Some(v.into()))]) }];
             let said = p.learn(&page, &ops, who);
             p.apply_ops(&page, &OpsRequest { frame: f.clone(), rev: None, ops, mutation_id: None }, who).unwrap();

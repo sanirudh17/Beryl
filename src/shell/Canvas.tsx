@@ -29,6 +29,7 @@ import {
   zoomToFit,
   zoomToSelection,
 } from '../canvas/commands'
+import { DeviceFrame } from '../canvas/DeviceFrame'
 import { DialsPanel } from '../canvas/Dials'
 import { EditBars } from '../canvas/EditBars'
 import { FrameView, Mirrors, sendToFrame } from '../canvas/FrameView'
@@ -592,7 +593,13 @@ export function Canvas({
         style={{ transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})` }}
       >
         {frames.map((id) => (
+          <DeviceFrame key={`${pageId}:${id}:body`} id={id} part="body" />
+        ))}
+        {frames.map((id) => (
           <FrameView key={`${pageId}:${id}`} id={id} />
+        ))}
+        {frames.map((id) => (
+          <DeviceFrame key={`${pageId}:${id}:front`} id={id} part="front" />
         ))}
         {frames.map((id) => (
           <Mirrors key={`${pageId}:${id}:mirrors`} id={id} />

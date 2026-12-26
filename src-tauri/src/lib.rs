@@ -20,6 +20,7 @@ mod design;
 mod design_repo;
 mod live_files;
 mod drafts;
+pub mod devices;
 pub mod devserver;
 pub mod documents;
 mod edits;
@@ -428,6 +429,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             documents::frame_create,
             documents::frame_update,
             documents::frames_delete,
+            documents::frames_move,
+            devices::device_status_bar,
             documents::doc_apply_ops,
             documents::doc_html,
             documents::doc_tree,

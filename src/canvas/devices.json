@@ -1,0 +1,19 @@
+{
+  "iphone": {
+    "name": "iPhone",
+    "screen": 393,
+    "bezel": 11,
+    "radius": 55,
+    "hole": { "w": 126, "h": 37, "top": 11 },
+    "bar": 54
+  },
+  "android": {
+    "name": "Android phone",
+    "screen": 412,
+    "bezel": 9,
+    "radius": 40,
+    "hole": { "w": 24, "h": 24, "top": 14 },
+    "bar": 48
+  },
+  "tablet": { "name": "Tablet", "screen": 834, "bezel": 24, "radius": 26, "hole": null, "bar": 24 }
+}

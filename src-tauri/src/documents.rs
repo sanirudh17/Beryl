@@ -683,6 +683,25 @@ pub fn frames_delete(
     ws.with(&project, |p| p.delete_frames(&page, LOCAL_USER, &ids))
 }
 
+/// Moves frames to another page (D-279).
+#[tauri::command]
+#[specta::specta]
+pub fn frames_move(
+    app: tauri::AppHandle,
+    ws: Ws<'_>,
+    cm: Cm<'_>,
+    project: String,
+    page: String,
+    to: String,
+    ids: Vec<String>,
+) -> Result<beryl_core::moves::MovedFrames, String> {
+    cm.ensure_can_edit_nodes(&project)?;
+    let r = ws.with(&project, |p| p.move_frames(&page, &to, &ids, LOCAL_USER))?;
+    crate::design::changed(&app, &project, "components");
+    crate::design::changed(&app, &project, "comments");
+    Ok(r)
+}
+
 /// The user's edits, as ops (a drag commits once on release; previews never reach here).
 #[tauri::command]
 #[specta::specta]

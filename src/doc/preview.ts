@@ -419,6 +419,7 @@ function applyOp(nodes: Map<string, NodeData>, op: Op, root: string, result: Ops
               'go-ms',
               'approval',
               'mirrors',
+              'device',
               'screen-state',
             ].includes(k) &&
             !/^bp-\d+$/.test(k)
@@ -777,6 +778,17 @@ export const previewBackend: DocBackend = {
       for (const id of ids) for (const d of subtree(s, id)) nodes.delete(d)
     })
   },
+  async moveFrames(_project, pageId, to, ids) {
+    const s = page(pageId)
+    const moved = ids.flatMap((id) => subtree(s, id)).flatMap((id) => s.nodes.get(id) ?? [])
+    change(to, (nodes) => {
+      for (const n of moved) nodes.set(n.id, n)
+    })
+    change(pageId, (nodes) => {
+      for (const n of moved) nodes.delete(n.id)
+    })
+    return { links: 0 }
+  },
   async html(_project, pageId, id, meta) {
     return toHtml(page(pageId), id, meta)
   },
@@ -884,7 +896,7 @@ function toHtml(s: PageState, id: string, meta: boolean): string {
     ...(meta
       ? (n.link ?? [])
           .filter(([k]) =>
-            /^(screen|taste|component|slot|go|go-anim|go-ms|approval|mirrors|screen-state|bp-\d+)$/.test(k),
+            /^(screen|taste|component|slot|go|go-anim|go-ms|approval|mirrors|device|screen-state|bp-\d+)$/.test(k),
           )
           .map(([k, v]) => [`data-b-${k}`, v] as [string, string])
       : []),

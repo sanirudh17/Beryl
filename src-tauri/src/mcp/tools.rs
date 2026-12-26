@@ -298,6 +298,12 @@ fn defs() -> Vec<Def> {
         d("capture_component", "library", false, true,
           "Capture one component demo from a live page as canvas-ready HTML: computed styles, keyframes, ::before/::after, hover states, CSS-drawn SVG, both themes. Returns the draft, a similarity score and two pictures (original, then draft). Check both before installing it as a kit pattern.",
           schema(json!({"url": s("The page that shows the demo (https, or your local dev server)"), "selector": s("CSS selector of the demo's box (default: the first demo found)"), "width": n("Viewport width (default 1280)")}), &["url"], false)),
+        d("search_registry", "library", false, true,
+          "Ready-made components and blocks in shadcn/ui and compatible registries (Magic UI, Aceternity and hundreds more). Without registry: shadcn/ui, plus other registries that match the words. Then add_from_registry places one.",
+          schema(json!({"query": s("What to look for, e.g. \"login\" or \"pricing table\""), "registry": s("A registry's name (@magicui), its site, or the https address of its JSON"), "limit": n("Most items (default 20)")}), &[], false)),
+        d("add_from_registry", "library", false, false,
+          "Place a registry's component on the canvas as real layers, copied from its live demo: in a new frame, or in parent. Returns a screenshot. An item without a demo returns its code and theme values to write instead.",
+          schema(json!({"name": s("The item's name, from search_registry"), "registry": s("Its registry (default shadcn/ui)"), "parent": s("Put it in this layer or frame (default: a new frame)"), "url": s("A page that shows it, when the usual ones do not"), "selector": s("CSS selector of the demo on that page"), "width": n("Page width in px (default 1280)"), "code": json!({"type": "boolean", "description": "Return its code; add nothing"})}), &["name"], true)),
         d("list_library", "library", false, true,
           "What the user's library holds: skills, fonts, icon sets, kits, styles and references, each with its source, licence and how to use it.",
           schema(json!({"kind": s("Only this kind: skill, font, icons, kit, style or reference")}), &[], false)),
@@ -671,6 +677,12 @@ fn defs() -> Vec<Def> {
         d("restore_version", "history", false, false,
           "Restore the page to a saved version (asks the user first; restoring is itself undoable by restoring again).",
           schema(json!({"id": s("Version id from list_versions")}), &["id"], true)),
+        d("move_frames", "writing", false, false,
+          "Move whole frames to another page, with their ids, comments, components and links. Only the open page loads, so a crowded project is faster spread over pages by flow or section (8 to 16 frames each).",
+          schema(json!({"id": s("Single frame id"), "ids": ids("Frame ids"), "to": s("A page's id or name; a name no page has makes a new page")}), &["to"], true)),
+        d("device_frame", "writing", false, false,
+          "Show a frame inside a phone or tablet, on the canvas and in exported pictures, and give it a status bar (an ordinary, editable layer over its top). The design itself keeps its size.",
+          schema(json!({"id": s("Frame id"), "device": s("iphone, android, tablet or none (default: what its size suggests)"), "statusBar": json!({"type": "boolean", "description": "Add or remove the status bar"}), "time": s("The status bar's time"), "lightText": json!({"type": "boolean", "description": "White status bar text, for a dark screen"})}), &["id"], true)),
         d("duplicate_frames", "writing", true, false,
           "Copy whole frames with their content, styles, materials and links, each placed to the right of its original. Accepts id or ids. Returns the new ids.",
           schema(json!({"id": s("Single frame id"), "ids": json!({"type": "array", "items": {"type": "string"}, "description": "Frame ids"})}), &[], true)),
@@ -1162,7 +1174,7 @@ pub async fn call(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
 const LAYER_WRITES: &[&str] = &[
     "create_frame", "update_frame", "delete_frames", "duplicate_frames", "write_html", "stream_html", "apply_ops", "insert_asset", "build_reference_board", "fix_lint", "import_webpage", "import_code_component",
     "create_component", "create_instance", "set_instance_overrides", "swap_instance", "detach_instance", "reset_instance", "set_component_slot", "push_instance_overrides", "capture_variant",
-    "create_variant_matrix", "create_diagram", "add_state", "show_state", "find_replace", "add_versions", "show_version", "scale_nodes", "fill_with_data", "use_library", "pull_section_from_app", "undo", "redo", "restore_version",
+    "create_variant_matrix", "create_diagram", "add_state", "show_state", "find_replace", "add_versions", "show_version", "scale_nodes", "fill_with_data", "use_library", "add_from_registry", "device_frame", "pull_section_from_app", "undo", "redo", "restore_version",
 ];
 /// Reads that choose their own page.
 const OWN_PAGE: &[&str] = &["start_draft", "list_drafts", "compare_draft", "list_pages", "show_page", "find_tools", "call_tool", "get_selection"];
@@ -1650,7 +1662,7 @@ fn started(ctx: &Ctx, tool: &str, probe: &Value, args: &Value) {
     });
 }
 
-async fn dispatch(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
+pub(super) async fn dispatch(ctx: &Ctx, name: &str, a: Value) -> Result<Out, String> {
     match name {
         "find_tools" => Ok(find_tools(&a)),
         "call_tool" => {
@@ -2204,6 +2216,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                                     line.push_str(&format!(" at {},{} rev {}", b.x, b.y, pg.rev(f)));
                                     line
                                 })
+                                .chain((frames.len() >= FULL_PAGE).then(|| full_page(frames.len())))
                                 .collect::<Vec<_>>()
                                 .join("\n")
                         }
@@ -2432,6 +2445,9 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             if moved {
                 out["placed"] = json!(PLACED_NOTE);
             }
+            if boxes.len() + 1 >= FULL_PAGE && mcp.first_tip(&ctx.session, &format!("full:{page}")) {
+                out["pageTip"] = json!(full_page(boxes.len() + 1));
+            }
             // Who made it: the canvas names the agent on the frame's label. Client names are
             // already link-safe; an odd one is simply not recorded.
             let mut link: Vec<(String, Option<String>)> = Vec::new();
@@ -2521,6 +2537,80 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
                 mcp.note_deleted(&id, lbl);
             }
             Ok(Out::Json(json!({"deleted": ids})))
+        }
+
+        "move_frames" => {
+            let (project, page) = ctx.target(a)?;
+            let ids = id_or_ids(a);
+            if ids.is_empty() {
+                return Err("missing id or ids (frame ids to move)".into());
+            }
+            let to = req(a, "to")?;
+            let (moved, name, made) = ws.with(&project, |p| {
+                let w = to.trim();
+                let there = p.pages().into_iter().find(|i| i.id == w).or_else(|| p.pages().into_iter().find(|i| i.name.eq_ignore_ascii_case(w)));
+                let made = there.is_none();
+                let info = match there {
+                    Some(i) => i,
+                    None => {
+                        // Checked first, so a refused move leaves no empty page behind.
+                        let pg = p.page(&page)?;
+                        if let Some(bad) = ids.iter().find(|id| !pg.frames().contains(id)) {
+                            return Err(beryl_core::project::ProjectError::Invalid(format!("{bad} is not a frame on this page")));
+                        }
+                        if p.drafts().iter().any(|d| d.page == page || d.of == page) {
+                            return Err(beryl_core::project::ProjectError::Invalid("a page with an open draft keeps its frames: apply or discard the draft first".into()));
+                        }
+                        p.create_page(w)?
+                    }
+                };
+                Ok((p.move_frames(&page, &info.id, &ids, &origin)?, info.name, made))
+            })?;
+            app_cmd(ctx, json!({"kind": "pages", "project": project}));
+            for what in ["components", "comments"] {
+                crate::design::changed(&ctx.app, &project, what);
+            }
+            let mut out = json!({"moved": moved.frames, "page": {"id": moved.page, "name": name, "new": made}, "next": "Your later calls still go to the page the frames left: pass page to work on the other one."});
+            if moved.links > 0 {
+                out["links"] = json!(format!("{} prototype links now lead to another page and do nothing there: move those frames too, or relink them", moved.links));
+            }
+            Ok(Out::Json(out))
+        }
+
+        "device_frame" => {
+            use crate::devices;
+            let (project, page) = ctx.target(a)?;
+            let id = ctx.frame_of(&project, &page, &req(a, "id")?)?;
+            let (b, now, bar) = ws.with(&project, |p| {
+                let pg = p.page(&page)?;
+                let n = pg.node(&id);
+                let bar = pg.child_ids(Some(&id)).into_iter().find(|c| pg.node(c).is_some_and(|n| n.name.as_deref() == Some(devices::BAR)));
+                Ok((n.as_ref().and_then(|n| n.frame).unwrap_or_default(), n.and_then(|n| n.link.into_iter().find(|(k, _)| k == "device").map(|(_, v)| v)), bar))
+            })?;
+            let device = match opt(a, "device").map(|d| d.trim().to_ascii_lowercase()) {
+                Some(d) if matches!(d.as_str(), "none" | "off") => None,
+                Some(d) => Some(d),
+                None => Some(now.unwrap_or_else(|| devices::likely(b.w, b.h).into())),
+            };
+            let mut ops = vec![Op::SetLink { ids: vec![id.clone()], link: beryl_core::ops::Entries(vec![("device".into(), device.clone())]) }];
+            let kind = device.clone().unwrap_or_else(|| devices::likely(b.w, b.h).into());
+            let want = a.get("statusBar").and_then(Value::as_bool);
+            let restyle = opt(a, "time").is_some() || a.get("lightText").is_some();
+            if let Some(old) = bar.filter(|_| want.is_some() || restyle) {
+                ops.push(Op::Delete { ids: vec![old] });
+            }
+            if want.unwrap_or(restyle) {
+                let html = devices::status_bar(&kind, b.w, b.h, opt(a, "time").as_deref(), a.get("lightText").and_then(Value::as_bool).unwrap_or(false));
+                ops.push(Op::InsertHtml { parent: id.clone(), html, position: Position::Last });
+            }
+            let r = apply(ctx, &project, &page, &id, None, ops, None)?;
+            let mut out = with_created(ctx, &project, &page, &r);
+            out["device"] = json!(device);
+            if want.unwrap_or(restyle) {
+                out["safeTop"] = json!(devices::bar_height(&kind, b.w, b.h));
+                out["note"] = json!("The status bar covers the frame's top safeTop px: keep content below it. export with format png shows the device; get_screenshot shows the design alone.");
+            }
+            Ok(Out::Json(out))
         }
 
         "write_html" => {
@@ -2782,6 +2872,10 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             let path = opt(a, "path");
             let trim = a.get("trim").and_then(Value::as_bool).unwrap_or(false);
             if format == crate::export::Format::Png && path.is_none() && fs.len() == 1 && !trim {
+                if let Some(d) = crate::export::device_of(&ctx.app, &project, &page, &fs[0]) {
+                    let png = crate::export::picture(&ctx.app, &project, &page, &fs[0], format, num(a, "scale"), num(a, "width"), None, false).await?;
+                    return Ok(Out::Image { png, note: format!("in its device ({d})") });
+                }
                 return screenshot(ctx, &project, &page, &fs[0], &fs[0], num(a, "scale"), true).await;
             }
             let dest = match path {
@@ -3083,7 +3177,7 @@ async fn run(ctx: &Ctx, name: &str, a: &Value) -> Result<Out, String> {
             Ok(out)
         }
 
-        "inspect_source" | "install_to_library" | "capture_component" | "list_library" | "remove_from_library" | "update_library_item" => {
+        "search_registry" | "add_from_registry" | "inspect_source" | "install_to_library" | "capture_component" | "list_library" | "remove_from_library" | "update_library_item" => {
             super::library_tools::call(name, a, ctx, &mcp).await
         }
 
@@ -4941,6 +5035,12 @@ fn merge(into: &mut Value, from: Value) {
     if let (Some(o), Value::Object(f)) = (into.as_object_mut(), from) {
         o.extend(f);
     }
+}
+
+/// From this many frames on, an agent is told that the next flow belongs on another page (D-279).
+const FULL_PAGE: usize = 20;
+fn full_page(n: usize) -> String {
+    format!("Note: this page holds {n} frames, and all of them load together. Put the next flow or section on its own page (create_page); move_frames moves finished ones. Tokens and components are shared by every page.")
 }
 
 /// Frames an agent makes in a row: in one row this many at most, then a new row below.

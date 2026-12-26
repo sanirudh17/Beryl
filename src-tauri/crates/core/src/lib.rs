@@ -8,6 +8,7 @@ pub mod components;
 pub mod diagram;
 pub mod material;
 pub mod motion;
+pub mod moves;
 pub mod replace;
 pub mod repo;
 pub mod review;

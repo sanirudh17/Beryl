@@ -14,7 +14,7 @@ use super::Mcp;
 use super::tools::{Ctx, Out, list, num, opt, req};
 use crate::library::install::{self, PatternIn, Req};
 use crate::library::source::{self, Source};
-use crate::library::{Item, Kind, Library, inspect};
+use crate::library::{Item, Kind, Library, inspect, registry};
 
 const OFFLINE: &str = "Reading sources needs Online asset search, which is off in Settings. Ask the user to turn it on, or install pasted text (a skill or tokens) with install_to_library({kind, text}).";
 
@@ -91,6 +91,103 @@ fn kind_of(a: &Value) -> Result<Kind, String> {
 fn allowed_hosts() -> &'static Mutex<HashSet<String>> {
     static H: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     H.get_or_init(Default::default)
+}
+
+/// Asks once per site before a page is opened for a capture.
+async fn may_open(ctx: &Ctx, mcp: &Arc<Mcp>, url: &str, host: &str) -> Result<(), String> {
+    let host = format!("{}|{host}", ctx.client);
+    if allowed_hosts().lock().unwrap_or_else(|e| e.into_inner()).contains(&host) {
+        return Ok(());
+    }
+    if !mcp.ask(&ctx.app, &ctx.client, "Open this page to capture a component?".into(), url.to_owned()).await {
+        return Err("the user did not allow opening that page".into());
+    }
+    allowed_hosts().lock().unwrap_or_else(|e| e.into_inner()).insert(host);
+    Ok(())
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
+/// A registry item on the canvas (D-282): its live demo, captured as layers. Without one, its code.
+async fn add_from_registry(a: &Value, ctx: &Ctx, mcp: &Arc<Mcp>) -> Result<Out, String> {
+    let name = req(a, "name")?;
+    let want = opt(a, "registry");
+    let (reg, item) = blocking(move || {
+        let reg = registry::find(want.as_deref())?;
+        let item = registry::item(&reg, &name)?;
+        Ok((reg, item))
+    })
+    .await?;
+    let id = item["name"].as_str().unwrap_or_default().to_owned();
+    let title = item["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(&id).to_owned();
+    let mut why = String::from("no live page shows it");
+    if !a.get("code").and_then(Value::as_bool).unwrap_or(false) {
+        let width = num(a, "width").unwrap_or(1280.0).clamp(320.0, 2560.0) as u32;
+        let selector = opt(a, "selector");
+        let urls = opt(a, "url").map_or_else(|| registry::demos(&reg, &item), |u| vec![u]);
+        for url in urls {
+            let Ok(u) = tauri::Url::parse(&url) else { continue };
+            if u.scheme() != "https" {
+                continue;
+            }
+            let probe = url.clone();
+            if blocking(move || source::download(&probe, source::MAX_FILE)).await.is_err() {
+                continue;
+            }
+            may_open(ctx, mcp, &url, u.host_str().unwrap_or_default()).await?;
+            let c = match crate::devserver::capture(&ctx.app, &url, selector.as_deref(), width).await {
+                Ok(c) if !c.light.html.trim().is_empty() => c,
+                Ok(_) => continue,
+                Err(e) => {
+                    why = format!("its page could not be copied: {e}");
+                    continue;
+                }
+            };
+            let out = match opt(a, "parent") {
+                Some(parent) => {
+                    let mut args = json!({"ops": [{"op": "insert_html", "parent": parent, "html": c.light.html, "position": "last"}], "look": true});
+                    for k in ["project", "page"] {
+                        if let Some(v) = a.get(k) {
+                            args[k] = v.clone();
+                        }
+                    }
+                    Box::pin(super::tools::dispatch(ctx, "apply_ops", args)).await?
+                }
+                None => {
+                    let mut args = json!({"name": title, "w": f64::from(c.light.width).max(320.0), "h": f64::from(c.light.height).max(200.0), "html": c.light.html});
+                    for k in ["project", "page"] {
+                        if let Some(v) = a.get(k) {
+                            args[k] = v.clone();
+                        }
+                    }
+                    Box::pin(super::tools::dispatch(ctx, "create_frame", args)).await?
+                }
+            };
+            let mut about = json!({"from": format!("{}/{id}", reg.name), "page": url, "likeness": c.similarity, "next": "These are ordinary layers now: change them, or create_component to reuse them. code: true returns its source instead."});
+            if c.similarity < 80 {
+                about["check"] = json!("It does not match its page closely: compare it with the page and fix what differs.");
+            }
+            if !c.light.states.is_empty() {
+                about["states"] = json!(c.light.states);
+            }
+            return Ok(match out {
+                Out::Image { png, note } => Out::Image { png, note: format!("{about}\n{note}") },
+                Out::Json(mut v) => {
+                    v["registry"] = about;
+                    Out::Json(v)
+                }
+                other => other,
+            });
+        }
+    }
+    let mut v = registry::code(&item);
+    v["name"] = json!(id);
+    v["registry"] = json!(reg.name);
+    v["added"] = json!(false);
+    v["next"] = json!(format!("Nothing was added ({why}). Write it with create_frame or write_html: keep its structure and Tailwind classes, and give its colour names values with set_tokens. If you know a page that shows it, pass url (and selector)."));
+    Ok(Out::Json(v))
 }
 
 pub async fn call(name: &str, a: &Value, ctx: &Ctx, mcp: &Arc<Mcp>) -> Result<Out, String> {
@@ -193,13 +290,7 @@ pub async fn call(name: &str, a: &Value, ctx: &Ctx, mcp: &Arc<Mcp>) -> Result<Ou
             if !local && !ctx.online_assets() {
                 return Err(OFFLINE.into());
             }
-            let host = format!("{}|{}", ctx.client, u.host_str().unwrap_or_default());
-            if !allowed_hosts().lock().unwrap_or_else(|e| e.into_inner()).contains(&host) {
-                if !mcp.ask(&ctx.app, &ctx.client, "Open this page to capture a component?".into(), url.clone()).await {
-                    return Err("the user did not allow opening that page".into());
-                }
-                allowed_hosts().lock().unwrap_or_else(|e| e.into_inner()).insert(host);
-            }
+            may_open(ctx, mcp, &url, u.host_str().unwrap_or_default()).await?;
             let width = num(a, "width").unwrap_or(1280.0).clamp(320.0, 2560.0) as u32;
             let c = crate::devserver::capture(&ctx.app, &url, opt(a, "selector").as_deref(), width).await?;
             let mut notes = c.light.notes.clone();
@@ -219,6 +310,33 @@ pub async fn call(name: &str, a: &Value, ctx: &Ctx, mcp: &Arc<Mcp>) -> Result<Ou
                 "next": "Good enough: add it to patterns of install_to_library({kind: \"kit\", …}) with this url as its source. Not yet: write the draft on a scratch frame, fix it, compare again.",
             });
             Ok(Out::Images { pngs: vec![c.original_png, c.result_png], note: v.to_string() })
+        }
+
+        "search_registry" => {
+            if !ctx.online_assets() {
+                return Err(OFFLINE.into());
+            }
+            let (want, query) = (opt(a, "registry"), opt(a, "query").unwrap_or_default());
+            let limit = num(a, "limit").unwrap_or(20.0).clamp(1.0, 60.0) as usize;
+            let v = blocking(move || {
+                let reg = registry::find(want.as_deref())?;
+                let items = registry::search(&reg, &query, limit)?;
+                let mut v = json!({"registry": reg.name, "items": items});
+                // Without a registry named, others that match the words are offered too.
+                if want.is_none() && !query.is_empty() {
+                    v["registries"] = json!(registry::directory(&query, 8).unwrap_or_default());
+                }
+                Ok(v)
+            })
+            .await?;
+            Ok(Out::Json(v))
+        }
+
+        "add_from_registry" => {
+            if !ctx.online_assets() {
+                return Err(OFFLINE.into());
+            }
+            add_from_registry(a, ctx, mcp).await
         }
 
         "list_library" => {

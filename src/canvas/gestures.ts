@@ -11,7 +11,7 @@ import { type Op, styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
 import { addPresetFrame } from './commands'
 import { sendToFrame } from './FrameView'
-import { fromPoints, intersects, type Rect, snap, union } from './geometry'
+import { fromPoints, intersects, type Rect, settle, snap, union } from './geometry'
 import { endGesture, useLive } from './live'
 import type { Handle } from './Overlay'
 import { deeper, hitPath, pick, rootOf, useSel, worldRect } from './selection'
@@ -63,6 +63,18 @@ function siblingsRects(id: string): Rect[] {
     if (r) out.push(r)
   }
   return out
+}
+
+/** The grid layers and frames keep to, when Snap to grid is on: frames to the canvas's dots,
+ * layers to 8 px steps from their parent's corner. */
+const FRAME_STEP = 20
+const LAYER_STEP = 8
+function gridFor(id: string | null) {
+  if (!useUi.getState().snapGrid) return null
+  if (!id) return { step: FRAME_STEP, from: { x: 0, y: 0 } }
+  const parent = useDoc.getState().nodes.get(id)?.parent
+  const r = parent ? worldRect(parent) : null
+  return r && { step: LAYER_STEP, from: { x: r.x, y: r.y } }
 }
 
 function threshold() {
@@ -230,15 +242,25 @@ export function move(p: Pt, screen: Pt, mods: { shift: boolean; alt: boolean }) 
     case 'frames': {
       const all = union([...g.orig.values()])
       if (!all) return
-      const s = snap({ ...all, x: all.x + dx, y: all.y + dy }, otherFrames([...g.orig.keys()]), threshold())
+      const s = settle(
+        { ...all, x: all.x + dx, y: all.y + dy },
+        otherFrames([...g.orig.keys()]),
+        threshold(),
+        gridFor(null),
+      )
       const boxes = new Map<string, Rect>()
       for (const [id, r] of g.orig)
         boxes.set(id, { ...r, x: Math.round(r.x + dx + s.dx), y: Math.round(r.y + dy + s.dy) })
-      live.set({ boxes, guides: s.guides })
+      live.set({ boxes, guides: s.guides, spacing: s.spacing })
       break
     }
     case 'abs': {
-      const s = snap({ ...g.orig, x: g.orig.x + dx, y: g.orig.y + dy }, siblingsRects(g.id), threshold())
+      const s = settle(
+        { ...g.orig, x: g.orig.x + dx, y: g.orig.y + dy },
+        siblingsRects(g.id),
+        threshold(),
+        gridFor(g.id),
+      )
       const left = Math.round(g.left + dx + s.dx)
       const top = Math.round(g.top + dy + s.dy)
       sendToFrame(g.frame, {
@@ -249,7 +271,7 @@ export function move(p: Pt, screen: Pt, mods: { shift: boolean; alt: boolean }) 
           ['top', px(top)],
         ],
       })
-      live.set({ guides: s.guides })
+      live.set({ guides: s.guides, spacing: s.spacing })
       break
     }
     case 'reorder': {
@@ -454,7 +476,12 @@ export async function up(p: Pt) {
       case 'abs': {
         const dx = p.x - cur.start.x
         const dy = p.y - cur.start.y
-        const s = snap({ ...cur.orig, x: cur.orig.x + dx, y: cur.orig.y + dy }, siblingsRects(cur.id), threshold())
+        const s = settle(
+          { ...cur.orig, x: cur.orig.x + dx, y: cur.orig.y + dy },
+          siblingsRects(cur.id),
+          threshold(),
+          gridFor(cur.id),
+        )
         const r = await doc.ops(cur.frame, [
           {
             op: 'set_styles',

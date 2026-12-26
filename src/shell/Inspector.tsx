@@ -14,7 +14,7 @@ import { SystemPanel } from '../panels/System'
 import { useSettings } from '../state/settings'
 import { type RightTab, useUi } from '../state/ui'
 import { I } from '../ui/icons'
-import { Button, Kbd, ResizeHandle, Segmented } from '../ui/kit'
+import { Button, Kbd, ResizeHandle, Segmented, SwitchRow } from '../ui/kit'
 import { chromeVars, resolveTheme } from '../ui/theme'
 import { IslandTabs } from './LeftIsland'
 
@@ -61,11 +61,13 @@ function PageBackground() {
 export function Inspector() {
   const width = useSettings((s) => s.settings.panels.rightWidth)
   const update = useSettings((s) => s.update)
-  const { rightTab, setRightTab, showGrid, toggleGrid } = useUi(
+  const { rightTab, setRightTab, showGrid, toggleGrid, snapGrid, toggleSnapGrid } = useUi(
     useShallow((s) => ({
       rightTab: s.rightTab,
       setRightTab: s.setRightTab,
       showGrid: s.showGrid,
+      snapGrid: s.snapGrid,
+      toggleSnapGrid: s.toggleSnapGrid,
       toggleGrid: s.toggleGrid,
     })),
   )
@@ -124,6 +126,7 @@ export function Inspector() {
                     ]}
                   />
                 </Prop>
+                <SwitchRow label="Snap to grid" checked={snapGrid} onChange={toggleSnapGrid} />
               </Section>
               <SystemPanel />
             </>

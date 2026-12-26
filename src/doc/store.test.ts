@@ -106,3 +106,19 @@ describe('useDoc.applyPatch incremental index', () => {
     expect(useDoc.getState().children).toBe(prevChildren)
   })
 })
+
+describe('switching pages quickly', () => {
+  it('going back while the next page loads stays on the first', async () => {
+    const { backend } = await import('./backend')
+    const project = await backend.createProject('Quick')
+    const d = useDoc.getState()
+    await d.show(project, null)
+    const home = useDoc.getState().pageId as string
+    const other = await backend.createPage(project.id, 'Other')
+    const away = d.switchPage(other.id)
+    const back = d.switchPage(home)
+    await Promise.all([away, back])
+    expect(useDoc.getState().pageId).toBe(home)
+    expect(useDoc.getState().sub).not.toBeNull()
+  })
+})

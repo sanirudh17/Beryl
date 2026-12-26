@@ -209,6 +209,15 @@
     const pcs = parent && getComputedStyle(parent)
     const inner = pr ? pr.width - parseFloat(pcs.paddingLeft) - parseFloat(pcs.paddingRight) : 0
     const inline = cs.display.startsWith('inline') && !REPLACED.has(tag)
+    // As wide as its parent although its flex or grid parent would let it shrink: it asked to be.
+    const fills = (own, up) => {
+      if (!/flex|grid/.test(up.display) || own.float !== 'none') return false
+      if (up.display.includes('flex') && !up.flexDirection.startsWith('column')) return own.flexGrow === '0'
+      const align = up.display.includes('grid')
+        ? own.justifySelf === 'auto' ? up.justifyItems : own.justifySelf
+        : own.alignSelf === 'auto' ? up.alignItems : own.alignSelf
+      return !/^(normal|stretch|legacy)/.test(align)
+    }
     if (isRoot) {
       decl.push(['position', 'relative'])
       // What shows behind a see-through root belongs to the element around it (often <html>).
@@ -219,16 +228,28 @@
         decl.push(['background-color', getComputedStyle(up).backgroundColor])
     } else if (!inline && (REPLACED.has(tag) || empty || (pr && r.width < inner - 1) || cs.position === 'absolute')) {
       decl.push(['width', `${Math.round(r.width * 100) / 100}px`])
-    }
+    } else if (!inline && pr && fills(cs, pcs)) decl.push(['width', '100%'])
     if (!inline && !isRoot && (REPLACED.has(tag) || empty || cs.position === 'absolute'))
       decl.push(['height', `${Math.round(r.height * 100) / 100}px`])
     return { cs, decl }
+  }
+
+  const clip = globalThis.__berylClip ?? null
+  const inside = (r) => r.bottom > clip.top && r.top < clip.bottom && r.right > clip.left && r.left < clip.right
+  const shows = (el) => {
+    const r = el.getBoundingClientRect()
+    if (inside(r)) return true
+    // A zero-size wrapper, or one its content overflows.
+    return [...el.children].some((c) => inside(c.getBoundingClientRect()))
   }
 
   async function walk(el, parentCs, isRoot) {
     if (SKIP.has(el.tagName)) return ''
     const cs0 = getComputedStyle(el)
     if (cs0.display === 'none' || cs0.visibility === 'hidden') return ''
+    // Only what is on screen (the extension's Visible part): a box wholly outside is left out,
+    // unless something inside it reaches in.
+    if (clip && !isRoot && !shows(el)) return ''
     if (++count > LIMIT) {
       notes.add(`Stopped after ${LIMIT} elements`)
       return ''
@@ -284,13 +305,13 @@
   }
 
   const r = root.getBoundingClientRect()
-  scrollTo(0, 0)
+  if (!clip) scrollTo(0, 0)
   const html = await walk(root, null, true)
   sandbox.remove()
   out({
     html,
     width: Math.round(r.width),
-    height: Math.round(Math.max(r.height, 1)),
+    height: Math.round(Math.max(clip ? clip.bottom - clip.top : r.height, 1)),
     title: document.title,
     images: images.length,
     missed,

@@ -18,10 +18,11 @@ import { type AgentPresence, buildingFrames, isBuilding, STALE_MS, type Task, us
 import { useAgentSession } from '../agents/session'
 import { type AgentAwareness, commands } from '../bindings'
 import { type PeerAwareness, useCollab } from '../collab/store'
-import { frameOf, useDoc } from '../doc/store'
+import { frameBox, frameOf, useDoc } from '../doc/store'
 import { useUi } from '../state/ui'
 import { inkOn } from '../ui/color'
 import { I } from '../ui/icons'
+import { deviceFor, deviceId } from './devices'
 import { type Rect, union } from './geometry'
 import { useMeasure } from './measure'
 import { worldRect } from './selection'
@@ -309,6 +310,15 @@ function PeerCursor({ peer, x, y }: { peer: PeerAwareness; x: number; y: number 
   )
 }
 
+/** The glow follows a device's rounded screen; other frames keep the glow's own small corner. */
+const corner = (id: string, width: number) => {
+  const n = useDoc.getState().nodes.get(id)
+  const d = deviceId(n)
+  if (!d) return undefined
+  const b = frameBox(n)
+  return (deviceFor(d, b.w, b.h).radius * width) / b.w
+}
+
 /**
  * A light around each frame an agent is building (D-225): a ring in its colour with a highlight
  * running round the edge and a soft sheen crossing the frame, from the write's start until a
@@ -347,7 +357,16 @@ function AgentAuras({ agents, toScreen }: { agents: AgentPresence[]; toScreen: (
             data-agent-aura={id}
             data-leaving={out || undefined}
             className="agent-aura absolute"
-            style={{ left: r.x, top: r.y, width: r.w, height: r.h, '--agent': colour } as React.CSSProperties}
+            style={
+              {
+                left: r.x,
+                top: r.y,
+                width: r.w,
+                height: r.h,
+                borderRadius: corner(id, r.w),
+                '--agent': colour,
+              } as React.CSSProperties
+            }
           >
             <div className="agent-aura-sheen" />
           </div>

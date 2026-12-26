@@ -959,6 +959,11 @@ impl Project {
         self.after_write(page_id, &ch, origin)
     }
 
+    pub(crate) fn log_move(&self, from: &str, to: &str, frames: &[String], origin: &str) -> Result<()> {
+        self.store.log(from, origin, "move_frames", &serde_json::json!({ "frames": frames, "to": to }).to_string())?;
+        Ok(())
+    }
+
     /// Undoes `author`'s last change on the page. Returns false when there was nothing to undo.
     pub fn undo(&mut self, page_id: &str, author: &str) -> Result<bool> {
         let ch = self.page(page_id)?.undo(author);

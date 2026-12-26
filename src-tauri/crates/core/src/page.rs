@@ -213,6 +213,7 @@ impl Page {
             undo: HashMap::new(),
             steps: Vec::new(),
             redos: Vec::new(),
+            undone: HashMap::new(),
         };
         if has_data {
             page.rebuild_index();

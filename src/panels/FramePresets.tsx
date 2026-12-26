@@ -7,12 +7,15 @@
  */
 
 import * as Menu from '@radix-ui/react-dropdown-menu'
+import { commands } from '../bindings'
 import { addPresetFrame } from '../canvas/commands'
+import { deviceId, likelyDevice } from '../canvas/devices'
 import { type FramePreset, matchPreset, PRESET_GROUPS, sizeLabel } from '../canvas/framePresets'
 import { frameBox, useDoc } from '../doc/store'
-import type { NodeData } from '../doc/types'
+import { type NodeData, type Op, styleOf } from '../doc/types'
+import { inTauri } from '../state/settings'
 import { I } from '../ui/icons'
-import { IconButton } from '../ui/kit'
+import { IconButton, SwitchRow } from '../ui/kit'
 import { Prop, Section } from './fields'
 
 const resize = (node: NodeData, w: number, h: number) =>
@@ -72,6 +75,44 @@ export function FramePresetRow({ node }: { node: NodeData }) {
         />
       </div>
     </Prop>
+  )
+}
+
+/** The name that marks the status bar's layer (`BAR` in devices.rs). */
+const BAR = 'Status bar'
+/** Frames up to a tablet's size can stand in a device. */
+const DEVICE_MAX = 1100
+
+const isDark = (hex: string | undefined) => {
+  const m = hex?.trim().match(/^#([\da-f]{6})$/i)?.[1]
+  if (!m) return false
+  const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(m.slice(i, i + 2), 16)) as [number, number, number]
+  return r * 0.299 + g * 0.587 + b * 0.114 < 110
+}
+
+/** A phone or tablet around the frame, and its status bar (D-280). */
+export function DeviceRows({ node }: { node: NodeData }) {
+  const b = frameBox(node)
+  const device = deviceId(node)
+  const bar = useDoc((s) => (s.children.get(node.id) ?? []).find((id) => s.nodes.get(id)?.name === BAR) ?? null)
+  if (!device && !bar && Math.min(b.w, b.h) > DEVICE_MAX) return null
+  const ops = (list: Op[]) => void useDoc.getState().ops(node.id, list)
+  const kind = device ?? likelyDevice(b.w, b.h)
+  const setBar = async (on: boolean) => {
+    if (!on) return bar && ops([{ op: 'delete', ids: [bar] }])
+    const st = styleOf(node)
+    const html = await commands.deviceStatusBar(kind, b.w, b.h, isDark(st['background-color'] ?? st.background))
+    ops([{ op: 'insert_html', parent: node.id, html, position: 'last' }])
+  }
+  return (
+    <>
+      <SwitchRow
+        label="Show in a device"
+        checked={!!device}
+        onChange={(on) => ops([{ op: 'set_link', ids: [node.id], link: { device: on ? kind : null } }])}
+      />
+      {inTauri && <SwitchRow label="Status bar" checked={!!bar} onChange={(on) => void setBar(on)} />}
+    </>
   )
 }
 

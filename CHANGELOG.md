@@ -28,6 +28,12 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
   or find a bug.
 - A timeline for motion (Shift+T). Move and stretch animations, add keyframes for opacity, position,
   scale, rotation, blur and colour, and scrub through a frame.
+- Show a frame inside an iPhone, Android phone or tablet, on the canvas and in exported pictures,
+  with a status bar you can edit.
+- Snapping finds equal gaps between frames and layers, and can snap to a grid.
+- The Chrome extension can copy only the part of a page you see, or one section you pick, as well as
+  the whole page.
+- Move frames to another page: right-click a frame and choose Move to page.
 
 ### Agents
 
@@ -42,6 +48,10 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 - Agents can replace words everywhere at once, give an element versions, scale layers, fill designs
   with real data, and publish or use component libraries.
 - Agents can see the motion they make, moment by moment.
+- Agents spread a large app over several pages, one for each flow or section, instead of filling one
+  page. They can also move frames that are already made.
+- Agents can search shadcn/ui and hundreds of compatible registries, and add a component to the
+  canvas as real layers.
 
 ### Faster
 
@@ -62,6 +72,8 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 ### Fixed
 
+- Going back to a page while another one is still loading works at once; it used to be ignored.
+- Components and pages copied from the web keep their full-width buttons.
 - The update card appears as soon as Beryl opens once a release is known, and Beryl looks for new
   releases as it starts instead of after a few seconds. A failed check is tried again in seconds.
 

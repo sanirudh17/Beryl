@@ -176,10 +176,18 @@ fn frames_of(app: &AppHandle, project: &str, page: &str, frames: &[String]) -> R
 
 // ---------- pictures ----------
 
+/// The device a frame is shown in (D-280): its pictures show it too.
+pub fn device_of(app: &AppHandle, project: &str, page: &str, frame_id: &str) -> Option<String> {
+    ws(app).with(project, |p| Ok(p.page(page)?.node(frame_id).and_then(|n| n.link.into_iter().find(|(k, _)| k == "device").map(|(_, v)| v)))).ok().flatten()
+}
+
 /// A frame as a picture. `width` wins over `scale`.
 #[allow(clippy::too_many_arguments)]
 pub async fn picture(app: &AppHandle, project: &str, page: &str, frame_id: &str, fmt: Format, scale: Option<f64>, width: Option<f64>, quality: Option<u8>, trim: bool) -> Result<Vec<u8>, String> {
-    let doc = frame::document(app, project, page, frame_id)?;
+    let mut doc = frame::document(app, project, page, frame_id)?;
+    if let Some(d) = device_of(app, project, page, frame_id) {
+        crate::devices::around(&mut doc, &d);
+    }
     let scale = match width {
         Some(w) if w >= 1.0 => w / doc.w.max(1.0),
         _ => scale.unwrap_or(2.0),

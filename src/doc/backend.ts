@@ -108,6 +108,8 @@ export interface DocBackend {
   createFrame(project: string, page: string, name: string | null, box: Box): Promise<string>
   updateFrame(project: string, page: string, id: string, box: Box, name?: string | null): Promise<unknown>
   deleteFrames(project: string, page: string, ids: string[]): Promise<unknown>
+  /** Moves frames to another page; `links` counts prototype links that now cross pages. */
+  moveFrames(project: string, page: string, to: string, ids: string[]): Promise<{ links: number }>
   /** A layer's HTML; `meta` keeps ids and names so a paste of it round-trips. */
   html(project: string, page: string, id: string, meta: boolean): Promise<string>
   undo(project: string, page: string): Promise<boolean>
@@ -200,6 +202,7 @@ const tauriBackend: DocBackend = {
   createFrame: (project, page, name, box) => commands.frameCreate(project, page, name, box),
   updateFrame: (project, page, id, box, name) => commands.frameUpdate(project, page, id, box, name ?? null),
   deleteFrames: (project, page, ids) => commands.framesDelete(project, page, ids),
+  moveFrames: (project, page, to, ids) => commands.framesMove(project, page, to, ids),
   html: (project, page, id, meta) => commands.docHtml(project, page, id, meta),
   undo: (project, page) => commands.docUndo(project, page),
   redo: (project, page) => commands.docRedo(project, page),

@@ -28,5 +28,9 @@ export function inView(
   )
 }
 
-/** While moving, the painted picture is stretched; past this it is painted again at its real size. */
-export const stale = (zoom: number, painted: number) => zoom > painted * 2 || zoom < painted / 2
+/**
+ * While moving, the painted picture is stretched; past this it is painted again at its real size.
+ * Zooming in only blurs it, so it can wait (D-281). Zooming out brings more frames into view, each
+ * still held at the larger size: that is what fills the graphics card, so it cannot.
+ */
+export const stale = (zoom: number, painted: number) => zoom > painted * 3 || zoom < painted / 2

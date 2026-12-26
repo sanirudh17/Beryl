@@ -35,11 +35,18 @@ export const commands = {
 	frameCreate: (project: string, page: string, name: string | null, frame: FrameBox, options?: InvokeOptions) => __TAURI_INVOKE<string>("frame_create", { project, page, name, frame }, options),
 	frameUpdate: (project: string, page: string, id: string, frame: FrameBox, name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("frame_update", { project, page, id, frame, name }, options),
 	framesDelete: (project: string, page: string, ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("frames_delete", { project, page, ids }, options),
+	/**  Moves frames to another page (D-279). */
+	framesMove: (project: string, page: string, to: string, ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<MovedFrames>("frames_move", { project, page, to, ids }, options),
+	/**  The status bar's markup, for the inspector's switch. */
+	deviceStatusBar: (device: string, w: number | null, h: number | null, lightText: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("device_status_bar", { device, w, h, lightText }, options),
 	/**  The user's edits, as ops (a drag commits once on release; previews never reach here). */
 	docApplyOps: (project: string, page: string, request: OpsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OpsResult>("doc_apply_ops", { project, page, request }, options),
 	docHtml: (project: string, page: string, id: string, meta: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("doc_html", { project, page, id, meta }, options),
 	docTree: (project: string, page: string, id: string, depth: number, options?: InvokeOptions) => __TAURI_INVOKE<TreeLine[]>("doc_tree", { project, page, id, depth }, options),
-	/**  Opens a view on a page: its nodes now, and every change after on `on_patch`. */
+	/**
+	 *  Opens a view on a page: its nodes now, and every change after on `on_patch`.
+	 *  Runs off the main thread and decodes stored updates without holding any project lock.
+	 */
 	docSubscribe: (project: string, page: string, onPatch: Channel<DocPatch_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<Subscription_Serialize>("doc_subscribe", { project, page, onPatch }, options),
 	docUnsubscribe: (project: string, id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("doc_unsubscribe", { project, id }, options),
 	/**  Drops every view this webview opened before; called when the editor (re)loads. */
@@ -2306,6 +2313,16 @@ export type Motion_Serialize = {
 	/**  What it is for, in a few words (built-ins carry one). */
 	note: string,
 	builtin: boolean,
+};
+
+export type MovedFrames = {
+	page: string,
+	frames: string[],
+	/**
+	 *  Prototype links that now lead to another page. They are kept, and work again when both
+	 *  frames share a page.
+	 */
+	links: number,
 };
 
 export type NodeChange = {

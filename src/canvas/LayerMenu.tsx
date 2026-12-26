@@ -70,6 +70,18 @@ export function LayerMenu() {
   const close = () => useLayerMenu.getState().set(null)
   const count = useSel((s) => s.ids.length)
   const onFrame = useSel((s) => useDoc.getState().nodes.get(s.ids[0] ?? '')?.kind === 'frame')
+  // Only whole frames move to another page.
+  const onlyFrames = useSel((s) => {
+    const { nodes } = useDoc.getState()
+    return s.ids.length > 0 && s.ids.every((id) => nodes.get(id)?.kind === 'frame')
+  })
+  const pages = useDoc((s) => s.pages)
+  const pageId = useDoc((s) => s.pageId)
+  const moveTo = (page: string | null) => {
+    const ids = useSel.getState().ids
+    useSel.getState().set([])
+    void useDoc.getState().moveFrames(ids, page)
+  }
   const asked = useRef(false)
   return (
     <Menu.Root open={!!at} onOpenChange={(o) => !o && close()} modal={false}>
@@ -144,6 +156,37 @@ export function LayerMenu() {
             <span className="flex-1 whitespace-nowrap">Duplicate</span>
             <Kbd>Ctrl D</Kbd>
           </Menu.Item>
+          {onlyFrames && (
+            <Menu.Sub>
+              <Menu.SubTrigger className="menu-row">
+                <I.page size={15} className="shrink-0 text-ink-2" />
+                <span className="min-w-0 flex-1 truncate">Move to page</span>
+                <I.chevronRight size={13} className="shrink-0 text-ink-3" />
+              </Menu.SubTrigger>
+              <Menu.Portal>
+                <Menu.SubContent
+                  sideOffset={8}
+                  alignOffset={-6}
+                  collisionPadding={8}
+                  className="pop glass-pop z-[61] max-h-[min(320px,60vh)] w-52 overflow-y-auto p-1.5"
+                  data-move-to-page
+                >
+                  {pages
+                    .filter((p) => p.id !== pageId)
+                    .map((p) => (
+                      <Menu.Item key={p.id} className="menu-row" onSelect={() => moveTo(p.id)}>
+                        <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                      </Menu.Item>
+                    ))}
+                  {pages.length > 1 && <Menu.Separator className="mx-1 my-1.5 h-px bg-hairline" />}
+                  <Menu.Item className="menu-row" onSelect={() => moveTo(null)}>
+                    <I.plus size={15} className="shrink-0 text-ink-2" />
+                    <span className="min-w-0 flex-1 truncate">New page</span>
+                  </Menu.Item>
+                </Menu.SubContent>
+              </Menu.Portal>
+            </Menu.Sub>
+          )}
           <Menu.Item
             className="menu-row"
             disabled={!inTauri || count !== 1 || onFrame}

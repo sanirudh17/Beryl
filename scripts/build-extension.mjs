@@ -11,7 +11,7 @@ const text = readFileSync(from, 'utf8')
     /^\/\/ Runs in the hidden[\s\S]*?\n(?=;)/m,
     '// Generated from src-tauri/src/pull.js by scripts/build-extension.mjs. Do not edit.\n',
   )
-  .replace('(SELECTOR)', "('body')")
+  .replace('(SELECTOR)', "(globalThis.__berylSelector ?? 'body')")
 if (process.argv.includes('--check')) {
   if (readFileSync(to, 'utf8').replaceAll('\r\n', '\n') !== text) {
     console.error('extension/capture.js is out of date: run node scripts/build-extension.mjs')

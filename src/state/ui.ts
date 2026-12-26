@@ -49,6 +49,8 @@ interface UiState {
   settingsSection: SettingsSection
   paletteOpen: boolean
   showGrid: boolean
+  /** Frames and freely placed layers keep to the grid as they move (off by default). */
+  snapGrid: boolean
   showRulers: boolean
   /** A request typed on the empty canvas, carried into the agent dock. */
   draft: string
@@ -68,6 +70,7 @@ interface UiState {
   setSettingsSection: (s: SettingsSection) => void
   setPaletteOpen: (open: boolean) => void
   toggleGrid: () => void
+  toggleSnapGrid: () => void
   toggleRulers: () => void
   setDraft: (d: string) => void
   /** Puts `text` in the dock's composer and sends it with the dock's agent. */
@@ -84,6 +87,7 @@ export const useUi = create<UiState>((set) => {
     settingsSection: 'appearance',
     paletteOpen: false,
     showGrid: true,
+    snapGrid: false,
     showRulers: false,
     draft: '',
     draftSend: 0,
@@ -108,6 +112,7 @@ export const useUi = create<UiState>((set) => {
     setSettingsSection: (settingsSection) => set({ settingsSection }),
     setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
+    toggleSnapGrid: () => set((s) => ({ snapGrid: !s.snapGrid })),
     toggleRulers: () => set((s) => ({ showRulers: !s.showRulers })),
     setDraft: (draft) => set({ draft }),
     sendToDock: (draft) => set((s) => ({ draft, draftSend: s.draftSend + 1 })),

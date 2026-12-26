@@ -147,3 +147,79 @@ export function gaps(a: Rect, b: Rect): Gap[] {
   else if (a.y >= b.y + b.h) push('y', cx, b.y + b.h, cx, a.y)
   return out
 }
+
+type Axis = 'x' | 'y'
+const flip = (r: Rect): Rect => ({ x: r.y, y: r.x, w: r.h, h: r.w })
+
+/** Where one axis lands so its gaps match (`x`; `y` is the same on its side): between two
+ * neighbours, or as far from one as others in the row stand apart. */
+function evenGap(r: Rect, others: Rect[], threshold: number): { d: number; gaps: Gap[] } | null {
+  const row = others
+    .filter((o) => o.y < r.y + r.h && r.y < o.y + o.h && !(o.x <= r.x && o.x + o.w >= r.x + r.w))
+    .sort((a, b) => a.x - b.x)
+  const left = row.filter((o) => o.x + o.w <= r.x + threshold).sort((a, b) => b.x + b.w - (a.x + a.w))[0]
+  const right = row.find((o) => o.x >= r.x + r.w - threshold)
+  const line = (a: Rect, b: Rect): Gap => {
+    const y = (Math.max(a.y, b.y) + Math.min(a.y + a.h, b.y + b.h)) / 2
+    const x1 = a.x + a.w
+    return { axis: 'x', x1, y1: y, x2: b.x, y2: y, length: Math.round((b.x - x1) * 100) / 100 }
+  }
+  const at = (x: number) => ({ ...r, x })
+  const tries: { x: number; show: Gap[] }[] = []
+  if (left && right) {
+    const free = right.x - (left.x + left.w) - r.w
+    if (free > 0) {
+      const me = at(left.x + left.w + free / 2)
+      tries.push({ x: me.x, show: [line(left, me), line(me, right)] })
+    }
+  }
+  for (let i = 1; i < row.length; i++) {
+    const a = row[i - 1] as Rect
+    const b = row[i] as Rect
+    const g = b.x - (a.x + a.w)
+    if (g <= 0 || a.y >= b.y + b.h || b.y >= a.y + a.h) continue
+    if (left) {
+      const me = at(left.x + left.w + g)
+      if (!right || me.x + me.w <= right.x) tries.push({ x: me.x, show: [line(a, b), line(left, me)] })
+    }
+    if (right) {
+      const me = at(right.x - g - r.w)
+      if (!left || me.x >= left.x + left.w) tries.push({ x: me.x, show: [line(a, b), line(me, right)] })
+    }
+  }
+  tries.sort((a, b) => Math.abs(a.x - r.x) - Math.abs(b.x - r.x))
+  const best = tries[0]
+  return best && Math.abs(best.x - r.x) <= threshold ? { d: best.x - r.x, gaps: best.show } : null
+}
+
+/**
+ * Where a moved rect lands: on an edge or centre (`snap`); where nothing lines up, at equal gaps
+ * to its neighbours; and else, when it is on, on the grid (`from` is where the grid starts).
+ */
+export function settle(
+  r: Rect,
+  others: Rect[],
+  threshold: number,
+  grid?: { step: number; from: { x: number; y: number } } | null,
+): SnapResult & { spacing: Gap[] } {
+  const s = snap(r, others, threshold)
+  const out = { ...s, spacing: [] as Gap[] }
+  for (const axis of ['x', 'y'] as Axis[]) {
+    if (s.guides.some((g) => g.axis === axis)) continue
+    const now = { ...r, x: r.x + out.dx, y: r.y + out.dy }
+    const even = axis === 'x' ? evenGap(now, others, threshold) : evenGap(flip(now), others.map(flip), threshold)
+    if (even) {
+      if (axis === 'x') out.dx = even.d
+      else out.dy = even.d
+      for (const g of even.gaps)
+        out.spacing.push(axis === 'x' ? g : { ...g, axis: 'y', x1: g.y1, y1: g.x1, x2: g.y2, y2: g.x2 })
+      continue
+    }
+    if (!grid) continue
+    const from = grid.from[axis]
+    const to = Math.round((r[axis] - from) / grid.step) * grid.step + from
+    if (axis === 'x') out.dx = to - r.x
+    else out.dy = to - r.y
+  }
+  return out
+}

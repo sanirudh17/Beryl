@@ -62,6 +62,9 @@ several versions of one element and flip between them in place, and set motion o
 keyframes (`Shift+T`). Fill a card or a table with real content from CSV, Excel, JSON, Google Sheets
 or an API, and fill it again when the data changes.
 
+Show a frame inside a phone or tablet with a status bar you can edit, snap to equal gaps or a grid,
+and move frames to another page from the right-click menu.
+
 ### Agents as collaborators
 
 Several agents can work at once, in the open. A frame an agent is building carries a light in
@@ -116,8 +119,9 @@ values that differ.
 
 - Import Figma (`.fig` and paste), `.pen` and `.sketch` files with an honest per-layer report, and
   web pages, HTML, images and SVG.
-- Copy a whole page from Chrome with the bundled extension, even one behind a sign-in, and paste it
-  as editable layers.
+- Copy a whole page, the part you see or one section from Chrome with the bundled extension, even
+  behind a sign-in, and paste it as editable layers.
+- Agents add components from shadcn/ui and hundreds of compatible registries as real layers.
 - Export PNG, JPG, WebP, AVIF, SVG, PDF, `.fig`, PPTX, Storybook, HTML, JSX and Tailwind. Share a
   whole project as one HTML file that opens offline.
 
@@ -250,7 +254,7 @@ src-tauri/src/       the app: MCP server, agent harness, export, Figma, Connect 
 src-tauri/crates/    core (document engine, ops, components), fig (decoder), sync
 e2e/                 Playwright tests
 evals/               agent task evals and the Figma fidelity corpus
-extension/           the Chrome extension that copies a page into Beryl
+extension/           the Chrome extension that copies a page or a section into Beryl
 plugin/              the Claude Code plugin: the agent skill (skills/beryl) and the MCP server
 docs/                setup guide, build spec, plan, decisions and screenshots
 ```

@@ -17,6 +17,7 @@ import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
 import { I } from '../ui/icons'
 import { viewport } from './commands'
+import { deviceFor, deviceId } from './devices'
 import { gaps, type Rect, union } from './geometry'
 import { useLive } from './live'
 import { useMeasure } from './measure'
@@ -132,6 +133,7 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
     const h = rectOf(hover)
     if (h) measures = gaps(selBox, h)
   }
+  if (live.spacing.length) measures = live.spacing
 
   return (
     <div
@@ -147,13 +149,16 @@ export function Overlay({ onFrameLabelDown, onHandleDown }: Props) {
         const r = rectOf(fid)
         if (!r) return null
         const s = toScreen(r)
+        const device = deviceId(f)
+        // The name stands clear of the device's body.
+        const above = device ? deviceFor(device, r.w, r.h).bezel * zoom : 0
         const selected = ids.includes(fid)
         const showSize = (selected || hover === fid) && s.w > 140
         return (
           <div
             key={fid}
             className={`frame-label pointer-events-auto absolute flex items-baseline gap-1.5 select-none ${selected ? 'text-selection' : 'text-ink-2'}`}
-            style={{ left: s.x, top: s.y - 20, maxWidth: Math.max(24, s.w) }}
+            style={{ left: s.x, top: s.y - 20 - above, maxWidth: Math.max(24, s.w) }}
             onPointerDown={(e) => onFrameLabelDown(fid, e)}
           >
             <span className="truncate">{layerName(f)}</span>

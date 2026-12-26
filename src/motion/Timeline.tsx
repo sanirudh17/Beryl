@@ -210,7 +210,7 @@ function Panel({ frame }: { frame: string }) {
         oops(e)
       }
     },
-    [project, system.motions],
+    [project, system.motions, frame],
   )
 
   const start = (n: NodeData, prop: string) => {

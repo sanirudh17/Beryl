@@ -69,6 +69,11 @@ button:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
 .quiet {
   margin-top: 8px;
   background: transparent;

@@ -352,6 +352,13 @@ function useActions(): Action[] {
       run: ui.toggleGrid,
     },
     {
+      id: 'snap-grid',
+      group: 'View',
+      label: ui.snapGrid ? 'Stop snapping to the grid' : 'Snap to the grid',
+      icon: I.grid,
+      run: ui.toggleSnapGrid,
+    },
+    {
       id: 'zoom-in',
       group: 'View',
       label: 'Zoom in',

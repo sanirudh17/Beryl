@@ -1972,3 +1972,41 @@ by 3×.
 Measured over four runs on the 52-frame page: median mount-to-all-shown dropped from 1,393 ms to
 1,307 ms (-6.2%), open-phase script/task in `prof.mjs` dropped from 517/1,919 ms to 471/1,693 ms
 (-9%/-12%), and `subtree` disappeared from the `hover`/`idle` profiles with no pan/zoom regression.
+
+## D-279 Frames move between pages, and agents spread their work (2026-12-26)
+
+Only the open page loads, so the cure for a page of 50 frames is fewer frames on it, not a new way
+to load it. `Project::move_frames` takes whole frames to another page and keeps their ids, so
+comments, components and links stay right. Undo belongs to one page, so the move is written with the
+origin `system:move`: Ctrl+Z can never leave a second copy behind. A draft page refuses it.
+
+Agents are told to give each flow or section of a larger app its own page, about 8 to 16 frames.
+`create_frame` says so once when a page reaches 20, and the page summary adds one line. It is
+advice: no call is refused for it.
+
+## D-280 A device around a frame (2026-12-26)
+
+A frame with the link `device` (iphone, android, tablet) is drawn inside its body. The frame keeps
+its size and its layers; the body is not a layer, so it never reaches code exports. The canvas
+(`devices.ts`) and exported pictures (`devices.rs`) read the same numbers from `devices.json`. PDF
+and SVG stay plain. The status bar is the opposite: an ordinary layer, because its time and colour
+are part of the design. The shapes are generic drawings, not a maker's artwork.
+
+## D-281 Zoom in repaints later (2026-12-26)
+
+A frame painted for one zoom is repainted once the zoom has grown 3 times (it was 2): on the way in
+it is only soft for a moment. On the way out it still repaints at half. Waiting longer there keeps
+more frames painted large at once, which is how video memory ran out before (D-256).
+
+## D-282 Component registries (2026-12-26)
+
+`search_registry` and `add_from_registry` read shadcn/ui and every registry in its public directory.
+The components are React and Beryl runs none of their code: the item's live demo page is captured,
+the way `capture_component` does, with the same question to the user for each site. Without a demo
+the agent gets the code and theme values and writes it. Only https; item names cannot hold a path.
+
+## D-283 The extension copies a part (2026-12-26)
+
+The page reader takes a clip (what is on screen) or an element (what was picked). The reading moved
+from the popup to a service worker, because the popup closes when the page is clicked. Permissions
+stay the same: the open tab, and other sites' pictures only when allowed.

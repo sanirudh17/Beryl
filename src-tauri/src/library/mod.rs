@@ -11,6 +11,7 @@ pub mod fontname;
 pub mod fonts;
 pub mod inspect;
 pub mod install;
+pub mod registry;
 pub mod source;
 
 use std::path::{Component, Path, PathBuf};

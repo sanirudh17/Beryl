@@ -16,9 +16,10 @@ describe('what the canvas paints', () => {
   it('hides nothing before the canvas has a size', () => {
     expect(inView(box, { zoom: 1, panX: 9999, panY: 0 }, { width: 0, height: 0 })).toBe(true)
   })
-  it('repaints once a zoom has doubled or halved', () => {
-    expect(stale(1.9, 1)).toBe(false)
-    expect(stale(2.1, 1)).toBe(true)
+  it('repaints once a zoom has tripled or halved', () => {
+    expect(stale(2.9, 1)).toBe(false)
+    expect(stale(3.1, 1)).toBe(true)
+    expect(stale(0.55, 1)).toBe(false)
     expect(stale(0.45, 1)).toBe(true)
   })
 })

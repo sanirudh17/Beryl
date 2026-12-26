@@ -46,6 +46,8 @@ interface DocState {
   createFrame: (box: Box, name?: string | null) => Promise<string | null>
   updateFrame: (id: string, box: Box) => Promise<void>
   deleteFrames: (ids: string[]) => Promise<void>
+  /** Moves frames to another page, or to a new one (null). The view stays where it is. */
+  moveFrames: (ids: string[], to: string | null) => Promise<void>
   undo: () => Promise<void>
   redo: () => Promise<void>
   say: (text: string, tone?: Toast['tone']) => void
@@ -141,7 +143,7 @@ export const useDoc = create<DocState>((set, get) => {
     edits: 0,
 
     async show(project, pageId) {
-      if (get().project?.id === project.id && pageId && get().pageId === pageId) return
+      if (get().project?.id === project.id && pageId && get().pageId === pageId && get().sub != null) return
       // Everything for the new page is fetched first and swapped in at once (D-203): emptying the
       // canvas before loading tore every frame down and drew the canvas twice per tab switch.
       const seqNow = ++loadSeq
@@ -192,7 +194,8 @@ export const useDoc = create<DocState>((set, get) => {
       }))
     },
     async switchPage(id) {
-      if (id !== get().pageId) await load(id)
+      // Without a subscription another page is on its way in: going back must still win.
+      if (id !== get().pageId || get().sub == null) await load(id)
     },
     async addPage() {
       const { project, pages } = get()
@@ -347,6 +350,20 @@ export const useDoc = create<DocState>((set, get) => {
       await guard(async () => {
         const c = ctx()
         await backend.deleteFrames(c.project, c.page, ids)
+      })
+    },
+    moveFrames: async (ids, to) => {
+      await guard(async () => {
+        const c = ctx()
+        let target = get().pages.find((p) => p.id === to)
+        if (!target) {
+          target = await backend.createPage(c.project, `Page ${get().pages.length + 1}`)
+          await get().refreshPages()
+        }
+        const { links } = await backend.moveFrames(c.project, c.page, target.id, ids)
+        const what = ids.length === 1 ? 'Frame' : `${ids.length} frames`
+        const cut = links ? `. ${links} prototype ${links === 1 ? 'link leads' : 'links lead'} to another page now` : ''
+        get().say(`${what} moved to ${target.name}${cut}`)
       })
     },
     undo: async () => {

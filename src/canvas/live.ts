@@ -6,11 +6,13 @@
 
 import { create } from 'zustand'
 import { useDoc } from '../doc/store'
-import type { Guide, Rect } from './geometry'
+import type { Gap, Guide, Rect } from './geometry'
 
 interface LiveState {
   boxes: Map<string, Rect>
   guides: Guide[]
+  /** Equal gaps the moved layer snapped to. */
+  spacing: Gap[]
   marquee: Rect | null
   /** Insertion line for a reorder, in world units. */
   drop: { x1: number; y1: number; x2: number; y2: number } | null
@@ -26,13 +28,14 @@ interface LiveState {
 export const useLive = create<LiveState>((set) => ({
   boxes: new Map(),
   guides: [],
+  spacing: [],
   marquee: null,
   drop: null,
   draft: null,
   alt: false,
   scale: null,
   set: (p) => set(p),
-  reset: () => set({ guides: [], marquee: null, drop: null, draft: null, scale: null }),
+  reset: () => set({ guides: [], spacing: [], marquee: null, drop: null, draft: null, scale: null }),
 }))
 
 /**

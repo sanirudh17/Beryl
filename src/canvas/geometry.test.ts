@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
-import { gaps, rulerStep, snap, union } from './geometry'
+import { gaps, rulerStep, settle, snap, union } from './geometry'
 
 describe('snap', () => {
   it('pulls the nearest edge within the threshold and draws its guide', () => {
@@ -51,5 +51,39 @@ describe('union', () => {
         { x: 20, y: 5, w: 5, h: 20 },
       ]),
     ).toEqual({ x: 0, y: 0, w: 25, h: 25 })
+  })
+})
+
+describe('settle', () => {
+  const a = { x: 0, y: 0, w: 100, h: 50 }
+  const b = { x: 120, y: 0, w: 100, h: 50 }
+  it('keeps the same gap as the others in the row', () => {
+    const r = settle({ x: 243, y: 0, w: 60, h: 30 }, [a, b], 5)
+    expect(r.dx).toBe(-3)
+    expect(r.spacing.map((g) => g.length)).toEqual([20, 20])
+  })
+  it('centres between two neighbours', () => {
+    const r = settle({ x: 138, y: 7, w: 30, h: 30 }, [a, { x: 200, y: 0, w: 100, h: 50 }], 5)
+    expect(r.dx).toBe(-3)
+    expect(r.spacing.map((g) => g.length)).toEqual([35, 35])
+  })
+  it('works down a column too', () => {
+    const col = [
+      { x: 0, y: 0, w: 50, h: 100 },
+      { x: 0, y: 120, w: 50, h: 100 },
+    ]
+    const r = settle({ x: 7, y: 243, w: 20, h: 60 }, col, 4)
+    expect(r.dy).toBe(-3)
+    expect(r.spacing[0]).toMatchObject({ axis: 'y', y1: 100, y2: 120, length: 20 })
+  })
+  it('an edge that lines up wins, and the grid comes last', () => {
+    expect(settle({ x: 98, y: 200, w: 20, h: 7 }, [a], 5).dx).toBe(2)
+    const grid = { step: 8, from: { x: 3, y: 0 } }
+    expect(settle({ x: 500, y: 501, w: 7, h: 7 }, [a], 5, grid)).toMatchObject({ dx: -1, dy: 3 })
+    expect(settle({ x: 500, y: 501, w: 7, h: 7 }, [a], 5)).toMatchObject({ dx: 0, dy: 0, spacing: [] })
+  })
+  it('takes nothing from what holds it or stands elsewhere', () => {
+    const parent = { x: -500, y: -500, w: 2000, h: 2000 }
+    expect(settle({ x: 243, y: 300, w: 60, h: 30 }, [parent, a, b], 5).spacing).toEqual([])
   })
 })

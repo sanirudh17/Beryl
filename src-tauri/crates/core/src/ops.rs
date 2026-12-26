@@ -936,6 +936,9 @@ fn plan_op(i: usize, op: &Op, frame: &str, sim: &mut Sim, plan: &mut Plan) -> Re
                         // "Show at every screen" (D-162): live mirrors of a frame at each screen width.
                         ("mirrors", Some(v)) if v != "on" => return Err(e("mirrors is on (or empty to turn it off)".into())),
                         ("mirrors", _) => {}
+                        // The device drawn around a frame (D-280).
+                        ("device", Some(v)) if !matches!(v, "iphone" | "android" | "tablet") => return Err(e("device is iphone, android or tablet (or empty for none)".into())),
+                        ("device", _) => {}
                         // Breakpoints (D-162): declarations for frames narrower than the width.
                         (k, v) if k.strip_prefix("bp-").is_some_and(|w| w.parse::<u32>().is_ok_and(|w| (120..=4000).contains(&w))) => {
                             if let Some(v) = v {
