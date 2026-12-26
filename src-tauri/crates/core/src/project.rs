@@ -29,6 +29,8 @@ pub const FORMAT: u32 = 1;
 pub const PROJECT_PAGE: &str = "project";
 /// Compact a page's log into a snapshot every N updates (ARCHITECTURE §2.6).
 pub const SNAPSHOT_EVERY: u32 = 500;
+/// Fold tails of at least this many updates when compacting in the background.
+pub const COMPACT_TAIL_THRESHOLD: i64 = 50;
 /// How long a mutation id is remembered (ARCHITECTURE §3).
 pub const MUTATION_TTL_MS: i64 = 10 * 60 * 1000;
 
@@ -629,6 +631,51 @@ impl Project {
         Ok(())
     }
 
+    fn compact_meta_key(page_id: &str) -> String {
+        format!("compact_seq:{page_id}")
+    }
+
+    /// Whether `page_id` has an uncompacted legacy snapshot or a long update tail worth folding.
+    pub fn page_needs_compaction(&self, page_id: &str) -> Result<bool> {
+        let latest = self.store.snapshot_info(page_id)?;
+        let after = latest.map_or(0, |(seq, _)| seq);
+        if let Some((snap_seq, _)) = latest {
+            let marked = self
+                .store
+                .meta(&Project::compact_meta_key(page_id))?
+                .and_then(|s| s.parse::<i64>().ok());
+            if marked != Some(snap_seq) {
+                return Ok(true);
+            }
+        }
+        Ok(self.store.tail_count(page_id, after)? >= COMPACT_TAIL_THRESHOLD)
+    }
+
+    /// Captures `(seq, raw_state)` for an already-loaded page so `Page::compact_state` can run
+    /// off-lock, returning `None` if no compaction is needed.
+    pub fn snapshot_for_compaction(&self, page_id: &str) -> Result<Option<(i64, Vec<u8>)>> {
+        let Some(page) = self.pages.get(page_id) else {
+            return Ok(None);
+        };
+        if !self.page_needs_compaction(page_id)? {
+            return Ok(None);
+        }
+        let seq = self.store.max_seq(page_id)?;
+        if seq <= 0 {
+            return Ok(None);
+        }
+        Ok(Some((seq, page.encode_state())))
+    }
+
+    /// Writes a GC-compacted snapshot at `seq` and marks it compacted without removing earlier
+    /// snapshots (so older checkpoints still replay from their nearest prior snapshot).
+    pub fn finish_compaction(&self, page_id: &str, seq: i64, compacted: &[u8]) -> Result<()> {
+        self.store.put_snapshot(page_id, seq, compacted)?;
+        self.store
+            .set_meta(&Project::compact_meta_key(page_id), &seq.to_string())?;
+        Ok(())
+    }
+
     /// The page, loaded from the store on first use.
     pub fn page(&mut self, id: &str) -> Result<&mut Page> {
         if !self.pages.contains_key(id) {
@@ -679,6 +726,8 @@ impl Project {
                 let raw = self.pages[page_id].encode_state();
                 let state = Page::compact_state(&raw).unwrap_or(raw);
                 self.store.put_snapshot(page_id, seq, &state)?;
+                self.store
+                    .set_meta(&Project::compact_meta_key(page_id), &seq.to_string())?;
             }
         }
         if !ch.is_empty() {

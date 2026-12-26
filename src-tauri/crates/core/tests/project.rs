@@ -375,3 +375,89 @@ fn compact_state_shrinks_undo_bloat_and_syncs_cleanly() {
     assert!(loaded.exists(&f_peer));
     assert_eq!(peer.snapshot(), loaded.snapshot());
 }
+
+#[test]
+fn legacy_snapshot_and_long_tail_compact_once_and_preserve_checkpoints() {
+    use beryl_core::page::Page;
+    use beryl_core::store::Store;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut p = Project::create(tmp.path(), "LegacyCompact").unwrap();
+    let page = p.pages()[0].id.clone();
+    let frame = p
+        .create_frame(&page, USER, Some("Main"), FrameBox { x: 0.0, y: 0.0, w: 800.0, h: 600.0 })
+        .unwrap();
+
+    // Create and delete layers to generate undo-pinned deleted blocks, then write a legacy snapshot.
+    let kept = p
+        .apply_ops(
+            &page,
+            &req(&frame, vec![Op::InsertHtml { parent: frame.clone(), html: "<p>keep</p>".into(), position: Position::Last }]),
+            USER,
+        )
+        .unwrap()
+        .created[0]
+        .clone();
+    let cp_before = p.checkpoint(&page, "manual", Some("before-churn"), Some(USER)).unwrap();
+
+    for i in 0..30 {
+        let r = p
+            .apply_ops(
+                &page,
+                &req(&frame, vec![Op::InsertHtml { parent: frame.clone(), html: format!("<div>{}</div>", "x".repeat(200)), position: Position::Last }]),
+                &format!("agent:a/turn:{i}"),
+            )
+            .unwrap();
+        p.apply_ops(&page, &req(&frame, vec![Op::Delete { ids: r.created }]), &format!("agent:a/turn:d{i}"))
+            .unwrap();
+    }
+    let legacy_raw = p.page(&page).unwrap().encode_state();
+    let db_path = p.dir.join("beryl.db");
+    {
+        let store = Store::open(&db_path).unwrap();
+        let seq = store.max_seq(&page).unwrap();
+        store.put_snapshot(&page, seq, &legacy_raw).unwrap();
+    }
+    let dir = p.dir.clone();
+    drop(p);
+
+    // Reopen: legacy snapshot has no compact_seq meta, so compaction is requested.
+    let mut p = Project::open(&dir).unwrap();
+    let _ = p.page(&page).unwrap();
+    assert!(p.page_needs_compaction(&page).unwrap());
+    let (seq, raw) = p.snapshot_for_compaction(&page).unwrap().expect("should compact");
+    let compacted = Page::compact_state(&raw).unwrap();
+    assert!(compacted.len() * 2 < legacy_raw.len(), "expected shrinkage: {} -> {}", legacy_raw.len(), compacted.len());
+    p.finish_compaction(&page, seq, &compacted).unwrap();
+
+    // Idempotent: once marked compacted with no long tail, compaction is skipped.
+    assert!(!p.page_needs_compaction(&page).unwrap());
+    assert!(p.snapshot_for_compaction(&page).unwrap().is_none());
+
+    // Earlier checkpoint still restores cleanly and live content is untouched.
+    let live_html = p.html(&page, &frame, true).unwrap();
+    assert!(live_html.contains("keep"));
+    assert!(p.page(&page).unwrap().exists(&kept));
+    let (_, snap_before) = p.snapshot_at(&cp_before.id).unwrap();
+    assert!(snap_before.contains_key(&kept));
+
+    // A long tail (>= 50 updates) after compaction triggers compaction again.
+    for i in 0..beryl_core::project::COMPACT_TAIL_THRESHOLD {
+        p.apply_ops(
+            &page,
+            &req(&frame, vec![Op::SetStyles { id: kept.clone(), styles: Entries(vec![("margin-top".into(), Some(format!("{i}px")))]) }]),
+            USER,
+        )
+        .unwrap();
+    }
+    assert!(p.page_needs_compaction(&page).unwrap());
+    let (seq2, raw2) = p.snapshot_for_compaction(&page).unwrap().expect("long tail should compact");
+    let compacted2 = Page::compact_state(&raw2).unwrap();
+    p.finish_compaction(&page, seq2, &compacted2).unwrap();
+    assert!(!p.page_needs_compaction(&page).unwrap());
+    let expected_html = p.html(&page, &frame, true).unwrap();
+    drop(p);
+
+    let mut reopened = Project::open(&dir).unwrap();
+    assert_eq!(reopened.html(&page, &frame, true).unwrap(), expected_html);
+}

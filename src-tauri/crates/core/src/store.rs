@@ -294,6 +294,31 @@ impl Store {
         Ok(())
     }
 
+    /// `(upto_seq, byte_len)` of the latest snapshot for `page`, without reading the blob itself.
+    pub fn snapshot_info(&self, page: &str) -> Result<Option<(i64, usize)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT upto_seq, length(state) FROM doc_snapshots WHERE page_id = ?1 ORDER BY upto_seq DESC LIMIT 1",
+                [page],
+                |r| {
+                    let seq: i64 = r.get(0)?;
+                    let len: i64 = r.get(1)?;
+                    Ok((seq, len.max(0) as usize))
+                },
+            )
+            .optional()?)
+    }
+
+    /// Number of updates recorded for `page` after `after`.
+    pub fn tail_count(&self, page: &str, after: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM doc_updates WHERE page_id = ?1 AND seq > ?2",
+            params![page, after],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn log(&self, page: &str, origin: &str, kind: &str, summary: &str) -> Result<()> {
         let o = parse_origin(origin);
         self.conn.execute(

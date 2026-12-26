@@ -1790,3 +1790,24 @@ Measured over four runs on the 52-frame page: `dataUrl`/`fingerprint` work disap
 cold-open mount window, all 40 minimap thumbnails hit IndexedDB on restart (0 minimap `render_html`
 calls vs 40 before), and post-open 6 s main-thread task time dropped from 526–631 ms (median 619 ms)
 to 375–511 ms (median 450 ms, -27%).
+
+## D-263 One-time background snapshot compaction for legacy pages and long tails (2026-12-26)
+
+Existing projects saved by ≤0.4.1 still hold uncompacted snapshots (19.5 MB vs 6.6 MB on the
+52-frame page) until 500 further edits trigger `SNAPSHOT_EVERY`, and pages with 50–499 edits
+accumulate update tails between snapshots.
+
+- **Compaction tracking (`store.rs`, `project.rs`).** `Store::snapshot_info` and `Store::tail_count`
+  check the latest snapshot and tail length without reading the blob. `Project::page_needs_compaction`
+  returns true when the latest snapshot is not yet marked in `meta` (`compact_seq:<page>`) or when
+  at least 50 tail updates sit after it. `after_write` marks snapshots it writes immediately.
+- **Off-lock one-shot compaction (`documents.rs`).** When `doc_subscribe` loads a page that needs
+  compaction, `Workspace::schedule_compaction` schedules a single delayed (15 s) background task
+  (deduplicated per `(project, page)`, no recurring timer). It captures `(seq, raw)` under the
+  project lock, runs `Page::compact_state` off-lock, and writes the compacted snapshot without
+  deleting earlier snapshots so all older checkpoints continue to replay identically.
+
+On the 52-frame legacy project, compaction shrinks the stored snapshot from 19,525 KB to 6,618 KB
+(3.0× smaller, 79 → 0 tail updates) and reduces subsequent `Project::subscribe` loads from
+643–788 ms (median 662 ms) to 505–722 ms (median 608 ms), while shrinking multiplayer sync diffs
+by 3×.

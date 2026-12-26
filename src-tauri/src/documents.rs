@@ -11,7 +11,7 @@ use beryl_core::project::{DocPatch, PageInfo, Project, ProjectInfo};
 use beryl_core::store::{Checkpoint, ThreadSummary};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -31,6 +31,8 @@ pub struct Workspace {
     default_dir: PathBuf,
     /// Open views per webview, so a reloaded webview's dead views can be dropped.
     views: Mutex<HashMap<String, Vec<(String, u64)>>>,
+    /// `(project_id, page_id)` pairs with a one-shot background compaction in flight.
+    compacting: Mutex<HashSet<(String, String)>>,
     /// Days between automatic backups of an opened project; 0 for never (D-204).
     auto_backup_days: AtomicU8,
 }
@@ -47,6 +49,7 @@ impl Workspace {
             recent: Mutex::new(AppDb::open(app_db).map_err(|e| e.to_string())?),
             default_dir,
             views: Mutex::new(HashMap::new()),
+            compacting: Mutex::new(HashSet::new()),
             auto_backup_days: AtomicU8::new(0),
         })
     }
@@ -75,6 +78,53 @@ impl Workspace {
 
     pub(crate) fn close_project(&self, id: &str) {
         self.projects().remove(id);
+    }
+
+    /// Runs a single off-lock snapshot compaction for `page` if it has a legacy uncompacted
+    /// snapshot or a long update tail. Returns `Ok(true)` when a new compacted snapshot was saved.
+    fn compact_page_now(&self, project: &str, page: &str) -> Result<bool, String> {
+        let Ok(lock) = self.project_lock(project) else {
+            return Ok(false);
+        };
+        let work = {
+            let p = lock.lock().unwrap_or_else(|e| e.into_inner());
+            p.snapshot_for_compaction(page).map_err(|e| e.to_string())?
+        };
+        let Some((seq, raw)) = work else {
+            return Ok(false);
+        };
+        let compacted = Page::compact_state(&raw)?;
+        let Ok(lock) = self.project_lock(project) else {
+            return Ok(false);
+        };
+        let p = lock.lock().unwrap_or_else(|e| e.into_inner());
+        p.finish_compaction(page, seq, &compacted)
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// Schedules a one-shot delayed background compaction so legacy snapshots and long update
+    /// tails shrink once the page has settled without competing with page open or idle polling.
+    fn schedule_compaction(self: &Arc<Self>, project: String, page: String) {
+        let key = (project.clone(), page.clone());
+        {
+            let mut set = self.compacting.lock().unwrap_or_else(|e| e.into_inner());
+            if !set.insert(key.clone()) {
+                return;
+            }
+        }
+        let ws = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            let ws_run = Arc::clone(&ws);
+            let p_id = project.clone();
+            let pg_id = page.clone();
+            let res = tauri::async_runtime::spawn_blocking(move || ws_run.compact_page_now(&p_id, &pg_id)).await;
+            if let Ok(Err(err)) = res {
+                tracing::warn!(%err, project = %project, page = %page, "background snapshot compaction failed");
+            }
+            ws.compacting.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        });
     }
 
     /// Where new projects go by default (Documents\Beryl); backups live in its `Backups`.
@@ -724,7 +774,7 @@ pub async fn doc_subscribe(
         let loaded = Page::load_updates(&page, None, raw.0.as_deref(), &slices)?;
         // Ensure the project is still open before installing the page and registering the view.
         let lock = ws_arc.project_lock(&proj_id)?;
-        let sub = {
+        let (sub, needs_compact) = {
             let mut p = lock.lock().unwrap_or_else(|e| e.into_inner());
             p.insert_loaded_page_if_absent(&page, loaded)
                 .map_err(|e| e.to_string())?;
@@ -734,10 +784,14 @@ pub async fn doc_subscribe(
                     Box::new(move |patch| on_patch.send(patch.clone()).is_ok()),
                 )
                 .map_err(|e| e.to_string())?;
-            Subscription {
-                id: id as u32,
-                nodes,
-            }
+            let needs_compact = p.page_needs_compaction(&page).unwrap_or(false);
+            (
+                Subscription {
+                    id: id as u32,
+                    nodes,
+                },
+                needs_compact,
+            )
         };
         ws_arc
             .views
@@ -745,7 +799,10 @@ pub async fn doc_subscribe(
             .unwrap_or_else(|e| e.into_inner())
             .entry(label)
             .or_default()
-            .push((proj_id, u64::from(sub.id)));
+            .push((proj_id.clone(), u64::from(sub.id)));
+        if needs_compact {
+            ws_arc.schedule_compaction(proj_id, page);
+        }
         Ok(sub)
     })
     .await
@@ -952,5 +1009,26 @@ mod tests {
         assert_eq!(beta_pages, 1);
         release.wait();
         assert_eq!(t.join().unwrap().unwrap(), 1);
+    }
+
+    #[test]
+    fn compact_page_now_shrinks_legacy_snapshot_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = Arc::new(Workspace::new(&tmp.path().join("app.db"), tmp.path().to_path_buf()).unwrap());
+        let info = ws.create_project(None, "CompactWs").unwrap();
+        let page = ws.with(&info.id, |p| Ok(p.pages()[0].id.clone())).unwrap();
+        ws.with(&info.id, |p| {
+            let f = p.create_frame(&page, LOCAL_USER, Some("F"), FrameBox::default())?;
+            let raw = p.page(&page)?.encode_state();
+            let store = beryl_core::store::Store::open(&p.dir.join("beryl.db"))?;
+            let seq = store.max_seq(&page)?;
+            store.put_snapshot(&page, seq, &raw)?;
+            let _ = f;
+            Ok(())
+        })
+        .unwrap();
+        assert!(ws.compact_page_now(&info.id, &page).unwrap());
+        // Second call is a no-op once marked compacted.
+        assert!(!ws.compact_page_now(&info.id, &page).unwrap());
     }
 }

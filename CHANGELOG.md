@@ -15,6 +15,9 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
   update only the affected parents instead of scanning every layer.
 - Minimap thumbnails are now cached across restarts and wait until a page finishes opening before
   drawing, avoiding repeated background renders when reopening large projects.
+- Existing projects created by earlier versions automatically compact their stored snapshots in the
+  background once opened, shrinking project files and speeding up subsequent opens and multiplayer
+  joins.
 
 ## 0.4.1 (2026-12-25)
 
