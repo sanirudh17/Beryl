@@ -169,7 +169,7 @@ fn a_frame_from_another_branch_keeps_its_id() {
     d.on();
     let text = std::fs::read_to_string(d.file(&other)).unwrap();
     let path = d.file(&other);
-    d.ws.with(&d.project, |p| p.delete_frames(&d.page, "user:local", &[other.clone()])).unwrap();
+    d.ws.with(&d.project, |p| p.delete_frames(&d.page, "user:local", std::slice::from_ref(&other))).unwrap();
     d.look();
     assert_eq!(d.files().len(), 1, "its file goes with a deleted frame");
     std::fs::write(&path, text).unwrap();

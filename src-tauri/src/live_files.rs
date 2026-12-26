@@ -310,9 +310,9 @@ impl Live {
         // Just turned on: the files are written before anything in them counts as an edit.
         let first = self.frames.is_empty();
         if !first {
-            self.from_files(ws, project, &base, &mut there, settled, touched)?;
+            self.take_files(ws, project, &base, &mut there, settled, touched)?;
         }
-        self.to_files(ws, project, &base, &there, (dir, name, css), settled || first, touched)
+        self.put_files(ws, project, &base, &there, (dir, name, css), settled || first, touched)
     }
 
     /// Whether the file at `rel` changed since the last look and has stopped changing.
@@ -329,7 +329,7 @@ impl Live {
         None
     }
 
-    fn from_files(&mut self, ws: &Workspace, project: &str, base: &Path, there: &mut HashMap<String, There>, settled: bool, touched: &mut HashSet<String>) -> Result<(), String> {
+    fn take_files(&mut self, ws: &Workspace, project: &str, base: &Path, there: &mut HashMap<String, There>, settled: bool, touched: &mut HashSet<String>) -> Result<(), String> {
         let ids: Vec<String> = self.frames.keys().filter(|i| there.contains_key(*i)).cloned().collect();
         let known: HashSet<String> = self.frames.values().map(|s| s.rel.clone()).collect();
         for id in ids {
@@ -541,7 +541,7 @@ impl Live {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn to_files(&mut self, ws: &Workspace, project: &str, base: &Path, there: &HashMap<String, There>, (dir, name, css): (PathBuf, String, String), settled: bool, touched: &mut HashSet<String>) -> Result<(), String> {
+    fn put_files(&mut self, ws: &Workspace, project: &str, base: &Path, there: &HashMap<String, There>, (dir, name, css): (PathBuf, String, String), settled: bool, touched: &mut HashSet<String>) -> Result<(), String> {
         let css_now = std::fs::read_to_string(base.join("design.css")).map(|t| t.replace("\r\n", "\n")).unwrap_or_default();
         if !css_now.is_empty() && css_now != self.css && css_now != css && !self.css.is_empty() {
             self.problems.insert("design.css".into(), "it is written from your tokens. Change them in Beryl".into());
@@ -646,7 +646,7 @@ pub fn start(app: &AppHandle) {
             let live = app.state::<Arc<LiveFiles>>().inner().clone();
             // With nothing on, a look at the links every 3 s is enough.
             let any = !live.projects.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
-            if !any && idle % 4 != 0 {
+            if !any && !idle.is_multiple_of(4) {
                 continue;
             }
             for p in ws.open_projects() {

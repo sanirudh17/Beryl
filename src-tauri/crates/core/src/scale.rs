@@ -163,7 +163,7 @@ mod tests {
             assert!(h.contains(want), "{want} in {h}");
         }
         p.undo_latest(&page, "user:local").unwrap();
-        p.scale(&page, &[f.clone()], 0.5, &[(f.clone(), 50.0, 0.0)], &[], "agent:a").unwrap();
+        p.scale(&page, std::slice::from_ref(&f), 0.5, &[(f.clone(), 50.0, 0.0)], &[], "agent:a").unwrap();
         let b = p.page(&page).unwrap().node(&f).unwrap().frame.unwrap();
         assert_eq!((b.x, b.w, b.h), (50.0, 200.0, 150.0));
         assert!(p.html(&page, &f, true).unwrap().contains("left: 5px"));

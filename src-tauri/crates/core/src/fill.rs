@@ -66,6 +66,7 @@ impl Project {
     /// which layer shows which field, as a field name or a text with `{{field}}`; without it,
     /// layers whose name, or whose text, is a field's name take it, and what an earlier fill set
     /// stays. One step of undo.
+    #[allow(clippy::too_many_arguments)]
     pub fn fill(&mut self, page_id: &str, id: &str, map: &[(String, String)], fields: &[String], rows: &[Row], source: Option<&str>, origin: &str) -> Result<Filled> {
         let bad = |m: String| Err(ProjectError::Invalid(m));
         if rows.is_empty() || rows.len() > MOST_ROWS {

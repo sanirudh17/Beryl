@@ -172,7 +172,7 @@ mod tests {
         drop(p);
         let mut p = Project::open(&dir).unwrap();
         assert_eq!(p.html(&b, &one, true).unwrap(), before);
-        p.move_frames(&b, &a, &[one.clone()], "user:local").unwrap();
+        p.move_frames(&b, &a, std::slice::from_ref(&one), "user:local").unwrap();
         assert!(p.page(&a).unwrap().exists(&one) && !p.page(&b).unwrap().exists(&one));
     }
 

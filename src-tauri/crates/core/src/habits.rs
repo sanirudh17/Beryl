@@ -148,8 +148,8 @@ mod tests {
         assert_eq!((rules.len(), rules[0].text.as_str(), rules[0].status), (1, "Use corner radius 8px, not 16px.", RuleStatus::Proposed));
         p.set_rule_status(&rules[0].id, RuleStatus::Dismissed, None, "user:local").unwrap();
         assert!(!set(&mut p, &ids[3], "border-radius", "8px", "user:local"), "turned down once, not asked again");
-        for i in 0..3 {
-            assert!(!set(&mut p, &ids[i], "width", "99px", "user:local"), "a layout change is no habit");
+        for id in ids.iter().take(3) {
+            assert!(!set(&mut p, id, "width", "99px", "user:local"), "a layout change is no habit");
             p.age_habits();
         }
     }

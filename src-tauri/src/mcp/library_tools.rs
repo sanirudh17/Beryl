@@ -156,7 +156,7 @@ async fn add_from_registry(a: &Value, ctx: &Ctx, mcp: &Arc<Mcp>) -> Result<Out, 
                     Box::pin(super::tools::dispatch(ctx, "apply_ops", args)).await?
                 }
                 None => {
-                    let mut args = json!({"name": title, "w": f64::from(c.light.width).max(320.0), "h": f64::from(c.light.height).max(200.0), "html": c.light.html});
+                    let mut args = json!({"name": title, "w": c.light.width.max(320.0), "h": c.light.height.max(200.0), "html": c.light.html});
                     for k in ["project", "page"] {
                         if let Some(v) = a.get(k) {
                             args[k] = v.clone();
