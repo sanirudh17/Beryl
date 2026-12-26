@@ -9,9 +9,7 @@
   "mcpServers": {
     "beryl": {
       "command": "beryl",
-      "args": [
-        "mcp"
-      ]
+      "args": ["mcp"]
     }
   }
 }

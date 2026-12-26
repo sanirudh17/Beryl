@@ -99,11 +99,11 @@ test.describe('anti-slop lint rules', () => {
     expect(await lint(page, frame(row(box('Plan', box('Inner')))))).toContain('slop-card-soup')
     // Boxes in every section.
     const soup = row(box('A') + box('B')) + row(box('C') + box('D')) + row(box('E') + box('F'))
-    expect(await lint(page, frame(`<h1 ${id()}>Title</h1>` + soup))).toContain('slop-card-soup')
+    expect(await lint(page, frame(`<h1 ${id()}>Title</h1>${soup}`))).toContain('slop-card-soup')
     // One grid of six products under open sections is fine.
     const grid = row(box('One') + box('Two') + box('Three') + box('Four') + box('Five') + box('Six'))
     const open = row(plain('Story') + plain('Craft')) + row(plain('Team') + plain('Visit'))
-    expect(await lint(page, frame(`<h1 ${id()}>Shop</h1>` + open + grid))).not.toContain('slop-card-soup')
+    expect(await lint(page, frame(`<h1 ${id()}>Shop</h1>${open}${grid}`))).not.toContain('slop-card-soup')
     // The same layout without boxes.
     expect(
       await lint(

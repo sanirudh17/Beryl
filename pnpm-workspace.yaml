@@ -1,6 +1,6 @@
 # The speech model runs in the window, on WebAssembly: the library's Node parts are left out.
 overrides:
-  '@huggingface/transformers>onnxruntime-node': '-'
-  '@huggingface/transformers>sharp': '-'
+  "@huggingface/transformers>onnxruntime-node": "-"
+  "@huggingface/transformers>sharp": "-"
 allowBuilds:
   protobufjs: false

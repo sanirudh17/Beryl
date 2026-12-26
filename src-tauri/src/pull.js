@@ -214,8 +214,12 @@
       if (!/flex|grid/.test(up.display) || own.float !== 'none') return false
       if (up.display.includes('flex') && !up.flexDirection.startsWith('column')) return own.flexGrow === '0'
       const align = up.display.includes('grid')
-        ? own.justifySelf === 'auto' ? up.justifyItems : own.justifySelf
-        : own.alignSelf === 'auto' ? up.alignItems : own.alignSelf
+        ? own.justifySelf === 'auto'
+          ? up.justifyItems
+          : own.justifySelf
+        : own.alignSelf === 'auto'
+          ? up.alignItems
+          : own.alignSelf
       return !/^(normal|stretch|legacy)/.test(align)
     }
     if (isRoot) {

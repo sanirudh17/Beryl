@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Reads a screen recording in a render window (D-271): samples it, keeps the moments where the
 // picture changed and came to rest, and draws those as contact sheets. Sets window.__rec.
+// biome-ignore format: the app loads this file as one expression
 (arg) => {
   const rec = { done: false, sheets: [] }
   window.__rec = rec
@@ -8,8 +9,8 @@
   const on = (name, ms = 15000) =>
     new Promise((ok, no) => {
       const t = setTimeout(() => no(new Error(`the recording did not answer (${name})`)), ms)
-      video.addEventListener(name, () => (clearTimeout(t), ok()), { once: true })
-      video.addEventListener('error', () => (clearTimeout(t), no(new Error('this recording cannot be played here (mp4 with H.264, or webm)'))), { once: true })
+      video.addEventListener(name, () => { clearTimeout(t); ok() }, { once: true })
+      video.addEventListener('error', () => { clearTimeout(t); no(new Error('this recording cannot be played here (mp4 with H.264, or webm)')) }, { once: true })
     })
   const seek = async (t) => {
     if (Math.abs(video.currentTime - t) < 0.001 && video.readyState >= 2) return
