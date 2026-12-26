@@ -6,7 +6,7 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 
 Agents can check their own work: stress a screen, click through a prototype and compare a design with
 the running app. You get a motion timeline, designs as files, real content and voice, and large
-pages open several times faster.
+pages open about twice as fast.
 
 ### Added
 
@@ -59,7 +59,7 @@ pages open several times faster.
 
 ### Faster
 
-- Opening large pages is several times faster and no longer freezes the window or blocks other open
+- Opening large pages is about twice as fast and no longer freezes the window or blocks other open
   projects while loading. Stored snapshots are now compacted without deleted undo history.
 - Mounting pages with many frames uses less main-thread work by routing iframe messages through one
   handler and batching layout reports per animation frame.
