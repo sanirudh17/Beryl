@@ -13,6 +13,8 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
 - Panning, zooming and streaming agent edits on large pages do less interface work: inactive canvas
   overlays and frames without mirrors no longer re-render on every zoom step, and incoming patches
   update only the affected parents instead of scanning every layer.
+- Minimap thumbnails are now cached across restarts and wait until a page finishes opening before
+  drawing, avoiding repeated background renders when reopening large projects.
 
 ## 0.4.1 (2026-12-25)
 

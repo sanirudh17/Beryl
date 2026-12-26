@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useReducer, useRef } from 'react'
 import { commands } from '../bindings'
 import { inTauri } from '../state/settings'
+import { readPersistedThumb, writePersistedThumb } from './thumbStore'
 
 export interface ThumbRequest {
   id: string
@@ -25,7 +26,8 @@ interface Thumb {
   bitmap: ImageBitmap
 }
 
-const SETTLE_MS = 600
+/** Wait past initial frame mounting and fonts so thumbnail work never contends with page open. */
+const SETTLE_MS = 1800
 /** Beyond this many frames the map keeps boxes; drawing more would cost more than it shows. */
 const MAX_FRAMES = 40
 
@@ -77,10 +79,18 @@ export function useMinimapThumbs(requests: ThumbRequest[]): Map<string, ImageBit
           let bitmap = drawn.get(print)
           drawn.delete(print)
           if (!bitmap) {
+            const saved = await readPersistedThumb(print)
+            if (saved) {
+              bitmap = await createImageBitmap(saved).catch(() => undefined)
+            }
+          }
+          if (!bitmap) {
             await quiet(() => cancelled)
             if (cancelled) return
             const png = await commands.renderHtml(doc.html, doc.w, doc.h, scale)
-            bitmap = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }))
+            const blob = new Blob([new Uint8Array(png)], { type: 'image/png' })
+            void writePersistedThumb(print, blob)
+            bitmap = await createImageBitmap(blob)
           }
           drawn.set(print, bitmap)
           // Not closed: a map may still be showing it. The browser frees it when nothing does.

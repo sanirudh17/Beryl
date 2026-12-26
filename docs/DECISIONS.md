@@ -1772,3 +1772,21 @@ Measured over four runs on the 52-frame page: mount-to-all-shown dropped from 1,
 - **Skipped (risk not worth the gain):** swapping live iframes for static pictures below 10% zoom
   (visual flashes, stale images during edits, seconds to render 52 PNGs) and unloading off-screen
   iframe documents (saves 0 MB at fit, causes pan pop-in flashes and loses layout rects).
+
+## D-262 Persistent minimap thumbnail cache and settle delay (2026-12-26)
+
+On a 52-frame page, `useMinimapThumbs` started 600 ms after page open (overlapping frame mounting)
+and kept its `drawn` cache only in memory, so every restart re-rendered up to 40 frames through the
+hidden render window over 10–15 s.
+
+- **Settle delay (`minimapThumbs.ts`).** Raised `SETTLE_MS` from 600 ms to 1,800 ms so minimap
+  thumbnailing stays clear of initial frame mounting and fonts.
+- **Persistent LRU cache (`thumbStore.ts`).** Rendered minimap PNG blobs are persisted in IndexedDB
+  (`beryl-minimap-thumbs`, bounded to 240 entries LRU) keyed by the existing content fingerprint
+  (`wxh@scale sha256(html)`), so any edit invalidates naturally and failures degrade silently to the
+  in-memory cache.
+
+Measured over four runs on the 52-frame page: `dataUrl`/`fingerprint` work disappeared from the
+cold-open mount window, all 40 minimap thumbnails hit IndexedDB on restart (0 minimap `render_html`
+calls vs 40 before), and post-open 6 s main-thread task time dropped from 526–631 ms (median 619 ms)
+to 375–511 ms (median 450 ms, -27%).
