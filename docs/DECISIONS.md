@@ -2011,3 +2011,14 @@ the agent gets the code and theme values and writes it. Only https; item names c
 The page reader takes a clip (what is on screen) or an element (what was picked). The reading moved
 from the popup to a service worker, because the popup closes when the page is clicked. Permissions
 stay the same: the open tab, and other sites' pictures only when allowed.
+
+## D-284 A frame behind a solid one is not painted (2026-12-27)
+
+Every frame in view costs the graphics memory of its visible part, even one that lies entirely
+behind another. With frames stacked and memory held to 128 MB, the panels lost pieces (D-256 again;
+0.4.1 did the same). So a frame whose visible part, with the margin, is behind one solid frame is
+hidden like one off screen. A frame says itself whether it is solid: an opaque background, square
+corners, and no fading, filter or animation. Unsure counts as no, and a device body is never solid.
+
+The stacks mostly came from Ctrl+D on several frames, where each copy landed on its neighbour.
+Copies now move together, past any frame in the way.

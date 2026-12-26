@@ -10,6 +10,19 @@ export interface Rect {
 
 export const contains = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
 
+/** How far right a group moves so its copy lands beside it and on none of the others. */
+export function clearRight(group: Rect[], others: Rect[], gap: number): number {
+  const left = Math.min(...group.map((b) => b.x))
+  let dx = Math.max(...group.map((b) => b.x + b.w)) - left + gap
+  for (;;) {
+    let next = dx
+    for (const b of group)
+      for (const o of others) if (intersects({ ...b, x: b.x + dx }, o)) next = Math.max(next, o.x + o.w + gap - b.x)
+    if (next === dx) return dx
+    dx = next
+  }
+}
+
 export const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 
 export function union(rs: Rect[]): Rect | null {

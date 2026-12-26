@@ -16,8 +16,9 @@ import { type NodeData, toBox } from '../doc/types'
 import { frameAtLaunch } from '../shell/launch'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
-import { inView } from './budget'
+import { covered, inView } from './budget'
 import { viewport } from './commands'
+import { setSolid, useCover } from './cover'
 import { deviceFor, deviceId } from './devices'
 import { DEFAULT_FONT, faceBytes, familiesIn, fontByFamily, useProjectFonts } from './fonts'
 import { useLive } from './live'
@@ -250,7 +251,10 @@ export const FrameView = memo(function FrameView({
       else if (m.t === 'rects') {
         clearTimeout(paintTimer)
         if (isMirror) setMirrorH(m.height)
-        else useMeasure.getState().set(id, m.rects, m.height)
+        else {
+          useMeasure.getState().set(id, m.rects, m.height)
+          setSolid(id, m.solid)
+        }
         setPainted(true)
       } else if (isMirror) return
       else if (m.t === 'computed') useMeasure.getState().setComputed(m.id, m.values)
@@ -325,7 +329,10 @@ export const FrameView = memo(function FrameView({
       clearTimeout(matTimer)
       clearTimeout(paintTimer)
       windows.delete(wkey)
-      if (!isMirror) useMeasure.getState().drop(id)
+      if (!isMirror) {
+        useMeasure.getState().drop(id)
+        setSolid(id, false)
+      }
     }
   }, [id, wkey, isMirror])
 
@@ -387,8 +394,9 @@ export const FrameView = memo(function FrameView({
 
   const own = live ?? toBox(node?.frame)
   const box = mirror ? { x: mirror.x, y: mirror.y, w: mirror.w, h: Math.max(mirrorH, 200) } : own
-  // Off screen it keeps its document but paints nothing (D-256).
-  const seen = useUi((s) => inView(box, s, viewport))
+  // Off screen, or behind a solid frame, it keeps its document but paints nothing (D-256, D-284).
+  const over = useCover((s) => (isMirror ? undefined : s.over.get(id)))
+  const seen = useUi((s) => inView(box, s, viewport) && (editingHere || liveHere || !covered(box, over, s, viewport)))
   if (!node) return null
   const device = mirror ? null : deviceId(node)
   return (

@@ -76,6 +76,9 @@ pages open several times faster.
 
 ### Fixed
 
+- Panels no longer lose pieces when large frames are stacked on each other and graphics memory is low.
+- Duplicating several frames keeps their arrangement and sets the copies in a clear space, instead of
+  each one landing on its neighbour.
 - Going back to a page while another one is still loading works at once; it used to be ignored.
 - Components and pages copied from the web keep their full-width buttons.
 - The update card appears as soon as Beryl opens once a release is known, and Beryl looks for new

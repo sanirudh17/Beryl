@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest'
-import { gaps, rulerStep, settle, snap, union } from './geometry'
+import { clearRight, gaps, rulerStep, settle, snap, union } from './geometry'
 
 describe('snap', () => {
   it('pulls the nearest edge within the threshold and draws its guide', () => {
@@ -85,5 +85,15 @@ describe('settle', () => {
   it('takes nothing from what holds it or stands elsewhere', () => {
     const parent = { x: -500, y: -500, w: 2000, h: 2000 }
     expect(settle({ x: 243, y: 300, w: 60, h: 30 }, [parent, a, b], 5).spacing).toEqual([])
+  })
+})
+
+describe('where copies land', () => {
+  const f = (x: number, y = 0) => ({ x, y, w: 100, h: 100 })
+  it('sets one copy beside its frame', () => expect(clearRight([f(0)], [f(0), f(0, 300)], 80)).toBe(180))
+  it('steps past the frames in the way', () => expect(clearRight([f(0)], [f(0), f(180), f(360)], 80)).toBe(540))
+  it('moves a group as one', () => {
+    const row = [f(0), f(180), f(0, 180)]
+    expect(clearRight(row, row, 80)).toBe(360)
   })
 })

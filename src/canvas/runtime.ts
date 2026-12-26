@@ -43,7 +43,8 @@ export type ToFrame =
 /** Messages from a frame to the canvas. */
 export type FromFrame =
   | { t: 'ready' }
-  | { t: 'rects'; rects: RectEntry[]; height: number }
+  /** `solid`: it paints an opaque box, corner to corner, so nothing behind it shows (D-284). */
+  | { t: 'rects'; rects: RectEntry[]; height: number; solid: boolean }
   | { t: 'text'; id: string; runs: { text: string; br?: boolean; marks?: Record<string, string> }[] }
   | { t: 'editEnd'; id: string }
   | { t: 'computed'; id: string; values: Record<string, string> }
@@ -88,8 +89,30 @@ export function frameRuntime(): void {
         const r = el.getBoundingClientRect()
         rects.push([id, r2(r.left - o.left), r2(r.top - o.top), r2(r.width), r2(r.height)])
       }
-      post({ t: 'rects', rects, height: Math.ceil(root.scrollHeight) })
+      post({ t: 'rects', rects, height: Math.ceil(root.scrollHeight), solid: isSolid(root, o) })
     })
+  }
+
+  /** Whether nothing behind the frame can show through it. Unsure counts as no. */
+  function isSolid(root: Element, box: DOMRect) {
+    const s = getComputedStyle(root)
+    return (
+      /^rgb\(/.test(s.backgroundColor) &&
+      s.backgroundClip === 'border-box' &&
+      s.opacity === '1' &&
+      s.visibility === 'visible' &&
+      s.borderRadius === '0px' &&
+      s.transform === 'none' &&
+      s.filter === 'none' &&
+      s.clipPath === 'none' &&
+      s.maskImage === 'none' &&
+      s.mixBlendMode === 'normal' &&
+      box.left <= 0 &&
+      box.top <= 0 &&
+      box.right >= innerWidth &&
+      box.bottom >= innerHeight &&
+      !root.getAnimations().length
+    )
   }
 
   function styleText(style: [string, string][]) {

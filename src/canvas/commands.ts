@@ -6,7 +6,7 @@ import { frameBox, useDoc } from '../doc/store'
 import type { Box, NodeData, Op } from '../doc/types'
 import { styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
-import { type Rect, union } from './geometry'
+import { clearRight, type Rect, union } from './geometry'
 import { useMeasure } from './measure'
 import { rootOf, useSel, worldRect } from './selection'
 
@@ -200,14 +200,17 @@ export async function duplicateSelection() {
       if (copy) made.push(copy)
     }
   }
+  // Frame copies land to the right together, keeping their arrangement, clear of other frames.
+  const boxOf = (f: string) => frameBox(doc.nodes.get(f))
+  const all = (doc.children.get('') ?? []).filter((f) => doc.nodes.get(f)?.frame)
+  const dx = frames.length ? clearRight(frames.map(boxOf), all.map(boxOf), 80) : 0
   for (const f of frames) {
     const n = doc.nodes.get(f)
     if (!n) continue
-    const b = frameBox(n)
-    // A frame copy lands to the right of the original.
+    const b = boxOf(f)
     const id = await cloneFrame(
       { name: `${n.name ?? 'Frame'} copy`, style: n.style, html: await copyChildrenHtml(f), ...frameLinks(n) },
-      { ...b, x: b.x + b.w + 80 },
+      { ...b, x: b.x + dx },
     )
     if (id) made.push(id)
   }

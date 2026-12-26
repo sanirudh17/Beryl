@@ -28,5 +28,23 @@ export function inView(
   )
 }
 
+/**
+ * Whether one of these solid boxes lies over all of this box that can be seen (with the margin,
+ * so the frame is painted again before it shows).
+ */
+export function covered(
+  box: Rect,
+  over: Rect[] | undefined,
+  view: { zoom: number; panX: number; panY: number },
+  size: { width: number; height: number },
+): boolean {
+  if (!over?.length || !size.width || !size.height) return false
+  const left = Math.max(box.x, (-MARGIN - view.panX) / view.zoom)
+  const top = Math.max(box.y, (-MARGIN - view.panY) / view.zoom)
+  const right = Math.min(box.x + box.w, (size.width + MARGIN - view.panX) / view.zoom)
+  const bottom = Math.min(box.y + box.h, (size.height + MARGIN - view.panY) / view.zoom)
+  return over.some((o) => o.x <= left && o.y <= top && o.x + o.w >= right && o.y + o.h >= bottom)
+}
+
 /** While moving, the painted picture is stretched; past this it is painted again at its real size. */
 export const stale = (zoom: number, painted: number) => zoom > painted * 2 || zoom < painted / 2
