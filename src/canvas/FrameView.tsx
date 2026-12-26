@@ -10,7 +10,7 @@ import { agentMade, frameBuilding } from '../agents/presence'
 import { commands } from '../bindings'
 import { materialsFor, type PlayingShader, playingShaders } from '../design/materials'
 import { renderShaderBitmap } from '../design/shaders'
-import { tokenFamilies, useDesign } from '../design/system'
+import { useDesign, usedTokenFamilies } from '../design/system'
 import { onPatch, useDoc } from '../doc/store'
 import { type NodeData, toBox } from '../doc/types'
 import { frameAtLaunch } from '../shell/launch'
@@ -26,6 +26,35 @@ import { useSel } from './selection'
 import { TextCache } from './textCache'
 
 const windows = new Map<string, Window>()
+/** One window-level message router instead of N listeners (52+ iframes checked e.source on every message). */
+const frameHandlers = new Map<Window, (m: FromFrame) => void>()
+const pendingFrames = new Set<{ iframe: HTMLIFrameElement; fn: (m: FromFrame) => void }>()
+let routerInstalled = false
+
+function ensureMessageRouter() {
+  if (routerInstalled || typeof window === 'undefined') return
+  routerInstalled = true
+  window.addEventListener('message', (e: MessageEvent) => {
+    const src = e.source as Window | null
+    if (!src) return
+    const fn = frameHandlers.get(src)
+    if (fn) {
+      fn(e.data as FromFrame)
+      return
+    }
+    if (pendingFrames.size) {
+      for (const entry of pendingFrames) {
+        if (entry.iframe.contentWindow === src) {
+          pendingFrames.delete(entry)
+          frameHandlers.set(src, entry.fn)
+          entry.fn(e.data as FromFrame)
+          return
+        }
+      }
+    }
+  })
+}
+
 const SRCDOC = frameSrcdoc()
 /** Pictures as text, for the frames that show them: 64 MB at most. */
 const assets = new TextCache(64_000_000)
@@ -129,7 +158,10 @@ export const FrameView = memo(function FrameView({
     const sendFonts = async (nodes: NodeData[]) => {
       const want = new Set<string>([DEFAULT_FONT])
       const project = useDoc.getState().project?.id
-      if (project) for (const f of tokenFamilies(useDesign.getState().byProject[project]?.tokens ?? [])) want.add(f)
+      if (project) {
+        const tokens = useDesign.getState().byProject[project]?.tokens
+        if (tokens?.length) for (const f of usedTokenFamilies(nodes, tokens)) want.add(f)
+      }
       for (const n of nodes) {
         for (const [k, val] of n.style)
           if (k === 'font-family' || k === 'font') for (const f of familiesIn(val)) want.add(f)
@@ -150,17 +182,24 @@ export const FrameView = memo(function FrameView({
       if (faces.length) windows.get(wkey)?.postMessage({ t: 'fonts', faces } satisfies ToFrame, '*')
     }
     /** The project's tokens as custom properties (D-156). */
+    let lastTokensCss = ''
     const sendTokens = () => {
       const project = useDoc.getState().project?.id
       const css = project ? (useDesign.getState().byProject[project]?.css ?? '') : ''
+      if (css === lastTokensCss) return
+      lastTokensCss = css
       windows.get(wkey)?.postMessage({ t: 'tokens', css } satisfies ToFrame, '*')
     }
     /** Materials (D-165): glass filters, frost, grain and shaders, at the layers' measured sizes. */
     let matTimer = 0
+    let paintTimer = 0
     let lastMat = ''
+    let hasMaterials = false
     const sendMaterials = (t = 0) => {
+      if (!lastMat && !hasMaterials) return
       const nodes = subtreeNodes(id)
-      if (!lastMat && !nodes.some((n) => n.mat?.length)) return
+      hasMaterials = nodes.some((n) => n.mat?.length)
+      if (!lastMat && !hasMaterials) return
       const project = useDoc.getState().project?.id
       const tokens = project ? (useDesign.getState().byProject[project]?.tokens ?? []) : []
       const sizes = useMeasure.getState().frames.get(id) ?? new Map()
@@ -176,6 +215,7 @@ export const FrameView = memo(function FrameView({
       })
     }
     const scheduleMaterials = () => {
+      if (!lastMat && !hasMaterials) return
       clearTimeout(matTimer)
       matTimer = window.setTimeout(() => sendMaterials(), 40)
     }
@@ -185,8 +225,13 @@ export const FrameView = memo(function FrameView({
       windows.set(wkey, w)
       const nodes = subtreeNodes(id)
       known.clear()
-      for (const n of nodes) known.add(n.id)
+      hasMaterials = false
+      for (const n of nodes) {
+        known.add(n.id)
+        if (n.mat?.length) hasMaterials = true
+      }
       sentFonts.clear()
+      lastTokensCss = ''
       void resolveNodeAssets(nodes).then((resolved) => {
         const enter = agentMade(id)
         windows.get(wkey)?.postMessage({ t: 'init', frame: id, nodes: resolved, enter } satisfies ToFrame, '*')
@@ -196,13 +241,13 @@ export const FrameView = memo(function FrameView({
       lastMat = ''
       scheduleMaterials()
       // Shown when it first reports its layout; this only guards a frame that never does.
-      setTimeout(() => setPainted(true), 600)
+      clearTimeout(paintTimer)
+      paintTimer = window.setTimeout(() => setPainted(true), 600)
     }
-    const onMessage = (e: MessageEvent) => {
-      if (e.source !== iframe.contentWindow) return
-      const m = e.data as FromFrame
+    const onFrameMessage = (m: FromFrame) => {
       if (m.t === 'ready') init()
       else if (m.t === 'rects') {
+        clearTimeout(paintTimer)
         if (isMirror) setMirrorH(m.height)
         else useMeasure.getState().set(id, m.rects, m.height)
         setPainted(true)
@@ -221,7 +266,11 @@ export const FrameView = memo(function FrameView({
         window.focus()
       }
     }
-    window.addEventListener('message', onMessage)
+    ensureMessageRouter()
+    // Register without reading `iframe.contentWindow` eagerly (touching it during mount forces
+    // synchronous iframe window creation); the router promotes this entry to O(1) on `ready`.
+    const pendingEntry = { iframe, fn: onFrameMessage }
+    pendingFrames.add(pendingEntry)
     const off = onPatch((p) => {
       const w = windows.get(wkey)
       if (!w) return
@@ -231,6 +280,7 @@ export const FrameView = memo(function FrameView({
         if (n.id === id || n.root === id) {
           put.push(n)
           known.add(n.id)
+          if (n.mat?.length) hasMaterials = true
         } else if (known.has(n.id)) {
           del.push(n.id)
           known.delete(n.id)
@@ -250,7 +300,7 @@ export const FrameView = memo(function FrameView({
       if (put.length || del.length) scheduleMaterials()
     })
     const offMeasure = useMeasure.subscribe((st, prev) => {
-      if (st.frames.get(id) !== prev.frames.get(id)) scheduleMaterials()
+      if ((hasMaterials || lastMat) && st.frames.get(id) !== prev.frames.get(id)) scheduleMaterials()
     })
     const offFonts = useProjectFonts.subscribe(() => {
       void sendFonts(subtreeNodes(id))
@@ -264,12 +314,15 @@ export const FrameView = memo(function FrameView({
       }
     })
     return () => {
-      window.removeEventListener('message', onMessage)
+      pendingFrames.delete(pendingEntry)
+      const storedWin = windows.get(wkey)
+      if (storedWin && frameHandlers.get(storedWin) === onFrameMessage) frameHandlers.delete(storedWin)
       off()
       offFonts()
       offTokens()
       offMeasure()
       clearTimeout(matTimer)
+      clearTimeout(paintTimer)
       windows.delete(wkey)
       if (!isMirror) useMeasure.getState().drop(id)
     }
@@ -362,13 +415,23 @@ export const FrameView = memo(function FrameView({
 })
 
 /** "Show at every screen" (D-162): a frame with `mirrors` on shows live copies at each other
- * screen width to its right. They are views, not layers: nothing is copied into the document. */
-export function Mirrors({ id }: { id: string }) {
+ * screen width to its right. They are views, not layers: nothing is copied into the document.
+ * Frames with mirrors off do not subscribe to zoom or screens. */
+export const Mirrors = memo(function Mirrors({ id }: { id: string }) {
+  const on = useDoc((s) => {
+    const n = s.nodes.get(id)
+    return Boolean(n?.frame && (n.link ?? []).some(([k, v]) => k === 'mirrors' && v === 'on'))
+  })
+  if (!on) return null
+  return <MirrorsActive id={id} />
+})
+
+function MirrorsActive({ id }: { id: string }) {
   const node = useDoc((s) => s.nodes.get(id))
   const project = useDoc((s) => s.project?.id)
   const zoom = useUi((s) => s.zoom)
   const screens = useDesign((s) => (project ? s.byProject[project]?.screens : undefined))
-  if (!node?.frame || !(node.link ?? []).some(([k, v]) => k === 'mirrors' && v === 'on')) return null
+  if (!node?.frame) return null
   const fb = toBox(node.frame)
   const own = fb.w
   const list = (screens ?? []).filter((s) => s.width && Math.abs(s.width - own) > 1)

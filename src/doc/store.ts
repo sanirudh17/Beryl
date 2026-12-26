@@ -225,19 +225,53 @@ export const useDoc = create<DocState>((set, get) => {
     applyPatch(p) {
       set((s) => {
         const nodes = new Map(s.nodes)
-        // Only parents whose children came, went or moved are re-sorted; a style or text
-        // change (most of an agent's stream) leaves the tree index as it is.
+        // Only parents whose children came, went or moved are updated; a style or text change
+        // (most of an agent's stream) leaves the tree index as it is. Track added/removed ids
+        // per touched parent so we never scan every node on the page.
         const touched = new Set<string>()
+        const added = new Map<string, string[]>()
+        const removed = new Map<string, Set<string>>()
+        const addTo = (parent: string, id: string) => {
+          let list = added.get(parent)
+          if (!list) {
+            list = []
+            added.set(parent, list)
+          }
+          list.push(id)
+        }
+        const removeFrom = (parent: string, id: string) => {
+          let set = removed.get(parent)
+          if (!set) {
+            set = new Set()
+            removed.set(parent, set)
+          }
+          set.add(id)
+        }
         for (const id of p.del) {
           const prev = nodes.get(id)
-          if (prev) touched.add(prev.parent ?? '')
+          if (prev) {
+            const pk = prev.parent ?? ''
+            touched.add(pk)
+            removeFrom(pk, id)
+          }
           nodes.delete(id)
         }
         for (const n of p.put) {
           const prev = nodes.get(n.id)
-          if (!prev || prev.parent !== n.parent || prev.order !== n.order) {
-            touched.add(n.parent ?? '')
-            if (prev) touched.add(prev.parent ?? '')
+          const nextParent = n.parent ?? ''
+          if (!prev) {
+            touched.add(nextParent)
+            addTo(nextParent, n.id)
+          } else {
+            const prevParent = prev.parent ?? ''
+            if (prevParent !== nextParent) {
+              touched.add(prevParent)
+              touched.add(nextParent)
+              removeFrom(prevParent, n.id)
+              addTo(nextParent, n.id)
+            } else if (prev.order !== n.order) {
+              touched.add(nextParent)
+            }
           }
           nodes.set(n.id, n)
         }
@@ -246,19 +280,43 @@ export const useDoc = create<DocState>((set, get) => {
         else if (touched.size) {
           children = new Map(s.children)
           for (const parent of touched) {
-            const list = [...nodes.values()].filter((n) => (n.parent ?? '') === parent)
-            if (!list.length) {
+            const rem = removed.get(parent)
+            const add = added.get(parent)
+            const cur = s.children.get(parent)
+            const ids: string[] = []
+            const seen = new Set<string>()
+            if (cur) {
+              for (const id of cur) {
+                if (rem?.has(id)) continue
+                const n = nodes.get(id)
+                if (!n || (n.parent ?? '') !== parent) continue
+                ids.push(id)
+                seen.add(id)
+              }
+            }
+            if (add) {
+              for (const id of add) {
+                if (seen.has(id)) continue
+                const n = nodes.get(id)
+                if (!n || (n.parent ?? '') !== parent) continue
+                ids.push(id)
+                seen.add(id)
+              }
+            }
+            if (!ids.length) {
               children.delete(parent)
               continue
             }
-            list.sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1))
-            children.set(
-              parent,
-              list.map((n) => n.id),
-            )
+            ids.sort((aId, bId) => {
+              const a = nodes.get(aId)
+              const b = nodes.get(bId)
+              if (!a || !b) return aId < bId ? -1 : 1
+              return a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1
+            })
+            children.set(parent, ids)
           }
           // A deleted container's own list goes with it.
-          for (const id of p.del) children.delete(id)
+          for (const id of p.del) if (!nodes.has(id)) children.delete(id)
         }
         const revs = new Map(s.revs)
         for (const f of p.frames) revs.set(f.frame, f.rev)

@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useDoc } from '../doc/store'
 import { styleOf } from '../doc/types'
 import { useUi } from '../state/ui'
@@ -32,7 +33,7 @@ import {
 } from './vector'
 
 function useView() {
-  const { zoom, panX, panY } = useUi()
+  const { zoom, panX, panY } = useUi(useShallow((s) => ({ zoom: s.zoom, panX: s.panX, panY: s.panY })))
   const toScreen = (p: Pt): Pt => ({ x: panX + p.x * zoom, y: panY + p.y * zoom })
   const toWorld = (e: { clientX: number; clientY: number }, el: Element): Pt => {
     const r = el.getBoundingClientRect()
@@ -49,7 +50,12 @@ async function insertVector(frame: string, html: string): Promise<string | null>
 // ---------- pen ----------
 
 export function PenLayer() {
-  const tool = useUi((s) => s.tool)
+  const active = useUi((s) => s.tool === 'pen')
+  if (!active) return null
+  return <PenLayerActive />
+}
+
+function PenLayerActive() {
   const { zoom, toScreen, toWorld } = useView()
   const [pts, setPts] = useState<Anchor[]>([])
   const [hover, setHover] = useState<Pt | null>(null)
@@ -75,16 +81,8 @@ export function PenLayer() {
     if (id) useSel.getState().set([id])
   }
 
-  // Leaving the pen drops an unfinished path.
-  useEffect(() => {
-    if (tool === 'pen') return
-    setPts((p) => (p.length ? [] : p))
-    frame.current = null
-  }, [tool])
-
   // Enter and Escape end the path (re-bound every render so they see the latest points).
   useEffect(() => {
-    if (tool !== 'pen') return
     const key = (e: KeyboardEvent) => {
       if ((e.key === 'Enter' || e.key === 'Escape') && !onHome()) {
         e.preventDefault()
@@ -97,7 +95,6 @@ export function PenLayer() {
     return () => window.removeEventListener('keydown', key)
   })
 
-  if (tool !== 'pen') return null
   const near = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y) * zoom < 8
   const path = toD([{ anchors: [...pts, ...(hover && !down.current ? [{ ...hover }] : [])], closed: false }])
   return (
@@ -201,6 +198,11 @@ function readVector(id: string) {
 
 export function PathEditor() {
   const editing = useUi((s) => s.pathEditing)
+  if (!editing) return null
+  return <PathEditorActive editing={editing} />
+}
+
+function PathEditorActive({ editing }: { editing: string }) {
   useMeasure((s) => s.v)
   const nodes = useDoc((s) => s.nodes)
   const { toScreen, toWorld, zoom } = useView()
@@ -208,7 +210,6 @@ export function PathEditor() {
   const drag = useRef<{ si: number; ai: number; part: 'a' | 'in' | 'out'; from: Pt } | null>(null)
 
   useEffect(() => {
-    if (!editing) return
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'Enter') {
         e.preventDefault()
@@ -217,9 +218,9 @@ export function PathEditor() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [editing])
+  }, [])
 
-  if (!editing || !nodes.get(editing)) return null
+  if (!nodes.get(editing)) return null
   const v = readVector(editing)
   if (!v) return null
   const sub = draft ?? v.sub

@@ -99,43 +99,55 @@ export function frameRuntime(): void {
   /** What an svg layer's own markup puts on its root (viewBox, width, height, style): kept as is. */
   const svgRoots = new WeakMap<Element, { names: Set<string>; style: string }>()
 
-  function setAttrs(el: Element, n: N) {
-    const keep = new Set(n.attrs.map(([k]) => k))
+  function setAttrs(el: Element, n: N, isNew = false) {
     const own = svgRoots.get(el)
-    for (const a of [...el.attributes]) {
-      if (a.name.startsWith('data-b-') || a.name === 'style' || a.name === 'contenteditable') continue
-      if (!keep.has(a.name) && !own?.names.has(a.name)) el.removeAttribute(a.name)
+    let keep: Set<string> | null = null
+    if (!isNew) {
+      keep = new Set(n.attrs.map(([k]) => k))
+      for (const a of [...el.attributes]) {
+        if (a.name.startsWith('data-b-') || a.name === 'style' || a.name === 'contenteditable') continue
+        if (!keep.has(a.name) && !own?.names.has(a.name)) el.removeAttribute(a.name)
+      }
     }
     for (const [k, v] of n.attrs) {
       // Event handlers never reach the engine; refuse them here too.
       if (/^on/i.test(k)) continue
-      if (el.getAttribute(k) !== v) el.setAttribute(k, v)
+      if (isNew && !own) el.setAttribute(k, v)
+      else if (el.getAttribute(k) !== v) el.setAttribute(k, v)
     }
-    const css = own?.style ? [own.style, styleText(n.style)].filter(Boolean).join('; ') : styleText(n.style)
-    if ((el.getAttribute('style') ?? '') !== css) {
-      if (css) el.setAttribute('style', css)
-      else el.removeAttribute('style')
+    if (!isNew || own?.style || n.style.length) {
+      const css = own?.style ? [own.style, styleText(n.style)].filter(Boolean).join('; ') : styleText(n.style)
+      if (isNew && !own?.style) {
+        if (css) el.setAttribute('style', css)
+      } else if ((el.getAttribute('style') ?? '') !== css) {
+        if (css) el.setAttribute('style', css)
+        else el.removeAttribute('style')
+      }
     }
     if (n.hidden) el.setAttribute('data-b-hidden', '')
-    else el.removeAttribute('data-b-hidden')
-    // A dark frame switches its tokens to their dark values (D-156).
-    const theme = n.link?.find(([k]) => k === 'theme')?.[1]
-    if (theme) el.setAttribute('data-b-theme', theme)
-    else el.removeAttribute('data-b-theme')
-    // Instances (D-158): states are CSS on these; behaviours make them work when live.
-    const linkOf = (k: string) => n.link?.find(([x]) => x === k)?.[1]
-    for (const k of ['instance', 'src', 'state', 'behaviour']) {
-      const v = linkOf(k)
-      if (v) el.setAttribute(`data-b-${k}`, v)
-      else el.removeAttribute(`data-b-${k}`)
-    }
-    const b = linkOf('behaviour')
-    if (b) {
-      const role = ROLES[b]
-      if (role && !keep.has('role')) el.setAttribute('role', role)
-      if (b !== 'textfield' && !keep.has('tabindex')) el.setAttribute('tabindex', '0')
-      if ((b === 'switch' || b === 'checkbox') && !keep.has('aria-checked'))
-        el.setAttribute('aria-checked', String(linkOf('state') === 'checked'))
+    else if (!isNew) el.removeAttribute('data-b-hidden')
+    const links = n.link
+    if (!isNew || links?.length) {
+      // A dark frame switches its tokens to their dark values (D-156).
+      const linkOf = (k: string) => links?.find(([x]) => x === k)?.[1]
+      const theme = linkOf('theme')
+      if (theme) el.setAttribute('data-b-theme', theme)
+      else if (!isNew) el.removeAttribute('data-b-theme')
+      // Instances (D-158): states are CSS on these; behaviours make them work when live.
+      for (const k of ['instance', 'src', 'state', 'behaviour']) {
+        const v = linkOf(k)
+        if (v) el.setAttribute(`data-b-${k}`, v)
+        else if (!isNew) el.removeAttribute(`data-b-${k}`)
+      }
+      const b = linkOf('behaviour')
+      if (b) {
+        const hasAttr = (name: string) => (keep ? keep.has(name) : n.attrs.some(([k]) => k === name))
+        const role = ROLES[b]
+        if (role && !hasAttr('role')) el.setAttribute('role', role)
+        if (b !== 'textfield' && !hasAttr('tabindex')) el.setAttribute('tabindex', '0')
+        if ((b === 'switch' || b === 'checkbox') && !hasAttr('aria-checked'))
+          el.setAttribute('aria-checked', String(linkOf('state') === 'checked'))
+      }
     }
   }
 
@@ -277,7 +289,7 @@ export function frameRuntime(): void {
       els.set(n.id, el)
     }
     if (!el) return
-    setAttrs(el, n)
+    setAttrs(el, n, remake)
     if (n.kind === 'text' && editing !== n.id) renderRuns(el, n.text)
   }
 
@@ -431,6 +443,7 @@ export function frameRuntime(): void {
       .map(([w, r]) => `@container (max-width: ${w}px){${r}}`)
       .join('')
     let tag = document.getElementById('b-bp')
+    if (!css && !tag) return
     if (!tag) {
       tag = document.createElement('style')
       tag.id = 'b-bp'
@@ -739,16 +752,15 @@ export function frameRuntime(): void {
       }
     } else if (m.t === 'fonts') {
       // Faces arrive as bytes: the frame itself never fetches anything.
-      for (const f of m.faces as { family: string; weight: string; style: string; data: ArrayBuffer }[]) {
-        const ff = new FontFace(f.family, f.data, { weight: f.weight, style: f.style })
-        ff.load().then(
-          (loaded) => {
-            document.fonts.add(loaded)
-            measure()
-          },
-          () => {},
-        )
-      }
+      const list = m.faces as { family: string; weight: string; style: string; data: ArrayBuffer }[]
+      void Promise.allSettled(
+        list.map((f) => {
+          const ff = new FontFace(f.family, f.data, { weight: f.weight, style: f.style })
+          return ff.load().then((loaded) => document.fonts.add(loaded))
+        }),
+      ).then(() => {
+        if (list.length) measure()
+      })
     } else if (m.t === 'format') format(m.cmd as string, m.value as string | undefined)
     else if (m.t === 'keep') {
       const sel = getSelection()

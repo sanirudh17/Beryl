@@ -29,6 +29,8 @@ pub const FORMAT: u32 = 1;
 pub const PROJECT_PAGE: &str = "project";
 /// Compact a page's log into a snapshot every N updates (ARCHITECTURE §2.6).
 pub const SNAPSHOT_EVERY: u32 = 500;
+/// Fold tails of at least this many updates when compacting in the background.
+pub const COMPACT_TAIL_THRESHOLD: i64 = 50;
 /// How long a mutation id is remembered (ARCHITECTURE §3).
 pub const MUTATION_TTL_MS: i64 = 10 * 60 * 1000;
 
@@ -206,6 +208,17 @@ pub const PROJECT_MAPS: &[&str] = &[
 ];
 
 impl ProjectDoc {
+    fn attach_observer(doc: &Doc, pending: &PendingUpdates) {
+        let p = pending.clone();
+        doc.observe_update_v1("beryl-store", move |txn, e| {
+            let o = txn
+                .origin()
+                .and_then(|o| std::str::from_utf8(o.as_ref()).ok().map(str::to_owned));
+            p.lock().expect("pending").push((o, e.update.clone()));
+        })
+        .expect("no transaction open");
+    }
+
     fn new() -> ProjectDoc {
         let doc = Doc::with_options(yrs::Options {
             offset_kind: yrs::OffsetKind::Utf16,
@@ -218,14 +231,7 @@ impl ProjectDoc {
         let claims = doc.get_or_insert_map("claims");
         let tasks = doc.get_or_insert_map("tasks");
         let pending: PendingUpdates = Arc::default();
-        let p = pending.clone();
-        doc.observe_update_v1("beryl-store", move |txn, e| {
-            let o = txn
-                .origin()
-                .and_then(|o| std::str::from_utf8(o.as_ref()).ok().map(str::to_owned));
-            p.lock().expect("pending").push((o, e.update.clone()));
-        })
-        .expect("no transaction open");
+        ProjectDoc::attach_observer(&doc, &pending);
         ProjectDoc {
             doc,
             pages,
@@ -233,6 +239,49 @@ impl ProjectDoc {
             tasks,
             pending,
         }
+    }
+
+    fn load(store: &Store) -> Result<ProjectDoc> {
+        let (snap, updates) = read_raw_updates(store, PROJECT_PAGE, None)?;
+        let snap_u = snap
+            .as_deref()
+            .map(Update::decode_v1)
+            .transpose()
+            .map_err(|e| ProjectError::Doc(e.to_string()))?;
+        let mut tail_u = Vec::with_capacity(updates.len());
+        for u in &updates {
+            tail_u.push(Update::decode_v1(u).map_err(|e| ProjectError::Doc(e.to_string()))?);
+        }
+        let doc = Doc::with_options(yrs::Options {
+            offset_kind: yrs::OffsetKind::Utf16,
+            ..yrs::Options::default()
+        });
+        for m in PROJECT_MAPS {
+            doc.get_or_insert_map(*m);
+        }
+        let pages = doc.get_or_insert_map("pages");
+        let claims = doc.get_or_insert_map("claims");
+        let tasks = doc.get_or_insert_map("tasks");
+        if snap_u.is_some() || !tail_u.is_empty() {
+            let mut txn = doc.transact_mut_with("system:load");
+            if let Some(u) = snap_u {
+                txn.apply_update(u)
+                    .map_err(|e| ProjectError::Doc(e.to_string()))?;
+            }
+            for u in tail_u {
+                txn.apply_update(u)
+                    .map_err(|e| ProjectError::Doc(e.to_string()))?;
+            }
+        }
+        let pending: PendingUpdates = Arc::default();
+        ProjectDoc::attach_observer(&doc, &pending);
+        Ok(ProjectDoc {
+            doc,
+            pages,
+            claims,
+            tasks,
+            pending,
+        })
     }
 
     fn take_pending(&self) -> Vec<(Option<String>, Vec<u8>)> {
@@ -329,23 +378,20 @@ type LinkWrite = (String, Vec<(String, Option<String>)>);
 /// The origin of writes that bring instances in line with their main components.
 pub const SYNC_ORIGIN: &str = "system:components";
 
-fn load_into(
-    store: &Store,
-    page: &str,
-    upto: Option<i64>,
-    apply: &mut dyn FnMut(&[u8]) -> Result<()>,
-) -> Result<()> {
+/// A page's latest stored snapshot (if any) and the updates after it, ready to decode off-lock.
+pub type RawPageUpdates = (Option<Vec<u8>>, Vec<Vec<u8>>);
+
+fn read_raw_updates(store: &Store, page: &str, upto: Option<i64>) -> Result<RawPageUpdates> {
     let (after, snap) = match store.snapshot(page, upto)? {
         Some((seq, state)) => (seq, Some(state)),
         None => (0, None),
     };
-    if let Some(s) = snap {
-        apply(&s)?;
-    }
-    for (_, u) in store.updates(page, after, upto)? {
-        apply(&u)?;
-    }
-    Ok(())
+    let updates = store
+        .updates(page, after, upto)?
+        .into_iter()
+        .map(|(_, u)| u)
+        .collect();
+    Ok((snap, updates))
 }
 
 /// What [`Project::adopt_instance`] did.
@@ -423,15 +469,7 @@ impl Project {
             )));
         }
         let store = Store::open(&dir.join("beryl.db"))?;
-        let pdoc = ProjectDoc::new();
-        load_into(&store, PROJECT_PAGE, None, &mut |u| {
-            let up = Update::decode_v1(u).map_err(|e| ProjectError::Doc(e.to_string()))?;
-            pdoc.doc
-                .transact_mut_with("system:load")
-                .apply_update(up)
-                .map_err(|e| ProjectError::Doc(e.to_string()))
-        })?;
-        pdoc.take_pending();
+        let pdoc = ProjectDoc::load(&store)?;
         let mut p = Project::assemble(dir.to_owned(), file, store, pdoc);
         p.migrate_memory()?;
         Ok(p)
@@ -586,6 +624,76 @@ impl Project {
         self.pages.contains_key(id) || self.pdoc.pages.get(&self.pdoc.doc.transact(), id).is_some()
     }
 
+    pub fn has_page(&self, id: &str) -> bool {
+        self.known_page(id)
+    }
+
+    pub fn has_page_loaded(&self, id: &str) -> bool {
+        self.pages.contains_key(id)
+    }
+
+    /// Reads the stored snapshot and tail updates for a page so it can be decoded off-lock.
+    pub fn read_page_raw(&self, id: &str) -> Result<RawPageUpdates> {
+        if !self.known_page(id) {
+            return Err(ProjectError::NoPage(id.into()));
+        }
+        read_raw_updates(&self.store, id, None)
+    }
+
+    /// Installs a page decoded off-lock unless another caller already loaded or mutated it.
+    pub fn insert_loaded_page_if_absent(&mut self, id: &str, page: Page) -> Result<()> {
+        if !self.known_page(id) {
+            return Err(ProjectError::NoPage(id.into()));
+        }
+        self.pages.entry(id.to_owned()).or_insert(page);
+        Ok(())
+    }
+
+    fn compact_meta_key(page_id: &str) -> String {
+        format!("compact_seq:{page_id}")
+    }
+
+    /// Whether `page_id` has an uncompacted legacy snapshot or a long update tail worth folding.
+    pub fn page_needs_compaction(&self, page_id: &str) -> Result<bool> {
+        let latest = self.store.snapshot_info(page_id)?;
+        let after = latest.map_or(0, |(seq, _)| seq);
+        if let Some((snap_seq, _)) = latest {
+            let marked = self
+                .store
+                .meta(&Project::compact_meta_key(page_id))?
+                .and_then(|s| s.parse::<i64>().ok());
+            if marked != Some(snap_seq) {
+                return Ok(true);
+            }
+        }
+        Ok(self.store.tail_count(page_id, after)? >= COMPACT_TAIL_THRESHOLD)
+    }
+
+    /// Captures `(seq, raw_state)` for an already-loaded page so `Page::compact_state` can run
+    /// off-lock, returning `None` if no compaction is needed.
+    pub fn snapshot_for_compaction(&self, page_id: &str) -> Result<Option<(i64, Vec<u8>)>> {
+        let Some(page) = self.pages.get(page_id) else {
+            return Ok(None);
+        };
+        if !self.page_needs_compaction(page_id)? {
+            return Ok(None);
+        }
+        let seq = self.store.max_seq(page_id)?;
+        if seq <= 0 {
+            return Ok(None);
+        }
+        Ok(Some((seq, page.encode_state())))
+    }
+
+    /// Writes a GC-compacted snapshot at `seq` and marks it compacted without removing earlier
+    /// snapshots (so older checkpoints still replay from their nearest prior snapshot).
+    pub fn finish_compaction(&self, page_id: &str, seq: i64, compacted: &[u8]) -> Result<()> {
+        self.store.put_snapshot(page_id, seq, compacted)?;
+        self.store
+            .set_meta(&Project::compact_meta_key(page_id), &seq.to_string())?;
+        Ok(())
+    }
+
     /// The page, loaded from the store on first use.
     pub fn page(&mut self, id: &str) -> Result<&mut Page> {
         if !self.pages.contains_key(id) {
@@ -599,15 +707,9 @@ impl Project {
     }
 
     fn load_page(&self, id: &str, upto: Option<i64>) -> Result<Page> {
-        let mut page = Page::new(id);
-        load_into(&self.store, id, upto, &mut |u| {
-            page.apply_update(u, "system:load")
-                .map(|_| ())
-                .map_err(ProjectError::Doc)
-        })?;
-        page.take_pending();
-        page.refresh();
-        Ok(page)
+        let (snap, updates) = read_raw_updates(&self.store, id, upto)?;
+        let slices: Vec<&[u8]> = updates.iter().map(Vec::as_slice).collect();
+        Page::load_updates(id, None, snap.as_deref(), &slices).map_err(ProjectError::Doc)
     }
 
     // ---------- writing ----------
@@ -639,8 +741,11 @@ impl Project {
             *count += n;
             if *count >= SNAPSHOT_EVERY {
                 *count = 0;
-                let state = self.pages[page_id].encode_state();
+                let raw = self.pages[page_id].encode_state();
+                let state = Page::compact_state(&raw).unwrap_or(raw);
                 self.store.put_snapshot(page_id, seq, &state)?;
+                self.store
+                    .set_meta(&Project::compact_meta_key(page_id), &seq.to_string())?;
             }
         }
         if !ch.is_empty() {
@@ -706,11 +811,7 @@ impl Project {
     pub fn subscribe(&mut self, page_id: &str, f: Subscriber) -> Result<(u64, Vec<NodeData>)> {
         let page = self.page(page_id)?;
         let txn = page.read();
-        let nodes: Vec<NodeData> = page
-            .all_ids()
-            .iter()
-            .filter_map(|id| crate::model::read_node(&txn, page.nodes(), id))
-            .collect();
+        let nodes = crate::model::read_all_nodes(&txn, page.nodes());
         drop(txn);
         let id = self.next_sub;
         self.next_sub += 1;

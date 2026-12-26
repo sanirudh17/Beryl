@@ -8,6 +8,7 @@
 
 import { useEffect } from 'react'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import { frameBox, useDoc } from '../doc/store'
 import { inTauri } from '../state/settings'
 import { useUi } from '../state/ui'
@@ -53,11 +54,17 @@ async function listenJobs() {
 
 export function ImageJobs() {
   useEffect(() => void listenJobs(), [])
+  const hasJobs = useImageJobs((s) => s.jobs.length > 0)
+  if (!hasJobs) return null
+  return <ImageJobsActive />
+}
+
+function ImageJobsActive() {
   const jobs = useImageJobs((s) => s.jobs)
   const project = useDoc((s) => s.project?.id)
   const pageId = useDoc((s) => s.pageId)
   const nodes = useDoc((s) => s.nodes)
-  const { zoom, panX, panY } = useUi()
+  const { zoom, panX, panY } = useUi(useShallow((s) => ({ zoom: s.zoom, panX: s.panX, panY: s.panY })))
   useMeasure((s) => s.v)
   const here = jobs.filter((j) => j.project === project && j.page === pageId)
   if (!here.length) return null

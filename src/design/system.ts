@@ -308,6 +308,72 @@ export function tokenFamilies(tokens: Token[]): string[] {
   return [...out]
 }
 
+const VAR_REF = /var\(\s*--([a-z0-9-]+)/g
+
+/**
+ * Only the font/typography token families actually referenced via `var(--...)` by `nodes`
+ * (including transitive token aliases), so frames do not load unused project fonts.
+ */
+export function usedTokenFamilies(
+  nodes: readonly {
+    style: [string, string][]
+    attrs: [string, string][]
+    text: { marks?: Record<string, string> }[]
+    svg: string | null
+  }[],
+  tokens: readonly Token[],
+): string[] {
+  const familyByToken = new Map<string, string>()
+  const byName = new Map<string, Token>()
+  for (const t of tokens) {
+    byName.set(t.name, t)
+    const v = (t.kind === 'typography' ? t.typography?.family : t.kind === 'font' ? t.light : '') ?? ''
+    const first = v
+      .split(',')[0]
+      ?.trim()
+      .replace(/^["']|["']$/g, '')
+    if (first && !first.startsWith('var(')) familyByToken.set(t.name, first)
+  }
+  if (!familyByToken.size) return []
+  const refs = new Set<string>()
+  const scan = (val: string, into: string[] | null = null) => {
+    if (!val.includes('var(--')) return
+    VAR_REF.lastIndex = 0
+    for (let m = VAR_REF.exec(val); m; m = VAR_REF.exec(val)) {
+      const name = m[1]
+      if (name && !refs.has(name)) {
+        refs.add(name)
+        into?.push(name)
+      }
+    }
+  }
+  for (const n of nodes) {
+    for (const [, v] of n.style) scan(v)
+    for (const [, v] of n.attrs) scan(v)
+    for (const r of n.text) {
+      const span = r.marks?.span
+      if (span) scan(span)
+    }
+    if (n.svg) scan(n.svg)
+  }
+  if (!refs.size) return []
+  // Follow token-to-token aliases (e.g. --font-body -> var(--font-sans)), cycle-safe.
+  const queue = [...refs]
+  while (queue.length) {
+    const name = queue.pop()
+    const t = name ? byName.get(name) : undefined
+    if (!t) continue
+    scan(t.light, queue)
+    if (t.dark) scan(t.dark, queue)
+  }
+  const out = new Set<string>()
+  for (const name of refs) {
+    const f = familyByToken.get(name)
+    if (f) out.add(f)
+  }
+  return [...out]
+}
+
 const MEMORY_MAPS = ['brief', 'pins', 'decisions', 'guidelines', 'rules']
 
 let listening = false

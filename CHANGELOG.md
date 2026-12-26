@@ -43,6 +43,23 @@ All notable changes to Beryl. Versions follow [Semantic Versioning](https://semv
   with real data, and publish or use component libraries.
 - Agents can see the motion they make, moment by moment.
 
+### Faster
+
+- Opening large pages is several times faster and no longer freezes the window or blocks other open
+  projects while loading. Stored snapshots are now compacted without deleted undo history.
+- Mounting pages with many frames uses less main-thread work by routing iframe messages through one
+  handler and batching layout reports per animation frame.
+- Panning, zooming and streaming agent edits on large pages do less interface work: inactive canvas
+  overlays and frames without mirrors no longer re-render on every zoom step, and incoming patches
+  update only the affected parents instead of scanning every layer.
+- Minimap thumbnails are now cached across restarts and wait until a page finishes opening before
+  drawing, avoiding repeated background renders when reopening large projects.
+- Existing projects created by earlier versions automatically compact their stored snapshots in the
+  background once opened, shrinking project files and speeding up subsequent opens and multiplayer
+  joins.
+- Frames now load only the project token fonts they actually reference, skip redundant attribute
+  work during initial render, and walk only their own subtree when rendering previews.
+
 ### Fixed
 
 - The update card appears as soon as Beryl opens once a release is known, and Beryl looks for new

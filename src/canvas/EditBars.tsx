@@ -8,6 +8,7 @@
  */
 
 import { useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useSystem } from '../design/system'
 import { useDoc } from '../doc/store'
 import { styleOf } from '../doc/types'
@@ -31,18 +32,22 @@ export function EditBars() {
 }
 
 function useScreen() {
-  const { zoom, panX, panY } = useUi()
+  const { zoom, panX, panY } = useUi(useShallow((s) => ({ zoom: s.zoom, panX: s.panX, panY: s.panY })))
   return (r: Rect): Rect => ({ x: panX + r.x * zoom, y: panY + r.y * zoom, w: r.w * zoom, h: r.h * zoom })
 }
 
 function TextBar() {
   const editing = useSel((s) => s.editing)
+  if (!editing) return null
+  return <TextBarActive editing={editing} />
+}
+
+function TextBarActive({ editing }: { editing: string }) {
   useMeasure((s) => s.v)
   const toScreen = useScreen()
   const project = useDoc((s) => s.project?.id)
   const system = useSystem(project)
   const [link, setLink] = useState<string | null>(null)
-  if (!editing) return null
   const frame = rootOf(useDoc.getState().nodes, editing)
   const r = worldRect(editing)
   if (!frame || !r) return null
@@ -151,8 +156,13 @@ type Drag =
   | { kind: 'gap'; x: number; y: number; start: number; row: boolean }
 
 function SpacingHandles() {
-  const ids = useSel((s) => s.ids)
-  const editing = useSel((s) => s.editing)
+  const id = useSel((s) => (s.ids.length === 1 && !s.editing ? (s.ids[0] ?? null) : null))
+  const picking = useUi((s) => s.tool === 'move' || s.tool === 'design')
+  if (!picking || !id) return null
+  return <SpacingHandlesActive id={id} />
+}
+
+function SpacingHandlesActive({ id }: { id: string }) {
   const nodes = useDoc((s) => s.nodes)
   const children = useDoc((s) => s.children)
   const computedAll = useMeasure((s) => s.computed)
@@ -160,17 +170,14 @@ function SpacingHandles() {
   const zoom = useUi((s) => s.zoom)
   // A live frame (D-158) takes the pointer: no handles over it, as in the overlay.
   const liveFrame = useUi((s) => s.liveFrame)
-  const picking = useUi((s) => s.tool === 'move' || s.tool === 'design')
   const toScreen = useScreen()
   const drag = useRef<Drag | null>(null)
   const [value, setValue] = useState<{ text: string; x: number; y: number } | null>(null)
   const [draft, setDraft] = useState<{ pad?: number[]; gap?: number } | null>(null)
 
-  const id = ids.length === 1 ? ids[0] : undefined
-  const n = id ? nodes.get(id) : undefined
+  const n = nodes.get(id)
   // With a drawing tool on, a press means drawing: nothing of the selection takes it (D-255).
-  if (!picking) return null
-  if (!id || !n || editing || n.locked || (n.kind !== 'el' && n.kind !== 'frame')) return null
+  if (!n || n.locked || (n.kind !== 'el' && n.kind !== 'frame')) return null
   const declared = styleOf(n)
   const computed = computedAll.get(id) ?? {}
   const display = declared.display ?? computed.display ?? ''

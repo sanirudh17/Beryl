@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { stopAllTurns, useAgentSession } from '../agents/session'
 import { AskLayer, toggleAsk, togglePoint } from '../canvas/AskBox'
 import { stale } from '../canvas/budget'
@@ -206,7 +207,17 @@ export function Canvas({
   free: { left: number; right: number }
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  const { zoom, panX, panY, tool, setView, showGrid, showRulers } = useUi()
+  const { zoom, panX, panY, tool, setView, showGrid, showRulers } = useUi(
+    useShallow((s) => ({
+      zoom: s.zoom,
+      panX: s.panX,
+      panY: s.panY,
+      tool: s.tool,
+      setView: s.setView,
+      showGrid: s.showGrid,
+      showRulers: s.showRulers,
+    })),
+  )
   const frames = useDoc((s) => s.children.get('') ?? NONE)
   const pageId = useDoc((s) => s.pageId)
   const editing = useSel((s) => s.editing)

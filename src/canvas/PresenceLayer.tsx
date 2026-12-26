@@ -12,6 +12,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useAgents as useBridge } from '../agents/bridge'
 import { type AgentPresence, buildingFrames, isBuilding, STALE_MS, type Task, usePresence } from '../agents/presence'
 import { useAgentSession } from '../agents/session'
@@ -47,20 +48,30 @@ const overlapRatio = (a: Rect, b: Rect) => {
 }
 
 export function PresenceLayer() {
-  const { zoom, panX, panY } = useUi()
+  const project = useDoc((s) => s.project?.id)
+  const pageId = useDoc((s) => s.pageId)
+  const hasPresence = usePresence(
+    (s) =>
+      Object.keys(s.agents).length > 0 ||
+      (project ? (s.claims[project]?.length ?? 0) > 0 || (s.tasks[project]?.length ?? 0) > 0 : false),
+  )
+  const hasRoom = useCollab((s) => (project ? Boolean(s.rooms[project]) : false))
+  if (!project || !pageId || (!hasPresence && !hasRoom)) return null
+  return <PresenceLayerActive project={project} pageId={pageId} />
+}
+
+function PresenceLayerActive({ project, pageId }: { project: string; pageId: string }) {
+  const { zoom, panX, panY } = useUi(useShallow((s) => ({ zoom: s.zoom, panX: s.panX, panY: s.panY })))
   useMeasure((s) => s.v)
   // Cursors fade as agents go quiet: look again now and then, but only while any are here.
   useTicker(usePresence((s) => Object.keys(s.agents).length > 0) ? 5000 : 0)
-  const project = useDoc((s) => s.project?.id)
-  const pageId = useDoc((s) => s.pageId)
   const nodes = useDoc((s) => s.nodes)
   const top = useDoc((s) => s.children.get(''))
   const agents = usePresence((s) => s.agents)
-  const claims = usePresence((s) => (project ? s.claims[project] : undefined))
-  const tasks = usePresence((s) => (project ? s.tasks[project] : undefined)) ?? NO_TASKS
+  const claims = usePresence((s) => s.claims[project])
+  const tasks = usePresence((s) => s.tasks[project]) ?? NO_TASKS
   const status = useBridge((s) => s.status)
-  const room = useCollab((s) => (project ? s.rooms[project] : undefined))
-  if (!project || !pageId) return null
+  const room = useCollab((s) => s.rooms[project])
 
   const toScreen = (r: Rect): Rect => ({ x: panX + r.x * zoom, y: panY + r.y * zoom, w: r.w * zoom, h: r.h * zoom })
   const here = Object.values(agents).filter(

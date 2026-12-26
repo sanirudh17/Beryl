@@ -1842,3 +1842,133 @@ full size at 5% zoom.
   `transform` is split into `translate`, `rotate` and `scale`, which can have times of their own.
 - Keyframes live in the project, not the page, so undo in the panel is the panel's.
 - Screenshots show motion at its end. **`watch_motion`** gives agents the moments between.
+
+## D-273 Faster first open of large pages (2026-12-25)
+
+Timed step by step on a real 52-frame page (8,312 layers; 19.5 MB stored snapshot + 79 updates),
+opening the page spent 3.2 to 5.4 s in `doc_subscribe` alone (4.8 to 6.3 s in `beryl-core`).
+Three causes compounded:
+
+- **Uncompacted snapshots.** Writing a snapshot from a live `Page` encoded deleted blocks pinned by
+  active `UndoManager`s, tripling snapshot size (19.5 MB vs 6.6 MB after GC, up to 36x on heavy
+  edit churn). `Page::compact_state` now re-encodes snapshots through a clean GC-enabled `Doc`
+  without `UndoManager`s when `SNAPSHOT_EVERY` triggers, keeping the exact live state and
+  `StateVector`.
+- **yrs 0.28 O(n^2) GC squash on load.** Replaying an existing uncompacted snapshot with GC enabled
+  spent 2.8 to 5.8 s inside `yrs`'s `squash_left` draining a 500k-block vector repeatedly.
+  `Page::load_updates` now decodes and applies the snapshot and all tail updates in one transaction
+  before attaching observers (skipping yrs's bulk-load GC squash), builds the structural index in a
+  single pass, and attaches `observe_deep` and `observe_update_v1` afterwards. `ProjectDoc::load`
+  does the same for the project doc, and `model::read_all_nodes` reads every node in one map pass.
+- **Main-thread lock across all open projects.** `Workspace` now locks each open project
+  independently (`Arc<Mutex<Project>>`), and `doc_subscribe` is an async command that decodes and
+  indexes stored page updates off the main thread without holding any project lock.
+
+Measured in release mode on the 52-frame page (four runs): loading and reading all 8,312 nodes
+dropped from 4.8–6.3 s to 0.97–1.18 s on the untouched 19.5 MB snapshot, and to 0.33 s once
+compacted to 6.6 MB, with identical nodes, order, state vector, undo/redo, checkpoints and
+multiplayer sync.
+
+## D-274 Batched frame measurements and single message router (2026-12-25)
+
+Profiling the 52-frame page open with unminified symbols showed ~200–266 ms spent inside
+`FrameView`'s `onMessage` handler alone: each of the 52 frames registered its own `window`
+`message` listener checking `e.source !== iframe.contentWindow` on every frame's messages, and each
+`rects` report copied the measurement maps synchronously and re-rendered all subscribers 52+ times.
+
+- **Single message router (`FrameView.tsx`).** One module-level `window` `message` listener
+  dispatches by `e.source` in O(1), lazily promoting each iframe on its first `ready` message so
+  mounting never forces synchronous `contentWindow` creation. Frames with no materials skip
+  redundant `subtreeNodes` walks and material timers, and the 600 ms fallback paint timer is
+  cleared on first layout or unmount.
+- **Batched measurements (`measure.ts`).** Frame `rects` reports arriving within the same animation
+  frame coalesce into a single Zustand store update; dropping a frame cancels any queued report.
+- **Font lookups (`fonts.ts`, `runtime.ts`).** `familiesIn` is memoized (cleared on project/library
+  font reloads), `data:` font URLs are cached after decoding, and font loads inside a frame call
+  `measure()` once after all faces settle.
+- **Tried and dropped:** progressive staggered mounting (8 frames per animation frame, visible
+  first). Measured over four runs on the 52-frame page, staggering slowed time-to-all-frames-shown
+  from 1.53 s to 2.98 s because interleaved batches delayed later iframes and collided with the
+  600 ms minimap thumbnail timer.
+
+Measured over four runs on the 52-frame page: mount-to-all-shown dropped from 1,418–1,719 ms
+(median 1,527 ms) to 1,103–1,194 ms (median 1,144 ms); open-phase script dropped from 813 ms to
+318 ms (-61%), total task time from 2,704 ms to 1,115 ms (-59%), long tasks from 567 ms to 186 ms
+(-67%), and max frame stall from 660 ms to 403 ms (-39%), with no regression on pan, zoom or hover.
+
+## D-275 Narrow UI selectors, gated overlays and incremental patch indexing (2026-12-25)
+
+- **Narrow subscriptions and gated overlays.** `Canvas`, `Overlay`, `Rulers`, `PresenceLayer`,
+  `EditBars`, `ImageJobs` and `Pen` previously read the entire `useUi` store, and `Mirrors`
+  followed `zoom` for all 52 frames even with mirrors off. All seven now use `useShallow` selectors
+  for the exact fields they read, and `Mirrors`, `PresenceLayer`, `TextBar`, `SpacingHandles`,
+  `ImageJobs`, `PenLayer` and `PathEditor` gate their zoom/measure subscriptions behind lightweight
+  guards so inactive overlays do zero React work during pan and zoom.
+- **Incremental `applyPatch` child indexing (`src/doc/store.ts`).** Previously each touched parent
+  re-scanned every node on the page (`[...nodes.values()].filter(...)`). Tracking added and removed
+  ids per touched parent updates only those parents' existing child lists in O(|patch| + |children|).
+  Measured over four runs on an 8,300-node streaming workload (200 patches × 8 parents): 429–524 ms
+  (median 490 ms) down to 201–254 ms (median 228 ms, 2.1× faster), with identical child order.
+- **Measured on the 52-frame page (`ab.mjs`, four runs each):** zoom p95 dropped from 24–31 ms
+  (median 28 ms) to 22–26 ms (median 22.5 ms, -20%), zoom task duration from 1,541 ms to 1,427 ms,
+  and pan task duration from 1,506 ms to 1,458 ms (compared to 0.4.1 baseline zoom p95 37–42 ms and
+  task 2,686 ms).
+- **Skipped (risk not worth the gain):** swapping live iframes for static pictures below 10% zoom
+  (visual flashes, stale images during edits, seconds to render 52 PNGs) and unloading off-screen
+  iframe documents (saves 0 MB at fit, causes pan pop-in flashes and loses layout rects).
+
+## D-276 Persistent minimap thumbnail cache and settle delay (2026-12-26)
+
+On a 52-frame page, `useMinimapThumbs` started 600 ms after page open (overlapping frame mounting)
+and kept its `drawn` cache only in memory, so every restart re-rendered up to 40 frames through the
+hidden render window over 10–15 s.
+
+- **Settle delay (`minimapThumbs.ts`).** Raised `SETTLE_MS` from 600 ms to 1,800 ms so minimap
+  thumbnailing stays clear of initial frame mounting and fonts.
+- **Persistent LRU cache (`thumbStore.ts`).** Rendered minimap PNG blobs are persisted in IndexedDB
+  (`beryl-minimap-thumbs`, bounded to 240 entries LRU) keyed by the existing content fingerprint
+  (`wxh@scale sha256(html)`), so any edit invalidates naturally and failures degrade silently to the
+  in-memory cache.
+
+Measured over four runs on the 52-frame page: `dataUrl`/`fingerprint` work disappeared from the
+cold-open mount window, all 40 minimap thumbnails hit IndexedDB on restart (0 minimap `render_html`
+calls vs 40 before), and post-open 6 s main-thread task time dropped from 526–631 ms (median 619 ms)
+to 375–511 ms (median 450 ms, -27%).
+
+## D-277 One-time background snapshot compaction for legacy pages and long tails (2026-12-26)
+
+Existing projects saved by ≤0.4.1 still hold uncompacted snapshots (19.5 MB vs 6.6 MB on the
+52-frame page) until 500 further edits trigger `SNAPSHOT_EVERY`, and pages with 50–499 edits
+accumulate update tails between snapshots.
+
+- **Compaction tracking (`store.rs`, `project.rs`).** `Store::snapshot_info` and `Store::tail_count`
+  check the latest snapshot and tail length without reading the blob. `Project::page_needs_compaction`
+  returns true when the latest snapshot is not yet marked in `meta` (`compact_seq:<page>`) or when
+  at least 50 tail updates sit after it. `after_write` marks snapshots it writes immediately.
+- **Off-lock one-shot compaction (`documents.rs`).** When `doc_subscribe` loads a page that needs
+  compaction, `Workspace::schedule_compaction` schedules a single delayed (15 s) background task
+  (deduplicated per `(project, page)`, no recurring timer). It captures `(seq, raw)` under the
+  project lock, runs `Page::compact_state` off-lock, and writes the compacted snapshot without
+  deleting earlier snapshots so all older checkpoints continue to replay identically.
+
+On the 52-frame legacy project, compaction shrinks the stored snapshot from 19,525 KB to 6,618 KB
+(3.0× smaller, 79 → 0 tail updates) and reduces subsequent `Project::subscribe` loads from
+643–788 ms (median 662 ms) to 505–722 ms (median 608 ms), while shrinking multiplayer sync diffs
+by 3×.
+
+## D-278 Referenced token fonts, fast iframe init and indexed render subtrees (2026-12-26)
+
+- **Only referenced token fonts (`system.ts`, `FrameView.tsx`, `render.ts`).** `usedTokenFamilies`
+  inspects styles, attrs, rich-text `span` marks and inline SVGs for `var(--...)` references (with
+  cycle-safe alias expansion) instead of sending every project font/typography token to every frame.
+  `FrameView` also skips redundant empty `tokens` messages on projects without tokens.
+- **Fast initial DOM attributes (`runtime.ts`).** On newly created elements (`remake === true`),
+  `setAttrs` skips scanning existing DOM attributes and empty link/style lists, and `responsive()`
+  skips creating an empty `<style id="b-bp">` element when a frame has no breakpoint links.
+- **Indexed `subtree` in `render.ts`.** `frameDocument` now walks `useDoc.getState().children` from
+  the target frame (O(frame_nodes)) instead of scanning all page nodes (`[...nodes.values()].filter`,
+  which ran 48 times across 8,312 nodes during minimap and thumbnail capture).
+
+Measured over four runs on the 52-frame page: median mount-to-all-shown dropped from 1,393 ms to
+1,307 ms (-6.2%), open-phase script/task in `prof.mjs` dropped from 517/1,919 ms to 471/1,693 ms
+(-9%/-12%), and `subtree` disappeared from the `hover`/`idle` profiles with no pan/zoom regression.

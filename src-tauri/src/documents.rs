@@ -6,12 +6,12 @@ use beryl_core::appdb::{AppDb, RecentProject};
 use beryl_core::history::NodeChange;
 use beryl_core::model::{FrameBox, NodeData};
 use beryl_core::ops::{OpsRequest, OpsResult};
-use beryl_core::page::TreeLine;
+use beryl_core::page::{Page, TreeLine};
 use beryl_core::project::{DocPatch, PageInfo, Project, ProjectInfo};
 use beryl_core::store::{Checkpoint, ThreadSummary};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -20,12 +20,19 @@ use tauri::ipc::Channel;
 /// The person at this machine. Agents write with their own `agent:<session>` origins.
 pub const LOCAL_USER: &str = "user:local";
 
+struct OpenProject {
+    path: PathBuf,
+    project: Arc<Mutex<Project>>,
+}
+
 pub struct Workspace {
-    projects: Mutex<HashMap<String, Project>>,
+    projects: Mutex<HashMap<String, OpenProject>>,
     recent: Mutex<AppDb>,
     default_dir: PathBuf,
     /// Open views per webview, so a reloaded webview's dead views can be dropped.
     views: Mutex<HashMap<String, Vec<(String, u64)>>>,
+    /// `(project_id, page_id)` pairs with a one-shot background compaction in flight.
+    compacting: Mutex<HashSet<(String, String)>>,
     /// Days between automatic backups of an opened project; 0 for never (D-204).
     auto_backup_days: AtomicU8,
 }
@@ -42,16 +49,82 @@ impl Workspace {
             recent: Mutex::new(AppDb::open(app_db).map_err(|e| e.to_string())?),
             default_dir,
             views: Mutex::new(HashMap::new()),
+            compacting: Mutex::new(HashSet::new()),
             auto_backup_days: AtomicU8::new(0),
         })
     }
 
-    fn projects(&self) -> MutexGuard<'_, HashMap<String, Project>> {
+    fn projects(&self) -> MutexGuard<'_, HashMap<String, OpenProject>> {
         self.projects.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn project_lock(&self, project: &str) -> Result<Arc<Mutex<Project>>, String> {
+        self.projects()
+            .get(project)
+            .map(|e| Arc::clone(&e.project))
+            .ok_or_else(|| format!("project {project} is not open"))
+    }
+
+    fn insert_project(&self, id: String, p: Project) {
+        let path = p.dir.clone();
+        self.projects().insert(
+            id,
+            OpenProject {
+                path,
+                project: Arc::new(Mutex::new(p)),
+            },
+        );
     }
 
     pub(crate) fn close_project(&self, id: &str) {
         self.projects().remove(id);
+    }
+
+    /// Runs a single off-lock snapshot compaction for `page` if it has a legacy uncompacted
+    /// snapshot or a long update tail. Returns `Ok(true)` when a new compacted snapshot was saved.
+    fn compact_page_now(&self, project: &str, page: &str) -> Result<bool, String> {
+        let Ok(lock) = self.project_lock(project) else {
+            return Ok(false);
+        };
+        let work = {
+            let p = lock.lock().unwrap_or_else(|e| e.into_inner());
+            p.snapshot_for_compaction(page).map_err(|e| e.to_string())?
+        };
+        let Some((seq, raw)) = work else {
+            return Ok(false);
+        };
+        let compacted = Page::compact_state(&raw)?;
+        let Ok(lock) = self.project_lock(project) else {
+            return Ok(false);
+        };
+        let p = lock.lock().unwrap_or_else(|e| e.into_inner());
+        p.finish_compaction(page, seq, &compacted)
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// Schedules a one-shot delayed background compaction so legacy snapshots and long update
+    /// tails shrink once the page has settled without competing with page open or idle polling.
+    fn schedule_compaction(self: &Arc<Self>, project: String, page: String) {
+        let key = (project.clone(), page.clone());
+        {
+            let mut set = self.compacting.lock().unwrap_or_else(|e| e.into_inner());
+            if !set.insert(key.clone()) {
+                return;
+            }
+        }
+        let ws = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            let ws_run = Arc::clone(&ws);
+            let p_id = project.clone();
+            let pg_id = page.clone();
+            let res = tauri::async_runtime::spawn_blocking(move || ws_run.compact_page_now(&p_id, &pg_id)).await;
+            if let Ok(Err(err)) = res {
+                tracing::warn!(%err, project = %project, page = %page, "background snapshot compaction failed");
+            }
+            ws.compacting.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        });
     }
 
     /// Where new projects go by default (Documents\Beryl); backups live in its `Backups`.
@@ -117,17 +190,15 @@ impl Workspace {
         db.repo_changes(project, limit).unwrap_or_default()
     }
 
-    /// Runs `f` on an open project.
+    /// Runs `f` on an open project. Only that project's lock is held while `f` runs.
     pub(crate) fn with<T>(
         &self,
         project: &str,
         f: impl FnOnce(&mut Project) -> beryl_core::project::Result<T>,
     ) -> Result<T, String> {
-        let mut projects = self.projects();
-        let p = projects
-            .get_mut(project)
-            .ok_or_else(|| format!("project {project} is not open"))?;
-        f(p).map_err(|e| e.to_string())
+        let lock = self.project_lock(project)?;
+        let mut p = lock.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut p).map_err(|e| e.to_string())
     }
 
     /// Runs a fallible closure returning `Result<T, String>` on an open project (used by `collab`).
@@ -136,11 +207,9 @@ impl Workspace {
         project: &str,
         f: impl FnOnce(&mut Project) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut projects = self.projects();
-        let p = projects
-            .get_mut(project)
-            .ok_or_else(|| format!("project {project} is not open"))?;
-        f(p)
+        let lock = self.project_lock(project)?;
+        let mut p = lock.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut p)
     }
 }
 
@@ -160,23 +229,24 @@ impl Workspace {
         let p = Project::create(&parent, &name).map_err(|e| e.to_string())?;
         let info = p.info();
         self.remember(&p);
-        self.projects().insert(info.id.clone(), p);
+        self.insert_project(info.id.clone(), p);
         Ok(info)
     }
 
     /// Opens a project folder (or returns it if it is open already).
     pub(crate) fn open_path(&self, path: &str) -> Result<ProjectInfo, String> {
-        if let Some(p) = self
+        let existing = self
             .projects()
             .values()
-            .find(|p| Path::new(&p.info().path) == Path::new(path))
-        {
-            return Ok(p.info());
+            .find(|e| e.path == Path::new(path))
+            .map(|e| Arc::clone(&e.project));
+        if let Some(lock) = existing {
+            return Ok(lock.lock().unwrap_or_else(|e| e.into_inner()).info());
         }
         let p = Project::open(Path::new(path)).map_err(|e| e.to_string())?;
         let info = p.info();
         self.remember(&p);
-        self.projects().insert(info.id.clone(), p);
+        self.insert_project(info.id.clone(), p);
         // An automatic copy in Backups, in the background, only if the person chose them (D-204).
         let days = self.auto_backup_days.load(Ordering::Relaxed);
         if days > 0 {
@@ -187,7 +257,15 @@ impl Workspace {
 
     /// The projects open right now.
     pub(crate) fn open_projects(&self) -> Vec<ProjectInfo> {
-        self.projects().values().map(|p| p.info()).collect()
+        let locks: Vec<Arc<Mutex<Project>>> = self
+            .projects()
+            .values()
+            .map(|e| Arc::clone(&e.project))
+            .collect();
+        locks
+            .into_iter()
+            .map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).info())
+            .collect()
     }
 
     /// Recent projects, most recent first.
@@ -227,7 +305,7 @@ impl Workspace {
         let folder = format!("{}-{}", name.trim(), beryl_core::id::token(6));
         let p = Project::create_blank(base, &folder, id).map_err(|e| e.to_string())?;
         let info = p.info();
-        self.projects().insert(info.id.clone(), p);
+        self.insert_project(info.id.clone(), p);
         Ok(info)
     }
 
@@ -482,14 +560,15 @@ pub fn project_set_thumbnail(ws: Ws<'_>, project: String, png: Vec<u8>) -> Resul
     if png.len() > THUMB_MAX_BYTES || !png.starts_with(&[0x89, b'P', b'N', b'G']) {
         return Err("not a thumbnail".into());
     }
-    let path = {
-        let projects = ws.projects();
-        let p = projects
-            .get(&project)
-            .ok_or_else(|| format!("project {project} is not open"))?;
-        PathBuf::from(p.info().path)
-    };
+    let path = self_path(&ws, &project)?;
     std::fs::write(path.join(THUMB), png).map_err(|e| e.to_string())
+}
+
+fn self_path(ws: &Workspace, project: &str) -> Result<PathBuf, String> {
+    ws.projects()
+        .get(project)
+        .map(|e| e.path.clone())
+        .ok_or_else(|| format!("project {project} is not open"))
 }
 
 /// Asks for a project folder with the system picker. The webview has no dialog permission; only
@@ -659,33 +738,83 @@ pub struct Subscription {
 }
 
 /// Opens a view on a page: its nodes now, and every change after on `on_patch`.
+/// Runs off the main thread and decodes stored updates without holding any project lock.
 #[tauri::command]
 #[specta::specta]
-pub fn doc_subscribe(
+pub async fn doc_subscribe(
     ws: Ws<'_>,
     webview: tauri::Webview,
     project: String,
     page: String,
     on_patch: Channel<DocPatch>,
 ) -> Result<Subscription, String> {
-    let sub = ws.with(&project, |p| {
-        let (id, nodes) = p.subscribe(
-            &page,
-            // A view that reloaded or closed stops receiving; it is dropped on the first failure.
-            Box::new(move |patch| on_patch.send(patch.clone()).is_ok()),
-        )?;
-        Ok(Subscription {
-            id: id as u32,
-            nodes,
-        })
-    })?;
-    ws.views
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(webview.label().to_owned())
-        .or_default()
-        .push((project, u64::from(sub.id)));
-    Ok(sub)
+    let ws_arc = Arc::clone(&*ws);
+    let label = webview.label().to_owned();
+    let proj_id = project.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let lock = ws_arc.project_lock(&proj_id)?;
+        let raw = {
+            let mut p = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if p.has_page_loaded(&page) {
+                let (id, nodes) = p
+                    .subscribe(
+                        &page,
+                        // A view that reloaded or closed stops receiving; it is dropped on the first failure.
+                        Box::new(move |patch| on_patch.send(patch.clone()).is_ok()),
+                    )
+                    .map_err(|e| e.to_string())?;
+                ws_arc
+                    .views
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .entry(label)
+                    .or_default()
+                    .push((proj_id, id));
+                return Ok(Subscription {
+                    id: id as u32,
+                    nodes,
+                });
+            }
+            p.read_page_raw(&page).map_err(|e| e.to_string())?
+        };
+        // Decode and build the page index without holding the project or workspace lock.
+        let slices: Vec<&[u8]> = raw.1.iter().map(Vec::as_slice).collect();
+        let loaded = Page::load_updates(&page, None, raw.0.as_deref(), &slices)?;
+        // Ensure the project is still open before installing the page and registering the view.
+        let lock = ws_arc.project_lock(&proj_id)?;
+        let (sub, needs_compact) = {
+            let mut p = lock.lock().unwrap_or_else(|e| e.into_inner());
+            p.insert_loaded_page_if_absent(&page, loaded)
+                .map_err(|e| e.to_string())?;
+            let (id, nodes) = p
+                .subscribe(
+                    &page,
+                    Box::new(move |patch| on_patch.send(patch.clone()).is_ok()),
+                )
+                .map_err(|e| e.to_string())?;
+            let needs_compact = p.page_needs_compaction(&page).unwrap_or(false);
+            (
+                Subscription {
+                    id: id as u32,
+                    nodes,
+                },
+                needs_compact,
+            )
+        };
+        ws_arc
+            .views
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(label)
+            .or_default()
+            .push((proj_id.clone(), u64::from(sub.id)));
+        if needs_compact {
+            ws_arc.schedule_compaction(proj_id, page);
+        }
+        Ok(sub)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Drops every view this webview opened before; called when the editor (re)loads.
@@ -698,11 +827,18 @@ pub fn doc_views_reset(ws: Ws<'_>, webview: tauri::Webview) {
         .unwrap_or_else(|e| e.into_inner())
         .remove(webview.label())
         .unwrap_or_default();
-    let mut projects = ws.projects();
-    for (project, id) in old {
-        if let Some(p) = projects.get_mut(&project) {
-            p.unsubscribe(id);
-        }
+    let targets: Vec<(Arc<Mutex<Project>>, u64)> = {
+        let projects = ws.projects();
+        old.into_iter()
+            .filter_map(|(project, id)| {
+                projects
+                    .get(&project)
+                    .map(|e| (Arc::clone(&e.project), id))
+            })
+            .collect()
+    };
+    for (lock, id) in targets {
+        lock.lock().unwrap_or_else(|e| e.into_inner()).unsubscribe(id);
     }
 }
 
@@ -846,4 +982,61 @@ pub fn thread_save(
 #[specta::specta]
 pub fn thread_delete(ws: Ws<'_>, project: String, id: String) -> Result<(), String> {
     ws.with(&project, |p| p.delete_thread(&id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Barrier;
+
+    #[test]
+    fn two_open_projects_do_not_block_each_other() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = Arc::new(Workspace::new(&tmp.path().join("app.db"), tmp.path().to_path_buf()).unwrap());
+        let a = ws.create_project(None, "Alpha").unwrap();
+        let b = ws.create_project(None, "Beta").unwrap();
+
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+
+        let ws1 = Arc::clone(&ws);
+        let a_id = a.id.clone();
+        let e1 = Arc::clone(&entered);
+        let r1 = Arc::clone(&release);
+        let t = std::thread::spawn(move || {
+            ws1.with(&a_id, |p| {
+                e1.wait();
+                r1.wait();
+                Ok(p.pages().len())
+            })
+        });
+
+        // Wait until thread 1 holds Alpha's lock, then access Beta — must not deadlock.
+        entered.wait();
+        let beta_pages = ws.with(&b.id, |p| Ok(p.pages().len())).unwrap();
+        assert_eq!(beta_pages, 1);
+        release.wait();
+        assert_eq!(t.join().unwrap().unwrap(), 1);
+    }
+
+    #[test]
+    fn compact_page_now_shrinks_legacy_snapshot_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = Arc::new(Workspace::new(&tmp.path().join("app.db"), tmp.path().to_path_buf()).unwrap());
+        let info = ws.create_project(None, "CompactWs").unwrap();
+        let page = ws.with(&info.id, |p| Ok(p.pages()[0].id.clone())).unwrap();
+        ws.with(&info.id, |p| {
+            let f = p.create_frame(&page, LOCAL_USER, Some("F"), FrameBox::default())?;
+            let raw = p.page(&page)?.encode_state();
+            let store = beryl_core::store::Store::open(&p.dir.join("beryl.db"))?;
+            let seq = store.max_seq(&page)?;
+            store.put_snapshot(&page, seq, &raw)?;
+            let _ = f;
+            Ok(())
+        })
+        .unwrap();
+        assert!(ws.compact_page_now(&info.id, &page).unwrap());
+        // Second call is a no-op once marked compacted.
+        assert!(!ws.compact_page_now(&info.id, &page).unwrap());
+    }
 }

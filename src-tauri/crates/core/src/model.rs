@@ -268,40 +268,133 @@ pub fn read_runs<T: ReadTxn>(txn: &T, text: &TextRef) -> Vec<Run> {
     normalize_runs(runs)
 }
 
-pub fn read_node<T: ReadTxn>(txn: &T, nodes: &MapRef, id: &str) -> Option<NodeData> {
-    let m = node_map(txn, nodes, id)?;
-    let kind = Kind::parse(&str_of(m.get(txn, f::KIND))?)?;
-    let flags = sub_map(txn, &m, f::FLAGS);
-    let frame = sub_map(txn, &m, f::FRAME).map(|fm| FrameBox {
-        x: num_of(fm.get(txn, "x")).unwrap_or(0.0),
-        y: num_of(fm.get(txn, "y")).unwrap_or(0.0),
-        w: num_of(fm.get(txn, "w")).unwrap_or(0.0),
-        h: num_of(fm.get(txn, "h")).unwrap_or(0.0),
-    });
+pub fn read_node_map<T: ReadTxn>(txn: &T, id: &str, m: &MapRef) -> Option<NodeData> {
+    let mut kind = None;
+    let mut tag = String::new();
+    let mut parent = None;
+    let mut root = None;
+    let mut order = String::new();
+    let mut name = None;
+    let mut role = None;
+    let mut attrs = Vec::new();
+    let mut style = Vec::new();
+    let mut text = Vec::new();
+    let mut svg = None;
+    let mut hidden = false;
+    let mut locked = false;
+    let mut frame = None;
+    let mut mat = Vec::new();
+    let mut link = Vec::new();
+    for (fk, fv) in m.iter(txn) {
+        match fk {
+            f::KIND => kind = str_of(Some(fv)).and_then(|s| Kind::parse(&s)),
+            f::TAG => tag = str_of(Some(fv)).unwrap_or_default(),
+            f::PARENT => parent = str_of(Some(fv)),
+            f::ROOT => root = str_of(Some(fv)),
+            f::ORDER => order = str_of(Some(fv)).unwrap_or_default(),
+            f::NAME => name = str_of(Some(fv)),
+            f::ROLE => role = str_of(Some(fv)),
+            f::SVG => svg = str_of(Some(fv)),
+            f::ATTRS => {
+                if let Out::YMap(sm) = fv {
+                    attrs = sorted_strings(txn, Some(sm));
+                }
+            }
+            f::MAT => {
+                if let Out::YMap(sm) = fv {
+                    mat = sorted_strings(txn, Some(sm));
+                }
+            }
+            f::LINK => {
+                if let Out::YMap(sm) = fv {
+                    link = sorted_strings(txn, Some(sm));
+                }
+            }
+            f::STYLE => {
+                if let Out::YMap(sm) = fv {
+                    style = style_entries(txn, &sm).into_iter().map(|(_, k, v)| (k, v)).collect();
+                }
+            }
+            f::TEXT => {
+                if let Out::YText(t) = fv {
+                    text = read_runs(txn, &t);
+                }
+            }
+            f::FLAGS => {
+                if let Out::YMap(fl) = fv {
+                    for (flk, flv) in fl.iter(txn) {
+                        if bool_of(Some(flv)) {
+                            if flk == "hidden" {
+                                hidden = true;
+                            } else if flk == "locked" {
+                                locked = true;
+                            }
+                        }
+                    }
+                }
+            }
+            f::FRAME => {
+                if let Out::YMap(fm) = fv {
+                    let mut fb = FrameBox::default();
+                    for (fmk, fmv) in fm.iter(txn) {
+                        if let Some(val) = num_of(Some(fmv)) {
+                            match fmk {
+                                "x" => fb.x = val,
+                                "y" => fb.y = val,
+                                "w" => fb.w = val,
+                                "h" => fb.h = val,
+                                _ => {}
+                            }
+                        }
+                    }
+                    frame = Some(fb);
+                }
+            }
+            _ => {}
+        }
+    }
     Some(NodeData {
         id: id.to_owned(),
-        kind,
-        tag: str_of(m.get(txn, f::TAG)).unwrap_or_default(),
-        parent: str_of(m.get(txn, f::PARENT)),
-        root: str_of(m.get(txn, f::ROOT)),
-        order: str_of(m.get(txn, f::ORDER)).unwrap_or_default(),
-        name: str_of(m.get(txn, f::NAME)),
-        role: str_of(m.get(txn, f::ROLE)),
-        attrs: sorted_strings(txn, sub_map(txn, &m, f::ATTRS)),
-        style: read_style(txn, &m),
-        text: text_ref(txn, &m).map(|t| read_runs(txn, &t)).unwrap_or_default(),
-        svg: str_of(m.get(txn, f::SVG)),
-        hidden: flags.as_ref().is_some_and(|fl| bool_of(fl.get(txn, "hidden"))),
-        locked: flags.as_ref().is_some_and(|fl| bool_of(fl.get(txn, "locked"))),
+        kind: kind?,
+        tag,
+        parent,
+        root,
+        order,
+        name,
+        role,
+        attrs,
+        style,
+        text,
+        svg,
+        hidden,
+        locked,
         frame,
-        mat: sorted_strings(txn, sub_map(txn, &m, f::MAT)),
-        link: sorted_strings(txn, sub_map(txn, &m, f::LINK)),
+        mat,
+        link,
     })
 }
 
-/// Structural fields only: cheap, for the index.
-pub fn read_struct<T: ReadTxn>(txn: &T, nodes: &MapRef, id: &str) -> Option<(Kind, String, Option<String>, String)> {
+pub fn read_node<T: ReadTxn>(txn: &T, nodes: &MapRef, id: &str) -> Option<NodeData> {
     let m = node_map(txn, nodes, id)?;
+    read_node_map(txn, id, &m)
+}
+
+/// Reads every valid node in one pass over `nodes`, sorted by id.
+pub fn read_all_nodes<T: ReadTxn>(txn: &T, nodes: &MapRef) -> Vec<NodeData> {
+    let mut out = Vec::with_capacity(nodes.len(txn) as usize);
+    for (id, v) in nodes.iter(txn) {
+        if let Out::YMap(m) = v
+            && let Some(n) = read_node_map(txn, id, &m)
+        {
+            out.push(n);
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// Structural fields only: cheap, for the index.
+pub fn read_struct_map<T: ReadTxn>(txn: &T, m: &MapRef) -> Option<(Kind, String, Option<String>, String)> {
     let kind = Kind::parse(&str_of(m.get(txn, f::KIND))?)?;
     Some((
         kind,
@@ -309,6 +402,11 @@ pub fn read_struct<T: ReadTxn>(txn: &T, nodes: &MapRef, id: &str) -> Option<(Kin
         str_of(m.get(txn, f::PARENT)),
         str_of(m.get(txn, f::ORDER)).unwrap_or_default(),
     ))
+}
+
+pub fn read_struct<T: ReadTxn>(txn: &T, nodes: &MapRef, id: &str) -> Option<(Kind, String, Option<String>, String)> {
+    let m = node_map(txn, nodes, id)?;
+    read_struct_map(txn, &m)
 }
 
 // ---------- writing ----------
