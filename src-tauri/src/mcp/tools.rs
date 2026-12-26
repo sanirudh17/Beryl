@@ -506,7 +506,7 @@ fn defs() -> Vec<Def> {
           "Take back repo writes: the given ids, or else your latest run of writes. A file goes back only if nobody changed it since; those are listed as kept.",
           schema(json!({"ids": {"type": "array", "items": {"type": "number"}, "description": "Change ids from list_repo_changes"}}), &[], true)),
         d("save_design_to_repo", "repo", false, false,
-          "Save the project's frames and tokens into the linked repo as readable files (design/<project>/, one HTML file per frame), so designs are committed and reviewed with the code. Needs the user's consent. Writes only what changed and removes files of deleted frames. Never commits: do that yourself, with Git. With live: true the files and the canvas follow each other, so you can edit the HTML files directly.",
+          "Save the project's frames and tokens into the linked repo as readable files (design/<project>/, one HTML file per frame), for review with the code. Needs the user's consent. Writes only what changed and removes files of deleted frames. Never commits: do that yourself, with Git. With live: true the files and the canvas follow each other, so you can edit the HTML files directly.",
           schema(json!({"live": {"type": "boolean", "description": "true: from now on, edits to the files change the canvas, and edits on the canvas change the files. false: stop"}}), &[], true)),
         d("compare_design", "repo", false, true,
           "What differs between the canvas and the design saved in the linked repo: frames added, removed or changed since `against` (a branch, HEAD, or \"saved\" for the files on disk). With `id`, a picture of that frame as it is there, to set beside get_screenshot. Use it before merging a branch that changes designs.",
