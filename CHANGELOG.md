@@ -81,6 +81,7 @@ pages open about twice as fast.
   each one landing on its neighbour.
 - An agent that opens a page and zooms to a frame lands on that frame, not on the whole page.
 - On a narrow canvas, fitting the page keeps frames clear of the tools on the left edge.
+- Pasting right after copying always pastes what you just copied, however fast you press the keys.
 - Going back to a page while another one is still loading works at once; it used to be ignored.
 - Components and pages copied from the web keep their full-width buttons.
 - The update card appears as soon as Beryl opens once a release is known, and Beryl looks for new

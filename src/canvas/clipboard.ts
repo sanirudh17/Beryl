@@ -200,13 +200,19 @@ export function installClipboard(): () => void {
   const onCopy = (e: ClipboardEvent) => {
     if (skip(e) || !useSel.getState().ids.length) return
     e.preventDefault()
-    copying = copy(e.type === 'cut').finally(() => {
-      copying = null
+    const mine = copy(e.type === 'cut').finally(() => {
+      if (copying === mine) copying = null
     })
+    copying = mine
   }
   const onPaste = (e: ClipboardEvent) => {
     if (skip(e)) return
     e.preventDefault()
+    // Pressed before the copy was done: the clipboard still holds what was there before it.
+    if (copying) {
+      void paste(null, null)
+      return
+    }
     // A picture on the clipboard (a screenshot, a copied image file) becomes an image layer (D-174).
     const pics = pictureFiles(e.clipboardData?.files)
     if (pics.length) {

@@ -155,13 +155,17 @@ async function sampleSlot(page: Page, selector: string) {
     (sel) =>
       new Promise<{ slot: number; tab: number }[]>((done) => {
         const out: { slot: number; tab: number }[] = []
-        const t0 = performance.now()
+        const start = performance.now()
+        // Timed from when the slot shows: on a busy computer the click can take a while to land.
+        let t0 = 0
         const step = () => {
           const slot = document.querySelector<HTMLElement>(sel)
           const tab = slot?.querySelector<HTMLElement>('[role="tab"]')
           if (slot && tab)
             out.push({ slot: slot.getBoundingClientRect().width, tab: tab.getBoundingClientRect().width })
-          if (performance.now() - t0 < 320) requestAnimationFrame(step)
+          if (slot && !t0) t0 = performance.now()
+          const now = performance.now()
+          if (t0 ? now - t0 < 320 : now - start < 5000) requestAnimationFrame(step)
           else done(out)
         }
         step()

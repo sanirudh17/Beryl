@@ -36,3 +36,24 @@ test('duplicating and pasting a dark frame keeps it dark', async ({ page, contex
   await page.keyboard.press('Control+v')
   await expect.poll(() => themes(page)).toEqual(['dark', 'dark', 'dark'])
 })
+
+test('a paste pressed before the copy is done pastes the copy, not what the clipboard held', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('treeitem', { name: /Today — Mobile/ })).toBeVisible()
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const b = (window as unknown as W).__beryl
+    const f = [...b.useDoc.getState().nodes.values()].find((n) => n.name === 'Today — Mobile')
+    if (!f) throw new Error('no frame')
+    b.useSel.getState().set([f.id])
+    const old = new DataTransfer()
+    old.setData('text/plain', 'Older words')
+    document.dispatchEvent(new ClipboardEvent('copy', { cancelable: true }))
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: old, cancelable: true }))
+  })
+  await expect.poll(() => themes(page)).toHaveLength(2)
+  const texts = await page.evaluate(() =>
+    JSON.stringify([...(window as unknown as W).__beryl.useDoc.getState().nodes.values()]),
+  )
+  expect(texts).not.toContain('Older words')
+})
