@@ -2,7 +2,7 @@
 
 All notable changes to Beryl. Versions follow [Semantic Versioning](https://semver.org).
 
-## 0.5.0 (2026-12-26)
+## 0.5.0 (2026-12-27)
 
 Agents can check their own work: stress a screen, click through a prototype and compare a design with
 the running app. You get a motion timeline, designs as files, real content and voice, and large

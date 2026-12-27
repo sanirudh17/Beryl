@@ -14,7 +14,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/sanirudh17/Beryl/releases/download/v0.5.0/beryl.mcpb",
       "version": "0.5.0",
-      "fileSha256": "7b8d05625a54e093e9a4c590308893501c78c0d00aa7d6af6b835d90085c999e",
+      "fileSha256": "86de617b2afcc5b8f972b05c9bf0f7f81e326895581657d6045913d97b4a9690",
       "transport": {
         "type": "stdio"
       },
